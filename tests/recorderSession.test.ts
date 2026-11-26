@@ -61,6 +61,12 @@ const DUPLICATE_FIELDS = `<!doctype html><html><body>
 <button>Save</button>
 </body></html>`;
 
+/** Calendar-like cells: repeated visible text, clickable, but deliberately no role or unique id. */
+const DUPLICATE_TABS = `<!doctype html><html><body>
+<div onclick="document.body.dataset.chosen='first'">27</div>
+<div id="second-day" onclick="document.body.dataset.chosen='second'">27</div>
+</body></html>`;
+
 let server: Server;
 let base = "";
 const prevAllow = process.env.RECORDER_ALLOW_PRIVATE_NETWORK;
@@ -71,6 +77,7 @@ beforeAll(async () => {
     res.end(req.url?.startsWith("/remount") ? REMOUNT
       : req.url?.startsWith("/tall") ? TALL
       : req.url?.startsWith("/duplicate-fields") ? DUPLICATE_FIELDS
+      : req.url?.startsWith("/duplicate-tabs") ? DUPLICATE_TABS
       : PAGE);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -158,6 +165,20 @@ describe("recorder session in a real browser", () => {
       const fill = (await finalSteps(s)).find((step) => step.action === "fill");
       expect(fill?.target).toMatchObject({ role: "textbox", name: "Email", nth: 1 });
       expect(fill?.value).toBe("backup@example.com");
+    } finally {
+      await closeRecording(s);
+    }
+  }, 60_000);
+
+  it("records which repeated text cell was clicked instead of dropping the step", async () => {
+    process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+    const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: `${base}duplicate-tabs` });
+    const s = getRecording(id, "u1", "o1");
+    try {
+      await handleInput(s, [{ type: "click", ...(await at(s, "#second-day")) }]);
+      expect(await s.page.locator("body").getAttribute("data-chosen")).toBe("second");
+      const click = (await finalSteps(s)).find((step) => step.action === "click");
+      expect(click?.target).toEqual({ text: "27", nth: 1 });
     } finally {
       await closeRecording(s);
     }

@@ -464,7 +464,8 @@ export function resolveCode(t: Target, action?: string): string {
     }
     return `(await locate(${root}, ${q(t.role)}, ${q(t.name)}))`;
   }
-  return `${pick(t).code(t, root)}.first()`;
+  const fallback = pick(t).code(t, root);
+  return t.nth !== undefined && t.nth !== null ? `${fallback}.nth(${t.nth})` : `${fallback}.first()`;
 }
 
 /**
@@ -612,7 +613,8 @@ export async function resolveLive(page: Page, t: Target, action?: string): Promi
     }
     return resolveRoleWithFallback(root, t.role, t.name);
   }
-  return pick(t).live(root, t).first();
+  const fallback = pick(t).live(root, t);
+  return t.nth !== undefined && t.nth !== null ? fallback.nth(t.nth) : fallback.first();
 }
 
 /**

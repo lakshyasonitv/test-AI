@@ -27,6 +27,10 @@ describe("field locators", () => {
     expect(code).toContain("getByText");
   });
 
+  it("keeps the verified position of repeated visible text", () => {
+    expect(resolveCode({ text: "27", nth: 1 }, "click")).toBe('page.getByText("27").nth(1)');
+  });
+
   // A role+name whose name was inferred from an adjacent <div> cannot be found by
   // getByRole — the DOM has no such accessible name — so field actions must not take that
   // path even when role+name are both present.

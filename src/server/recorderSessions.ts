@@ -340,7 +340,7 @@ export async function resolveTarget(s: Session, handle: ElementHandle, info: Ele
   const page = s.page;
   if (info.testId) {
     const r = await indexIn(page.getByTestId(info.testId), handle);
-    if (r.index === 0 && r.count === 1) return { testId: info.testId };
+    if (r.index >= 0) return r.count > 1 ? { testId: info.testId, nth: r.index } : { testId: info.testId };
   }
   const ax = await axRoleName(s, handle);
   if (ax) {
@@ -349,15 +349,18 @@ export async function resolveTarget(s: Session, handle: ElementHandle, info: Ele
   }
   if (info.label) {
     const r = await indexIn(page.getByLabel(info.label, { exact: true }), handle);
-    if (r.index === 0 && r.count === 1) return { label: info.label };
+    if (r.index >= 0) return r.count > 1 ? { label: info.label, nth: r.index } : { label: info.label };
   }
   if (info.placeholder) {
     const r = await indexIn(page.getByPlaceholder(info.placeholder, { exact: true }), handle);
-    if (r.index === 0 && r.count === 1) return { placeholder: info.placeholder };
+    if (r.index >= 0) return r.count > 1 ? { placeholder: info.placeholder, nth: r.index } : { placeholder: info.placeholder };
   }
   if (info.text) {
     const r = await indexIn(page.getByText(info.text, { exact: true }), handle);
-    if (r.index === 0 && r.count === 1) return { text: info.text };
+    // Calendar days, repeated tabs and grid cells often have the same visible text and no useful
+    // ARIA role. The exact live element is still known, so keep its verified position instead of
+    // dropping the action as "not unique".
+    if (r.index >= 0) return r.count > 1 ? { text: info.text, nth: r.index } : { text: info.text };
   }
   // Last: a box with no accessible name at all, by its id or name attribute — observed on the live
   // page and checked unique here, never guessed (the generator resolves `css` as written).
@@ -366,7 +369,7 @@ export async function resolveTarget(s: Session, handle: ElementHandle, info: Ele
   if (info.nameAttr && /^[\w.\-[\]]{1,80}$/.test(info.nameAttr)) css.push(`${info.tag}[name="${info.nameAttr}"]`);
   for (const sel of css) {
     const r = await indexIn(page.locator(sel), handle);
-    if (r.index === 0 && r.count === 1) return { css: sel };
+    if (r.index >= 0) return r.count > 1 ? { css: sel, nth: r.index } : { css: sel };
   }
   return null;
 }
