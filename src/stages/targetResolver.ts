@@ -445,6 +445,12 @@ export function resolveCode(t: Target, action?: string): string {
     const base = `${root}.locator(${q(t.css)})`;
     return t.nth !== undefined && t.nth !== null ? `${base}.nth(${t.nth})` : `${base}.first()`;
   }
+  // A recorder can prove that the field it used is the Nth exact role+name match. Sending that
+  // target through field() discarded the observed index and replayed against whichever matching
+  // field the generic helper found first. Keep the verified duplicate position for field actions.
+  if (isFieldAction(action) && t.nth !== undefined && t.nth !== null && t.role && t.name) {
+    return `(await locate(${root}, ${q(t.role)}, ${q(t.name)}, ${t.nth}))`;
+  }
   // A field action routes through the field() helper regardless of which slot carried the
   // hint, so a role+name whose name was inferred from an adjacent <div> still resolves —
   // getByRole cannot match a name the DOM does not actually have.
@@ -588,6 +594,9 @@ export async function resolveLive(page: Page, t: Target, action?: string): Promi
   if (t.css) {
     const base = root.locator(t.css);
     return t.nth !== undefined && t.nth !== null ? base.nth(t.nth) : base.first();
+  }
+  if (isFieldAction(action) && t.nth !== undefined && t.nth !== null && t.role && t.name) {
+    return root.getByRole(t.role as any, { name: t.name, exact: true }).nth(t.nth);
   }
   if (isFieldAction(action) && fieldHint(t)) {
     return resolveField(root, fieldHint(t), action);

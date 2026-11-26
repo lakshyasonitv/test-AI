@@ -471,7 +471,10 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   if (!target) {
     s.notices.push(info.text ? `Clicked "${info.text.slice(0, 40)}", but it could not be named uniquely — not recorded.` : "That click could not be named — not recorded.");
   } else if (info.tag === "input" && (info.type === "checkbox" || info.type === "radio")) {
-    record(s, { kind: "check", target });
+    // `info.checked` was read before the click. A checkbox that was on is now off; recording every
+    // toggle as "check" made replay restore the opposite state. Radios cannot be unchecked by a
+    // normal click, so they remain a check action.
+    record(s, { kind: "check", target, checked: info.type === "radio" ? true : !info.checked });
   } else if (!info.editable) {
     record(s, { kind: "click", target });
   } else {

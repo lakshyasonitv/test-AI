@@ -1881,7 +1881,7 @@ function formatIrStep(step) {
     case "select":
       return `Choose "${step.value ?? ""}" from ${targetDesc}`;
     case "check":
-      return `Check ${targetDesc}`;
+      return `${step.value === "false" ? "Uncheck" : "Check"} ${targetDesc}`;
     case "press":
       return `Press the ${step.value ?? ""} key`;
     case "wait":

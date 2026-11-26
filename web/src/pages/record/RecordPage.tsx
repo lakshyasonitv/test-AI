@@ -87,6 +87,12 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
 
   const save = async () => {
     if (!id || !state) return;
+    const hasResultCheck = state.steps.some((s) => !removed.has(s.id)
+      && /^Check\b/i.test((edits[s.id] ?? s.text).trim()));
+    if (!hasResultCheck) {
+      setError("Add a result check before saving: turn on Capture result, then click the success message, heading or control in the live page.");
+      return;
+    }
     setBusy(true); setError("");
     const steps = state.steps.filter((s) => !removed.has(s.id)).map((s) => edits[s.id] ?? s.text);
     try {
@@ -114,6 +120,9 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
       <p className="tagline">Use the site below the way a person would. Every click and every box you type into becomes a step. No AI is used.</p>
     </div>
   );
+
+  const hasResultCheck = state?.steps.some((s) => !removed.has(s.id)
+    && /^Check\b/i.test((edits[s.id] ?? s.text).trim())) ?? false;
 
   if (!id) {
     return (
@@ -176,9 +185,9 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
               <label className="field-label" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
                 <input type="checkbox" className="lib-check" checked={!!state?.checkMode}
                   onChange={(e) => void act(() => setCheckMode(id, e.target.checked))} />
-                Check mode
+                Capture result
               </label>
-              <span className="tagline" style={{ margin: 0 }}>Click something to check it is shown, instead of clicking it.</span>
+              <span className="tagline" style={{ margin: 0 }}>Turn this on, then click the success message, heading or control that proves the flow worked.</span>
             </div>
           </div>
 
@@ -216,11 +225,16 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
               </label>
             )}
             <div className="rx-rec-row" style={{ marginTop: 12 }}>
-              <button type="button" className="run-btn" disabled={busy || !state?.steps.length} onClick={() => void save()}>
+              <button type="button" className="run-btn" disabled={busy || !state?.steps.length || !hasResultCheck} onClick={() => void save()}>
                 {busy ? "Saving…" : "Save as test case"}
               </button>
               <button type="button" className="dl-btn-inline" onClick={() => void cancel()}>Cancel</button>
             </div>
+            {!hasResultCheck && state?.steps.length ? (
+              <p className="tagline" style={{ margin: "9px 0 0" }}>
+                One last step: use <strong>Capture result</strong> and click what should be visible after the flow succeeds.
+              </p>
+            ) : null}
             {error && <ErrorNote error={error} />}
           </div>
         </div>

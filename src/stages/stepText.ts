@@ -60,6 +60,7 @@ export const STEP_VOCABULARY: readonly string[] = [
   `Type "value" into textbox "Name"`,
   `Choose "option" from combobox "Name"`,
   `Check checkbox "Name"`,
+  `Uncheck checkbox "Name"`,
   `Press the Enter key`,
   `Wait briefly`,
   `Check that button "Name" appears on the page`,
@@ -105,7 +106,7 @@ export function formatIrStep(step: Step | null | undefined): string {
     case "select":
       return `Choose "${step.value ?? ""}" from ${targetDesc}`;
     case "check":
-      return `Check ${targetDesc}`;
+      return `${step.value === "false" ? "Uncheck" : "Check"} ${targetDesc}`;
     case "press":
       return `Press the ${step.value ?? ""} key`;
     case "wait":
@@ -319,12 +320,20 @@ export function parseIrStep(text: string, base?: Step, idHint?: string): ParseRe
     return { ok: true, step: { ...(base ?? { id, action: "wait" }), id, action: "wait", target: keep(base?.target, undefined), value: keep(base?.value, undefined) }, changed, targetChanged: false };
   }
   // Last, so every `Check that ...` assert form above wins over it.
+  if ((m = /^Uncheck\s+([\s\S]+)$/i.exec(raw))) {
+    const parsed = parseTargetDesc(m[1]);
+    if (parsed) {
+      const { target, changed: tChanged } = mergeTarget(parsed, base?.target);
+      const changed = tChanged || !base || base.action !== "check" || base.value !== "false";
+      return { ok: true, step: { ...(base ?? { id, action: "check" }), id, action: "check", target, value: "false" }, changed, targetChanged: tChanged };
+    }
+  }
   if ((m = /^Check\s+([\s\S]+)$/i.exec(raw))) {
     const parsed = parseTargetDesc(m[1]);
     if (parsed) {
       const { target, changed: tChanged } = mergeTarget(parsed, base?.target);
-      const changed = tChanged || !base || base.action !== "check";
-      return { ok: true, step: { ...(base ?? { id, action: "check" }), id, action: "check", target, value: keep(base?.value, undefined) }, changed, targetChanged: tChanged };
+      const changed = tChanged || !base || base.action !== "check" || base.value === "false";
+      return { ok: true, step: { ...(base ?? { id, action: "check" }), id, action: "check", target, value: undefined }, changed, targetChanged: tChanged };
     }
   }
 
@@ -333,7 +342,7 @@ export function parseIrStep(text: string, base?: Step, idHint?: string): ParseRe
     error:
       `step ${id}: could not read "${raw}". Write one of: ` +
       `Go to /path · Click on button "Name" · Type "value" into textbox "Name" · ` +
-      `Choose "option" from combobox "Name" · Check checkbox "Name" · Press the Enter key · ` +
+      `Choose "option" from combobox "Name" · Check checkbox "Name" · Uncheck checkbox "Name" · Press the Enter key · ` +
       `Check that button "Name" appears on the page · Check that the text "..." is displayed · ` +
       `Check the page address contains "/path"`,
   };

@@ -229,16 +229,20 @@ export async function runStepLive(
     case "check":
       // The spec's own rule (generator.ts isNamedToggle): a named radio or checkbox by role and name.
       if (isNamedToggle(step.target)) {
-        await page.getByRole(step.target!.role as "radio" | "checkbox", { name: step.target!.name!, exact: true }).first().check({ force: true });
+        const box = page.getByRole(step.target!.role as "radio" | "checkbox", { name: step.target!.name!, exact: true }).first();
+        if (step.value === "false") await box.uncheck({ force: true });
+        else await box.check({ force: true });
         return;
       }
       {
         // The spec's own rule (generator.ts): a box drawn over the input retries forced, on that error only.
         const box = await resolveLive(page, step.target!, "check");
-        await box.check({ timeout: 10_000 }).catch(async (e) => {
+        const setState = step.value === "false" ? box.uncheck.bind(box) : box.check.bind(box);
+        await setState({ timeout: 10_000 }).catch(async (e) => {
           if (!/intercepts pointer events|did not change its state/.test(String(e))) throw e;
-          if (!(await box.isChecked())) await box.evaluate((el) => (el as HTMLElement).click());
-          if (!(await box.isChecked())) throw e;
+          const wantChecked = step.value !== "false";
+          if ((await box.isChecked()) !== wantChecked) await box.evaluate((el) => (el as HTMLElement).click());
+          if ((await box.isChecked()) !== wantChecked) throw e;
         });
         return;
       }

@@ -1322,12 +1322,14 @@ function emitStep(step: Step, baseUrl: string): string {
       // container) never matched (run 2026-11-10T08-43-46-389Z-e1f1d89b). force: Lightning draws its
       // own control over the input, and its label "intercepts pointer events".
       code += isNamedToggle(step.target)
-        ? `  await page.getByRole(${q(step.target!.role!)}, { name: ${q(step.target!.name!)}, exact: true }).first().check({ force: true, timeout: ${ASSERT_TIMEOUT_MS} });`
+        ? `  await page.getByRole(${q(step.target!.role!)}, { name: ${q(step.target!.name!)}, exact: true }).first().${step.value === "false" ? "uncheck" : "check"}({ force: true, timeout: ${ASSERT_TIMEOUT_MS} });`
         // A styled box over the input "intercepts pointer events" (run 2026-11-10T19-37-34-634Z-c2d480b3,
         // the Case form's "Send notification email to contact"): that one error, and only it, retries forced.
         // Forced, the click still landed on the drawn box and "did not change its state" (run
         // 2026-11-10T20-48-38-282Z-c4075a7d): the input's own DOM click toggles it, then it must read checked.
-        : `  { const box = ${locator(step.target!, "check")};\n    await box.check({ timeout: ${ASSERT_TIMEOUT_MS} }).catch(async (e) => {\n      if (!/intercepts pointer events|did not change its state/.test(String(e))) throw e;\n      if (!(await box.isChecked())) await box.evaluate((el) => el.click());\n      if (!(await box.isChecked())) throw e;\n    }); }`;
+        : step.value === "false"
+          ? `  { const box = ${locator(step.target!, "check")};\n    await box.uncheck({ timeout: ${ASSERT_TIMEOUT_MS} }).catch(async (e) => {\n      if (!/intercepts pointer events|did not change its state/.test(String(e))) throw e;\n      if (await box.isChecked()) await box.evaluate((el) => el.click());\n      if (await box.isChecked()) throw e;\n    }); }`
+          : `  { const box = ${locator(step.target!, "check")};\n    await box.check({ timeout: ${ASSERT_TIMEOUT_MS} }).catch(async (e) => {\n      if (!/intercepts pointer events|did not change its state/.test(String(e))) throw e;\n      if (!(await box.isChecked())) await box.evaluate((el) => el.click());\n      if (!(await box.isChecked())) throw e;\n    }); }`;
       break;
 
     case "press":
@@ -1385,7 +1387,7 @@ function stepLabel(step: Step, index: number, baseUrl: string): string {
     case "click": return `Click${name}`;
     case "fill": return `Fill${name} with${val}`;
     case "select": return `Select${val} in${name}`;
-    case "check": return `Check${name}`;
+    case "check": return `${step.value === "false" ? "Uncheck" : "Check"}${name}`;
     case "press": return name ? `Press${val || " Enter"} in${name}` : `Press${val || " Enter"}`;
     case "wait": return `Wait ${step.value ?? 1000}ms`;
     case "assert": {

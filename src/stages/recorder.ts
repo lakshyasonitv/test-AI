@@ -15,7 +15,7 @@ export type RecordedAction =
   | { kind: "navigate"; url: string }
   | { kind: "click"; target: Target }
   | { kind: "fill"; target: Target; value: string; secret: boolean }
-  | { kind: "check"; target: Target }
+  | { kind: "check"; target: Target; checked?: boolean }
   | { kind: "select"; target: Target; value: string }
   | { kind: "press"; key: string }
   | { kind: "assert_visible"; target: Target }
@@ -62,7 +62,7 @@ export function appendAction(steps: Step[], action: RecordedAction): Step[] {
       return out;
     }
     case "check":
-      out.push({ id, action: "check", target: action.target });
+      out.push({ id, action: "check", target: action.target, ...(action.checked === false ? { value: "false" } : {}) });
       return out;
     case "select": {
       if (last?.action === "select" && sameTarget(last.target, action.target)) {

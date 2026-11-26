@@ -17,6 +17,7 @@ const PAGE = `<!doctype html><html><head><title>Shop</title></head><body>
   <label for="e">Email</label> <input id="e" type="email"><br>
   <label for="p">Password</label> <input id="p" type="password"><br>
   <label><input type="checkbox" id="r"> Remember me</label><br>
+  <label><input type="checkbox" id="n" checked> Newsletter</label><br>
   <select id="c" aria-label="Country"><option value="in">India</option><option value="us">United States</option></select><br>
   <button type="submit">Sign In</button>
 </form>
@@ -53,6 +54,13 @@ const TALL = `<!doctype html><html><body style="margin:0">
 <div style="height:5000px">long page</div>
 </body></html>`;
 
+/** Two fields with the same accessible name: the recorded nth must survive into replay. */
+const DUPLICATE_FIELDS = `<!doctype html><html><body>
+<label>Primary email <input id="primary" aria-label="Email"></label>
+<label>Backup email <input id="backup" aria-label="Email"></label>
+<button>Save</button>
+</body></html>`;
+
 let server: Server;
 let base = "";
 const prevAllow = process.env.RECORDER_ALLOW_PRIVATE_NETWORK;
@@ -60,7 +68,10 @@ const prevAllow = process.env.RECORDER_ALLOW_PRIVATE_NETWORK;
 beforeAll(async () => {
   server = createServer((req, res) => {
     res.setHeader("content-type", "text/html");
-    res.end(req.url?.startsWith("/remount") ? REMOUNT : req.url?.startsWith("/tall") ? TALL : PAGE);
+    res.end(req.url?.startsWith("/remount") ? REMOUNT
+      : req.url?.startsWith("/tall") ? TALL
+      : req.url?.startsWith("/duplicate-fields") ? DUPLICATE_FIELDS
+      : PAGE);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
@@ -134,6 +145,36 @@ describe("recorder session in a real browser", () => {
       await closeRecording(s);
     }
   }, 90_000);
+
+  it("keeps which duplicate field was used so replay fills the same one", async () => {
+    process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+    const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: `${base}duplicate-fields` });
+    const s = getRecording(id, "u1", "o1");
+    try {
+      await handleInput(s, [
+        { type: "click", ...(await at(s, "#backup")) },
+        { type: "text", text: "backup@example.com" },
+      ]);
+      const fill = (await finalSteps(s)).find((step) => step.action === "fill");
+      expect(fill?.target).toMatchObject({ role: "textbox", name: "Email", nth: 1 });
+      expect(fill?.value).toBe("backup@example.com");
+    } finally {
+      await closeRecording(s);
+    }
+  }, 60_000);
+
+  it("records a checked checkbox being turned off instead of replaying it as checked", async () => {
+    process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+    const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: base });
+    const s = getRecording(id, "u1", "o1");
+    try {
+      await handleInput(s, [{ type: "click", ...(await at(s, "#n")) }]);
+      expect(await s.page.locator("#n").isChecked()).toBe(false);
+      expect(stepsAsText(await finalSteps(s)).map((x) => x.text)).toContain('Uncheck checkbox "Newsletter"');
+    } finally {
+      await closeRecording(s);
+    }
+  }, 60_000);
 
   it("scrolls what is under the pointer: an inner list, then the page", async () => {
     process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";

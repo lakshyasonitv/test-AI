@@ -42,6 +42,13 @@ describe("recorder: actions -> steps", () => {
     expect(steps.map((s) => s.action)).toEqual(["click", "click"]);
   });
 
+  it("records turning a checked checkbox off as an uncheck", () => {
+    const steps = run([{ kind: "check", target: { role: "checkbox", name: "Newsletter" }, checked: false }]);
+    expect(stepsAsText(steps).map((s) => s.text)).toEqual(['Uncheck checkbox "Newsletter"']);
+    expect(steps[0].value).toBe("false");
+    expect(generateSpec(recordingIr(steps, "https://shop.test/"))).toContain(".uncheck(");
+  });
+
   it("does not repeat a navigate to the address it is already on", () => {
     const steps = run([{ kind: "navigate", url: "https://a.test/" }, { kind: "navigate", url: "https://a.test/" }]);
     expect(steps).toHaveLength(1);

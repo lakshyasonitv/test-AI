@@ -1,6 +1,7 @@
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { api, type Project, type RunSummary, type Suite } from "../../lib/api";
 import { useLoad } from "../../components/ui";
+import { loadHealth } from "../../lib/identity";
 import { Icon } from "./components/Icon";
 import { Head } from "./components/Head";
 import { Shell } from "./components/Shell";
@@ -48,6 +49,9 @@ function asList<T>(raw: unknown, key: string): T[] {
 }
 
 export function DashboardPage() {
+  const [recorder, setRecorder] = useState(false);
+  useEffect(() => { loadHealth().then((h) => setRecorder(h.recorder)).catch(() => {}); }, []);
+
   const { data, loading } = useLoad("dashboard", async () => {
     const [rawRuns, rawSuites, rawProjects] = await Promise.all([
       api<unknown>("/api/runs").catch(() => []),
@@ -183,6 +187,16 @@ export function DashboardPage() {
           ? `Run counts below are from your ${runs.length} most recent runs, the same list as History. Saved cases are all of them.`
           : "No runs yet. Saved cases are all of them."}
       </div>
+      {recorder && (
+        <div className="panel" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 18, padding: "16px 18px", flexWrap: "wrap" }}>
+          <div style={{ minWidth: 240, flex: "1 1 520px" }}>
+            <div className="eyebrow">RECORD A REAL FLOW</div>
+            <h2 style={{ margin: "3px 0 4px" }}>Turn what you do into a replayable test</h2>
+            <p className="tagline" style={{ margin: 0 }}>Drive the site once, capture each action and mark the result that proves the flow worked.</p>
+          </div>
+          <a className="run-btn" href="#/record" style={{ whiteSpace: "nowrap" }}>● Record a flow</a>
+        </div>
+      )}
       <div data-dash="kpis">
         <Kpi ico="clock" label="Recent runs" value={runs.length} chip={runs.length ? `last ${runs.length}` : "none yet"} chipClass="badge-pending" />
         <Kpi ico="check" label="Passed" value={passed} chip={rate === null ? "" : `${rate}% pass rate`} chipClass="badge-passed" />

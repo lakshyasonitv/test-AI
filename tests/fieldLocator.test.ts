@@ -44,6 +44,12 @@ describe("field locators", () => {
     expect(code).toContain(`field(page, "Manager", "select")`);
   });
 
+  it("keeps the recorder's verified position when duplicate fields share a name", () => {
+    const code = resolveCode({ role: "textbox", name: "Email", nth: 1 }, "fill");
+    expect(code).toBe('(await locate(page, "textbox", "Email", 1))');
+    expect(code).not.toContain("field(page,");
+  });
+
   // A selector discovery actually verified is stronger than any name guess and still wins.
   it("prefers a verified css selector over the field helper", () => {
     const code = resolveCode({ css: "#full-name", name: "Full Name" }, "fill");

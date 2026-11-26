@@ -34,6 +34,7 @@ const ALL_STEPS: Step[] = SAVED.flatMap((c) => c.ir.steps);
 /** Steps the fixture cannot cover, because no saved case happens to use them yet. */
 const SYNTHETIC: Step[] = [
   { id: "y1", action: "check", target: { role: "checkbox", name: "Remember me" } },
+  { id: "y1b", action: "check", target: { role: "checkbox", name: "Remember me" }, value: "false" },
   { id: "y2", action: "press", target: { role: "textbox", name: "Search" }, value: "Enter" },
   { id: "y3", action: "assert", assertion: "hidden", target: { role: "button", name: "Sign In" } },
   { id: "y4", action: "assert", assertion: "enabled", target: { role: "button", name: "Save" } },

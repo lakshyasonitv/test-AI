@@ -2698,6 +2698,11 @@ app.post("/api/recordings/:id/save", requireRole("tester"), async (req, res) => 
       if (!parsed.ok) return res.status(400).json({ error: `step ${parsed.index + 1}: ${parsed.error}`, index: parsed.index });
       steps = parsed.result.steps;
     }
+    if (!steps.some((step) => step.action === "assert")) {
+      return res.status(400).json({
+        error: "Add a result check before saving: turn on Capture result and click the success message, heading or control.",
+      });
+    }
     const ir = recordingIr(steps, recordingStartUrl(s), typeof title === "string" ? title : undefined);
     const userId = req.user?.id ?? LOCAL_USER_ID;
     const role = await assertOrgAccess(userId, req.organisationId!, "tester");
