@@ -5,6 +5,7 @@ import {
   closeRecording, finalSteps, getRecording, handleInput, recordingState, setCheckMode, startRecording, VIEWPORT,
 } from "../src/server/recorderSessions.js";
 import { PASSWORD_REF, stepsAsText, USERNAME_REF, withCredentialRefs } from "../src/stages/recorder.js";
+import { runStepLive } from "../src/stages/liveExtend.js";
 
 /**
  * The browser half for real (DECISIONS.md D-19: a Playwright expression is not verified until it
@@ -46,6 +47,17 @@ const REMOUNT = `<!doctype html><html><head><title>New module</title></head><bod
   });
 </script></body></html>`;
 
+/** React-style controlled field that replaces itself after input but does not restore focus. */
+const REMOUNT_BLUR = `<!doctype html><html><body>
+<div id="slot"><input aria-label="Task name"></div><button>Save</button>
+<script>
+  document.getElementById("slot").addEventListener("input", function (e) {
+    var old = e.target, fresh = document.createElement("input");
+    fresh.setAttribute("aria-label", "Task name"); fresh.value = old.value;
+    old.replaceWith(fresh);
+  });
+</script></body></html>`;
+
 /** A scrollable list inside a tall page: the wheel must scroll the one under the pointer. */
 const TALL = `<!doctype html><html><body style="margin:0">
 <div id="list" style="width:300px;height:200px;overflow:auto;border:1px solid #000">
@@ -67,6 +79,11 @@ const DUPLICATE_TABS = `<!doctype html><html><body>
 <div id="second-day" onclick="document.body.dataset.chosen='second'">27</div>
 </body></html>`;
 
+const DELAYED_NAVIGATION = `<!doctype html><html><body>
+<button onclick="setTimeout(function () { location.href = '/arrived'; }, 75)">Continue</button>
+</body></html>`;
+const ARRIVED = `<!doctype html><html><body><h1>Arrived</h1></body></html>`;
+
 let server: Server;
 let base = "";
 const prevAllow = process.env.RECORDER_ALLOW_PRIVATE_NETWORK;
@@ -74,10 +91,13 @@ const prevAllow = process.env.RECORDER_ALLOW_PRIVATE_NETWORK;
 beforeAll(async () => {
   server = createServer((req, res) => {
     res.setHeader("content-type", "text/html");
-    res.end(req.url?.startsWith("/remount") ? REMOUNT
+    res.end(req.url?.startsWith("/remount-blur") ? REMOUNT_BLUR
+      : req.url?.startsWith("/remount") ? REMOUNT
       : req.url?.startsWith("/tall") ? TALL
       : req.url?.startsWith("/duplicate-fields") ? DUPLICATE_FIELDS
       : req.url?.startsWith("/duplicate-tabs") ? DUPLICATE_TABS
+      : req.url?.startsWith("/delayed-navigation") ? DELAYED_NAVIGATION
+      : req.url?.startsWith("/arrived") ? ARRIVED
       : PAGE);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -153,6 +173,21 @@ describe("recorder session in a real browser", () => {
     }
   }, 90_000);
 
+  it("keeps typing and records a controlled input that remounts without restoring focus", async () => {
+    process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+    const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: `${base}remount-blur` });
+    const s = getRecording(id, "u1", "o1");
+    try {
+      await handleInput(s, [{ type: "click", ...(await at(s, "#slot input")) }]);
+      for (const ch of "Plan") await handleInput(s, [{ type: "text", text: ch }]);
+      await handleInput(s, [{ type: "click", ...(await at(s, "button")) }]);
+      expect(await s.page.locator("#slot input").inputValue()).toBe("Plan");
+      expect(stepsAsText(await finalSteps(s)).map((x) => x.text)).toContain('Type "Plan" into textbox "Task name"');
+    } finally {
+      await closeRecording(s);
+    }
+  }, 90_000);
+
   it("keeps which duplicate field was used so replay fills the same one", async () => {
     process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
     const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: `${base}duplicate-fields` });
@@ -179,6 +214,19 @@ describe("recorder session in a real browser", () => {
       expect(await s.page.locator("body").getAttribute("data-chosen")).toBe("second");
       const click = (await finalSteps(s)).find((step) => step.action === "click");
       expect(click?.target).toEqual({ text: "27", nth: 1 });
+    } finally {
+      await closeRecording(s);
+    }
+  }, 60_000);
+
+  it("waits for a delayed page change after a live replay click", async () => {
+    process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+    const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: `${base}delayed-navigation` });
+    const s = getRecording(id, "u1", "o1");
+    try {
+      await runStepLive(s.page, { id: "s1", action: "click", target: { role: "button", name: "Continue" } }, base);
+      expect(s.page.url()).toBe(`${base}arrived`);
+      expect(await s.page.getByRole("heading", { name: "Arrived" }).innerText()).toBe("Arrived");
     } finally {
       await closeRecording(s);
     }

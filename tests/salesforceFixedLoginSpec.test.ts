@@ -256,7 +256,8 @@ describe("flag off: every spec is byte-identical to the code before D-65", () =>
     // Captured by running the generator from the commit BEFORE this change on the same IRs
     // (tests/fixtures/salesforceFixedLogin/flag-off-specs.json). Re-captured 2026-10-28 from
     // origin/main's generator (1fb9dcb), which has no D-65 code, when main was merged in: main's own
-    // generator changes moved the bytes, and "flag off = main's spec exactly" is the invariant.
+    // generator changes moved the bytes, and "flag off = the ordinary generator's spec exactly"
+    // is the invariant. Re-captured 2026-11-26 after clicks gained navigation-aware settling.
     // An IR without meta.fixedLogin —
     // every IR when SALESFORCE_FIXED_LOGIN is off — must not change by a single byte.
     const { readFileSync } = await import("node:fs");

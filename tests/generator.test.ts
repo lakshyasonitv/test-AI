@@ -24,6 +24,17 @@ describe("generateSpec", () => {
     expect(out).toContain('safeClick(page, "button", "Login")');
   });
 
+  it("arms navigation settling before a click and cleans it up afterward", () => {
+    const out = spec([{ id: "s1", action: "click", target: { role: "button", name: "Continue" } }]);
+    expect(out).toContain("function armActionSettle(page");
+    expect(out).toContain("const settleAfterClick = armActionSettle(page); try {");
+    expect(out).toContain("finally { await settleAfterClick(); }");
+    expect(out.indexOf("const settleAfterClick = armActionSettle(page); try {")).toBeLessThan(
+      out.indexOf('safeClick(page, "button", "Continue")'),
+    );
+    expect(out).not.toContain('await page.waitForLoadState("networkidle"');
+  });
+
   // Regression: getByText("Amazon") matched a hidden <option> inside a dropdown menu ahead of
   // the real, visible "Amazon" text elsewhere on the page — toBeVisible() then polled a hidden
   // element for the full timeout. `.and(page.locator(':visible'))` is the real fix — verified

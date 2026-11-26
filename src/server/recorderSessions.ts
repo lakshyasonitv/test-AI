@@ -5,6 +5,7 @@ import { chromium, type Browser, type BrowserContext, type CDPSession, type Elem
 import { browserContextOptions, chromiumLaunchOptions } from "../browserLaunch.js";
 import type { Step, Target } from "../schema/ir.js";
 import { appendAction, isAllowedScheme, isBlockedAddress, stepsAsText, type RecordedAction } from "../stages/recorder.js";
+import { resolveLive } from "../stages/targetResolver.js";
 import { AccessError } from "./authz.js";
 
 /**
@@ -406,6 +407,17 @@ async function captureTyped(s: Session): Promise<void> {
       t.handle = active;
     }
   }
+  // Some React-controlled fields replace the input and deliberately do not restore DOM focus.
+  // The click was already grounded to a replayable target, so find that same field again instead
+  // of losing the fill just because the original element handle became detached.
+  if (value === null) {
+    const current = await (await resolveLive(s.page, t.target, "fill")).elementHandle().catch(() => null);
+    if (current) {
+      value = await read(current).catch(() => null);
+      await t.handle.dispose().catch(() => {});
+      t.handle = current;
+    }
+  }
   if (value !== null) t.value = value;
   if (t.value !== null) record(s, { kind: "fill", target: t.target, value: t.value, secret: false });
 }
@@ -420,6 +432,16 @@ async function flushTyping(s: Session, end: boolean): Promise<void> {
 
 async function beginTyping(s: Session): Promise<boolean> {
   const active = (await s.page.evaluateHandle(ACTIVE_EXPR)).asElement() as ElementHandle | null;
+  if (!active && s.typing) {
+    // A controlled input may have remounted and dropped focus between two input batches. Restore
+    // focus to the already-grounded target so the next characters reach the same field.
+    const current = await (await resolveLive(s.page, s.typing.target, "fill")).elementHandle().catch(() => null);
+    if (!current) return false;
+    await current.focus().catch(() => {});
+    await s.typing.handle.dispose().catch(() => {});
+    s.typing.handle = current;
+    return true;
+  }
   if (!active) return false;
   if (s.typing && await s.typing.handle.evaluate((a, b) => a === b, active).catch(() => false)) {
     await active.dispose().catch(() => {});
@@ -481,7 +503,11 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   } else if (!info.editable) {
     record(s, { kind: "click", target });
   } else {
+    // Remember the exact field at click time. Waiting until the first text batch to discover the
+    // active element loses React-controlled inputs that remount or blur themselves on focus.
+    s.typing = { handle, target, secret: info.type === "password", value: null };
     record(s, { kind: "click", target }); // dropped again if typing into this box follows
+    return; // the typing state owns this handle
   }
   await handle.dispose().catch(() => {});
 }

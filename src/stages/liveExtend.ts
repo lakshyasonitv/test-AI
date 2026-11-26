@@ -27,6 +27,7 @@ import {
   SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING,
 } from "./salesforceFrontdoor.js";
 import type { RunTokenContext } from "../text.js";
+import { armActionSettle } from "./actionSettle.js";
 
 /** Per replay page (Phase A): the records its create forms saved, for a step back to one (recordRef). */
 const replayRecordPages = new WeakMap<Page, RecordPages>();
@@ -154,7 +155,12 @@ export async function runStepLive(
       await el.fill(val);
       return;
     }
-    case "click":
+    case "click": {
+      // Arm before the click so a navigation that starts during the action cannot be mistaken
+      // for the old page already being loaded. The finally block also cleans listeners up when
+      // the click fails or one of the special Salesforce branches returns early.
+      const settleAfterClick = armActionSettle(page);
+      try {
       // The spec's own rule (generator.ts): a related list's menu is scrolled into being first (lazy lists).
       if (/^Show actions for .+/.test(step.target?.name ?? "")) {
         // Waits for the list's own menu, which loads well after its heading.
@@ -213,6 +219,10 @@ export async function runStepLive(
         await page.waitForURL((u) => !/\/lightning\/o\/[^/?#]+\/new\b/.test(u.toString()), { timeout: 10_000 }).catch(() => {});
       }
       return;
+      } finally {
+        await settleAfterClick();
+      }
+    }
     // Not a bare selectOption(): that is an EXACT match against an option list that is very often
     // still being fetched, and its failure ("did not find some options") names neither the wanted
     // value nor the available ones. chooseLive shares its matching and its message with the

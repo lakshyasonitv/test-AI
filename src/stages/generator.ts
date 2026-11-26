@@ -592,6 +592,41 @@ async function waitForAuthSettle(page) {
 `;
 
 // -----------------------------------------------------------------------------
+// Navigation-aware action settle helper
+// -----------------------------------------------------------------------------
+
+const ACTION_SETTLE_HELPER = `
+function armActionSettle(page, graceMs = 350, loadTimeoutMs = 10000) {
+  const startUrl = page.url();
+  let mainFrameNavigated = false;
+  let openedPage;
+  const context = page.context();
+  const onFrameNavigated = frame => {
+    if (frame === page.mainFrame()) mainFrameNavigated = true;
+  };
+  const onPage = candidate => {
+    if (candidate !== page && !openedPage) openedPage = candidate;
+  };
+  page.on("framenavigated", onFrameNavigated);
+  context.on("page", onPage);
+
+  return async () => {
+    try {
+      await page.waitForTimeout(graceMs).catch(() => {});
+      const changed = mainFrameNavigated || page.url() !== startUrl || Boolean(openedPage);
+      if (!changed) return;
+      const destination = openedPage || page;
+      await destination.waitForLoadState("domcontentloaded", { timeout: loadTimeoutMs }).catch(() => {});
+      await destination.waitForTimeout(100).catch(() => {});
+    } finally {
+      page.off("framenavigated", onFrameNavigated);
+      context.off("page", onPage);
+    }
+  };
+}
+`;
+
+// -----------------------------------------------------------------------------
 // Screenshot helper — capture a frame that is actually worth looking at
 // -----------------------------------------------------------------------------
 
@@ -1283,7 +1318,6 @@ function emitStep(step: Step, baseUrl: string): string {
         code += `${more ? "" : "  "}await ${locator(t)}.click({ timeout: ${ASSERT_TIMEOUT_MS} });`;
       }
       if (more) code += " }";
-      code += `\n  await page.waitForLoadState("domcontentloaded", { timeout: ${ASSERT_TIMEOUT_MS} }).catch(() => {});`;
       break;
     }
 
@@ -1572,7 +1606,11 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
         ? "await sfDismissDuplicates(page);\n" : "";
       const saveThrough = orgConnection && step.action === "click" && /^save$/i.test((step.target?.name ?? "").trim())
         ? "\nawait sfSaveThroughDuplicates(page);" : "";
-      const code = dismiss + reveal + emitStep(step, ir.meta.baseUrl) + saveThrough;
+      const emitted = emitStep(step, ir.meta.baseUrl);
+      const action = step.action === "click"
+        ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
+        : emitted;
+      const code = dismiss + reveal + action + saveThrough;
       const indented = code.split("\n").map((l) => "    " + l).join("\n");
       return `    await test.step(${q(label)}, async () => {\n${indented}\n      await shot(page, ${q(`${shotDir}/step-${i + 1}.png`)}${step.action === "assert" ? ", true" : ""});\n    });`;
     })
@@ -1611,6 +1649,7 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
     // only ever be true — and if the splice order ever shifted it could compute false and emit
     // a spec that calls an undefined function. Always-on cannot fail that way.
     SHOT_HELPER,
+    body.includes("armActionSettle(page)") ? ACTION_SETTLE_HELPER : "",
     needsLocate ? LOCATE_HELPER : "",
     needsScope ? SCOPE_HELPER : "",
     needsField ? FIELD_HELPER : "",
