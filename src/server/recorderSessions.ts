@@ -255,6 +255,44 @@ const DESCRIBE = new Function("el", `
   var text = ((el.innerText || el.textContent || "") + "").replace(/\\s+/g, " ").trim();
   var options = [];
   if (tag === "select") for (var i = 0; i < el.options.length; i++) options.push({ value: el.options[i].value, label: (el.options[i].label || el.options[i].text || "").trim() });
+  // A readable hint for a control whose accessibility name is empty. This is display metadata;
+  // replay still uses the verified cssPath below, so nearby prose is never trusted as a locator.
+  var hint = ((el.getAttribute && (el.getAttribute("title") || el.getAttribute("name"))) || "").replace(/[_.-]+/g, " ").replace(/\\s+/g, " ").trim();
+  if (!hint && el.previousElementSibling) hint = ((el.previousElementSibling.innerText || el.previousElementSibling.textContent || "") + "").replace(/\\s+/g, " ").trim();
+  if (!hint && el.parentElement) {
+    var own = "";
+    for (var h = 0; h < el.parentElement.childNodes.length; h++) {
+      var n = el.parentElement.childNodes[h];
+      if (n === el) break;
+      if (n.nodeType === 3 || (n.nodeType === 1 && !/^(input|textarea|select|button)$/i.test(n.tagName || ""))) own += " " + (n.innerText || n.textContent || "");
+    }
+    hint = own.replace(/\\s+/g, " ").trim();
+  }
+  if (hint.length > 80) hint = "";
+
+  // Last-resort identity for nameless controls: an exact path observed on the live element. Prefer
+  // a stable ancestor id; otherwise retain nth-of-type at every level. The server verifies this
+  // selector resolves back to this exact handle before it can be stored.
+  var parts = [], cur = el;
+  while (cur && cur.nodeType === 1 && parts.length < 12) {
+    var curTag = (cur.tagName || "").toLowerCase();
+    if (!curTag) break;
+    var curId = (cur.getAttribute && cur.getAttribute("id")) || "";
+    if (/^[A-Za-z][\\w-]{0,60}$/.test(curId) && !/\\d{4,}|^:|^(radix|headlessui|mui|react)-/i.test(curId)) {
+      parts.unshift("#" + CSS.escape(curId));
+      break;
+    }
+    var part = curTag;
+    var parent = cur.parentElement;
+    if (parent) {
+      var same = [];
+      for (var j = 0; j < parent.children.length; j++) if ((parent.children[j].tagName || "").toLowerCase() === curTag) same.push(parent.children[j]);
+      if (same.length > 1) part += ":nth-of-type(" + (same.indexOf(cur) + 1) + ")";
+    }
+    parts.unshift(part);
+    if (cur === document.body) break;
+    cur = parent;
+  }
   return {
     tag: tag, type: type, testId: testId || "", label: label.replace(/\\s+/g, " ").slice(0, 120),
     placeholder: (el.getAttribute && el.getAttribute("placeholder")) || "",
@@ -263,6 +301,8 @@ const DESCRIBE = new Function("el", `
     checked: !!el.checked,
     id: (el.getAttribute && el.getAttribute("id")) || "",
     nameAttr: (el.getAttribute && el.getAttribute("name")) || "",
+    hint: hint,
+    structuralCss: parts.join(" > "),
     isFrame: tag === "iframe" || tag === "frame",
     editable: tag === "textarea" || (tag === "input" && ["button","submit","reset","checkbox","radio","file","image","hidden"].indexOf(type) < 0) || el.isContentEditable === true
   };
@@ -271,6 +311,7 @@ const DESCRIBE = new Function("el", `
 interface ElementInfo {
   tag: string; type: string; testId: string; label: string; placeholder: string; text: string;
   options: { value: string; label: string }[]; checked: boolean; id: string; nameAttr: string;
+  hint: string; structuralCss: string;
   isFrame: boolean; editable: boolean;
 }
 
@@ -371,6 +412,24 @@ export async function resolveTarget(s: Session, handle: ElementHandle, info: Ele
   for (const sel of css) {
     const r = await indexIn(page.locator(sel), handle);
     if (r.index >= 0) return r.count > 1 ? { css: sel, nth: r.index } : { css: sel };
+  }
+  // A nameless control can still be recorded safely when its exact live DOM path resolves back
+  // to this handle. Keep a human hint alongside it for the Steps panel; css remains first in the
+  // replay resolver, so that hint is never mistaken for an accessible name.
+  if (info.structuralCss) {
+    const r = await indexIn(page.locator(info.structuralCss), handle);
+    if (r.index >= 0) {
+      const role = info.tag === "select" ? "combobox"
+        : info.editable ? "textbox"
+        : info.tag === "button" ? "button"
+        : info.tag === "a" ? "link"
+        : undefined;
+      return {
+        css: info.structuralCss,
+        ...(role && info.hint ? { role, name: info.hint } : {}),
+        ...(r.count > 1 ? { nth: r.index } : {}),
+      };
+    }
   }
   return null;
 }

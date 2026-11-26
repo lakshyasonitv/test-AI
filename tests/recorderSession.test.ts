@@ -6,6 +6,7 @@ import {
 } from "../src/server/recorderSessions.js";
 import { PASSWORD_REF, stepsAsText, USERNAME_REF, withCredentialRefs } from "../src/stages/recorder.js";
 import { runStepLive } from "../src/stages/liveExtend.js";
+import { resolveLive } from "../src/stages/targetResolver.js";
 
 /**
  * The browser half for real (DECISIONS.md D-19: a Playwright expression is not verified until it
@@ -58,6 +59,15 @@ const REMOUNT_BLUR = `<!doctype html><html><body>
   });
 </script></body></html>`;
 
+/** Inputs with no label, placeholder, id, name, test id or ARIA name — only nearby visible text. */
+const NAMELESS_FIELDS = `<!doctype html><html><body>
+<main>
+  <div><span>First name</span><input></div>
+  <div><span>Last name</span><input></div>
+</main>
+<button>Save</button>
+</body></html>`;
+
 /** A scrollable list inside a tall page: the wheel must scroll the one under the pointer. */
 const TALL = `<!doctype html><html><body style="margin:0">
 <div id="list" style="width:300px;height:200px;overflow:auto;border:1px solid #000">
@@ -93,6 +103,7 @@ beforeAll(async () => {
     res.setHeader("content-type", "text/html");
     res.end(req.url?.startsWith("/remount-blur") ? REMOUNT_BLUR
       : req.url?.startsWith("/remount") ? REMOUNT
+      : req.url?.startsWith("/nameless-fields") ? NAMELESS_FIELDS
       : req.url?.startsWith("/tall") ? TALL
       : req.url?.startsWith("/duplicate-fields") ? DUPLICATE_FIELDS
       : req.url?.startsWith("/duplicate-tabs") ? DUPLICATE_TABS
@@ -183,6 +194,33 @@ describe("recorder session in a real browser", () => {
       await handleInput(s, [{ type: "click", ...(await at(s, "button")) }]);
       expect(await s.page.locator("#slot input").inputValue()).toBe("Plan");
       expect(stepsAsText(await finalSteps(s)).map((x) => x.text)).toContain('Type "Plan" into textbox "Task name"');
+    } finally {
+      await closeRecording(s);
+    }
+  }, 90_000);
+
+  it("records truly nameless fields with a verified structural selector and readable hint", async () => {
+    process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+    const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: `${base}nameless-fields` });
+    const s = getRecording(id, "u1", "o1");
+    try {
+      const fields = s.page.locator("input");
+      const second = await fields.nth(1).boundingBox();
+      if (!second) throw new Error("last-name field has no box");
+      await handleInput(s, [{
+        type: "click",
+        x: (second.x + second.width / 2) / VIEWPORT.width,
+        y: (second.y + second.height / 2) / VIEWPORT.height,
+      }, { type: "text", text: "Khandelwal" }]);
+      await handleInput(s, [{ type: "click", ...(await at(s, "button")) }]);
+
+      const fill = (await finalSteps(s)).find((step) => step.action === "fill");
+      expect(fill?.target?.css).toMatch(/input/);
+      expect(fill?.target).toMatchObject({ role: "textbox", name: "Last name" });
+      expect(stepsAsText(await finalSteps(s)).map((x) => x.text)).toContain('Type "Khandelwal" into textbox "Last name"');
+      await (await resolveLive(s.page, fill!.target!, "fill")).fill("Replay");
+      expect(await fields.nth(1).inputValue()).toBe("Replay");
+      expect(await fields.nth(0).inputValue()).toBe("");
     } finally {
       await closeRecording(s);
     }
