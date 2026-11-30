@@ -7,7 +7,7 @@ import type { Step, Target } from "../schema/ir.js";
 import { appendAction, isAllowedScheme, isBlockedAddress, stepsAsText, type RecordedAction } from "../stages/recorder.js";
 import { resolveLive } from "../stages/targetResolver.js";
 import { AccessError } from "./authz.js";
-import { readTestAsset, testAssetEnabled, type TestAsset } from "../testAssetStore.js";
+import { readTestAsset, saveTestAsset, testAssetEnabled, type TestAsset } from "../testAssetStore.js";
 
 /**
  * Live recording sessions (docs/phases/PLAN_RECORD_ONCE.md, option C; RECORDER_ENABLED).
@@ -44,7 +44,7 @@ interface Typing { handle: ElementHandle; target: Target; secret: boolean; value
 
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
-import { runPdfTrial, type PdfRun, type PdfTask, type TrialPdf } from "../stages/salesforcePdfTrial.js";
+import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
 
 interface Session {
   pdfRun?: PdfRun;
@@ -697,12 +697,85 @@ export function supplyTrialPdf(s: Session, file: TrialPdf): Promise<void> {
   });
 }
 
-export function resumePdfTrial(s: Session): Promise<void> {
+/**
+ * Save what the live trial just did as an ordinary recorded step, so a run that passes can be kept
+ * as a test and replayed with no model (the same steps, generator and save path a hand recording
+ * uses). The model chose the action; what is stored is the element Playwright actually acted on,
+ * named here against the live page. Anything a saved step cannot repeat is listed in
+ * `trial.replayGaps` instead, and the page offers Save only when that list is empty.
+ */
+async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
+  const trial = s.trial;
+  if (!trial) return;
+  const gap = (why: string) => { if (!trial.replayGaps.includes(why)) trial.replayGaps.push(why); };
+  switch (e.kind) {
+    case "click":
+      record(s, { kind: "click", target: { role: e.role, name: e.name } });
+      return;
+    case "search":
+      record(s, { kind: "fill", target: { role: e.role, name: e.name }, value: e.query, secret: false });
+      if (e.submit) record(s, { kind: "press", key: "Enter" });
+      return;
+    case "reopen":
+      record(s, { kind: "navigate", url: e.url });
+      return;
+    case "verified":
+      record(s, { kind: "assert_text", text: e.text });
+      return;
+    case "unrecorded":
+      gap(e.what);
+      return;
+    case "submit": {
+      const info = await e.button.evaluate(DESCRIBE).catch(() => null);
+      const target = info ? await resolveTarget(s, e.button, info) : null;
+      if (target) record(s, { kind: "click", target });
+      else gap("the form's submit button could not be named uniquely");
+      return;
+    }
+    case "upload": {
+      if (!testAssetEnabled()) { gap("saving uploaded files is turned off on this server (TEST_ASSET_UPLOAD_ENABLED)"); return; }
+      const info = await e.input.evaluate(DESCRIBE).catch(() => null);
+      const target = info ? await resolveFramedUploadTarget(s, e.input, info) : null;
+      if (!target) { gap("the file input could not be named uniquely"); return; }
+      // Stored under the name with `{{uid}}` in place of this run's code: each replay uploads under
+      // a fresh name, so its check can only be met by its own upload (generator.ts, upload).
+      let stored: TestAsset;
+      try { stored = saveTestAsset(e.bytes, e.fileName, "application/pdf"); } catch (err) {
+        gap(`the PDF could not be stored for replay (${(err as Error).message})`);
+        return;
+      }
+      record(s, { kind: "upload", target, assets: [{ ...stored, fileName: e.replayName }], mode: "input" });
+      return;
+    }
+  }
+}
+
+/**
+ * Why a live trial's steps may NOT be saved as a test right now, or null when they may: only a run
+ * that PASSED, with nothing in `replayGaps`. Checked by the save route itself, not only by the page
+ * hiding its button — a save while the run is still going, or one whose path cannot replay, would
+ * store a test that does not do what the trial proved.
+ */
+export function trialSaveRefusal(s: Session): string | null {
+  if (!s.trial) return null;
+  if (!s.pdfRun) return "This browser is controlled by the worker.";
+  if (s.trial.status !== "passed") return "Only a live run that passed can be saved as a test.";
+  if (s.trial.replayGaps.length) return "This run cannot be saved as a repeatable test yet: " + s.trial.replayGaps.join("; ") + ".";
+  return null;
+}
+
+export function resumePdfTrial(s: Session, choose?: Parameters<typeof runPdfTrial>[4]): Promise<void> {
   return serial(s, async () => {
     if (!s.pdfRun || !s.trial || !["ready", "waiting", "needs_pdf"].includes(s.trial.status)) return;
+    // A person signed in by hand while the run waited. Those clicks and keys are deliberately not
+    // recorded (rule 5), so the saved steps start on a signed-in page a replay will not have.
+    if (s.trial.status === "waiting") {
+      const why = "sign-in was done by hand, so a replay needs its own way to sign in";
+      if (!s.trial.replayGaps.includes(why)) s.trial.replayGaps.push(why);
+    }
     s.trial.status = "running";
     s.trial.detail = "";
-    void runPdfTrial(s.page, s.startUrl, s.trial, s.pdfRun);
+    void runPdfTrial(s.page, s.startUrl, s.trial, s.pdfRun, choose, (e) => recordTrialEvent(s, e));
   });
 }
 

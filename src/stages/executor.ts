@@ -7,6 +7,7 @@ import { siteHost } from "../text.js";
 import { browserContextOptions } from "../browserLaunch.js";
 import { currentRunId } from "../runContext.js";
 import { FRONTDOOR_ENV, SECOND_USER_ENV, currentFrontdoor, withoutFrontdoorSecret } from "./salesforceFrontdoor.js";
+import { testAssetDir } from "../testAssetStore.js";
 
 /**
  * `RUN_LOCALE` / `RUN_TIMEZONE` for the Playwright child, or nothing when pinning is off.
@@ -482,6 +483,10 @@ async function executePlaywright(
           ...secretEnv,
           PLAYWRIGHT_JSON_OUTPUT_NAME: resultsJson,
           PLAYWRIGHT_HEADLESS: 'true',
+          // Read by a generated upload step's resolveTestAsset() (generator.ts). Sent as an absolute path so
+          // the spec finds the same folder the server stored the file in, whatever TESTBENCH_ASSET_DIR is
+          // set to and whatever directory the child starts in. A folder path, not a secret.
+          TESTBENCH_ASSET_DIR: testAssetDir(),
           // Read by playwright.config.ts as testDir (TD-185): Playwright scans only this spec's own
           // folder, not every run under runs/, so another run deleting its folder mid-scan cannot
           // end this one with "ENOENT ... scandir" before a single step runs.

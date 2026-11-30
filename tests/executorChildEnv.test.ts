@@ -121,6 +121,25 @@ describe("the Playwright child's environment", () => {
     expect(env.PLAYWRIGHT_JSON_OUTPUT_NAME).toBe(path.join(runDir, "results.json"));
   });
 
+  // A replayed upload reads its file through the spec's resolveTestAsset(), which looks in
+  // TESTBENCH_ASSET_DIR. Before this was forwarded, a server with a custom asset folder stored the
+  // file there while the child looked in its own default and the upload step failed.
+  it("tells the child where test assets are stored, as an absolute path, and still no server secret", async () => {
+    vi.stubEnv("TESTBENCH_ASSET_DIR", "custom-assets");
+    vi.stubEnv("GEMINI_API_KEY", "AIza-SERVER-SECRET");
+    await runSpec("test('x', async () => {});", runDir, {});
+    const env = childEnv();
+    expect(env.TESTBENCH_ASSET_DIR).toBe(path.resolve("custom-assets"));
+    expect(path.isAbsolute(env.TESTBENCH_ASSET_DIR)).toBe(true);
+    expect(env.GEMINI_API_KEY).toBeUndefined();
+  });
+
+  it("sends the default asset folder, absolute, when none is configured", async () => {
+    vi.stubEnv("TESTBENCH_ASSET_DIR", "");
+    await runSpec("test('x', async () => {});", runDir, {});
+    expect(childEnv().TESTBENCH_ASSET_DIR).toBe(path.resolve(".testbench-assets"));
+  });
+
   it("matches allow-listed names case-insensitively (Windows spells them inconsistently)", async () => {
     // Lowercase spelling of an allow-listed upper-case name, as Windows sometimes stores it.
     vi.stubEnv("Node_Extra_Ca_Certs", "C:\\probe-ca.pem");

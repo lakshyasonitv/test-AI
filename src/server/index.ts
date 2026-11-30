@@ -142,7 +142,7 @@ import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
 import {
   closeRecording, currentSteps, finalSteps, getRecording, handleInput, handleUpload, latestFrame, recordingStartUrl,
-  recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyTrialPdf, startRecording, undoLastStep, type RecorderInput,
+  recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
 } from "./recorderSessions.js";
 import { isPdf, maxPdfBytes, pdfTask } from "../stages/salesforcePdfTrial.js";
 import { storeUrl } from "../stages/liveStoreTrial.js";
@@ -2596,6 +2596,12 @@ function recordingFor(req: express.Request, res: express.Response) {
   if (!RECORDING_ID.test(req.params.id)) { res.status(404).json({ error: "no such recording" }); return null; }
   try {
     const session = getRecording(req.params.id, req.user?.id ?? LOCAL_USER_ID, req.organisationId!);
+    // A live PDF trial that passed with a replayable path may be saved as a test (trialSaveRefusal).
+    if (session.trial && req.method === "POST" && req.path.endsWith("/save")) {
+      const refusal = trialSaveRefusal(session);
+      if (refusal) { res.status(409).json({ error: refusal }); return null; }
+      return session;
+    }
     if (session.trial && req.method === "POST" && !(session.pdfRun && (req.path.endsWith("/continue") || req.path.endsWith("/pdf") || (req.path.endsWith("/input") && session.trial.status === "waiting")))) { res.status(409).json({error:"Demo browser is controlled by the worker."}); return null; }
     return session;
   } catch (err) { sendAccessError(res, err); return null; }

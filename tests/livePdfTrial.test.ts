@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import { expect, it } from "vitest";
 import { trialState } from "../src/stages/liveStoreTrial.js";
 import { uploadRejection } from "../src/stages/nativePdfForm.js";
-import { runPdfTrial, type PdfRun } from "../src/stages/salesforcePdfTrial.js";
+import { runPdfTrial, type PdfRun, type TrialEvent } from "../src/stages/salesforcePdfTrial.js";
 
 const origin = "https://pdf-trial.invalid";
 const record = "Invoice QA-172";
@@ -78,12 +78,15 @@ it("finds a new record layout, pauses for a PDF, and verifies its extensionless 
       return { action: "scroll", name: "Supporting documents" };
     };
     const model = process.env.VERIFY_LIVE_PDF_MODEL === "true" ? undefined : choose;
-    await runPdfTrial(page, origin, state, run, model);
+    // What the run reports for saving as a test (recorderSessions.ts recordTrialEvent).
+    const events: TrialEvent[] = [];
+    const onEvent = (e: TrialEvent) => { events.push(e); };
+    await runPdfTrial(page, origin, state, run, model, onEvent);
     expect(state.status, state.detail).toBe("needs_pdf");
     expect(run.uploadedName).toBeUndefined();
     if (model) expect(feedbackSeen).toBe(true);
     run.file = { name: "QA-proof.pdf", bytes: Buffer.from("%PDF-1.4\n%%EOF") };
-    await runPdfTrial(page, origin, state, run, model);
+    await runPdfTrial(page, origin, state, run, model, onEvent);
     expect(state.status, state.detail).toBe("passed");
     expect(state.actions.filter(action => action.startsWith("Sent "))).toHaveLength(1);
     expect(state.actions.at(-1)).toMatch(/^Verified QA-proof/);
@@ -93,10 +96,92 @@ it("finds a new record layout, pauses for a PDF, and verifies its extensionless 
       recordUrl: origin + "/invoices/172",
     });
     expect(run.file).toBeUndefined();
+
+    // The scripted path, as reported: every action that ran, in order; the scroll as something a
+    // saved step cannot repeat; never the refused "Cancel upload".
+    if (model) {
+      const shape = events.map(e => e.kind === "click" ? "click " + e.role + " " + e.name
+        : e.kind === "unrecorded" ? "unrecorded" : e.kind);
+      // The scripted model may scroll more than once while the lazy section renders; each is reported.
+      expect(shape.filter(x => x !== "unrecorded")).toEqual([
+        "click link " + record, "upload", "click button Done", "reopen", "verified",
+      ]);
+      const scrolls = events.filter(e => e.kind === "unrecorded");
+      expect(scrolls.length).toBeGreaterThan(0);
+      for (const e of scrolls) expect(e).toMatchObject({ what: expect.stringMatching(/scroll/i) });
+      expect(shape.indexOf("unrecorded")).toBeLessThan(shape.indexOf("upload"));
+      const uploads = events.filter(e => e.kind === "upload");
+      expect(uploads).toHaveLength(1);
+      expect(uploads[0]).toMatchObject({ fileName: run.uploadedName, replayName: "QA-proof-{{uid}}.pdf" });
+      expect(events.find(e => e.kind === "reopen")).toMatchObject({ url: origin + "/invoices/172" });
+      expect(events.at(-1)).toEqual({ kind: "verified", text: "QA-proof-{{uid}}" });
+      expect(events.some(e => e.kind === "click" && e.name === "Cancel upload")).toBe(false);
+      expect(run.replayName).toBe("QA-proof-{{uid}}.pdf");
+    }
   } finally {
     await browser.close();
   }
 }, 120000);
+
+it("reports a native form's upload, its submit and the confirmation it accepted, for the saved check", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.route(origin + "/**", route => {
+      const request = route.request();
+      if (request.method() === "POST") {
+        const name = /filename="([^"]+)"/.exec(request.postDataBuffer()?.toString("latin1") ?? "")?.[1] ?? "";
+        return route.fulfill({ contentType: "text/html", body: "<h1>Result</h1><p>Successfully uploaded</p><p>" + name + "</p>" });
+      }
+      return route.fulfill({ contentType: "text/html", body: '<h1>Expense claim</h1><form method="post" action="/claims" enctype="multipart/form-data">'
+        + '<label>Receipt <input type="file" name="receipt"></label><button type="submit">Send claim</button></form>' });
+    });
+    await page.goto(origin);
+    const state = trialState();
+    const run: PdfRun = {
+      task: { goal: "Submit the PDF as an expense receipt", record: "", verification: "acceptance" },
+      file: { name: "QA-proof.pdf", bytes: Buffer.from("%PDF-1.4\n%%EOF") }, turns: 0,
+    };
+    const events: TrialEvent[] = [];
+    await runPdfTrial(page, origin, state, run, async () => ({ action: "upload_input", id: "file-1" }), e => { events.push(e); });
+    expect(state.status, state.report?.observed).toBe("passed");
+    expect(events.map(e => e.kind)).toEqual(["upload", "submit", "verified", "verified"]);
+    expect(events[0]).toMatchObject({ fileName: run.uploadedName, replayName: "QA-proof-{{uid}}.pdf" });
+    // The name alone is not the proof (an error page names the file too): the accepted line is checked as well.
+    expect(events.slice(2)).toEqual([
+      { kind: "verified", text: "QA-proof-{{uid}}.pdf" },
+      { kind: "verified", text: "Successfully uploaded" },
+    ]);
+  } finally {
+    await browser.close();
+  }
+}, 30000);
+
+it("keeps its verdict when saving the path throws", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.route(origin + "/**", route => route.fulfill({
+      contentType: "text/html",
+      body: new URL(route.request().url()).pathname === "/invoices/172"
+        ? '<h1>' + record + '</h1>' : '<h1>Invoices</h1><a href="/invoices/172">' + record + '</a>',
+    }));
+    await page.goto(origin);
+    const state = trialState();
+    const run: PdfRun = { task: { goal: "Attach the supplied PDF to " + record, record }, turns: 0 };
+    const seen: string[] = [];
+    await runPdfTrial(page, origin, state, run,
+      async (prompt) => prompt.includes('heading "' + record + '"') ? { action: "stop" } : { action: "click", role: "link", name: record },
+      (e) => { seen.push(e.kind); if (e.kind === "click") throw Error("saving failed"); });
+    // The click still happened and the run went on to the model's stop, exactly as with no hook.
+    expect(page.url()).toBe(origin + "/invoices/172");
+    expect(state.report?.observed).toContain("could not identify the next safe action");
+    // The failure was reported as something the saved path is missing, not swallowed silently.
+    expect(seen).toEqual(["click", "unrecorded"]);
+  } finally {
+    await browser.close();
+  }
+}, 30000);
 
 it.each([
   { alert: "Could not upload FILE: file too large.", verdict: "failed", saved: "no", source: "application" },

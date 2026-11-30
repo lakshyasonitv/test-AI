@@ -9,7 +9,7 @@ export interface RecState {
   title: string;
   viewport: { width: number; height: number };
   frameSeq: number;
-  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]};
+  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]};
   checkMode: boolean;
   uploadMode: boolean;
   steps: { id: string; text: string }[];

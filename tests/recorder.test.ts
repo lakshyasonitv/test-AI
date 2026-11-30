@@ -5,6 +5,7 @@ import {
   appendAction, defaultRecordingTitle, isAllowedScheme, isBlockedAddress, normaliseStartUrl,
   PASSWORD_REF, recordingIr, stepsAsText, USERNAME_REF, withCredentialRefs, type RecordedAction,
 } from "../src/stages/recorder.js";
+import { parseIrSteps } from "../src/stages/stepText.js";
 
 const run = (actions: RecordedAction[]): Step[] => actions.reduce<Step[]>((s, a) => appendAction(s, a), []);
 const email = { role: "textbox", name: "Email" };
@@ -83,6 +84,31 @@ describe("recorder: actions -> steps", () => {
     expect(spec).toContain(asset.ref);
     expect(spec).not.toContain("C:\\\\");
     expect(JSON.stringify(ir)).not.toContain("base64");
+  });
+
+  // A live trial saves its upload under a run-token name (recorderSessions.ts recordTrialEvent). The
+  // page shows these sentences and Save sends them back through parseIrSteps, so they must read back
+  // onto the recorded steps unchanged, and the asset must keep its stored reference.
+  it("round-trips an upload named with a run token through the step editor's parser", () => {
+    const asset = {
+      ref: "a".repeat(32), fileName: "QA-proof-{{uid}}.pdf", mimeType: "application/pdf", size: 14, sha256: "b".repeat(64),
+    };
+    const steps = run([
+      { kind: "navigate", url: "https://shop.test/invoices" },
+      { kind: "click", target: { role: "link", name: "Invoice QA-172" } },
+      { kind: "upload", target: { css: "#doc" }, assets: [asset] },
+      { kind: "assert_text", text: "QA-proof-{{uid}}" },
+    ]);
+    const texts = stepsAsText(steps).map((s) => s.text);
+    expect(texts[2]).toBe('Upload "QA-proof-{{uid}}.pdf" to #doc');
+    expect(texts[3]).toBe('Check that the text "QA-proof-{{uid}}" is displayed');
+    const parsed = parseIrSteps(texts, steps);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.result.steps).toEqual(steps);
+    // Renaming the file in the sentence is refused: the name is part of what the replay checks.
+    const renamed = parseIrSteps(texts.map((t, i) => i === 2 ? t.replace("{{uid}}", "fixed") : t), steps);
+    expect(renamed.ok).toBe(false);
   });
 
   it("records multiple files as one drag-and-drop step", () => {

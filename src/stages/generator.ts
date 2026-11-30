@@ -66,6 +66,18 @@ function emitAssert(step: Step): string {
     }
   }
 
+  // "This text is shown on the page", with no element named: what the recorder saves when a person
+  // (or a live trial) checks text that has no nameable control of its own (recorder.ts assert_text).
+  // It used to reach `t.role` below with no target and throw, so such a recording could be saved but
+  // neither previewed as a script nor replayed. The text must be VISIBLE, not merely in the DOM, and
+  // `.and(':visible')` comes BEFORE `.first()`: a hidden copy earlier in the DOM (a collapsed tab, a
+  // template) would otherwise be the one polled, and the check would fail on a page that shows the
+  // text (the same order rule as case "visible" below).
+  if (!t && (step.assertion === "text_contains" || step.assertion === "text_equals")) {
+    const exact = step.assertion === "text_equals" ? ", { exact: true }" : "";
+    return `  await expect(page.getByText(${valueCode(comparisonValue(step))}${exact}).and(page.locator(':visible')).first()).toBeVisible({ timeout: ${ASSERT_TIMEOUT_MS} });`;
+  }
+
   // A record field's VALUE (Target.field, Phase A): read inside that field's own block, never as text
   // anywhere on the page. See SF_FIELD_HELPER.
   if (t?.field && (step.assertion === "text_contains" || step.assertion === "text_equals")) {
@@ -1364,7 +1376,12 @@ function emitStep(step: Step, baseUrl: string): string {
       {
       const assets = step.assets ?? (step.asset ? [step.asset] : []);
       if (!assets.length) throw new Error(`Upload step ${step.id} has no asset`);
-      const payloads = `[${assets.map((a) => `resolveTestAsset(${q(a.ref)}, ${q(a.fileName)}, ${q(a.mimeType)})`).join(", ")}]`;
+      // A file name may carry a run token ("QA-proof-{{uid}}.pdf"): each replay then uploads under a
+      // name of its own, so a later check for that name can only be satisfied by THIS run's upload,
+      // never by a copy an earlier run left on the record. Resolved from the run's one RUN_CTX, the
+      // same context a fill or an assertion value uses (valueCode).
+      const nameCode = (name: string) => hasRunToken(name) ? `resolveRunTokens(${q(name)}, RUN_CTX)` : q(name);
+      const payloads = `[${assets.map((a) => `resolveTestAsset(${q(a.ref)}, ${nameCode(a.fileName)}, ${q(a.mimeType)})`).join(", ")}]`;
       code += step.uploadMode === "drop"
         ? `  await dropFiles(${locator(step.target!, "upload")}, ${payloads});`
         : `  await ${locator(step.target!, "upload")}.setInputFiles(${payloads});`;

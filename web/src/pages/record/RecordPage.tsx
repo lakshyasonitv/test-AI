@@ -173,6 +173,19 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
           {report.file && <><dt>File</dt><dd>{report.file}</dd></>}
         </dl>
       </section>}
+      {salesforceTrial && trial.status === "passed" && state.steps.length > 1 && <section className="panel" aria-label="Save this run as a test">
+        <h2>Save this run as a test</h2>
+        <p>These are the steps that ran. A saved test repeats them with no AI, and uploads the file under a new name on every run.</p>
+        <ol>{state.steps.map(s => <li key={s.id}>{s.text}</li>)}</ol>
+        {trial.replayGaps?.length ? <>
+          <p>This run cannot be saved as a repeatable test yet, because it needed:</p>
+          <ul>{trial.replayGaps.map((gap,i) => <li key={i}>{gap}</li>)}</ul>
+        </> : <>
+          <label className="field">Test name <input className="project-form-input" value={title}
+            onChange={e => setTitle(e.target.value)} placeholder="e.g. Attach a PDF to a case" /></label>
+          <button type="button" disabled={busy || !hasResultCheck} onClick={() => void save()}>{busy ? "Saving…" : "Save as test case"}</button>
+        </>}
+      </section>}
       <ol>{trial.actions.map((action,i)=><li key={i}>{action}</li>)}</ol>
       {trial.pending.length > 0 && <><h2>Pending test cases</h2><ul>{trial.pending.map((c,i)=><li key={i}>{c.title}</li>)}</ul></>}
       {!!trial.modelTurns?.length && <section aria-label="Model prompts and actions">

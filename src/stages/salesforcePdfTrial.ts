@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Page } from "playwright";
+import type { ElementHandle, Page } from "playwright";
 import { z } from "zod";
 import { llm } from "../llm/client.js";
 import type { PdfTrialReport } from "../schema/pdfTrialReport.js";
@@ -19,10 +19,32 @@ export type PdfRun = {
   task: PdfTask;
   file?: TrialPdf;
   uploadedName?: string;
+  /** The uploaded name with this run's random code replaced by `{{uid}}`, for a saved replay. */
+  replayName?: string;
   recordUrl?: string;
   reopened?: boolean;
   turns: number;
 };
+
+/**
+ * What the run did, reported as it happens so the caller can save the path as ordinary test steps
+ * (recorderSessions.ts turns these into the recorder's own IR steps). An action is reported once the
+ * run has committed to it: a click or search after it ran; an upload and the form's submit button
+ * just BEFORE the file is set / the button is clicked, while their element handles are still on the
+ * page (a widget may replace its input once it has a file, and a posted form is gone). If that action
+ * then fails the run ends inconclusive, and only a PASSED run's steps can be saved
+ * (recorderSessions.ts trialSaveRefusal). A skipped or refused proposal is never reported.
+ * `unrecorded` names something the run needed that a saved step cannot repeat yet, so the caller can
+ * say the path is not replayable instead of saving a broken test.
+ */
+export type TrialEvent =
+  | { kind: "click"; role: string; name: string }
+  | { kind: "search"; role: string; name: string; query: string; submit: boolean }
+  | { kind: "upload"; input: ElementHandle; fileName: string; replayName: string; bytes: Buffer }
+  | { kind: "submit"; button: ElementHandle }
+  | { kind: "reopen"; url: string }
+  | { kind: "verified"; text: string }
+  | { kind: "unrecorded"; what: string };
 
 const controlRoles = ["button", "link", "tab", "menuitem", "option", "textbox", "combobox", "searchbox"] as const;
 const control = {
@@ -61,7 +83,20 @@ export async function runPdfTrial(
     state.tokens += response.usage.totalTokens;
     try { return JSON.parse(response.content); } catch { return null; }
   },
+  onEvent: (event: TrialEvent) => void | Promise<void> = () => {},
 ) {
+  // Saving the path is best-effort and never changes the verdict: a failure here is noted, not thrown.
+  const emit = async (event: TrialEvent) => {
+    try { await onEvent(event); } catch {
+      try { await onEvent({ kind: "unrecorded", what: "a step that could not be saved" }); } catch { /* the verdict stands */ }
+    }
+  };
+  // One name per run. The random code proves a file seen later is THIS run's upload; the saved
+  // step keeps `{{uid}}` in its place so every replay gets a fresh code of its own.
+  const uniqueName = (name: string) => {
+    const base = name.slice(0, -4);
+    return { filename: base + "-" + randomUUID().slice(0, 8) + ".pdf", replayName: base + "-{{uid}}.pdf" };
+  };
   const origin = new URL(startUrl).origin;
   const verification = run.task.verification ?? "record";
   const expected = verification === "record"
@@ -150,9 +185,12 @@ export async function runPdfTrial(
         }
       }
       if (run.reopened && page.url() === run.recordUrl && uploadedName && await recordText.count() > 0) {
+        // The name carries this run's random code, so ANY visible listing of it on the reopened record is
+        // this run's file. A record may list it more than once (a files list and an activity feed).
         const visibleTitles = await attachment(page, uploadedName).allTextContents();
-        if (visibleTitles.length === 1) {
+        if (visibleTitles.length > 0) {
           state.actions.push("Verified " + uploadedName + " after reopening the record.");
+          if (run.replayName) await emit({ kind: "verified", text: run.replayName.slice(0, -4) });
           finish("passed", "yes", "application", 'The reopened record lists "' + visibleTitles[0].trim() + '".');
           return;
         }
@@ -216,10 +254,14 @@ export async function runPdfTrial(
         if (run.uploadedName) throw Error("A PDF was already submitted in this run.");
         stage = "submit_file";
         const submit = await prepareNativeUpload(selected.handle, origin, verification === "round_trip");
-        const filename = run.file.name.slice(0, -4) + "-" + randomUUID().slice(0, 8) + ".pdf";
+        const { filename, replayName } = uniqueName(run.file.name);
         const bytes = run.file.bytes;
+        await emit({ kind: "upload", input: selected.handle, fileName: filename, replayName, bytes });
         await selected.handle.setInputFiles({ name: filename, mimeType: "application/pdf", buffer: bytes }, { timeout });
+        run.replayName = replayName;
         state.actions.push("Selected " + filename + " in " + (selected.heading || selected.label || selected.id) + ".");
+        // Named before the click: the button is gone once the form has been posted.
+        await emit({ kind: "submit", button: submit.button });
         const [posted] = await Promise.all([
           page.waitForResponse(response => response.url() === submit.url && response.request().method() === "POST", { timeout: 15000 }),
           submit.button.click({ timeout }),
@@ -248,11 +290,16 @@ export async function runPdfTrial(
         if (!posted.ok() || !namesFile || !confirmation) throw Error("The form response did not explicitly confirm the exact filename " + filename + ".");
         if (verification === "round_trip") {
           stage = "verify_saved_file";
+          await emit({ kind: "unrecorded", what: "the download comparison (a saved test cannot compare downloaded bytes yet)" });
           const downloaded = await compareDownloadedPdf(page, origin, bytes);
           finish(downloaded.matches ? "passed" : "failed", "unverified", "application", downloaded.matches
             ? "The form confirmed " + filename + " and the downloaded PDF matched SHA-256 " + downloaded.sha256 + "."
             : "The form confirmed " + filename + " but the downloaded bytes did not match the submitted PDF.");
         } else {
+          // The saved check asks for the same proof this run accepted, not only the name: a page that
+          // reads "Could not upload <name>" shows the name too.
+          await emit({ kind: "verified", text: accepted ? replayName : "Upload: " + replayName });
+          if (accepted) await emit({ kind: "verified", text: accepted });
           finish("passed", "unverified", "application", confirmation + " The response named " + filename + ".");
         }
         return;
@@ -266,6 +313,7 @@ export async function runPdfTrial(
         } else {
           await page.mouse.wheel(0, 550);
         }
+        await emit({ kind: "unrecorded", what: "scrolling to reveal part of the page (a saved test cannot scroll yet)" });
         state.detail = "";
         continue;
       }
@@ -280,6 +328,7 @@ export async function runPdfTrial(
         await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 });
         run.reopened = true;
         state.actions.push("Reopened the upload record.");
+        await emit({ kind: "reopen", url: run.recordUrl });
         continue;
       }
 
@@ -294,6 +343,7 @@ export async function runPdfTrial(
         if (!searchRole.has(next.role) || !/\b(search|find|filter)\b/i.test(next.name)) throw Error("The selected field is not a labeled search control.");
         await target.fill(next.query, { timeout });
         if (next.submit) await target.press("Enter", { timeout });
+        await emit({ kind: "search", role: next.role, name: next.name, query: next.query, submit: next.submit });
       } else if (next.action === "click") {
         if (!navigationRole.has(next.role) || unsafeName.test(next.name)) {
           feedback = 'Skipped "' + next.name + '" because it is outside the PDF upload task. Read the current screen and choose a different action.';
@@ -305,6 +355,7 @@ export async function runPdfTrial(
           throw Error("The selected link leaves the authorized workspace.");
         }
         await target.click({ timeout });
+        await emit({ kind: "click", role: next.role, name: next.name });
       } else {
         if (verification !== "record") {
           didNotResolve("For a native form, choose upload_input with an observed id.");
@@ -318,11 +369,16 @@ export async function runPdfTrial(
           return;
         }
         stage = "submit_file";
-        const filename = run.file.name.slice(0, -4) + "-" + randomUUID().slice(0, 8) + ".pdf";
+        const { filename, replayName } = uniqueName(run.file.name);
+        const bytes = run.file.bytes;
         const recordUrl = page.url();
         const [picker] = await Promise.all([page.waitForEvent("filechooser", { timeout }), target.click({ timeout })]);
         if (page.url() !== recordUrl) throw Error("The page changed before the PDF could be attached.");
-        await picker.setFiles({ name: filename, mimeType: "application/pdf", buffer: run.file.bytes }, { timeout });
+        // The real file input behind the control, which is what a replay sets the file on. Named
+        // BEFORE the file is set: an upload widget may replace its input once it has a file.
+        await emit({ kind: "upload", input: picker.element(), fileName: filename, replayName, bytes });
+        await picker.setFiles({ name: filename, mimeType: "application/pdf", buffer: bytes }, { timeout });
+        run.replayName = replayName;
         run.file = undefined;
         run.recordUrl = recordUrl;
         run.uploadedName = filename;

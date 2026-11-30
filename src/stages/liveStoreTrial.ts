@@ -22,7 +22,9 @@ main.addEventListener('click', event => {
 export function trialState() {
   return { status: "running", screens: [] as string[], actions: [] as string[],
     pending: [] as { title: string; screen: string; control: string }[], firstActionMs: null as number | null, tokens: 0, detail: "", report: undefined as PdfTrialReport | undefined,
-    modelTurns: [] as {prompt: string; response?: unknown}[] };
+    modelTurns: [] as {prompt: string; response?: unknown}[],
+    // Why the path this run took cannot be saved as a replayable test yet (empty = it can).
+    replayGaps: [] as string[] };
 }
 export type TrialState = ReturnType<typeof trialState>;
 const decision = z.object({ button: z.string().min(1), followups: z.array(z.object({
