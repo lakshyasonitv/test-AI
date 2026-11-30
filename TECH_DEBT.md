@@ -6648,3 +6648,30 @@ reported" record lives in `runs/<id>/cases/<case>/jira-bugs.json`, so it is lost
 permanent storage (the Azure note of 2026-11-03), and a second issue can then be filed for the same case. (3) Never
 run against a real Atlassian site. Remediation when it bites: add `read:jira-user` and a user search for person
 fields; keep the record in the database; one live check on a real Jira project before clients use it.
+
+---
+
+### TD-205. The case editor blamed the credentials when the Login button itself was edited, in a three-part message — Medium / Accidental — **Fixed**
+
+**What it was.** Editing `Click on button "Login in"` (the submit step of a sign-in) was refused with
+"could not reach step s4 to check it: sign-in did not succeed during verification — check the credentials … The
+steps before it did not run through … — an earlier step is the real problem". The editor walks the steps BEFORE
+the edited one, so the walk ended on the password fill, before anything pressed Login. TD-84's check ("same URL and
+the credential box is still there") then read the untouched form as a failed sign-in. The message was three texts
+glued together (`caseEdit.ts`, `liveExtend.ts`, `app.js`), each blaming something else, none of them right; `app.js`
+told the kinds apart with a regex over the message.
+
+**Fix (no flag: a bug fix).** (1) `liveExtend.ts`: the sign-in check fires only once a click/press ran AFTER the last
+credential fill (decided from the step's action, not its wording); a walk error carries `failedStepIndex`, and a
+real sign-in failure also `signInFailed`. (2) `caseEdit.ts` builds ONE message and puts it on the row that broke:
+`Step 4: button "Login in" was not found on this page. Did you mean button "Login"?`, `Step 2: could not type into
+textbox "Username" — it did not appear on the page in time. Fix this step first…`, `Step 4: sign-in failed — the
+login page is still showing after this step…`. The not-found text comes from `groundingError`'s new structured
+`missing` field; its `message` (what the compile retry feeds the model) is unchanged. (3) The job's error event
+gains an optional `reason`; `app.js` drops the regex and the appended sentence. Tests: `tests/editWalkSignIn.test.ts`
+(real browser, synthetic login page; the first case fails on the old code with exactly the reported message) and
+`tests/caseEdit.test.ts`.
+
+**Not fixed.** Other grounding refusals in the editor (hidden, disabled, text targets) still show the grounder's own
+longer message. The walk still re-runs the whole prefix per edit. TD-165 (identifier-first login: the guard fires
+after the username screen's own submit) is unchanged by this.

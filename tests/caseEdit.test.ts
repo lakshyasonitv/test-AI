@@ -118,9 +118,10 @@ describe("re-grounding — the browser walk and what it puts back", () => {
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.stepId).toBe("s3");
-    expect(res.message).toContain("could not reach step s3");
-    // and it says why, rather than just failing
-    expect(res.message).toContain("login rejected");
+    // Which earlier step broke is unknown here (the mock error carries no failedStepIndex), so it
+    // stays on the edited step and says so plainly.
+    expect(res.message).toBe("Step 3 could not be checked: the steps before it did not run through (login rejected).");
+    expect(res.reason).toBe("unreachable");
   });
 
   it("shares one walk between two edits that land on the same page", async () => {
@@ -227,7 +228,7 @@ describe("credentials — reaching a step that is behind a login", () => {
     expect(res.message).not.toContain(CREDS.password);
     expect(res.message).toContain("[redacted]");
     // Still says which step and still says a fill failed — redaction must not gut the diagnosis.
-    expect(res.message).toContain("could not reach step s3");
+    expect(res.message).toContain("Step 3 could not be checked");
     expect(res.message).toContain("locator.fill");
   });
 
@@ -237,5 +238,82 @@ describe("credentials — reaching a step that is behind a login", () => {
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.message).not.toContain(CREDS.username);
+  });
+});
+
+
+/**
+ * The editor's message: one sentence, on the row that actually broke. TD-205.
+ */
+describe("clear messages — the step that broke, and what is wrong with it", () => {
+  it("names the missing element and the closest one on the page", async () => {
+    const res = await regroundEditedIr(editedIr("Log In now"), [2], {});
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.stepIndex).toBe(2);
+    expect(res.reason).toBe("not_found");
+    expect(res.message).toBe('Step 3: button "Log In now" was not found on this page. Did you mean button "Log In"?');
+  });
+
+  it("offers no guess when nothing on the page is close", async () => {
+    const res = await regroundEditedIr(editedIr("Checkout"), [2], {});
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.message).toBe('Step 3: button "Checkout" was not found on this page.');
+  });
+
+  it("puts a failed earlier step's message on THAT step, not on the edited one", async () => {
+    const err = Object.assign(new Error("locator.fill: Timeout 10000ms exceeded.\nCall log:\n  - waiting for #email"),
+      { name: "TimeoutError", failedStepIndex: 1 });
+    refreshPageModel.mockRejectedValue(err);
+    const res = await regroundEditedIr(editedIr(), [2], {});
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.stepIndex).toBe(1);
+    expect(res.stepId).toBe("s2");
+    expect(res.reason).toBe("step_failed");
+    expect(res.message).toBe(
+      'Step 2: could not type into textbox "Email" — it did not appear on the page in time. ' +
+      "Fix this step first; the steps after it were not checked.");
+  });
+
+  it("keeps only the first line of a non-timeout Playwright error", async () => {
+    const err = Object.assign(new Error("net::ERR_NAME_NOT_RESOLVED at https://app.example.com/login\nCall log: ..."),
+      { failedStepIndex: 0 });
+    refreshPageModel.mockRejectedValue(err);
+    const res = await regroundEditedIr(editedIr(), [2], {});
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.stepIndex).toBe(0);
+    expect(res.message).toBe(
+      "Step 1: could not open page /login — net::ERR_NAME_NOT_RESOLVED at https://app.example.com/login. " +
+      "Fix this step first; the steps after it were not checked.");
+  });
+
+  it("reports a real failed sign-in on the step that submitted it", async () => {
+    const err = Object.assign(new Error("sign-in did not succeed during verification"),
+      { failedStepIndex: 2, signInFailed: true });
+    refreshPageModel.mockRejectedValue(err);
+    const ir = editedIr();
+    ir.steps.push({ id: "s4", action: "click", target: { role: "button", name: "Log In" } });
+    const res = await regroundEditedIr(ir, [3], {});
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.stepIndex).toBe(2);
+    expect(res.reason).toBe("sign_in_failed");
+    expect(res.message).toBe(
+      "Step 3: sign-in failed — the login page is still showing after this step. " +
+      "Check the saved username and password for this site.");
+  });
+
+  it("never puts a typed value (a real password on the walk) in the message", async () => {
+    const CREDS = { username: "u@example.com", password: "s3cr3t-pa55word", secret: true };
+    const err = Object.assign(new Error(`locator.fill: failed typing "${CREDS.password}"`), { failedStepIndex: 1 });
+    refreshPageModel.mockRejectedValue(err);
+    const res = await regroundEditedIr(editedIr(), [2], { creds: CREDS });
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.message).not.toContain(CREDS.password);
+    expect(res.message).toContain('Step 2: could not type into textbox "Email"');
   });
 });

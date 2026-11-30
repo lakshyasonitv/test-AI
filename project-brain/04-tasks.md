@@ -1,6 +1,11 @@
 # Open tasks
 
-*Last updated: 2026-11-17.*
+*Last updated: 2026-11-30.*
+
+## Case-editor error messages (TD-205, 2026-11-30)
+
+- [x] Fixed and tested on `fix/ir-editing-errors`, pushed.
+- [ ] USER: try it once in the app (edit the Login step of a saved login case), then decide on a PR into main.
 
 ## "Create Jira bug" (D-86, 2026-11-17)
 

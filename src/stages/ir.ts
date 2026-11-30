@@ -540,7 +540,11 @@ export function redirectPostLoginNavigate(
  * choose from; a Salesforce run already lists its screen's controls (TD-124). Closeness is the number
  * of words the wanted name shares with an element's name or test id. Pure, generic to any site.
  */
-export function similarElementsHint(pages: { url: string; elements: Element[] }[], role: string, name: string): string {
+/** The same-kind elements `similarElementsHint` lists, closest name first (`score` = words in common).
+ *  Shared so the case editor can name a closest match without parsing the hint's prose. */
+export function rankSimilarElements(
+  pages: { url: string; elements: Element[] }[], role: string, name: string,
+): { role: string; name: string; page: string; ids: string[]; twins: number; score: number; order: number }[] {
   const clickable = new Set(["link", "button", "menuitem", "tab"]);
   const roleOk = (r: string) => {
     const e = norm(r);
@@ -570,7 +574,12 @@ export function similarElementsHint(pages: { url: string; elements: Element[] }[
       groups.set(key, g);
     }
   }
-  const ranked = [...groups.values()].sort((a, b) => b.score - a.score || a.order - b.order).slice(0, 10);
+  return [...groups.values()].sort((a, b) => b.score - a.score || a.order - b.order).slice(0, 10);
+}
+
+export function similarElementsHint(pages: { url: string; elements: Element[] }[], role: string, name: string): string {
+  const many = pages.length > 1;
+  const ranked = rankSimilarElements(pages, role, name);
   if (!ranked.length) return "";
   const show = ranked.map((g) => {
     // Most client sites have no test ids: then the only way to say which twin is its position (nth).
@@ -941,7 +950,13 @@ function selectorsOf(elements: Element[]): Set<string> {
 
 export function groundingError(
   ir: IR, appModel: AppModel, scope?: GroundingScope,
-): { index: number; message: string; kind?: "navigate-url" | "text-target" | "screen-uncaptured" | "disabled-target" } | null {
+): {
+  index: number; message: string; kind?: "navigate-url" | "text-target" | "screen-uncaptured" | "disabled-target";
+  /** Set only when a role+name target matched nothing: the same facts as `message`, as data, so the
+   *  case editor can say "button X was not found — did you mean Y?" without parsing the prose.
+   *  `message` itself is unchanged; it is what the compile retry feeds back to the model. */
+  missing?: { role: string; name: string; pageUrl: string; similar: { role: string; name: string }[] };
+} | null {
   const allElements = appModel.pages.flatMap(p => p.elements);
   // Selectors the model is allowed to address directly, because discovery captured them.
   const knownSelectors = new Set<string>();
@@ -1602,12 +1617,18 @@ export function groundingError(
     const matchedName = matched?.name ?? null;
     if (!matchedName) {
       const pageUrl = trail.pageAt[index]?.url ?? appModel.baseUrl;
+      const hintPages = stepPage && elements !== allElements ? [{ url: stepPage.url, elements }] : appModel.pages;
       return {
         index,
         message: `Step ${step.id} targets role="${t.role}" name="${t.name}", which is not present under any compatible role on page "${pageUrl}". ` +
           `If this element loads dynamically, verify that the page completed hydration/API rendering; ` +
           `if it requires role-based access (e.g. Admin), verify that valid authorized credentials were provided.` +
-          (missingOnScreenHint(index) || similarElementsHint(stepPage && elements !== allElements ? [{ url: stepPage.url, elements }] : appModel.pages, role, name)) + unfilledHint(index),
+          (missingOnScreenHint(index) || similarElementsHint(hintPages, role, name)) + unfilledHint(index),
+        missing: {
+          role: t.role ?? "", name: t.name ?? "", pageUrl,
+          similar: rankSimilarElements(hintPages, role, name).filter((g) => g.score > 0).slice(0, 3)
+            .map((g) => ({ role: g.role, name: g.name })),
+        },
       };
     }
     const disErr = disabledTargetErr(index, step, matched);

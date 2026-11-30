@@ -5098,10 +5098,9 @@ async function pollCaseJob(c, repaint) {
 
   editor.errorMsg = terminal.error || "That save could not be verified.";
   editor.errorAt = typeof d.stepIndex === "number" ? d.stepIndex : null;
-  // Two shapes, two remedies. "could not reach" means an EARLIER step is the real problem, so the
-  // marker belongs on where the walk stopped — not on the step that was edited.
-  editor.errorKind = /could not reach|never arrived|failed to reach/i.test(editor.errorMsg)
-    ? "reach" : "ground";
+  // The server says which kind of failure this is (`reason`) and which row it belongs on
+  // (`stepIndex`, already the step that actually failed). The message is complete on its own.
+  editor.errorKind = typeof d.reason === "string" ? d.reason : "";
   repaint();
 }
 
@@ -5421,10 +5420,7 @@ async function renderCaseView(caseId, routeProjectId) {
           <button type="button" class="cd-line-btn" data-ed="down" data-i="${i}" title="Move down"${i === caseEditor.lines.length - 1 ? " disabled" : ""}>↓</button>
           <button type="button" class="cd-line-btn cd-line-del" data-ed="del" data-i="${i}" title="Remove">×</button>` : ""}
       </div>
-      ${bad ? `<p class="cd-line-err">${escapeHtml(caseEditor.errorMsg)}${
-        caseEditor.errorKind === "reach"
-          ? " — an earlier step is the real problem; this is where the walk stopped."
-          : ""}</p>` : ""}`;
+      ${bad ? `<p class="cd-line-err">${escapeHtml(caseEditor.errorMsg)}</p>` : ""}`;
   }
 
   function wireSteps() {

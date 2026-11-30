@@ -51,12 +51,93 @@ export type RegroundResult =
       stepIndex: number;
       stepId: string;
       message: string;
+      /** What kind of failure this is, as data, so the editor need not read `message` to decide how
+       *  to show it. Optional: absent on a cancel and on a grounding refusal that is not a missing
+       *  element (those keep the grounder's own message). */
+      reason?: RegroundFailureReason;
       snapshots: number;
       usage: ReturnType<LlmBudget["snapshot"]>;
       /** True when the caller stopped this deliberately, so the UI can say "cancelled" rather
        *  than reporting a failure the user did not cause. */
       cancelled?: boolean;
     };
+
+/**
+ * - `not_found`: the edited step's element is not on the page the walk reached.
+ * - `step_failed`: an earlier step could not run during the walk; `stepIndex` is THAT step.
+ * - `sign_in_failed`: the sign-in was submitted and the login form is still showing.
+ * - `unreachable`: the walk failed and which step failed is not known.
+ */
+export type RegroundFailureReason = "not_found" | "step_failed" | "sign_in_failed" | "unreachable";
+
+/** How a step's target reads in a message: `button "Login"`. Never the step's value — on the walk
+ *  that is the real credential. */
+function describeTarget(step: Step | undefined): string {
+  const t = step?.target;
+  if (!t) return "this step";
+  const label = t.name ?? t.label ?? t.placeholder ?? t.text;
+  if (label) return t.role ? `${t.role} "${label}"` : `"${label}"`;
+  if (t.url) return `page ${t.url}`;
+  if (t.css) return `element ${t.css}`;
+  return "this step";
+}
+
+const ACTION_VERB: Partial<Record<Step["action"], string>> = {
+  navigate: "open", click: "click", fill: "type into", select: "choose from",
+  check: "tick", press: "press a key in", assert: "check",
+};
+
+/** Why a walk step failed, in one short line. Playwright's own messages run to a dozen lines of
+ *  call log; the first line carries the reason. A timeout is said plainly — it is by far the usual
+ *  case and almost always means the element never appeared. Decided from the error's type. */
+function shortWalkReason(err: any): string {
+  if (err?.name === "TimeoutError") return "it did not appear on the page in time";
+  const first = String(err?.message ?? err ?? "").split("\n")[0].trim();
+  return first.length > 200 ? first.slice(0, 200) + "…" : first;
+}
+
+/** One message for a walk that did not get through, with the step it belongs on. */
+function walkFailure(err: any, ir: IR, editedIndex: number): { stepIndex: number; reason: RegroundFailureReason; message: string } {
+  const at = typeof err?.failedStepIndex === "number" ? err.failedStepIndex : undefined;
+  if (err?.signInFailed && at !== undefined) {
+    return {
+      stepIndex: at,
+      reason: "sign_in_failed",
+      message: `Step ${at + 1}: sign-in failed — the login page is still showing after this step. ` +
+        `Check the saved username and password for this site.`,
+    };
+  }
+  if (at !== undefined) {
+    const step = ir.steps[at];
+    const verb = ACTION_VERB[step?.action as Step["action"]] ?? "run";
+    return {
+      stepIndex: at,
+      reason: "step_failed",
+      message: `Step ${at + 1}: could not ${verb} ${describeTarget(step)} — ${shortWalkReason(err)}. ` +
+        `Fix this step first; the steps after it were not checked.`,
+    };
+  }
+  return {
+    stepIndex: editedIndex,
+    reason: "unreachable",
+    message: `Step ${editedIndex + 1} could not be checked: the steps before it did not run through ` +
+      `(${shortWalkReason(err)}).`,
+  };
+}
+
+/** "Step 4: button "Login in" was not found on this page. Did you mean button "Login"?" — built from
+ *  the grounder's structured `missing`, not from its prose (which is written for the model). */
+function notFoundMessage(
+  index: number,
+  missing: { role: string; name: string; similar: { role: string; name: string }[] },
+): string {
+  const what = missing.role ? `${missing.role} "${missing.name}"` : `"${missing.name}"`;
+  const close = missing.similar.map((e) => `${e.role} "${e.name}"`);
+  const hint = close.length === 0 ? ""
+    : close.length === 1 ? ` Did you mean ${close[0]}?`
+      : ` Did you mean one of: ${close.join(", ")}?`;
+  return `Step ${index + 1}: ${what} was not found on this page.${hint}`;
+}
 
 /** Raised internally when `shouldCancel()` goes true. Never escapes as a failure. */
 class CancelledError extends Error {
@@ -318,16 +399,15 @@ export async function regroundEditedIr(
           reachedUrlAt.set(index, walked.reachedUrl);
           snapshots++;
         } catch (err: any) {
-          // A prefix that will not replay is itself the finding, and it is attributable: the
-          // walk stopped at this step, so this is the step to blame.
-          const failing = ir.steps[index];
-          throw Object.assign(
-            new Error(
-              `could not reach step ${failing?.id ?? index + 1} to check it: ${err?.message ?? err}. ` +
-              `The steps before it did not run through — one of them may be the real problem.`,
-            ),
-            { stepIndex: index, stepId: failing?.id ?? String(index + 1) },
-          );
+          // A prefix that will not replay is itself the finding. The walk says which of its steps
+          // failed (`failedStepIndex`), so the message goes on that row — not on the edited step
+          // it was heading for, which was never reached and so was never wrong.
+          const f = walkFailure(err, ir, index);
+          throw Object.assign(new Error(f.message), {
+            stepIndex: f.stepIndex,
+            stepId: ir.steps[f.stepIndex]?.id ?? String(f.stepIndex + 1),
+            reason: f.reason,
+          });
         }
       }
       if (opts.shouldCancel?.()) { cancelled = true; throw new CancelledError(); }
@@ -346,6 +426,7 @@ export async function regroundEditedIr(
       message: cancelled
         ? "cancelled before saving — nothing was written, and the case is exactly as it was"
         : redactCredentials(err?.message ?? String(err), opts.creds),
+      ...(!cancelled && err?.reason ? { reason: err.reason as RegroundFailureReason } : {}),
       snapshots,
       usage: budget.snapshot(),
       ...(cancelled ? { cancelled: true } : {}),
@@ -378,7 +459,8 @@ export async function regroundEditedIr(
       // The model this grounds against was already redacted by replayAndSnapshot, so this is
       // belt-and-braces — but it costs nothing and it means every message leaving this function
       // is scrubbed on the same line, rather than one being safe by inheritance.
-      message: redactCredentials(failure.message, opts.creds),
+      message: redactCredentials(failure.missing ? notFoundMessage(failure.index, failure.missing) : failure.message, opts.creds),
+      ...(failure.missing ? { reason: "not_found" as const } : {}),
       snapshots,
       usage: budget.snapshot(),
     };

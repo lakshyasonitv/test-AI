@@ -2327,6 +2327,8 @@ app.post("/api/cases/:caseId/steps", requireRole("tester"), async (req, res) => 
             saved: false,
             stepIndex: grounded.stepIndex,
             stepId: grounded.stepId,
+            // Optional, additive: which kind of failure, so the editor need not read the message.
+            ...(grounded.reason ? { reason: grounded.reason } : {}),
             snapshots: grounded.snapshots,
             usage: grounded.usage,
           }, grounded.message);

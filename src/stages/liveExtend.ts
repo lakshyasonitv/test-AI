@@ -515,6 +515,11 @@ async function replayAndSnapshot(
     /** Where the flow was when it last typed a credential, and what it typed it into. Used
      *  below to tell "signed in" from "still sitting on the sign-in form". */
     let credentialFill: { url: string; target: Step["target"] } | undefined;
+    /** Index of the first click/press AFTER the last credential fill — the step that submitted the
+     *  sign-in. Undefined while the prefix ends between the fill and its submit (an edit to the
+     *  Login button itself): the form is then still on screen because nobody pressed it yet, which
+     *  is not a failed sign-in. Decided from the step's action, not from any button wording. */
+    let credentialSubmitAt: number | undefined;
     // TD-162 Phase A: the page-level alerts on screen just before the last interaction, so one that is
     // new after it counts as its outcome (`captureErrorMarkers`). Only for an error-signals replay.
     const lastInteraction = options.errorSignals ? lastInteractionIndex(prefix) : -1;
@@ -528,8 +533,19 @@ async function replayAndSnapshot(
       // of steps than the substitution uses. TD-84.
       const kind = credentialKindForStep(step, fieldMap);
       const isFinalAttempt = kind ? lastOfKind.get(kind) === i : true;
-      if (kind && creds && isFinalAttempt) credentialFill = { url: page.url(), target: step.target };
-      await runStepLive(page, step, model.baseUrl, creds, fieldMap, policy, isFinalAttempt);
+      if (kind && creds && isFinalAttempt) {
+        credentialFill = { url: page.url(), target: step.target };
+        credentialSubmitAt = undefined;
+      } else if (credentialFill && credentialSubmitAt === undefined && (step.action === "click" || step.action === "press")) {
+        credentialSubmitAt = i;
+      }
+      try {
+        await runStepLive(page, step, model.baseUrl, creds, fieldMap, policy, isFinalAttempt);
+      } catch (err: any) {
+        // Which prefix step failed, as data: the case editor puts its message on THAT row instead
+        // of on the edited step the walk was heading for. The error itself is passed on untouched.
+        throw Object.assign(err instanceof Error ? err : new Error(String(err)), { failedStepIndex: i });
+      }
       // After an auth‑triggering step (click/press on a login‑verb button),
       // wait for the SPA's own async redirect to settle before evaluating
       // whether the target page was reached.  Bounded so a hung redirect
@@ -622,17 +638,17 @@ async function replayAndSnapshot(
     // is still here" from "this app just doesn't change its URL". No site-specific strings, no
     // dependency on `appModel.auth.loginUrl` — which is precisely absent in the empty-model case
     // this exists to fix.
-    if (credentialFill && pageKey(reachedUrl) === pageKey(credentialFill.url)) {
+    if (credentialFill && credentialSubmitAt !== undefined && pageKey(reachedUrl) === pageKey(credentialFill.url)) {
       const stillThere = credentialFill.target
         ? await resolveLive(page, credentialFill.target, "fill")
           .then((l) => l.count().then((n) => n > 0))
           .catch(() => false)
         : false;
       if (stillThere) {
-        throw new Error(
+        throw Object.assign(new Error(
           "sign-in did not succeed during verification — check the credentials for this site. " +
           "The steps before the edit could not be replayed, so there was no page to verify against.",
-        );
+        ), { failedStepIndex: credentialSubmitAt, signInFailed: true });
       }
     }
 
