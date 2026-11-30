@@ -41,7 +41,13 @@ export type RecorderInput =
 
 interface Typing { handle: ElementHandle; target: Target; secret: boolean; value: string | null }
 
+import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
+
+import { runPdfTrial, type PdfRun, type PdfTask, type TrialPdf } from "../stages/salesforcePdfTrial.js";
+
 interface Session {
+  pdfRun?: PdfRun;
+  trial?: TrialState;
   id: string;
   userId: string;
   orgId: string;
@@ -72,7 +78,7 @@ const sessions = new Map<string, Session>();
 
 export function activeRecordingCount(): number { return sessions.size; }
 
-export async function startRecording(opts: { userId: string; orgId: string; projectId: string; url: string }): Promise<string> {
+export async function startRecording(opts: { userId: string; orgId: string; projectId: string; url: string; demo?: boolean; pdfTask?: PdfTask }): Promise<string> {
   sweep();
   if (sessions.size >= maxSessions()) {
     throw new AccessError(429, `${sessions.size} recording(s) already running on this server — finish one and try again.`);
@@ -83,15 +89,18 @@ export async function startRecording(opts: { userId: string; orgId: string; proj
       ...browserContextOptions(),
       viewport: VIEWPORT,
       deviceScaleFactor: 1,
-      acceptDownloads: false,
+      acceptDownloads: opts.pdfTask?.verification === "round_trip",
       serviceWorkers: "block",
     });
-    await guardNetwork(context);
+    if (opts.demo) {
+      await context.route("**/*", route => route.request().url() === storeUrl
+        ? route.fulfill({contentType:"text/html",body:storeHtml}) : route.abort());
+    } else await guardNetwork(context);
     const page = await context.newPage();
     const id = randomBytes(16).toString("hex");
     const s: Session = {
       id, userId: opts.userId, orgId: opts.orgId, projectId: opts.projectId, startUrl: opts.url,
-      browser, context, page, cdp: null, frame: null, frameSeq: 0,
+      browser, context, page, pdfRun: opts.pdfTask ? {task:opts.pdfTask,turns:0} : undefined, cdp: null, frame: null, frameSeq: 0,
       steps: [], checkMode: false, typing: null, pendingSelect: null, notices: [],
       createdAt: Date.now(), lastActive: Date.now(), busy: Promise.resolve(), closed: false,
     };
@@ -103,6 +112,14 @@ export async function startRecording(opts: { userId: string; orgId: string; proj
       s.notices.push(`Could not open the page: ${(err as Error).message.split("\n")[0]}`);
     });
     s.steps = appendAction(s.steps, { kind: "navigate", url: page.url() !== "about:blank" ? page.url() : opts.url });
+    if (opts.demo) {
+      s.trial = trialState();
+      void runStoreTrial(page, s.trial);
+    }
+    if (s.pdfRun) {
+      s.trial = trialState();
+      s.trial.status = "ready";
+    }
     return id;
   } catch (err) {
     await browser.close().catch(() => {});
@@ -123,6 +140,7 @@ export async function closeRecording(s: Session): Promise<void> {
   s.closed = true;
   sessions.delete(s.id);
   s.typing = null;
+  if (s.pdfRun) s.pdfRun.file = undefined;
   await s.browser.close().catch(() => {});
 }
 
@@ -573,8 +591,36 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
 
 const RECORDED_KEYS = new Set(["Enter", "Escape"]);
 
+export function supplyTrialPdf(s: Session, file: TrialPdf): Promise<void> {
+  return serial(s, async () => {
+    if (!s.pdfRun || !s.trial || !["ready", "waiting", "needs_pdf"].includes(s.trial.status)) {
+      throw new AccessError(409, "This run is not waiting for a PDF.");
+    }
+    s.pdfRun.file = file;
+  });
+}
+
+export function resumePdfTrial(s: Session): Promise<void> {
+  return serial(s, async () => {
+    if (!s.pdfRun || !s.trial || !["ready", "waiting", "needs_pdf"].includes(s.trial.status)) return;
+    s.trial.status = "running";
+    s.trial.detail = "";
+    void runPdfTrial(s.page, s.startUrl, s.trial, s.pdfRun);
+  });
+}
+
 export function handleInput(s: Session, events: RecorderInput[]): Promise<void> {
   return serial(s, async () => {
+    if (s.pdfRun) {
+      if (s.trial?.status !== "waiting") return;
+      for (const ev of events) {
+        if (ev.type === "click") await s.page.mouse.click(ev.x * VIEWPORT.width, ev.y * VIEWPORT.height);
+        if (ev.type === "text") await s.page.keyboard.insertText(ev.text);
+        if (ev.type === "key") await s.page.keyboard.press(ev.key);
+        if (ev.type === "scroll") await s.page.mouse.wheel(ev.dx ?? 0, ev.dy);
+      }
+      return;
+    }
     for (const ev of events) {
       switch (ev.type) {
         case "click":
@@ -646,10 +692,11 @@ export async function recordingState(s: Session) {
   return {
     id: s.id,
     projectId: s.projectId,
-    url: s.page.url(),
+    url: s.pdfRun && ["ready","waiting"].includes(s.trial?.status ?? "") ? s.startUrl : s.page.url(),
     title: await s.page.title().catch(() => ""),
     viewport: VIEWPORT,
     frameSeq: s.frameSeq,
+    ...(s.trial ? {trial:s.trial} : {}),
     checkMode: s.checkMode,
     steps: stepsAsText(s.steps),
     pendingSelect: s.pendingSelect ? { options: s.pendingSelect.options } : null,

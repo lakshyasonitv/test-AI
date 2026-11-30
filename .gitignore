@@ -11,6 +11,7 @@ artifacts/
 
 # Local dev server output (npm run serve redirect)
 server.log
+debug.log
 
 # Environment dumps (az containerapp show / env exports) can hold secrets: never commit them.
 env-backup-*.json

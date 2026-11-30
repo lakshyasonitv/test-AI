@@ -20,6 +20,8 @@ export interface Health {
   defaults: { gateReview: boolean; selfHeal: boolean };
   /** RECORDER_ENABLED on the server: "Record a flow" is offered on a project. */
   recorder: boolean;
+  liveStoreTrial?: boolean;
+  salesforcePdfTrial?: boolean;
 }
 
 /** Role ladder mirrored from src/server/authz.ts (app.js ROLE_RANK). */
@@ -39,6 +41,8 @@ export function loadHealth(): Promise<Health> {
         platformAdmins: h?.platformAdmins === true,
         defaults: { gateReview: h?.defaults?.gateReview === true, selfHeal: h?.defaults?.selfHeal === true },
         recorder: h?.recorder === true,
+        liveStoreTrial: h?.liveStoreTrial === true,
+        salesforcePdfTrial: h?.salesforcePdfTrial === true,
       }))
       .catch(() => ({ platformAdmins: false, defaults: { gateReview: false, selfHeal: false }, recorder: false }));
   }

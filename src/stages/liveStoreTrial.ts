@@ -1,0 +1,70 @@
+import type { Page } from "playwright";
+import { z } from "zod";
+import { llm } from "../llm/client.js";
+import type { PdfTrialReport } from "../schema/pdfTrialReport.js";
+
+export const storeUrl = "https://testbench-store.invalid/";
+export const storeHtml = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Testbench store</title>
+<style>body{font:20px system-ui;background:#f4f6f8;color:#182d43;padding:4rem}main{background:white;padding:2rem;max-width:36rem}button{font:inherit;padding:.6rem;margin:.3rem;cursor:pointer}</style>
+<main><h1>Store</h1><p>One notebook in your cart</p><a href="/help">Help</a> <button>View cart</button></main>
+<script>
+const main = document.querySelector('main');
+const screens = [
+  '<h1>Cart</h1><p>Notebook · $12.00</p><button>Continue to checkout</button>',
+  '<h1>Checkout</h1><label>Coupon code <input></label><p>Total $12.00</p><button>Place test order</button>',
+  '<h1>Order confirmed</h1><p>Order TB-101 · Total $12.00</p>'
+];
+main.addEventListener('click', event => {
+  if (event.target.matches('button') && screens.length) main.innerHTML = screens.shift();
+});
+</script></html>`;
+
+export function trialState() {
+  return { status: "running", screens: [] as string[], actions: [] as string[],
+    pending: [] as { title: string; screen: string; control: string }[], firstActionMs: null as number | null, tokens: 0, detail: "", report: undefined as PdfTrialReport | undefined,
+    modelTurns: [] as {prompt: string; response?: unknown}[] };
+}
+export type TrialState = ReturnType<typeof trialState>;
+const decision = z.object({ button: z.string().min(1), followups: z.array(z.object({
+  role: z.enum(["textbox","button","checkbox","combobox","link"]), name: z.string().min(1),
+})).max(5) });
+
+export async function runStoreTrial(page: Page, state: TrialState, decide = async (prompt: string) => {
+  const reply = await llm(prompt, { role: "main", stage: "live-discovery", json: true });
+  state.tokens += reply.usage.totalTokens;
+  return JSON.parse(reply.content);
+}) {
+  const started = Date.now();
+  try {
+    for (let i = 0; i <= 6; i++) {
+      if (page.url() !== storeUrl) throw Error("Left the demo store.");
+      const screen = await page.locator("body").ariaSnapshot();
+      if (state.screens.includes(screen)) throw Error("The last action did not reveal a new screen.");
+      state.screens.push(screen);
+      if (await page.getByRole("heading",{name:"Order confirmed",exact:true}).isVisible()
+        && await page.getByText("Order TB-101 · Total $12.00",{exact:true}).isVisible()) {
+        state.status = "passed";
+        return;
+      }
+      if (i === 6) throw Error("Step limit reached.");
+      const next = decision.parse(await decide("Complete a sandbox checkout. Choose the next visible button by exact accessible name. " +
+        "Queue optional features as separate test cases when first seen. Use only the exact role and name you observed. " +
+        'Return JSON {"button":"name","followups":[{"role":"textbox","name":"accessible name"}]}. ' +
+        "Previous actions: " + JSON.stringify(state.actions) + "\nCurrent accessibility tree:\n" + screen));
+      for (const item of next.followups) {
+        const control = page.getByRole(item.role,{name:item.name,exact:true});
+        if (await control.count() === 1 && await control.isVisible() && !state.pending.some(p=>p.control===item.name && p.screen===screen)) {
+          state.pending.push({title: `Test ${item.name} with a known input and expected result`, screen, control:item.name});
+        }
+      }
+      const target = page.getByRole("button",{name:next.button,exact:true});
+      if (await target.count() !== 1) throw Error("The selected button is missing or ambiguous.");
+      await target.click({timeout:3000});
+      state.firstActionMs ??= Date.now()-started;
+      state.actions.push(next.button);
+    }
+  } catch (error) {
+    state.status = "blocked";
+    state.detail = error instanceof Error ? error.message : String(error);
+  }
+}

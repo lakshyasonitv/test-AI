@@ -142,8 +142,10 @@ import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
 import {
   closeRecording, currentSteps, finalSteps, getRecording, handleInput, latestFrame, recordingStartUrl,
-  recordingState, setCheckMode, startRecording, undoLastStep, type RecorderInput,
+  recordingState, resumePdfTrial, setCheckMode, supplyTrialPdf, startRecording, undoLastStep, type RecorderInput,
 } from "./recorderSessions.js";
+import { isPdf, maxPdfBytes, pdfTask } from "../stages/salesforcePdfTrial.js";
+import { storeUrl } from "../stages/liveStoreTrial.js";
 import { normaliseStartUrl, recordingIr } from "../stages/recorder.js";
 import { generateSpec } from "../stages/generator.js";
 import { IR as IRSchema } from "../schema/ir.js";
@@ -998,6 +1000,8 @@ app.get("/api/health", (_req, res) => {
     // ADDITIVE, only with RECORDER_ENABLED (docs/phases/PLAN_RECORD_ONCE.md): the React app then
     // offers "Record a flow" on a project. Off: the body is unchanged.
     ...(recorderEnabled() ? { recorder: true } : {}),
+    ...(liveStoreEnabled() ? {liveStoreTrial:true} : {}),
+    ...(livePdfEnabled() ? {salesforcePdfTrial:true} : {}),
   });
 });
 
@@ -2578,6 +2582,8 @@ app.post("/api/runs/:runId/cases/:caseId/save", requireRunRole("tester"), async 
 // and organisation that started it — every route re-checks both (recorderSessions.getRecording).
 // ---------------------------------------------------------------------------------------------
 
+const liveStoreEnabled = () => recorderEnabled() && process.env.LIVE_STORE_TRIAL === "true";
+const livePdfEnabled = () => recorderEnabled() && process.env.AUTH_ENABLED !== "true" && process.env.LIVE_PDF_TRIAL === "true";
 function recorderEnabled(): boolean {
   return process.env.RECORDER_ENABLED === "true";
 }
@@ -2588,7 +2594,9 @@ function recordingFor(req: express.Request, res: express.Response) {
   if (!recorderEnabled()) { res.status(404).json({ error: "recording is turned off on this server" }); return null; }
   if (!RECORDING_ID.test(req.params.id)) { res.status(404).json({ error: "no such recording" }); return null; }
   try {
-    return getRecording(req.params.id, req.user?.id ?? LOCAL_USER_ID, req.organisationId!);
+    const session = getRecording(req.params.id, req.user?.id ?? LOCAL_USER_ID, req.organisationId!);
+    if (session.trial && req.method === "POST" && !(session.pdfRun && (req.path.endsWith("/continue") || req.path.endsWith("/pdf") || (req.path.endsWith("/input") && session.trial.status === "waiting")))) { res.status(409).json({error:"Demo browser is controlled by the worker."}); return null; }
+    return session;
   } catch (err) { sendAccessError(res, err); return null; }
 }
 
@@ -2624,13 +2632,22 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
   if (!recorderEnabled()) return res.status(404).json({ error: "recording is turned off on this server" });
   const { projectId, url } = req.body ?? {};
   if (typeof projectId !== "string" || !projectId) return res.status(400).json({ error: "projectId is required" });
-  const start = normaliseStartUrl(url);
+  const demo = req.body?.demo === true;
+  if (demo && req.body?.pdfTask !== undefined) return res.status(400).json({error:"Choose one trial."});
+  if (demo && !liveStoreEnabled()) return res.status(404).json({error:"Store trial is disabled"});
+  const wantsPdf = req.body?.pdfTask !== undefined;
+  if (wantsPdf && !livePdfEnabled()) return res.status(404).json({error:"Live PDF trial is disabled"});
+  const task = wantsPdf ? pdfTask.safeParse(req.body.pdfTask) : undefined;
+  if (task && (!task.success || ((task.data.verification ?? "record") === "record" && !task.data.record))) {
+    return res.status(400).json({error:"Enter a goal and a visible record identifier for record tests."});
+  }
+  const start = demo ? storeUrl : normaliseStartUrl(url);
   if (!start) return res.status(400).json({ error: "send the address to start on as `url` (http or https)" });
   try {
     const userId = req.user?.id ?? LOCAL_USER_ID;
     const role = await assertOrgAccess(userId, req.organisationId!, "tester");
     await assertProjectVisible(userId, req.organisationId!, role, projectId);
-    const recordingId = await startRecording({ userId, orgId: req.organisationId!, projectId, url: start });
+    const recordingId = await startRecording({ userId, orgId: req.organisationId!, projectId, url: start, demo: demo && !task, pdfTask: task?.data });
     res.status(201).json({ recordingId });
   } catch (err) { sendAccessError(res, err); }
 });
@@ -2664,6 +2681,29 @@ app.post("/api/recordings/:id/input", requireRole("tester"), async (req, res) =>
     // Never echo the input back: it may be a password being typed.
     res.status(500).json({ error: `the browser could not do that: ${(err as Error)?.message?.split("\n")[0] ?? "unknown error"}` });
   }
+});
+
+app.post("/api/recordings/:id/pdf", requireRole("tester"), express.raw({type:"application/pdf",limit:maxPdfBytes}), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  if (!s.pdfRun) return res.status(404).json({error:"No PDF trial in this session."});
+  const filename = req.query.name;
+  if (typeof filename !== "string" || !/^[\p{L}\p{N} _.-]{1,100}\.pdf$/iu.test(filename)
+      || !Buffer.isBuffer(req.body) || !isPdf(req.body)) {
+    return res.status(400).json({error:"Choose a PDF (up to 10 MB) with a simple filename."});
+  }
+  try {
+    await supplyTrialPdf(s, {name: filename, bytes: req.body});
+    res.json(await recordingState(s));
+  } catch (err) { sendAccessError(res, err); }
+});
+
+app.post("/api/recordings/:id/continue", requireRole("tester"), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  if (!s.pdfRun) return res.status(404).json({error:"No PDF trial in this session."});
+  await resumePdfTrial(s);
+  res.json(await recordingState(s));
 });
 
 app.post("/api/recordings/:id/check-mode", requireRole("tester"), async (req, res) => {
@@ -3006,6 +3046,8 @@ export const BOOLEAN_ENV_FLAGS = [
   "RECORDER_ENABLED",
   // Local development only: let the recording browser reach private/loopback addresses.
   "RECORDER_ALLOW_PRIVATE_NETWORK",
+  "LIVE_STORE_TRIAL",
+  "LIVE_PDF_TRIAL",
 ] as const;
 
 /** One malformed flag: the variable, and the value actually found (quoted, so empty is visible). */
@@ -3263,7 +3305,9 @@ if (isMain) {
     console.log(`  resolved provider — main: ${resolvedProvider("main")}, lite: ${resolvedProvider("lite")}`);
   }
 
-  app.listen(port, () => console.log(`AI Test Platform UI: http://localhost:${port}`));
+  const onListen = () => console.log(`AI Test Platform UI: http://localhost:${port}`);
+  if (livePdfEnabled()) app.listen(port, "127.0.0.1", onListen);
+  else app.listen(port, onListen);
 
   // No-op unless RUN_RETENTION_DAYS is set (TECH_DEBT.md TD-16) — see src/server/retention.ts.
   startRetentionJob();

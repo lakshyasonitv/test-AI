@@ -403,6 +403,8 @@ const EXEMPT: Record<string, string> = {
   "GET /api/recordings/:id": "a recording lives only in memory, keyed by a random id AND the user and organisation that started it — getRecording 404s for anyone else (tests/recorderSession.test.ts)",
   "GET /api/recordings/:id/frame": "as above",
   "POST /api/recordings/:id/input": "as above",
+  "POST /api/recordings/:id/pdf": "recordingFor checks the caller and organisation before accepting the file",
+  "POST /api/recordings/:id/continue": "recordingFor checks the caller and organisation before resuming the trial",
   "POST /api/recordings/:id/check-mode": "as above",
   "POST /api/recordings/:id/undo": "as above",
   "GET /api/recordings/:id/script": "as above; builds the script from that recording's own steps only",

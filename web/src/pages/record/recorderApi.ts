@@ -1,4 +1,5 @@
 import { acctFetch, acctJson, jsonBody } from "../../lib/session";
+import type { PdfTrialReport } from "../../../../src/schema/pdfTrialReport";
 
 /** What GET /api/recordings/:id (and every input call) answers. */
 export interface RecState {
@@ -8,6 +9,7 @@ export interface RecState {
   title: string;
   viewport: { width: number; height: number };
   frameSeq: number;
+  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]};
   checkMode: boolean;
   steps: { id: string; text: string }[];
   pendingSelect: { options: { value: string; label: string }[] } | null;
@@ -25,8 +27,13 @@ export type RecInput =
 
 const base = (id: string) => `/api/recordings/${encodeURIComponent(id)}`;
 
-export const startRecording = (projectId: string, url: string) =>
-  acctJson<{ recordingId: string }>("/api/recordings", jsonBody("POST", { projectId, url }));
+export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']}) =>
+  acctJson<{ recordingId: string }>("/api/recordings", jsonBody("POST", { projectId, url, demo, pdfTask }));
+export const supplyPdf = (id: string, file: File) => acctJson<RecState>(
+  `${base(id)}/pdf?name=${encodeURIComponent(file.name)}`,
+  {method:"POST", headers:{"Content-Type":"application/pdf"}, body:file},
+);
+export const continueTrial = (id: string) => acctJson<RecState>(`${base(id)}/continue`, jsonBody("POST", {}));
 export const getState = (id: string) => acctJson<RecState>(base(id));
 export const sendInput = (id: string, events: RecInput[]) => acctJson<RecState>(`${base(id)}/input`, jsonBody("POST", { events }));
 export const setCheckMode = (id: string, on: boolean) => acctJson<RecState>(`${base(id)}/check-mode`, jsonBody("POST", { on }));
