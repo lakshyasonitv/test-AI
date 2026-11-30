@@ -1,5 +1,20 @@
 # Progress — where we are
 
+*Last updated: 2026-12-01. Branch `prototype/recorder-browser-worker`. Garvit's upload work is merged
+(`c067dc9`). On top of it, two local commits (not pushed):
+- A passed live PDF trial can be saved as an ordinary test and replayed with no model (D-86).
+- Uploads are stored as `<name>-{{uid}}.pdf`; `replayGaps` records what a saved test cannot repeat yet.
+- The save route allows a trial only when it passed with no gaps. Before this fix the route refused every
+  trial save with 409.
+- Text checks with no target are narrowed to visible elements.
+- `TESTBENCH_ASSET_DIR` is now forwarded to the test runner.
+
+Verification: tsc, web typecheck and web build are clean. Full vitest run: 3386 passed, 23 skipped
+(255 files). An earlier run had one cross-file flake (TD-212).
+
+Proven only on a synthetic site. No real Salesforce trial can be saved yet, because each needs a hand
+sign-in (TD-205). Open gaps are TD-204..TD-211. See journal/2026-12-01.md.*
+
 *Last updated: 2026-11-30. On `codex/recorder-dashboard-fix`, first file-upload vertical slice is
 implemented but uncommitted: default-off flag, recorder file picker/raw route, opaque local asset
 store, hidden/custom chooser interception, multi-file and drag/drop, iframe chooser paths, upload

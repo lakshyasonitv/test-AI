@@ -1,5 +1,15 @@
 # Open tasks
 
+## Live trial -> saved test (2026-12-01, `prototype/recorder-browser-worker`, D-86)
+
+- [x] Trial reports its actions; session saves them as recorder steps; `{{uid}}` upload names; replayGaps.
+- [x] Save route allows a passed, gap-free trial (`trialSaveRefusal`); real-browser replay test with no model.
+- [x] Committed locally (not pushed; lead reviews and pushes).
+- [ ] A replayable sign-in for a saved trial (TD-205); without it no real Salesforce trial can be saved.
+- [ ] Scroll/reveal step (TD-204), download comparison (TD-206), sha256 check at replay (TD-207).
+- [ ] Assets off local disk; clean up trial PDFs that were never saved (TD-208).
+- [ ] Live Salesforce rerun of the trial with a final report, still unproven.
+
 ## File upload phase (2026-11-30, `codex/recorder-dashboard-fix`)
 
 - [x] Recorder detects a file input and accepts raw bytes through Testbench.

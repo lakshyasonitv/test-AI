@@ -6637,3 +6637,73 @@ before this shipped were never uploaded and stay lost. **Deviation:** on by defa
 its screenshots without an Azure setting change. **Still open:** videos and traces are not kept; storage grows
 with every run (no retention yet; free plan is 1 GB); mounting Azure Files at /app/runs remains the full fix.
 The History list still marks a run "artifacts no longer available" until one of its files is opened.
+
+### TD-204. A live trial that scrolled to reveal a section cannot be saved — Medium / Strategic — **Open**
+
+A record page can render a section (Salesforce related lists, the synthetic "Supporting documents" panel in
+`tests/livePdfTrial.test.ts`) only when it scrolls into view. The trial scrolls (`action: "scroll"`), but the IR has
+no scroll or reveal step, so the trial reports it as `unrecorded` and the run lands in `trial.replayGaps`: it passes,
+and Save is refused. A replay of such a path without the scroll would wait on a control that never renders. Needs a
+step kind that a generated spec and the live replay (`liveExtend.ts`) both execute; being researched, deliberately
+not added with D-86.
+
+### TD-205. A trial that needed a hand sign-in cannot be saved, so no real Salesforce trial can be saved yet — High / Strategic — **Open**
+
+While a trial waits for sign-in the person drives the browser; those clicks and keys are deliberately not recorded
+(rule 5, `handleInput` returns early for a PDF trial), so the saved steps would start on a signed-in page a replay
+does not have. `resumePdfTrial` adds a gap whenever it resumes from `waiting`. A fresh trial context has no cookies,
+so every real Salesforce trial hits this today. The first recorded step is also whatever address the start page
+landed on, which on Salesforce is the login page. Needs a scoped sign-in strategy for the replay (stored
+`${env:...}` login, an org connection / frontdoor); being researched.
+
+### TD-206. A round-trip trial's download comparison cannot be saved — Medium / Strategic — **Open**
+
+`verification: "round_trip"` passes only when the downloaded PDF's SHA-256 matches the submitted bytes
+(`nativePdfForm.ts compareDownloadedPdf`), and ticks the form's re-download checkbox in `prepareNativeUpload` without
+reporting it. The IR cannot express "download this and compare its bytes", so the trial reports the comparison as
+`unrecorded` and the run cannot be saved.
+
+### TD-207. A replayed upload does not check the stored file's SHA-256 — Medium / Accidental — **Open**
+
+An upload step's asset carries `size` and `sha256`, but the spec's `resolveTestAsset` (`generator.ts`) and the live
+`readTestAsset` read the bytes by reference and never compare them, so a file changed or truncated on disk is
+uploaded as if it were the recorded one. Being researched; not added with D-86.
+
+### TD-208. Test assets live on one machine's disk, and a trial's PDF is stored even when it is never saved — Medium / Infrastructure — **Open**
+
+`testAssetStore.ts` writes to `TESTBENCH_ASSET_DIR` (default `.testbench-assets`) on the server's local disk. A
+saved test whose asset is on another machine, or on a container revision that has since been replaced, fails with
+"Test file ... is unavailable on this runner" (the same class of loss as TD-203). The executor now forwards the
+folder to the Playwright child as an absolute path, so a custom folder works on one machine. Since D-86 a live
+trial also writes its PDF there the moment it is attached (`recordTrialEvent`), whether or not the run is saved,
+and nothing removes unreferenced assets.
+
+### TD-209. A saved trial's check is weaker than the evidence the trial itself required — Medium / Strategic — **Open**
+
+On a record, the trial passes only when `attachment()` finds the run's exact file title in a list row, link or
+button that is visible and not inside navigation, a dialog or an alert. The saved step is a plain "the text
+`QA-proof-{{uid}}` is displayed" check (`getByText(...).and(':visible')`, a substring match anywhere on the page).
+The run-unique name and the reload before the check keep a false pass unlikely, but a toast or error banner that
+named the file after the reload would satisfy it. For a native form the trial also required HTTP 2xx and no matched
+rejection; the saved steps check the name and the accepted confirmation line only.
+
+### TD-210. A saved "reopen" step stores the record's absolute URL — Low / Strategic — **Open**
+
+The trial reopens the record by reloading it, saved as `Go to <recordUrl>`: an absolute address of one record in one
+org. The replay reopens that same record, which is what the trial proved, but the test cannot move to another org
+or sandbox without editing the step, and a deleted record breaks it.
+
+### TD-211. The live-trial save gate is tested as a function, not through the HTTP route — Low / Accidental — **Open**
+
+`POST /api/recordings/:id/save` on a trial session is allowed only when `trialSaveRefusal` returns null (passed, no
+replay gaps); `index.ts recordingFor` makes that call. `tests/trialReplay.test.ts` checks `trialSaveRefusal` on real
+passed, gapped and unstarted trials, but no test drives the route itself, because saving needs the database
+(`saveCaseFromIr`). Before this gate the route refused every trial session with 409, which no test noticed either.
+
+### TD-212. `specRoutes.test.ts` "nothing under runs/" can fail when `listRunsRace.test.ts` runs at the same time — Low / Accidental — **Open**
+
+Seen 2026-12-01 in one full `npx vitest run` (1 failed of 3409): the test lists every file created under `runs/`
+during its upload and expects only `runs/_cache/spec/...`, but `listRunsRace.test.ts` was concurrently creating
+`runs/0000-listrace-*` folders. The file passed alone and the next full run was green (3386 passed, 23 skipped).
+The check should scope itself to files it could have caused (or the race test should use its own root), without
+dropping the assertion that the uploaded document's bytes never reach `runs/`.

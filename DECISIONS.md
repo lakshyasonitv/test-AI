@@ -2640,3 +2640,32 @@ aware crawl order: useful, but it changes discovery for every run and does not r
 
 **Cost.** One browser replay per screen boundary (budget `MAX_SCREEN_CAPTURES`, default 16), so a flow with many
 link clicks compiles slower. That is why it is a flag.
+
+## D-86. A live trial is saved as the actions that ran, named on the live page; the model never writes a step
+
+**Context.** The live PDF trial (`src/stages/salesforcePdfTrial.ts`) lets the main model choose one action per turn
+and checks the outcome from application evidence. A run that passes proves a path once, but it cost model calls and
+could not be repeated: its only output was a report. Garvit's recorder upload work (`upload` IR step,
+`src/testAssetStore.ts`) made a file upload something a saved test can repeat.
+
+**Decision.** The trial reports each action it committed to through an optional `onEvent` hook (`TrialEvent`), and
+`recorderSessions.ts` `recordTrialEvent` turns each one into the recorder's own step through `appendAction` — the same
+steps, sentences, generator and save path a hand recording uses. What is stored is the element Playwright acted on,
+named against the live page: the model's role and exact name after the run checked it was unique and visible, the
+file input behind a file chooser, the form's submit button, each resolved by `resolveTarget` /
+`resolveFramedUploadTarget` like a person's click. The model chooses; it never writes a step (rule 6, D-27). The
+upload is stored with the run's random code replaced by `{{uid}}` ("QA-proof-{{uid}}.pdf") and the check reads
+"QA-proof-{{uid}}", so every replay uploads under a fresh name and its check can only be met by its own upload —
+never by a copy an earlier run left on the record. Anything a saved step cannot repeat (scrolling to reveal a lazy
+section, a hand sign-in, the download byte comparison, an element that could not be named) goes into
+`trial.replayGaps`, and the save route refuses such a run (`trialSaveRefusal`: passed, no gaps). Saving is
+best-effort and never changes a verdict: a hook failure becomes a gap.
+
+**Rejected.** Saving the model's proposals (role + name text) without resolving them on the page: a proposal is not
+evidence of the element that was acted on. Saving the trial's report as the test: it has no replayable target.
+Re-asking the model at replay time: the point is a regression run with no model. Keeping the trial's exact file
+name: the record keeps old uploads, so a fixed name would let a later replay pass on an earlier run's file.
+
+**Cost.** A trial's PDF is written to the asset folder as soon as it is attached, whether or not the run is saved
+(TD-208). The replay's check is weaker than the trial's evidence (TD-209). A real Salesforce trial always needs a
+hand sign-in today, so none can be saved yet (TD-205).
