@@ -6,6 +6,7 @@ import {
 } from "./targetResolver.js";
 import { isAuthTriggeringStep } from "./authSettle.js";
 import { isEnvValueRef } from "./credentials.js";
+import { personaDef, personaProblems, SESSION_RESET_CODE, startsPersonaBlock } from "./personas.js";
 import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
 import { hasRunToken, isNamedToggle, RESOLVE_RUN_TOKENS_JS, SHOWN_NUMBER_JS } from "../text.js";
 
@@ -1563,7 +1564,28 @@ function fixedLoginBlock(ir: IR): { loginUrl: string; ids: Set<number> } | null 
  *   overwrote the same artifacts/step-N.png files. On a multi-user deployment that is a
  *   cross-user leak, since concurrent runs share one CWD.
  */
+/**
+ * PERSONAS_ENABLED: the code that ends the current user's session and signs `name` in with its own
+ * login block. The block's fills are `${env:TEST_*__<SLUG>}` references, so the spec reads them from
+ * the environment like every other credential and never contains a value.
+ */
+function personaLoginCode(ir: IR, name: string): string {
+  const def = personaDef(ir, name);
+  if (!def) return "";
+  const steps = def.login.map((s) => {
+    const emitted = emitStep(s, ir.meta.baseUrl);
+    return s.action === "click"
+      ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
+      : emitted;
+  });
+  return `// Sign in as ${name.replace(/[\r\n]/g, " ")}.\n${SESSION_RESET_CODE}\n${steps.join("\n")}\n`;
+}
+
 export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
+  // A persona the test does not define, or a login block typing someone else's password, would run
+  // as the wrong user — refused here rather than emitted (personas.ts).
+  const personaProblem = personaProblems(ir);
+  if (personaProblem) throw new Error(`cannot build this test: ${personaProblem}`);
   // Forward slashes and no trailing separator: this string is embedded in generated code and
   // has to be valid on Windows too, where path.join produces backslashes that would need
   // escaping inside a JS string literal.
@@ -1589,8 +1611,11 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
         return `    await test.step(${q(`${stepLabel(step, i, ir.meta.baseUrl)} (done by the Salesforce login)`)}, async () => {\n` +
           `      // Performed inside salesforceLogin() in the first step.\n    });`;
       }
-      const label = stepLabel(step, i, ir.meta.baseUrl);
-      // A field's value check scrolls its label into being too, Details tab or not (Phase A).
+      const label = step.persona ? `As ${step.persona}: ${stepLabel(step, i, ir.meta.baseUrl)}` : stepLabel(step, i, ir.meta.baseUrl);
+      // PERSONAS_ENABLED: where the assigned persona changes, sign the browser out and that persona
+      // in, INSIDE this step — one test.step() per IR step stays true (executor.ts and
+      // failureAnalysis.ts map steps by position).
+      const personaLogin = startsPersonaBlock(ir.steps, i) ? personaLoginCode(ir, step.persona!) : "";
       const reveal = step.action === "assert" && step.target?.field && (step.assertion === "text_contains" || step.assertion === "text_equals" || step.assertion === "visible")
         ? `await sfReveal(page, ${q(step.target.field)});\n`
         : detailsAt >= 0 && i > detailsAt && step.action === "assert" && step.target?.text
@@ -1610,7 +1635,7 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
       const action = step.action === "click"
         ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
         : emitted;
-      const code = dismiss + reveal + action + saveThrough;
+      const code = personaLogin + dismiss + reveal + action + saveThrough;
       const indented = code.split("\n").map((l) => "    " + l).join("\n");
       return `    await test.step(${q(label)}, async () => {\n${indented}\n      await shot(page, ${q(`${shotDir}/step-${i + 1}.png`)}${step.action === "assert" ? ", true" : ""});\n    });`;
     })

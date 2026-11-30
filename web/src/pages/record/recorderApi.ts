@@ -12,6 +12,10 @@ export interface RecState {
   steps: { id: string; text: string }[];
   pendingSelect: { options: { value: string; label: string }[] } | null;
   notices: string[];
+  /** PERSONAS_ENABLED: who the next steps are done by; the persona whose login is being recorded. */
+  persona?: string | null;
+  loginFor?: string | null;
+  personas?: { name: string; loginSteps: string[] }[];
 }
 
 export type RecInput =
@@ -33,6 +37,10 @@ export const setCheckMode = (id: string, on: boolean) => acctJson<RecState>(`${b
 export const undoStep = (id: string) => acctJson<RecState>(`${base(id)}/undo`, jsonBody("POST", {}));
 export const saveRecording = (id: string, body: { title: string; suiteId?: string; steps: string[] }) =>
   acctJson<{ id: string; projectId: string }>(`${base(id)}/save`, jsonBody("POST", body));
+export const switchPersona = (id: string, name: string | null) =>
+  acctJson<RecState>(`${base(id)}/persona`, jsonBody("POST", { name }));
+export const finishPersonaLogin = (id: string) =>
+  acctJson<RecState>(`${base(id)}/persona/done`, jsonBody("POST", {}));
 export const getScript = (id: string, title: string) =>
   acctJson<{ spec: string }>(`${base(id)}/script${title ? `?title=${encodeURIComponent(title)}` : ""}`);
 export const stopRecording = (id: string) =>

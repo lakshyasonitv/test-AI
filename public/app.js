@@ -1851,6 +1851,8 @@ function readableStep(step, tokens) {
 
 function formatIrStep(step) {
   if (!step || typeof step !== "object") return String(step);
+  // PERSONAS_ENABLED: "As Learner: Click on …" — identical to the server's formatter.
+  if (step.persona) return `As ${step.persona}: ${formatIrStep({ ...step, persona: undefined })}`;
   const action = step.action;
   const target = step.target;
   const targetDesc = target?.name
@@ -2577,7 +2579,11 @@ function showCredentialPrompt(runId, data, postUrl) {
   credRunId = runId;
   credPostUrl = postUrl ?? `/api/runs/${runId}/credentials`;
   const host = (() => { try { return new URL(data?.url).host; } catch { return data?.url ?? "this site"; } })();
-  credWhyEl.textContent = data?.caseEdit
+  // PERSONAS_ENABLED: one prompt per persona the test acts as (data.persona, additive).
+  credWhyEl.textContent = typeof data?.persona === "string"
+    ? `This test acts as ${data.persona} on ${host}. Enter ${data.persona}'s login — it is used for this run only. ` +
+      `Skip, and the steps done as ${data.persona} run without signing in.`
+    : data?.caseEdit
     // Editing says something different on purpose: nothing is being tested yet, and skipping here
     // does not "test less" — it fails the check outright, because the walk cannot reach the step.
     ? `Checking this edit means signing in to ${host} first — the step you changed is behind the login. ` +

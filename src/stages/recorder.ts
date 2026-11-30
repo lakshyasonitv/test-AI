@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import type { Step, Target } from "../schema/ir.js";
+import type { PersonaDef, Step, Target } from "../schema/ir.js";
 import { formatIrStep, nextStepId } from "./stepText.js";
 
 /**
@@ -114,14 +114,20 @@ export function stepsAsText(steps: Step[]): { id: string; text: string }[] {
  * The IR a recording saves as (and previews its script from): the steps with the login turned into
  * `${env:...}` references, a meta block, and the base URL taken from the first page.
  */
-export function recordingIr(steps: Step[], startUrl: string, title?: string) {
+export function recordingIr(steps: Step[], startUrl: string, title?: string, personas?: PersonaDef[]) {
   const withRefs = withCredentialRefs(steps);
   const first = withRefs.find((x) => x.action === "navigate")?.target?.url ?? startUrl;
   let baseUrl = startUrl;
   try { baseUrl = new URL(first).origin; } catch { /* keep the start address */ }
   const caseTitle = title && title.trim() ? title.trim().slice(0, 200) : defaultRecordingTitle(withRefs);
+  // PERSONAS_ENABLED: only personas a step is assigned to are kept, so an abandoned one is not saved.
+  const used = new Set(withRefs.map((s) => s.persona).filter(Boolean));
+  const kept = (personas ?? []).filter((p) => used.has(p.name));
   return {
-    meta: { feature: "Recorded flow", title: caseTitle, priority: "medium" as const, sourcePrompt: `Recorded in the browser on ${first}`, baseUrl },
+    meta: {
+      feature: "Recorded flow", title: caseTitle, priority: "medium" as const, sourcePrompt: `Recorded in the browser on ${first}`, baseUrl,
+      ...(kept.length ? { personas: kept } : {}),
+    },
     steps: withRefs,
   };
 }

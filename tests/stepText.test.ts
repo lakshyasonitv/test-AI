@@ -51,6 +51,9 @@ const SYNTHETIC: Step[] = [
   { id: "y14", action: "assert", assertion: "text_equals", target: { field: "Zq Heat" }, value: "Zq Hot" },
   // Back to a record the test created (salesforceFrontdoor.recordRef): edited like any "Go to".
   { id: "y15", action: "navigate", target: { url: "${record:Zq_Parent__c:1}" } },
+  // PERSONAS_ENABLED: steps assigned to a persona ("As Learner: …").
+  { id: "y16", action: "click", target: { role: "button", name: "Submit" }, persona: "Learner" },
+  { id: "y17", action: "fill", target: { role: "textbox", name: "Password" }, value: "${env:TEST_PASSWORD__SALES_MANAGER}", persona: "Sales Manager" },
 ];
 
 const CORPUS: Step[] = [...ALL_STEPS, ...SYNTHETIC];

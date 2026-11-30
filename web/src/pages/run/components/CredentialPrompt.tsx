@@ -21,7 +21,12 @@ export function CredentialPrompt({ runId, data, onAnswered }: { runId: string; d
   useEffect(() => { userRef.current?.focus(); }, []);
 
   const host = (() => { try { return new URL(data?.url).host; } catch { return data?.url ?? "this site"; } })();
-  const why = data?.caseEdit
+  // PERSONAS_ENABLED: one prompt per persona the test acts as.
+  const persona: string | null = typeof data?.persona === "string" ? data.persona : null;
+  const why = persona
+    ? `This test acts as ${persona} on ${host}. Enter ${persona}'s login — it is used for this run only. ` +
+      `Skip, and the steps done as ${persona} run without signing in.`
+    : data?.caseEdit
     ? `Checking this edit means signing in to ${host} first — the step you changed is behind the login. ` +
       `Add credentials to verify it, or skip and the check will stop at the login.`
     : `The tests for ${host} need to sign in, and there's no built-in account for it. ` +
@@ -56,7 +61,7 @@ export function CredentialPrompt({ runId, data, onAnswered }: { runId: string; d
       <div className="cred-card">
         <div className="cred-head">
           <span className="cred-key"><Icon name="key" size={18} /></span>
-          <div><h2>This site needs a login</h2></div>
+          <div><h2>{persona ? `Sign in as ${persona}` : "This site needs a login"}</h2></div>
         </div>
         <p className="cred-why">{why}</p>
         <form className="cred-form" onSubmit={onSubmit}>

@@ -159,6 +159,11 @@ export async function runReplay(
     label: string;
     creds?: Credentials;
     /**
+     * PERSONAS_ENABLED: each persona's pair as `TEST_USERNAME__<SLUG>` / `TEST_PASSWORD__<SLUG>`,
+     * injected into the Playwright child exactly like `creds` — process memory only, never written.
+     */
+    personaEnv?: Record<string, string>;
+    /**
      * The saved suite this replay was started from, when it was. Written to 00-input.json only,
      * so a suite page can list its own runs; nothing else reads it. Absent for a hand-picked set.
      */
@@ -166,7 +171,7 @@ export async function runReplay(
   },
   onEvent: OnEvent = () => { },
 ): Promise<ReplayOutcome> {
-  const { runId, cases, label, creds, suiteId } = opts;
+  const { runId, cases, label, creds, suiteId, personaEnv } = opts;
   const runDir = path.join("runs", runId);
   mkdirSync(runDir, { recursive: true });
 
@@ -262,7 +267,7 @@ export async function runReplay(
         });
 
         emit("execute", "started", { caseId, title: c.title });
-        const result = await runSpec(spec, caseDir, credentialEnvVars(creds));
+        const result = await runSpec(spec, caseDir, { ...credentialEnvVars(creds), ...(personaEnv ?? {}) });
         emit("execute", "completed", { caseId, title: c.title, passed: result.passed });
 
         const resultPath = path.join(caseDir, "05-result.json");

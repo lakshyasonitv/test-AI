@@ -6637,3 +6637,16 @@ before this shipped were never uploaded and stay lost. **Deviation:** on by defa
 its screenshots without an Azure setting change. **Still open:** videos and traces are not kept; storage grows
 with every run (no retention yet; free plan is 1 GB); mounting Azure Files at /app/runs remains the full fix.
 The History list still marks a run "artifacts no longer available" until one of its files is opened.
+
+### TD-205. Personas (PERSONAS_ENABLED) work in the recorder, replay and spec, not yet in AI generation or the editor's re-ground walk — Medium / Incomplete — **Open**
+
+Phase 1 of personas (ASSIGNED_WORK_CHECKLIST section 15) is built on branch `feat/personas`: `Step.persona`,
+`meta.personas` login blocks, `${env:TEST_USERNAME__<PERSONA>}` / `TEST_PASSWORD__<PERSONA>` references (still a
+closed pattern — `isEnvValueRef`), `personaProblems` refusing an unknown persona / a login typing another
+persona's password / an unassigned step after a persona step, the generated spec signing each persona in at
+every change (run for real in `tests/personas.test.ts` and `tests/personasRecorder.test.ts`), one replay prompt
+per persona, and "Recording as" in the recorder. **Still open:** (1) AI generation (New test) does not assign
+personas yet — the run options, per-persona login prompt, prompts, grounding checks, cache keys and executor env
+are the next step; (2) `liveExtend`'s grounding walk does not switch persona, so editing and saving a persona
+case whose change needs a re-ground walks as the default user and can report post-login targets as missing;
+(3) self-heal regenerates without persona assignments. Do not enable the flag in production until (1)–(3) land.

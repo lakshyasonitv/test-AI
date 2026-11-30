@@ -3,8 +3,12 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { chromium, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Locator, type Page } from "playwright";
 import { browserContextOptions, chromiumLaunchOptions } from "../browserLaunch.js";
-import type { Step, Target } from "../schema/ir.js";
-import { appendAction, isAllowedScheme, isBlockedAddress, stepsAsText, type RecordedAction } from "../stages/recorder.js";
+import type { PersonaDef, Step, Target } from "../schema/ir.js";
+import {
+  appendAction, isAllowedScheme, isBlockedAddress, PASSWORD_REF, stepsAsText, USERNAME_REF, withCredentialRefs, type RecordedAction,
+} from "../stages/recorder.js";
+import { PERSONA_NAME, personaEnvRef } from "../stages/personas.js";
+import { runStepLive } from "../stages/liveExtend.js";
 import { resolveLive } from "../stages/targetResolver.js";
 import { AccessError } from "./authz.js";
 
@@ -62,6 +66,16 @@ interface Session {
   lastActive: number;
   busy: Promise<unknown>;
   closed: boolean;
+  /**
+   * PERSONAS_ENABLED. Each persona's login block as recorded, and — in this process's memory only,
+   * for the length of the recording — the values typed into it, so switching back to a persona can
+   * sign it in again without asking. Never saved, never returned to a client (CLAUDE.md rule 5).
+   */
+  personas: Map<string, { login: Step[]; username?: string; password?: string }>;
+  /** The persona the next steps are assigned to; null = the default user. */
+  persona: string | null;
+  /** While set, recorded actions go into this persona's login block instead of the test's steps. */
+  loginFor: string | null;
 }
 
 const sessions = new Map<string, Session>();
@@ -94,6 +108,7 @@ export async function startRecording(opts: { userId: string; orgId: string; proj
       browser, context, page, cdp: null, frame: null, frameSeq: 0,
       steps: [], checkMode: false, typing: null, pendingSelect: null, notices: [],
       createdAt: Date.now(), lastActive: Date.now(), busy: Promise.resolve(), closed: false,
+      personas: new Map(), persona: null, loginFor: null,
     };
     sessions.set(id, s);
     wirePage(s, page);
@@ -438,7 +453,23 @@ export async function resolveTarget(s: Session, handle: ElementHandle, info: Ele
 // input
 // ---------------------------------------------------------------------------------------------
 
-function record(s: Session, action: RecordedAction): void { s.steps = appendAction(s.steps, action); }
+/**
+ * Record one action: into the login block of the persona signing in (`loginFor`), else into the
+ * test's steps, assigned to the current persona.
+ */
+function record(s: Session, action: RecordedAction): void {
+  if (s.loginFor) {
+    const p = s.personas.get(s.loginFor)!;
+    p.login = appendAction(p.login, action);
+    return;
+  }
+  const next = appendAction(s.steps, action);
+  if (s.persona && next.length) {
+    const last = next[next.length - 1];
+    if (!last.persona) next[next.length - 1] = { ...last, persona: s.persona };
+  }
+  s.steps = next;
+}
 
 /**
  * Write the box's current value into the steps. Called straight after EVERY keystroke batch, not
@@ -450,13 +481,22 @@ function record(s: Session, action: RecordedAction): void { s.steps = appendActi
 async function captureTyped(s: Session): Promise<void> {
   const t = s.typing;
   if (!t) return;
-  if (t.secret) { record(s, { kind: "fill", target: t.target, value: "", secret: true }); return; }
   // A box the page has removed still answers with its OLD value, so a detached one reads as null.
   const read = (h: ElementHandle) => h.evaluate((el) => {
     const e = el as HTMLInputElement;
     if (!e.isConnected) return null;
     return typeof e.value === "string" ? e.value : (e.textContent ?? "");
   });
+  if (t.secret) {
+    // While a persona signs in, its password is kept in this session's memory (never stored) so the
+    // recorder can sign that persona in again on a later switch. The step itself stays a reference.
+    if (s.loginFor) {
+      const typed = await read(t.handle).catch(() => null);
+      if (typed) s.personas.get(s.loginFor)!.password = typed;
+    }
+    record(s, { kind: "fill", target: t.target, value: "", secret: true });
+    return;
+  }
   let value = await read(t.handle).catch(() => null);
   if (value === null) {
     const active = (await s.page.evaluateHandle(ACTIVE_EXPR).catch(() => null))?.asElement() as ElementHandle | null;
@@ -654,6 +694,10 @@ export async function recordingState(s: Session) {
     steps: stepsAsText(s.steps),
     pendingSelect: s.pendingSelect ? { options: s.pendingSelect.options } : null,
     notices,
+    // PERSONAS_ENABLED (names and login-block sentences only — never a typed value).
+    persona: s.persona,
+    loginFor: s.loginFor,
+    personas: [...s.personas.entries()].map(([name, p]) => ({ name, loginSteps: stepsAsText(personaLoginRefs(name, p.login)).map((x) => x.text) })),
   };
 }
 
@@ -662,8 +706,101 @@ export function setCheckMode(s: Session, on: boolean): void { s.checkMode = on; 
 export function undoLastStep(s: Session): Promise<void> {
   return serial(s, async () => {
     await flushTyping(s, true);
+    if (s.loginFor) {
+      const p = s.personas.get(s.loginFor)!;
+      if (p.login.length > 1) p.login = p.login.slice(0, -1);
+      return;
+    }
     if (s.steps.length > 1) s.steps = s.steps.slice(0, -1); // the first navigate stays
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// personas (PERSONAS_ENABLED)
+// ---------------------------------------------------------------------------------------------
+
+/** A login block with its credential fills as THIS persona's references (`TEST_PASSWORD__LEARNER`). */
+function personaLoginRefs(name: string, login: Step[]): Step[] {
+  return withCredentialRefs(login).map((st) =>
+    st.value === PASSWORD_REF ? { ...st, value: personaEnvRef("password", name) }
+      : st.value === USERNAME_REF ? { ...st, value: personaEnvRef("username", name) }
+      : st);
+}
+
+/** Sign the recording browser out: cookies, and both storages of the page's origin. */
+async function clearSession(s: Session): Promise<void> {
+  await s.context.clearCookies().catch(() => {});
+  await s.page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch { /* opaque origin */ } }).catch(() => {});
+}
+
+/**
+ * Switch who the next steps are done by. The browser is signed out first. A persona met before is
+ * signed in again by replaying its login block with the values typed earlier in this recording;
+ * a new one starts recording its login block at the start page ("Done signing in" ends it).
+ * `null` goes back to the default user (signed out — they sign in again by hand if needed).
+ */
+export function switchPersona(s: Session, name: string | null): Promise<void> {
+  return serial(s, async () => {
+    if (name !== null && !PERSONA_NAME.test(name)) throw new AccessError(400, "a persona name is 1–30 letters, digits, spaces, _ or -, starting with a letter");
+    if (s.loginFor) throw new AccessError(409, `finish signing in as ${s.loginFor} first`);
+    await flushTyping(s, true);
+    if (name === s.persona) return;
+    await clearSession(s);
+    s.persona = name;
+    if (name === null) {
+      await s.page.goto(s.startUrl, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => {});
+      return;
+    }
+    const known = s.personas.get(name);
+    if (known && known.username !== undefined && known.password !== undefined) {
+      const creds = { username: known.username, password: known.password, secret: true };
+      for (const step of personaLoginRefs(name, known.login)) {
+        await runStepLive(s.page, step, new URL(s.startUrl).origin, creds).catch((err) => {
+          s.notices.push(`Signing in as ${name} again stopped at "${stepsAsText([step])[0].text}": ${(err as Error).message.split("\n")[0]}`);
+        });
+      }
+      s.notices.push(`Signed in as ${name}. The next steps are done as ${name}.`);
+      return;
+    }
+    s.personas.set(name, { login: [] });
+    s.loginFor = name;
+    await s.page.goto(s.startUrl, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => {});
+    record(s, { kind: "navigate", url: s.page.url() !== "about:blank" ? s.page.url() : s.startUrl });
+    s.notices.push(`Sign in as ${name} in the screen, then press "Done signing in". Those steps become ${name}'s login; the password is saved only as a reference.`);
+  });
+}
+
+/** End the login block of the persona signing in; the next steps are done as that persona. */
+export function finishPersonaLogin(s: Session): Promise<void> {
+  return serial(s, async () => {
+    const name = s.loginFor;
+    if (!name) return;
+    await flushTyping(s, true);
+    const p = s.personas.get(name)!;
+    // The box typed into just before the password is the username (withCredentialRefs' rule); its
+    // typed value is kept in memory with the password so a later switch can sign in again.
+    const pwAt = p.login.findIndex((st) => st.value === PASSWORD_REF);
+    for (let j = pwAt - 1; j >= 0; j--) {
+      if (p.login[j].action === "click") continue;
+      if (p.login[j].action === "fill") p.username = p.login[j].value;
+      break;
+    }
+    if (p.login.length < 2) {
+      s.personas.delete(name);
+      s.persona = null;
+      s.notices.push(`Nothing was recorded for ${name}'s login, so ${name} was not added.`);
+    } else {
+      s.notices.push(`${name}'s login is recorded. The next steps are done as ${name}.`);
+    }
+    s.loginFor = null;
+  });
+}
+
+/** Every persona this recording defined, with its login block as references (for the saved IR). */
+export function recordedPersonas(s: Session): PersonaDef[] {
+  return [...s.personas.entries()]
+    .filter(([name]) => s.loginFor !== name)
+    .map(([name, p]) => ({ name, login: personaLoginRefs(name, p.login) }));
 }
 
 /** The steps so far without ending the typing in progress (for a live preview). */

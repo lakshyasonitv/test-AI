@@ -114,7 +114,8 @@ import {
   credentialKindsNeeded, restoreCredentialRefs, isEnvValueRef,
   type Credentials,
 } from "../stages/credentials.js";
-import { resolveCredentialsVia } from "./resolveCredentials.js";
+import { resolveCredentialsVia, resolvePersonaCredentialsVia } from "./resolveCredentials.js";
+import { personaProblems, personasNeedingCredentials } from "../stages/personas.js";
 import { toElementIndex } from "../schema/appModel.js";
 import { proposeRewrite, proposeStepTranslation, consumeRewriteAttempt, nlStepsEnabled,
          proposeGateRewrite, gateRewriteEnabled } from "./rewrite.js";
@@ -141,7 +142,7 @@ import { beginSignIn, dropConnection, finishSignIn, getConnection, saveConnectio
 import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
 import {
-  closeRecording, currentSteps, finalSteps, getRecording, handleInput, latestFrame, recordingStartUrl,
+  closeRecording, currentSteps, finalSteps, finishPersonaLogin, getRecording, handleInput, latestFrame, recordedPersonas, recordingStartUrl, switchPersona,
   recordingState, setCheckMode, startRecording, undoLastStep, type RecorderInput,
 } from "./recorderSessions.js";
 import { normaliseStartUrl, recordingIr } from "../stages/recorder.js";
@@ -998,6 +999,8 @@ app.get("/api/health", (_req, res) => {
     // ADDITIVE, only with RECORDER_ENABLED (docs/phases/PLAN_RECORD_ONCE.md): the React app then
     // offers "Record a flow" on a project. Off: the body is unchanged.
     ...(recorderEnabled() ? { recorder: true } : {}),
+    // ADDITIVE, only with PERSONAS_ENABLED: the recorder offers "Recording as", New test offers personas.
+    ...(personasEnabled() ? { personas: true } : {}),
   });
 });
 
@@ -2673,6 +2676,33 @@ app.post("/api/recordings/:id/check-mode", requireRole("tester"), async (req, re
   res.json(await recordingState(s));
 });
 
+/**
+ * PERSONAS_ENABLED: who the next recorded steps are done by. `{ name }` signs the browser out and
+ * that persona in (a new persona's login is recorded first); `{ name: null }` goes back to the
+ * default user. New routes only; 404 while the flag is off.
+ */
+function personasEnabled(): boolean { return process.env.PERSONAS_ENABLED === "true"; }
+
+app.post("/api/recordings/:id/persona", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  if (!personasEnabled()) return res.status(404).json({ error: "personas are turned off on this server" });
+  const name = req.body?.name;
+  if (name !== null && typeof name !== "string") return res.status(400).json({ error: "send `name`: a persona name, or null for the default user" });
+  try {
+    await switchPersona(s, typeof name === "string" ? name.trim() : null);
+    res.json(await recordingState(s));
+  } catch (err) { sendAccessError(res, err); }
+});
+
+app.post("/api/recordings/:id/persona/done", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  if (!personasEnabled()) return res.status(404).json({ error: "personas are turned off on this server" });
+  await finishPersonaLogin(s);
+  res.json(await recordingState(s));
+});
+
 app.post("/api/recordings/:id/undo", requireRole("tester"), async (req, res) => {
   const s = recordingFor(req, res);
   if (!s) return;
@@ -2703,7 +2733,11 @@ app.post("/api/recordings/:id/save", requireRole("tester"), async (req, res) => 
         error: "Add a result check before saving: turn on Capture result and click the success message, heading or control.",
       });
     }
-    const ir = recordingIr(steps, recordingStartUrl(s), typeof title === "string" ? title : undefined);
+    const ir = recordingIr(steps, recordingStartUrl(s), typeof title === "string" ? title : undefined, recordedPersonas(s));
+    // PERSONAS_ENABLED: a step on an unknown persona, or a login typing another persona's password,
+    // would run as the wrong user — refused before anything is saved.
+    const personaProblem = personaProblems(ir);
+    if (personaProblem) return res.status(400).json({ error: personaProblem });
     const userId = req.user?.id ?? LOCAL_USER_ID;
     const role = await assertOrgAccess(userId, req.organisationId!, "tester");
     const saved = await saveCaseFromIr(userId, req.organisationId!, role, s.projectId, ir, {
@@ -2725,7 +2759,7 @@ app.get("/api/recordings/:id/script", requireRole("tester"), async (req, res) =>
   if (!s) return;
   try {
     const ir = IRSchema.parse(recordingIr(await currentSteps(s), recordingStartUrl(s),
-      typeof req.query.title === "string" ? req.query.title : undefined));
+      typeof req.query.title === "string" ? req.query.title : undefined, recordedPersonas(s)));
     res.json({ spec: generateSpec(ir, "artifacts") });
   } catch (err) {
     res.status(500).json({ error: `could not build the script: ${(err as Error)?.message?.split("\n")[0]}` });
@@ -2879,6 +2913,23 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
           // TEST_USERNAME/TEST_PASSWORD may belong to someone else entirely, so what they type
           // must win. The environment is the fallback for a skipped or timed-out prompt.
           "prompt-first");
+      // PERSONAS_ENABLED: one prompt per persona the cases sign in as (none when no case uses a
+      // persona, so every other replay is unchanged). Same event, plus the persona's name.
+      const personasToAsk = personasNeedingCredentials(cases.map((c) => c.ir));
+      const personaEnv = personasToAsk.length === 0 ? {} : await resolvePersonaCredentialsVia(
+        runId, cases[0]?.ir.meta.baseUrl ?? "", personasToAsk,
+        (status, data) => {
+          const ev = {
+            runId, stage: "credentials", status,
+            data: status === "started"
+              ? { url: data.url, fields: data.fields, persona: data.persona }
+              : { provided: !!data.supplied, persona: data.persona },
+            ts: Date.now(),
+          } as Parameters<typeof record>[0];
+          store.append(ev);
+          onEvent(ev);
+        },
+        "prompt-first");
       // A replay can spend real LLM calls (REPLAY_REGROUND), so it bills to the same organisation
       // a fresh run would. Entered here because runReplay is not runPipeline and has no options
       // object of its own; the ambient config covers everything downstream of this point.
@@ -2889,7 +2940,7 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
       // scrubbed; the target app and the session, so the executor mints the sign-in for
       // `${env:SF_FRONTDOOR_URL}`. Null on an ordinary replay.
       return withRunId(runId, () => withTargetApp(sfReplay.session ? "salesforce" : null, () =>
-        withFrontdoor(sfReplay.session, () => runReplay({ runId, cases, label: runLabel, creds, suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined }, onEvent))));
+        withFrontdoor(sfReplay.session, () => runReplay({ runId, cases, label: runLabel, creds, personaEnv, suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined }, onEvent))));
     })
       .then((outcome) => {
         // Surface each case's latest verdict on the library row, so the Suite screen can show a
@@ -3006,6 +3057,9 @@ export const BOOLEAN_ENV_FLAGS = [
   "RECORDER_ENABLED",
   // Local development only: let the recording browser reach private/loopback addresses.
   "RECORDER_ALLOW_PRIVATE_NETWORK",
+  // ASSIGNED_WORK_CHECKLIST section 15: steps assigned to personas, each signed in by its own login
+  // block. Off: no persona routes, no `personas` health field; a test without personas never changes.
+  "PERSONAS_ENABLED",
 ] as const;
 
 /** One malformed flag: the variable, and the value actually found (quoted, so empty is visible). */

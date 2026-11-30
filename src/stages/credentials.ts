@@ -161,9 +161,8 @@ export function credentialKindForStep(
   step: { target?: Target; value?: string } | undefined,
   fieldMap?: Map<string, CredentialKind>,
 ): CredentialKind | undefined {
-  const envVar = isEnvValueRef(step?.value);
-  if (envVar === "TEST_USERNAME") return "username";
-  if (envVar === "TEST_PASSWORD") return "password";
+  const kind = kindOfEnvVar(isEnvValueRef(step?.value));
+  if (kind) return kind;
   return credentialKindForTarget(step?.target, fieldMap);
 }
 
@@ -345,7 +344,21 @@ const ENV_VAR: Record<CredentialKind, "TEST_USERNAME" | "TEST_PASSWORD"> = {
   username: "TEST_USERNAME",
   password: "TEST_PASSWORD",
 };
-export type CredentialEnvVar = (typeof ENV_VAR)[CredentialKind];
+/**
+ * The default pair, or a persona's pair (PERSONAS_ENABLED): `TEST_USERNAME__LEARNER`. Still a
+ * CLOSED pattern — the suffix is an upper-case slug of at most 30 characters — so a reference can
+ * never name any other environment variable (`isEnvValueRef` enforces it).
+ */
+export type CredentialEnvVar = (typeof ENV_VAR)[CredentialKind] | `${(typeof ENV_VAR)[CredentialKind]}__${string}`;
+const ENV_VAR_NAME = /^TEST_(USERNAME|PASSWORD)(__[A-Z][A-Z0-9_]{0,29})?$/;
+
+/** username / password for any credential env var name, default or persona. */
+export function kindOfEnvVar(name: string | null | undefined): CredentialKind | undefined {
+  if (!name) return undefined;
+  if (name === "TEST_USERNAME" || name.startsWith("TEST_USERNAME__")) return "username";
+  if (name === "TEST_PASSWORD" || name.startsWith("TEST_PASSWORD__")) return "password";
+  return undefined;
+}
 
 /** The sentinel for a credential kind, so a step's value can be an env reference rather than
  *  the literal. Exported for `ir.ts`'s login prefix, which sets these directly instead of going
@@ -427,13 +440,15 @@ export function restoreCredentialRefs(
       : undefined;
     const fromMap = fieldMap?.size ? classified : undefined;
     const kind: CredentialKind | undefined = wasRef
-      ? (wasRef === "TEST_PASSWORD" ? "password" : "username")
+      ? kindOfEnvVar(wasRef)
       : (fromMap ?? (classified === "password" ? "password" : undefined));
     if (!kind) continue;
 
     typed[kind] = value;
     kinds.add(kind);
-    steps[i] = { ...steps[i], value: envValueRef(kind) };
+    // A persona's reference stays that persona's: retyping Learner's password must not turn the
+    // box into the default user's.
+    steps[i] = { ...steps[i], value: wasRef ? `${ENV_VALUE_PREFIX}${wasRef}${ENV_VALUE_SUFFIX}` : envValueRef(kind) };
   }
 
   if (kinds.size === 0) return { steps, live, note: "" };
@@ -455,15 +470,29 @@ export function restoreCredentialRefs(
 export function isEnvValueRef(value: string | undefined): CredentialEnvVar | null {
   if (!value?.startsWith(ENV_VALUE_PREFIX) || !value.endsWith(ENV_VALUE_SUFFIX)) return null;
   const name = value.slice(ENV_VALUE_PREFIX.length, -ENV_VALUE_SUFFIX.length);
-  return name === "TEST_USERNAME" || name === "TEST_PASSWORD" ? name : null;
+  return ENV_VAR_NAME.test(name) ? (name as CredentialEnvVar) : null;
 }
 
 /** The env vars to inject into the Playwright child process — empty unless the run has
  *  secret credentials, and harmless to pass either way (an unset var no spec references is
  *  a no-op). */
-export function credentialEnvVars(creds?: Credentials): Partial<Record<CredentialEnvVar, string>> {
+export function credentialEnvVars(creds?: Credentials): Partial<Record<(typeof ENV_VAR)[CredentialKind], string>> {
   if (!creds?.secret) return {};
   return { TEST_USERNAME: creds.username, TEST_PASSWORD: creds.password };
+}
+
+/** One persona's pair as the env vars its login block reads (`TEST_USERNAME__LEARNER`). */
+export function personaEnvVars(slug: string, creds?: Credentials): Record<string, string> {
+  if (!creds?.secret || !/^[A-Z][A-Z0-9_]{0,29}$/.test(slug)) return {};
+  return { [`TEST_USERNAME__${slug}`]: creds.username, [`TEST_PASSWORD__${slug}`]: creds.password };
+}
+
+/** A persona's pair from the server environment, when the operator set both halves. */
+export function personaCredentialsFromEnv(slug: string, env: NodeJS.ProcessEnv = process.env): Credentials | undefined {
+  const username = env[`TEST_USERNAME__${slug}`];
+  const password = env[`TEST_PASSWORD__${slug}`];
+  if (!username || !password) return undefined;
+  return { username, password, secret: true };
 }
 
 /**
@@ -499,6 +528,8 @@ export function credentialsFromEnv(env: NodeJS.ProcessEnv = process.env): Creden
 export function credentialKindsNeeded(steps: { value?: string }[]): CredentialKind[] {
   const kinds = new Set<CredentialKind>();
   for (const step of steps) {
+    // The DEFAULT pair only. A persona's references are asked for per persona
+    // (personas.ts / the replay's persona prompts), never folded into the default prompt.
     const envVar = isEnvValueRef(step.value);
     if (envVar === "TEST_USERNAME") kinds.add("username");
     if (envVar === "TEST_PASSWORD") kinds.add("password");

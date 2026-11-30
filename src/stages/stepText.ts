@@ -76,6 +76,9 @@ export const STEP_VOCABULARY: readonly string[] = [
 /** Mirror of `formatIrStep` in public/app.js. Kept identical by tests/stepText.test.ts. */
 export function formatIrStep(step: Step | null | undefined): string {
   if (!step || typeof step !== "object") return String(step);
+  // PERSONAS_ENABLED: a step assigned to a persona reads "As Learner: Click on …". parseIrStep
+  // reads the prefix back, so the assignment survives editing. No persona, no prefix: unchanged.
+  if (step.persona) return `As ${step.persona}: ${formatIrStep({ ...step, persona: undefined })}`;
   const action = step.action;
   const target = step.target;
   const targetDesc = target?.name
@@ -218,6 +221,23 @@ function mergeTarget(parsed: Target, base: Target | undefined): { target: Target
  * from costing a browser walk. Omit `base` for a genuinely new step.
  */
 export function parseIrStep(text: string, base?: Step, idHint?: string): ParseResult {
+  const raw = String(text ?? "").trim();
+  if (base && raw === formatIrStep(base).trim()) return { ok: true, step: base, changed: false, targetChanged: false };
+  // PERSONAS_ENABLED: "As Learner: <sentence>" assigns the step; the sentence itself is read exactly
+  // as before. Removing the prefix moves the step back to the default user. Which personas exist is
+  // checked where the IR is saved and run (personas.ts personaProblems), not here.
+  const m = /^As\s+([A-Za-z][A-Za-z0-9 _-]{0,29}):\s+([\s\S]+)$/.exec(raw);
+  const persona = m ? m[1].trim() : undefined;
+  let bareBase: Step | undefined;
+  if (base) { const { persona: _p, ...b } = base; bareBase = b; }
+  const r = parseIrStepBare(m ? m[2] : raw, bareBase, idHint);
+  if (!r.ok) return r;
+  const { persona: _q, ...rest } = r.step;
+  const step: Step = persona ? { ...rest, persona } : rest;
+  return { ...r, step, changed: r.changed || (base?.persona ?? "") !== (persona ?? "") };
+}
+
+function parseIrStepBare(text: string, base?: Step, idHint?: string): ParseResult {
   const raw = String(text ?? "").trim();
   if (!raw) return { ok: false, error: "a step cannot be blank" };
 

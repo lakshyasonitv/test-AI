@@ -4,8 +4,10 @@ import { ErrorNote } from "../../components/ui";
 import { LiveScreen } from "./components/LiveScreen";
 import { StepsPanel } from "./components/StepsPanel";
 import { ScriptPanel } from "./components/ScriptPanel";
+import { PersonaPanel } from "./components/PersonaPanel";
+import { loadHealth } from "../../lib/identity";
 import {
-  getState, saveRecording, sendInput, setCheckMode, startRecording, stopRecording, undoStep, type RecState,
+  finishPersonaLogin, getState, saveRecording, sendInput, setCheckMode, startRecording, stopRecording, switchPersona, undoStep, type RecState,
 } from "./recorderApi";
 import "./record.css";
 
@@ -33,6 +35,8 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [address, setAddress] = useState("");
   const saved = useRef(false);
+  const [personasOn, setPersonasOn] = useState(false);
+  useEffect(() => { loadHealth().then((h) => setPersonasOn(h.personas)).catch(() => {}); }, []);
 
   useEffect(() => {
     api<{ projects?: Project[] }>("/api/projects").then((d) => setProjects(d.projects ?? [])).catch(() => {});
@@ -180,6 +184,11 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
         </div>
 
         <div className="rx-rec-side">
+          {personasOn && state && (
+            <PersonaPanel state={state}
+              onSwitch={(name) => void act(() => switchPersona(id, name))}
+              onDone={() => void act(() => finishPersonaLogin(id))} />
+          )}
           <div className="panel" style={{ padding: 14 }}>
             <div className="rx-rec-row">
               <label className="field-label" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
