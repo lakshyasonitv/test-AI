@@ -5,7 +5,7 @@ import { LiveScreen } from "./components/LiveScreen";
 import { StepsPanel } from "./components/StepsPanel";
 import { ScriptPanel } from "./components/ScriptPanel";
 import {
-  getState, saveRecording, sendInput, setCheckMode, startRecording, stopRecording, undoStep, type RecState,
+  getState, saveRecording, sendInput, setCheckMode, setUploadMode, startRecording, stopRecording, undoStep, uploadRecordingFiles, type RecState,
 } from "./recorderApi";
 import "./record.css";
 
@@ -27,6 +27,7 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
   const [notes, setNotes] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [uploadBusy, setUploadBusy] = useState(false);
   const [title, setTitle] = useState("");
   const [suiteId, setSuiteId] = useState("");
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -177,6 +178,27 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
               </div>
             </div>
           )}
+          {state?.pendingUpload && (
+            <div className="panel" style={{ padding: 12, marginTop: 8 }}>
+              <div className="field-label">Choose {state.pendingUpload.multiple || state.pendingUpload.mode === "drop" ? "test files" : "a test file"}</div>
+              <p className="tagline" style={{ margin: "5px 0 8px" }}>
+                Testbench stores the file with this project step; your local path is never saved.
+              </p>
+              <input type="file" accept={state.pendingUpload.accept || undefined}
+                multiple={state.pendingUpload.multiple || state.pendingUpload.mode === "drop"}
+                disabled={uploadBusy}
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  if (!files.length) return;
+                  setUploadBusy(true); setError("");
+                  uploadRecordingFiles(id, files).then(take)
+                    .catch((err) => setError(String(err.message ?? err)))
+                    .finally(() => setUploadBusy(false));
+                }} />
+              {uploadBusy && <span className="tagline" style={{ marginLeft: 8 }}>Uploading…</span>}
+              {state.pendingUpload.mode === "drop" && <p className="tagline">These files will be replayed through dragenter, dragover and drop events.</p>}
+            </div>
+          )}
         </div>
 
         <div className="rx-rec-side">
@@ -188,6 +210,14 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
                 Capture result
               </label>
               <span className="tagline" style={{ margin: 0 }}>Turn this on, then click the success message, heading or control that proves the flow worked.</span>
+            </div>
+            <div className="rx-rec-row" style={{ marginTop: 10 }}>
+              <label className="field-label" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
+                <input type="checkbox" className="lib-check" checked={!!state?.uploadMode}
+                  onChange={(e) => void act(() => setUploadMode(id, e.target.checked))} />
+                Capture file drop
+              </label>
+              <span className="tagline" style={{ margin: 0 }}>Turn this on, click a drag-and-drop area, then choose the files to drop.</span>
             </div>
           </div>
 

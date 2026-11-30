@@ -1,6 +1,18 @@
 # Open tasks
 
-*Last updated: 2026-11-06.*
+## File upload phase (2026-11-30, `codex/recorder-dashboard-fix`)
+
+- [x] Recorder detects a file input and accepts raw bytes through Testbench.
+- [x] Additive upload IR, editable sentence, live replay, generated Playwright and Chromium proof.
+- [x] Hidden/custom chooser interception, multi-file steps, drag/drop mode and iframe chooser paths.
+- [ ] Persist assets in private project-scoped object storage and restore them on every runner.
+- [ ] Project Test Files UI: list, replace, delete, retention, orphan cleanup and malware scan.
+- [ ] Directory policy, generated-file uploads and cross-origin iframe drop zones.
+- [ ] Layered upload evidence: attached, transmitted, accepted, listed and persisted after reload.
+- [x] Remove the React badge beside the Testbench logo and include it with this UI delivery.
+- [x] Commit and push the completed local upload slice to the feature branch.
+
+*Last updated: 2026-11-30.*
 
 ## Landing page on Hostinger (D-76, 2026-11-06)
 

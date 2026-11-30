@@ -9,8 +9,10 @@ export interface RecState {
   viewport: { width: number; height: number };
   frameSeq: number;
   checkMode: boolean;
+  uploadMode: boolean;
   steps: { id: string; text: string }[];
   pendingSelect: { options: { value: string; label: string }[] } | null;
+  pendingUpload: { accept: string; multiple: boolean; mode: "input" | "drop" } | null;
   notices: string[];
 }
 
@@ -29,7 +31,29 @@ export const startRecording = (projectId: string, url: string) =>
   acctJson<{ recordingId: string }>("/api/recordings", jsonBody("POST", { projectId, url }));
 export const getState = (id: string) => acctJson<RecState>(base(id));
 export const sendInput = (id: string, events: RecInput[]) => acctJson<RecState>(`${base(id)}/input`, jsonBody("POST", { events }));
+export async function uploadRecordingFiles(id: string, files: File[]): Promise<RecState> {
+  if (!files.length) throw new Error("Choose at least one file");
+  let state: RecState | null = null;
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const res = await acctFetch(`${base(id)}/upload`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "x-file-name": encodeURIComponent(file.name),
+        "x-file-type": file.type || "application/octet-stream",
+        "x-upload-final": i === files.length - 1 ? "true" : "false",
+      },
+      body: file,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
+    state = data as RecState;
+  }
+  return state!;
+}
 export const setCheckMode = (id: string, on: boolean) => acctJson<RecState>(`${base(id)}/check-mode`, jsonBody("POST", { on }));
+export const setUploadMode = (id: string, on: boolean) => acctJson<RecState>(`${base(id)}/upload-mode`, jsonBody("POST", { on }));
 export const undoStep = (id: string) => acctJson<RecState>(`${base(id)}/undo`, jsonBody("POST", {}));
 export const saveRecording = (id: string, body: { title: string; suiteId?: string; steps: string[] }) =>
   acctJson<{ id: string; projectId: string }>(`${base(id)}/save`, jsonBody("POST", body));

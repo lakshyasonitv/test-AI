@@ -1,12 +1,16 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  closeRecording, finalSteps, getRecording, handleInput, recordingState, setCheckMode, startRecording, VIEWPORT,
+  closeRecording, finalSteps, getRecording, handleInput, handleUpload, recordingState, setCheckMode, setUploadMode, startRecording, VIEWPORT,
 } from "../src/server/recorderSessions.js";
 import { PASSWORD_REF, stepsAsText, USERNAME_REF, withCredentialRefs } from "../src/stages/recorder.js";
 import { runStepLive } from "../src/stages/liveExtend.js";
 import { resolveLive } from "../src/stages/targetResolver.js";
+import { saveTestAsset } from "../src/testAssetStore.js";
 
 /**
  * The browser half for real (DECISIONS.md D-19: a Playwright expression is not verified until it
@@ -93,10 +97,34 @@ const DELAYED_NAVIGATION = `<!doctype html><html><body>
 <button onclick="setTimeout(function () { location.href = '/arrived'; }, 75)">Continue</button>
 </body></html>`;
 const ARRIVED = `<!doctype html><html><body><h1>Arrived</h1></body></html>`;
+const UPLOAD = `<!doctype html><html><body>
+<button id="pick" onclick="document.getElementById('hidden').click()">Upload documents</button>
+<input id="hidden" aria-label="Documents" type="file" multiple style="display:none">
+<output id="chosen"></output>
+<div id="drop" data-testid="drop-zone" style="width:240px;height:100px;border:1px solid">Drop files here</div>
+<output id="dropped"></output>
+<script>
+  document.getElementById('hidden').addEventListener('change', function (e) {
+    document.getElementById('chosen').textContent = Array.from(e.target.files).map(function (f) { return f.name; }).join(',');
+  });
+  document.getElementById('drop').addEventListener('dragover', function (e) { e.preventDefault(); });
+  document.getElementById('drop').addEventListener('drop', function (e) {
+    e.preventDefault(); document.getElementById('dropped').textContent = Array.from(e.dataTransfer.files).map(function (f) { return f.name; }).join(',');
+  });
+</script></body></html>`;
+const UPLOAD_FRAME = `<!doctype html><html><body><iframe id="frame" src="/upload-inner" style="width:400px;height:200px"></iframe></body></html>`;
+const UPLOAD_INNER = `<!doctype html><html><body>
+<button id="pick" onclick="document.getElementById('hidden').click()">Choose framed file</button>
+<label for="hidden">Framed document</label><input id="hidden" type="file" style="display:none">
+<output id="chosen"></output><script>document.getElementById('hidden').addEventListener('change', function(e) { document.getElementById('chosen').textContent=e.target.files[0].name; });</script>
+</body></html>`;
 
 let server: Server;
 let base = "";
 const prevAllow = process.env.RECORDER_ALLOW_PRIVATE_NETWORK;
+const prevUpload = process.env.TEST_ASSET_UPLOAD_ENABLED;
+const prevAssetDir = process.env.TESTBENCH_ASSET_DIR;
+let assetDir = "";
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -109,13 +137,22 @@ beforeAll(async () => {
       : req.url?.startsWith("/duplicate-tabs") ? DUPLICATE_TABS
       : req.url?.startsWith("/delayed-navigation") ? DELAYED_NAVIGATION
       : req.url?.startsWith("/arrived") ? ARRIVED
+      : req.url?.startsWith("/upload-frame") ? UPLOAD_FRAME
+      : req.url?.startsWith("/upload-inner") ? UPLOAD_INNER
+      : req.url?.startsWith("/upload") ? UPLOAD
       : PAGE);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  assetDir = mkdtempSync(path.join(tmpdir(), "tb-rec-assets-"));
+  process.env.TEST_ASSET_UPLOAD_ENABLED = "true";
+  process.env.TESTBENCH_ASSET_DIR = assetDir;
 });
 afterAll(async () => {
   process.env.RECORDER_ALLOW_PRIVATE_NETWORK = prevAllow;
+  if (prevUpload === undefined) delete process.env.TEST_ASSET_UPLOAD_ENABLED; else process.env.TEST_ASSET_UPLOAD_ENABLED = prevUpload;
+  if (prevAssetDir === undefined) delete process.env.TESTBENCH_ASSET_DIR; else process.env.TESTBENCH_ASSET_DIR = prevAssetDir;
+  if (assetDir) rmSync(assetDir, { recursive: true, force: true });
   await new Promise<void>((r) => server.close(() => r()));
 });
 
@@ -127,6 +164,61 @@ async function at(s: ReturnType<typeof getRecording>, selector: string) {
 }
 
 describe("recorder session in a real browser", () => {
+  it("captures a custom button's hidden chooser and records multiple files", async () => {
+    process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+    const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: `${base}upload` });
+    const s = getRecording(id, "u1", "o1");
+    try {
+      await handleInput(s, [{ type: "click", ...(await at(s, "#pick")) }]);
+      expect((await recordingState(s)).pendingUpload).toMatchObject({ multiple: true, mode: "input" });
+      const one = saveTestAsset(Buffer.from("one"), "one.txt", "text/plain");
+      const two = saveTestAsset(Buffer.from("two"), "two.txt", "text/plain");
+      await handleUpload(s, one, false);
+      await handleUpload(s, two, true);
+      expect(await s.page.locator("#chosen").textContent()).toBe("one.txt,two.txt");
+      const upload = (await finalSteps(s)).find((step) => step.action === "upload");
+      expect(upload?.assets?.map((a) => a.fileName)).toEqual(["one.txt", "two.txt"]);
+      const text = stepsAsText(await finalSteps(s)).map((x) => x.text).find((x) => x.startsWith("Upload "));
+      expect(text).toContain('"one.txt, two.txt"');
+    } finally { await closeRecording(s); }
+  }, 60_000);
+
+  it("captures and replays files on a drag-and-drop zone", async () => {
+    process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+    const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: `${base}upload` });
+    const s = getRecording(id, "u1", "o1");
+    try {
+      setUploadMode(s, true);
+      await handleInput(s, [{ type: "click", ...(await at(s, "#drop")) }]);
+      expect((await recordingState(s)).pendingUpload).toMatchObject({ mode: "drop" });
+      const asset = saveTestAsset(Buffer.from("drop"), "drop.txt", "text/plain");
+      await handleUpload(s, asset, true);
+      expect(await s.page.locator("#dropped").textContent()).toBe("drop.txt");
+      expect((await finalSteps(s)).find((step) => step.action === "upload")?.uploadMode).toBe("drop");
+    } finally { await closeRecording(s); }
+  }, 60_000);
+
+  it("captures a hidden file chooser inside an iframe and keeps its frame path", async () => {
+    process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+    const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: `${base}upload-frame` });
+    const s = getRecording(id, "u1", "o1");
+    try {
+      const button = s.page.frameLocator("#frame").locator("#pick");
+      const box = await button.boundingBox();
+      if (!box) throw new Error("framed upload button has no box");
+      await handleInput(s, [{ type: "click", x: (box.x + box.width / 2) / VIEWPORT.width, y: (box.y + box.height / 2) / VIEWPORT.height }]);
+      expect((await recordingState(s)).pendingUpload).toMatchObject({ mode: "input" });
+      const asset = saveTestAsset(Buffer.from("frame"), "frame.txt", "text/plain");
+      await handleUpload(s, asset, true);
+      expect(await s.page.frameLocator("#frame").locator("#chosen").textContent()).toBe("frame.txt");
+      const step = (await finalSteps(s)).find((item) => item.action === "upload");
+      expect(step?.target?.frame).toBe("#frame");
+      await s.page.reload();
+      await runStepLive(s.page, step!, base);
+      expect(await s.page.frameLocator("#frame").locator("#chosen").textContent()).toBe("frame.txt");
+    } finally { await closeRecording(s); }
+  }, 60_000);
+
   it("records a login, a checkbox, a dropdown and a check as replayable steps", async () => {
     process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
     const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: base });

@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { chromium, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Locator, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Frame, type Locator, type Page } from "playwright";
 import { browserContextOptions, chromiumLaunchOptions } from "../browserLaunch.js";
 import type { Step, Target } from "../schema/ir.js";
 import { appendAction, isAllowedScheme, isBlockedAddress, stepsAsText, type RecordedAction } from "../stages/recorder.js";
 import { resolveLive } from "../stages/targetResolver.js";
 import { AccessError } from "./authz.js";
+import { readTestAsset, testAssetEnabled, type TestAsset } from "../testAssetStore.js";
 
 /**
  * Live recording sessions (docs/phases/PLAN_RECORD_ONCE.md, option C; RECORDER_ENABLED).
@@ -57,6 +58,8 @@ interface Session {
   checkMode: boolean;
   typing: Typing | null;
   pendingSelect: { handle: ElementHandle; target: Target | null; options: { value: string; label: string }[] } | null;
+  pendingUpload: { handle: ElementHandle; target: Target | null; accept: string; multiple: boolean; mode: "input" | "drop"; assets: TestAsset[] } | null;
+  uploadMode: boolean;
   notices: string[];
   createdAt: number;
   lastActive: number;
@@ -92,7 +95,7 @@ export async function startRecording(opts: { userId: string; orgId: string; proj
     const s: Session = {
       id, userId: opts.userId, orgId: opts.orgId, projectId: opts.projectId, startUrl: opts.url,
       browser, context, page, cdp: null, frame: null, frameSeq: 0,
-      steps: [], checkMode: false, typing: null, pendingSelect: null, notices: [],
+      steps: [], checkMode: false, typing: null, pendingSelect: null, pendingUpload: null, uploadMode: false, notices: [],
       createdAt: Date.now(), lastActive: Date.now(), busy: Promise.resolve(), closed: false,
     };
     sessions.set(id, s);
@@ -304,7 +307,9 @@ const DESCRIBE = new Function("el", `
     hint: hint,
     structuralCss: parts.join(" > "),
     isFrame: tag === "iframe" || tag === "frame",
-    editable: tag === "textarea" || (tag === "input" && ["button","submit","reset","checkbox","radio","file","image","hidden"].indexOf(type) < 0) || el.isContentEditable === true
+    editable: tag === "textarea" || (tag === "input" && ["button","submit","reset","checkbox","radio","file","image","hidden"].indexOf(type) < 0) || el.isContentEditable === true,
+    accept: (el.getAttribute && el.getAttribute("accept")) || "",
+    multiple: !!el.multiple
   };
 `) as (el: Element) => ElementInfo;
 
@@ -312,7 +317,7 @@ interface ElementInfo {
   tag: string; type: string; testId: string; label: string; placeholder: string; text: string;
   options: { value: string; label: string }[]; checked: boolean; id: string; nameAttr: string;
   hint: string; structuralCss: string;
-  isFrame: boolean; editable: boolean;
+  isFrame: boolean; editable: boolean; accept: string; multiple: boolean;
 }
 
 /** An id that looks generated per render (React useId ":r1:", long digit runs) is not kept. */
@@ -434,6 +439,41 @@ export async function resolveTarget(s: Session, handle: ElementHandle, info: Ele
   return null;
 }
 
+/** Resolve a chooser's real input inside an iframe and retain the verified frame selector path. */
+async function resolveFramedUploadTarget(s: Session, handle: ElementHandle, info: ElementInfo): Promise<Target | null> {
+  const owner = await handle.ownerFrame();
+  if (!owner || owner === s.page.mainFrame()) return resolveTarget(s, handle, info);
+  const frames: string[] = [];
+  let cursor: Frame | null = owner;
+  while (cursor && cursor !== s.page.mainFrame()) {
+    const frameEl = await cursor.frameElement().catch(() => null);
+    if (!frameEl) return null;
+    const frameInfo = await frameEl.evaluate(DESCRIBE).catch(() => null);
+    await frameEl.dispose().catch(() => {});
+    if (!frameInfo?.structuralCss) return null;
+    frames.unshift(frameInfo.structuralCss);
+    cursor = cursor.parentFrame();
+  }
+  const withFrame = (target: Target | null): Target | null => target ? { ...target, frame: frames.join(" >>> ") } : null;
+  if (info.testId) {
+    const r = await indexIn(owner.getByTestId(info.testId), handle);
+    if (r.index >= 0) return withFrame(r.count > 1 ? { testId: info.testId, nth: r.index } : { testId: info.testId });
+  }
+  if (info.label) {
+    const r = await indexIn(owner.getByLabel(info.label, { exact: true }), handle);
+    if (r.index >= 0) return withFrame(r.count > 1 ? { label: info.label, nth: r.index } : { label: info.label });
+  }
+  if (info.placeholder) {
+    const r = await indexIn(owner.getByPlaceholder(info.placeholder, { exact: true }), handle);
+    if (r.index >= 0) return withFrame(r.count > 1 ? { placeholder: info.placeholder, nth: r.index } : { placeholder: info.placeholder });
+  }
+  if (info.structuralCss) {
+    const r = await indexIn(owner.locator(info.structuralCss), handle);
+    if (r.index >= 0) return withFrame({ css: info.structuralCss, ...(r.count > 1 ? { nth: r.index } : {}) });
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------------------------
 // input
 // ---------------------------------------------------------------------------------------------
@@ -530,12 +570,40 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
 
   if (!handle || !info) { await s.page.mouse.click(x, y); return; }
   if (info.isFrame) {
-    s.notices.push("Clicks inside an embedded frame are not recorded yet — the click still happened.");
+    const chooserPromise = testAssetEnabled()
+      ? s.page.waitForEvent("filechooser", { timeout: 900 }).catch(() => null)
+      : Promise.resolve(null);
     await s.page.mouse.click(x, y);
+    const chooser = await chooserPromise;
+    if (chooser) {
+      const fileHandle = await chooser.element();
+      const fileInfo = await fileHandle.evaluate(DESCRIBE).catch(() => null);
+      const fileTarget = fileInfo ? await resolveFramedUploadTarget(s, fileHandle, fileInfo) : null;
+      s.pendingUpload = {
+        handle: fileHandle, target: fileTarget,
+        accept: fileInfo?.accept ?? "", multiple: fileInfo?.multiple ?? false, mode: "input", assets: [],
+      };
+      s.notices.push("A file chooser opened inside an embedded frame. Choose the file in Testbench.");
+    } else {
+      s.notices.push("Clicks inside an embedded frame are not recorded yet — the click still happened.");
+    }
+    await handle.dispose().catch(() => {});
     return;
   }
 
   const target = await resolveTarget(s, handle, info);
+
+  if (s.uploadMode) {
+    s.uploadMode = false;
+    if (!testAssetEnabled()) {
+      s.notices.push("File upload recording is turned off on this server.");
+      await handle.dispose().catch(() => {});
+      return;
+    }
+    s.pendingUpload = { handle, target, accept: "", multiple: true, mode: "drop", assets: [] };
+    s.notices.push("Choose one or more files to drop on the selected area.");
+    return;
+  }
 
   if (s.checkMode) {
     if (target) record(s, { kind: "assert_visible", target });
@@ -551,7 +619,36 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
     return;
   }
 
+  if (info.tag === "input" && info.type === "file") {
+    if (!testAssetEnabled()) {
+      s.notices.push("File upload recording is turned off on this server.");
+      await handle.dispose().catch(() => {});
+      return;
+    }
+    s.pendingUpload = { handle, target, accept: info.accept, multiple: info.multiple, mode: "input", assets: [] };
+    s.notices.push("Choose the file in Testbench to attach it to this upload control.");
+    return;
+  }
+
+  // A styled button or label often opens a hidden file input. Arm the chooser event before the
+  // click; when it fires, record the real input rather than the cosmetic trigger.
+  const chooserPromise = testAssetEnabled()
+    ? s.page.waitForEvent("filechooser", { timeout: 600 }).catch(() => null)
+    : Promise.resolve(null);
   await s.page.mouse.click(x, y);
+  const chooser = await chooserPromise;
+  if (chooser) {
+    const fileHandle = await chooser.element();
+    const fileInfo = await fileHandle.evaluate(DESCRIBE).catch(() => null);
+    const fileTarget = fileInfo ? await resolveFramedUploadTarget(s, fileHandle, fileInfo) : null;
+    s.pendingUpload = {
+      handle: fileHandle, target: fileTarget,
+      accept: fileInfo?.accept ?? "", multiple: fileInfo?.multiple ?? false, mode: "input", assets: [],
+    };
+    s.notices.push("The button opened a file chooser. Choose the file in Testbench to record it.");
+    await handle.dispose().catch(() => {});
+    return;
+  }
   if (!target) {
     s.notices.push(info.text ? `Clicked "${info.text.slice(0, 40)}", but it could not be named uniquely — not recorded.` : "That click could not be named — not recorded.");
   } else if (info.tag === "input" && (info.type === "checkbox" || info.type === "radio")) {
@@ -636,6 +733,45 @@ export function handleInput(s: Session, events: RecorderInput[]): Promise<void> 
   });
 }
 
+/** Attach a server-managed asset to the file input the person clicked and record one upload step. */
+export function handleUpload(s: Session, asset: TestAsset, final = true): Promise<void> {
+  return serial(s, async () => {
+    const pending = s.pendingUpload;
+    if (!pending) throw new AccessError(409, "click a file upload control in the recorded page first");
+    pending.assets.push(asset);
+    if (!final) return;
+    s.pendingUpload = null;
+    if (!pending.target) {
+      await pending.handle.dispose().catch(() => {});
+      throw new AccessError(422, "that file upload control could not be named uniquely");
+    }
+    const payloads = pending.assets.map((a) => ({
+      name: a.fileName, mimeType: a.mimeType, buffer: readTestAsset(a.ref),
+    }));
+    if (pending.mode === "input") {
+      await pending.handle.setInputFiles(payloads);
+    } else {
+      const transfer = await s.page.evaluateHandle((files) => {
+        const dt = new DataTransfer();
+        for (const f of files) {
+          const raw = atob(f.base64);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+          dt.items.add(new File([bytes], f.name, { type: f.mimeType }));
+        }
+        return dt;
+      }, pending.assets.map((a) => ({ name: a.fileName, mimeType: a.mimeType, base64: readTestAsset(a.ref).toString("base64") })));
+      try {
+        for (const event of ["dragenter", "dragover", "drop"]) {
+          await pending.handle.dispatchEvent(event, { dataTransfer: transfer });
+        }
+      } finally { await transfer.dispose(); }
+    }
+    record(s, { kind: "upload", target: pending.target, assets: pending.assets, mode: pending.mode });
+    await pending.handle.dispose().catch(() => {});
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // state, check mode, undo, the final steps
 // ---------------------------------------------------------------------------------------------
@@ -653,11 +789,14 @@ export async function recordingState(s: Session) {
     checkMode: s.checkMode,
     steps: stepsAsText(s.steps),
     pendingSelect: s.pendingSelect ? { options: s.pendingSelect.options } : null,
+    uploadMode: s.uploadMode,
+    pendingUpload: s.pendingUpload ? { accept: s.pendingUpload.accept, multiple: s.pendingUpload.multiple, mode: s.pendingUpload.mode } : null,
     notices,
   };
 }
 
 export function setCheckMode(s: Session, on: boolean): void { s.checkMode = on; }
+export function setUploadMode(s: Session, on: boolean): void { s.uploadMode = on; if (on) s.checkMode = false; }
 
 export function undoLastStep(s: Session): Promise<void> {
   return serial(s, async () => {

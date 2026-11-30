@@ -1,5 +1,12 @@
 # Progress — where we are
 
+*Last updated: 2026-11-30. On `codex/recorder-dashboard-fix`, first file-upload vertical slice is
+implemented but uncommitted: default-off flag, recorder file picker/raw route, opaque local asset
+store, hidden/custom chooser interception, multi-file and drag/drop, iframe chooser paths, upload
+IR/editor text, live and generated Playwright replay, and real-browser/tenancy tests. Focused rerun
+386/386. Production asset persistence/private-runner sync and asset-library lifecycle
+remain. Existing React badge removal is also uncommitted. See journal/2026-11-30.md.*
+
 *Last updated: 2026-11-17. eventrix.tech create-event: D-85 (SCREEN_MODE_ALL_SITES, screen mode for every site, flag off by default) + TD-195 sign-in race fix + extra-attempt fix, all UNCOMMITTED on ui/dashboard; TD-196 open. Best live result so far: reaches the Technical Conferences form and captures it; no event published yet; why attempts 2-4 of run 08-07-06 replayed sign-in onto "/" is unknown (new "[ir] steps:" log line added to find out). Local .env: MAX_DISCOVERY_PAGES=12, SCREEN_MODE_ALL_SITES=true, MAX_IR_ATTEMPTS=6. See journal/2026-11-17.md.*
 
 *Last updated: 2026-11-16, latest. D-84 company model (Admins > owner > tester > viewer) built behind PLATFORM_ADMIN_ENABLED, uncommitted; migration platform_admins NOT applied to Supabase yet (needs the user's go). TD-192 fix included. See journal/2026-11-16.md.*
