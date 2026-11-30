@@ -86,6 +86,25 @@ describe("personas — references and checks", () => {
     expect(JSON.stringify(r.steps)).not.toContain("typed-secret");
   });
 
+  it("asks once for every persona a set of cases uses, however many, in order of first use", () => {
+    const many = IR.parse({
+      meta: { ...irFor("https://x.test").meta, personas: ["Admin", "Learner", "Sales Manager", "Auditor"].map((name) => ({ name, login: loginFor(name) })) },
+      steps: ["Auditor", "Admin", "Sales Manager", "Admin", "Learner"].map((persona, i) => ({ id: `s${i}`, action: "navigate" as const, target: { url: "/" }, persona })),
+    });
+    expect(personasNeedingCredentials([many, irFor("https://x.test")]).map((p) => p.slug))
+      .toEqual(["AUDITOR", "ADMIN", "SALES_MANAGER", "LEARNER"]);
+  });
+
+  it("allows any number of personas in one test", () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({ name: `Role ${i}`, login: loginFor(`Role ${i}`) }));
+    const ir = IR.parse({
+      meta: { ...irFor("https://x.test").meta, personas: many },
+      steps: many.map((p, i) => ({ id: `s${i}`, action: "navigate" as const, target: { url: "/" }, persona: p.name })),
+    });
+    expect(personaProblems(ir)).toBeNull();
+    expect(generateSpec(ir, "artifacts").match(/await openPersona\(/g)).toHaveLength(25);
+  });
+
   it("only sets env vars for a well-formed slug", () => {
     expect(personaEnvVars("LEARNER", { username: "u", password: "p", secret: true }))
       .toEqual({ TEST_USERNAME__LEARNER: "u", TEST_PASSWORD__LEARNER: "p" });

@@ -108,7 +108,30 @@ const formLogin = (start: string, button: string, extra: Step[] = []) => (name: 
 const ENV = {
   ...personaEnvVars("ADMIN", { username: "admin@co.test", password: "pw-a", secret: true }),
   ...personaEnvVars("LEARNER", { username: "learner@co.test", password: "pw-l", secret: true }),
+  ...personaEnvVars("SALES_MANAGER", { username: "manager@co.test", password: "pw-m", secret: true }),
+  ...personaEnvVars("AUDITOR", { username: "auditor@co.test", password: "pw-x", secret: true }),
 };
+
+/**
+ * More than two personas, in a jumbled order with returns: Admin, Learner, Sales Manager, Admin,
+ * Auditor, Sales Manager, Learner. Every block must show its own user — a mix-up between any two
+ * of the four fails the check of that block.
+ */
+const FOUR: [string, string][] = [
+  ["Admin", "admin@co.test"], ["Learner", "learner@co.test"], ["Sales Manager", "manager@co.test"],
+  ["Admin", "admin@co.test"], ["Auditor", "auditor@co.test"], ["Sales Manager", "manager@co.test"],
+  ["Learner", "learner@co.test"],
+];
+const flowMany = (baseUrl: string, home: string, loginFor: (name: string) => Step[]) => IR.parse({
+  meta: {
+    feature: "Personas", title: "Four personas", priority: "high", sourcePrompt: "four personas", baseUrl,
+    personas: ["Admin", "Learner", "Sales Manager", "Auditor"].map((name) => ({ name, login: loginFor(name) })),
+  },
+  steps: FOUR.flatMap(([persona, who], i) => [
+    { id: `s${i * 2 + 1}`, action: "navigate" as const, target: { url: home }, persona },
+    { id: `s${i * 2 + 2}`, action: "assert" as const, assertion: "visible" as const, target: { role: "heading", name: `Signed in as ${who}` }, persona },
+  ]),
+});
 
 async function runFor(ir: IR, tag: string) {
   const runDir = path.join("runs", `0000-personas-${tag}-${process.pid}-${Date.now()}`);
@@ -125,6 +148,22 @@ describe("personas on sites that keep their login in different places", () => {
   it("a site whose session lives only in IndexedDB", async () => {
     const ir = flow(app(), "/idb/home", formLogin("/idb/login", "Sign in"));
     const result = await runFor(ir, "idb");
+    expect(result.passed, JSON.stringify(result).slice(0, 600)).toBe(true);
+  }, 240_000);
+
+  it("four personas in a jumbled order, on the IndexedDB site", async () => {
+    const ir = flowMany(app(), "/idb/home", formLogin("/idb/login", "Sign in"));
+    const spec = generateSpec(ir, "artifacts");
+    expect(spec.match(/await openPersona\(/g)).toHaveLength(7); // every block switches
+    expect(spec).toContain("process.env.TEST_PASSWORD__SALES_MANAGER");
+    const result = await runFor(ir, "idb4");
+    expect(result.passed, JSON.stringify(result).slice(0, 600)).toBe(true);
+  }, 240_000);
+
+  it("four personas in a jumbled order, through single sign-on", async () => {
+    const ir = flowMany(app(), "/sso/home", formLogin("/sso/home", "Continue",
+      [{ id: "l1b", action: "click", target: { role: "link", name: "Sign in with company account" } }]));
+    const result = await runFor(ir, "sso4");
     expect(result.passed, JSON.stringify(result).slice(0, 600)).toBe(true);
   }, 240_000);
 

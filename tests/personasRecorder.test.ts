@@ -72,6 +72,52 @@ async function checkHeading(s: ReturnType<typeof getRecording>) {
 const runDir = path.join("runs", `0000-personasrec-${process.pid}-${Date.now()}`);
 afterAll(() => rmSync(runDir, { recursive: true, force: true }));
 
+describe("recording more than two personas", () => {
+  it("records Admin, Learner, Sales Manager, then returns to Learner and Admin without signing in again", async () => {
+    process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+    const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: `${base}/login` });
+    const s = getRecording(id, "u1", "o1");
+    let ir: IR;
+    try {
+      const people: [string, string][] = [["Admin", "admin@lms.test"], ["Learner", "learner@lms.test"], ["Sales Manager", "manager@lms.test"]];
+      for (const [name, email] of people) {
+        await switchPersona(s, name);
+        await signIn(s, email, `pw-${name}`);
+        await finishPersonaLogin(s);
+        await checkHeading(s);
+      }
+      // Back to two personas met before: their own pages, still signed in — no login recorded again.
+      for (const [name, email] of [people[1], people[0]]) {
+        await switchPersona(s, name);
+        expect((await recordingState(s)).loginFor).toBeNull();
+        await s.page.reload();
+        await expect.poll(() => s.page.locator("h1").textContent()).toBe(`Signed in as ${email}`);
+        await checkHeading(s);
+      }
+      const steps = await finalSteps(s);
+      ir = IR.parse(recordingIr(steps, `${base}/login`, "Three personas", recordedPersonas(s)));
+    } finally {
+      await closeRecording(s);
+    }
+    expect(personaProblems(ir)).toBeNull();
+    expect(ir.meta.personas!.map((p) => p.name)).toEqual(["Admin", "Learner", "Sales Manager"]);
+    expect(ir.steps.slice(1).map((x) => x.persona)).toEqual(["Admin", "Learner", "Sales Manager", "Learner", "Admin"]);
+    expect(JSON.stringify(ir)).not.toMatch(/pw-(Admin|Learner|Sales Manager)/);
+    const runDir2 = path.join("runs", `0000-personasrec3-${process.pid}-${Date.now()}`);
+    mkdirSync(runDir2, { recursive: true });
+    try {
+      const result = await runSpec(generateSpec(ir, path.join(runDir2, "artifacts")), runDir2, {
+        ...personaEnvVars("ADMIN", { username: "admin@lms.test", password: "pw-Admin", secret: true }),
+        ...personaEnvVars("LEARNER", { username: "learner@lms.test", password: "pw-Learner", secret: true }),
+        ...personaEnvVars("SALES_MANAGER", { username: "manager@lms.test", password: "pw-Sales Manager", secret: true }),
+      });
+      expect(result.passed, JSON.stringify(result).slice(0, 800)).toBe(true);
+    } finally {
+      rmSync(runDir2, { recursive: true, force: true });
+    }
+  }, 300_000);
+});
+
 describe("recording with personas, then running what was recorded", () => {
   it("records Admin → Learner → Admin, saves references only, and the generated test passes", async () => {
     process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";

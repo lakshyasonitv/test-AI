@@ -149,7 +149,8 @@ export const IR = z.object({
      */
     fixedLogin: z.literal("salesforce").optional(),
     /** PERSONAS_ENABLED: the users this test acts as, each with its login block. Additive. */
-    personas: z.array(PersonaDef).max(10).optional(),
+    // No cap on how many: a flow may need as many users as the business process has roles.
+    personas: z.array(PersonaDef).optional(),
   }),
   steps: z.array(Step).min(1),
 });
