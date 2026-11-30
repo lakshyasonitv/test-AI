@@ -25,4 +25,6 @@ Use the project's usual Node setup and Azure model configuration. Keep deploymen
 
 ## Verification commands
 
+During branch stabilization the full suite surfaced Windows path and newline assumptions in four test files and two recording routes missing from the tenant-isolation inventory. The tests now use portable path handling and keep their original assertions. Windows also returned EPERM when History tried to open a summary during deletion. The listing now skips that inaccessible entry. The concurrent deletion test and its corrupt-JSON control both passed on Windows after the change.
+
 Run `npm run typecheck`, `npm run web:typecheck`, `npm run web:build` and `npm test`. For fast feedback run `npm test -- tests/livePdfTrial.test.ts tests/liveStoreTrial.test.ts tests/multiTenancy.test.ts`. Configure `PLAYWRIGHT_BROWSERS_PATH` if Chromium is installed outside the current user's default cache. Test suite fixtures use synthetic data. Live Salesforce needs a human sign-in.

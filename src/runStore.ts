@@ -320,16 +320,17 @@ export function summariseMissingRun(row: {
 export function listRuns(ids: string[] = allRunIds()): RunSummary[] {
   // A folder deleted after `ids` was read (DELETE /api/runs/:runId, retention, another process) is
   // skipped, and the next id takes its slot. It used to throw ENOENT out of summariseRun and turn the
-  // whole History list into a 500 (TD-186). Only ENOENT is skipped: every read in summariseRun is
-  // existsSync-guarded or names a folder allRunIds just saw, so a run that is not being deleted
-  // cannot raise it. Any other error (a corrupt events.ndjson, say) still throws, as before.
+  // whole History list into a 500 (TD-186). Windows can report EPERM while opening a file
+  // pending deletion. Omit that inaccessible entry from this listing. Parsing errors still surface.
   const diskRuns: RunSummary[] = [];
   for (const id of ids) {
     if (diskRuns.length === 20) break;
     try {
       diskRuns.push(summariseRun(id));
     } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
+      const { code, syscall } = err as NodeJS.ErrnoException;
+      if (code === "ENOENT" || (process.platform === "win32" && code === "EPERM" && syscall === "open")) continue;
+      throw err;
     }
   }
   shadowCompareRuns(diskRuns); // no await: never blocks or alters the response
