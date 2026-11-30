@@ -936,7 +936,6 @@ async function lookupPick(page, target, value, root) {
     while (!(await isOpen()) && Date.now() < openBy) await page.waitForTimeout(100);
     if (!(await isOpen())) await target.click({ timeout: ${SELECT_TIMEOUT_MS} });
   }
-  if (value) await target.fill(value, { timeout: ${SELECT_TIMEOUT_MS} });
   // An action row ("New Campaign", "Show all results", the "Recent Items" heading) is never a record;
   // Lightning marks its actions with data-value="action...". A record may itself be named "New
   // Campaign x" (run 2026-11-03T05-42-52-539Z-8f96a6d6), so only a bare "New <Object>" counts as one.
@@ -961,6 +960,17 @@ async function lookupPick(page, target, value, root) {
       await page.waitForTimeout(150);
     }
   };
+  if (want) {
+    // An exact recent record can already be selected. Typing first starts an asynchronous
+    // refresh that can remove that very option between observing it and clicking it.
+    const recent = own?.getByRole("option", { name: value, exact: true });
+    if (recent && isRecord(value) && await recent.count() === 1 && await recent.isVisible()
+      && !(await recent.getAttribute("data-value") || "").startsWith("action")) {
+      await recent.click({ timeout: ${SELECT_TIMEOUT_MS} });
+      return;
+    }
+    await target.fill(value, { timeout: ${SELECT_TIMEOUT_MS} });
+  }
   await settle(want ? 5000 : ${SELECT_TIMEOUT_MS});
   // A record created seconds ago is not in Salesforce's search index yet, so typing its name finds
   // nothing (run 2026-11-03T08-05-18-274Z-12e7be67); its record page was just open, so the lookup's
