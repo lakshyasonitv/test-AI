@@ -114,19 +114,31 @@ describe("personas — the step editor", () => {
 });
 
 describe("personas — the generated test", () => {
-  it("signs out and the next persona in at every change, and only there", () => {
+  it("switches to the persona's own page at every change, and only there", () => {
     const spec = generateSpec(irFor("https://lms.test"), "artifacts");
-    expect(spec.match(/clearCookies\(\)/g)).toHaveLength(3);
+    expect(spec.match(/await openPersona\(/g)).toHaveLength(3);
+    expect(spec).toContain("browser.newContext(");
+    expect(spec).toContain("async ({ page, browser }) =>");
     expect(spec).toContain("process.env.TEST_PASSWORD__LEARNER");
     expect(spec).toContain("process.env.TEST_PASSWORD__ADMIN");
     expect(spec).toContain(`test.step("As Learner: `);
     expect(spec.match(/await test\.step\(/g)).toHaveLength(6); // one per IR step: report mapping intact
+    // The first persona starts the test, so there is no default session to clear.
+    expect(spec).not.toContain("clearCookies");
+  });
+
+  it("clears the default user's session when a persona follows default-user steps", () => {
+    const base = irFor("https://lms.test");
+    const ir = IR.parse({ ...base, steps: [{ id: "s0", action: "navigate", target: { url: "/" } }, ...base.steps] });
+    expect(generateSpec(ir, "artifacts")).toContain("clearCookies");
   });
 
   it("leaves a test with no personas exactly as it was", () => {
     const plain = IR.parse({ ...irFor("https://lms.test"), meta: { ...irFor("https://lms.test").meta, personas: undefined },
       steps: irFor("https://lms.test").steps.map(({ persona: _p, ...s }) => s) });
-    expect(generateSpec(plain, "artifacts")).not.toContain("clearCookies");
+    const spec = generateSpec(plain, "artifacts");
+    expect(spec).not.toContain("openPersona");
+    expect(spec).toContain("async ({ page }) =>");
   });
 
   // A synthetic LMS whose session lives in localStorage + a cookie (both must be cleared).

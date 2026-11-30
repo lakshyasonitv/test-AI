@@ -6,7 +6,7 @@ import {
 } from "./targetResolver.js";
 import { isAuthTriggeringStep } from "./authSettle.js";
 import { isEnvValueRef } from "./credentials.js";
-import { personaDef, personaProblems, SESSION_RESET_CODE, startsPersonaBlock } from "./personas.js";
+import { personaDef, personaProblems, personasUsed, SESSION_RESET_CODE, startsPersonaBlock } from "./personas.js";
 import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
 import { hasRunToken, isNamedToggle, RESOLVE_RUN_TOKENS_JS, SHOWN_NUMBER_JS } from "../text.js";
 
@@ -1565,9 +1565,39 @@ function fixedLoginBlock(ir: IR): { loginUrl: string; ids: Set<number> } | null 
  *   cross-user leak, since concurrent runs share one CWD.
  */
 /**
- * PERSONAS_ENABLED: the code that ends the current user's session and signs `name` in with its own
- * login block. The block's fills are `${env:TEST_*__<SLUG>}` references, so the spec reads them from
- * the environment like every other credential and never contains a value.
+ * PERSONAS_ENABLED: each persona gets its OWN browser context — its own cookies, local and session
+ * storage, IndexedDB, service workers and SSO provider session — like a separate incognito window.
+ * That is what makes switching persona correct on any site, whatever it keeps its login in; clearing
+ * storage in one shared context misses IndexedDB-based logins (Firebase, Auth0, Supabase …) and an
+ * identity provider's own domain. A persona met again goes back to its still-signed-in page, so it
+ * signs in once per test. The first persona uses the test's own `page` (its video, trace and
+ * screenshots); one that follows default-user steps on it starts from a cleared session.
+ */
+const PERSONA_HELPER = (needsResetFirst: boolean) => `  const PERSONA_PAGES = new Map();
+  const openPersona = async (name) => {
+    if (PERSONA_PAGES.has(name)) return { p: PERSONA_PAGES.get(name), fresh: false };
+    let p = page;
+    if (PERSONA_PAGES.size > 0) {
+      const use = test.info().project.use || {};
+      const ctx = await browser.newContext({
+        viewport: use.viewport === undefined ? page.viewportSize() : use.viewport,
+        ...(use.locale ? { locale: use.locale } : {}),
+        ...(use.timezoneId ? { timezoneId: use.timezoneId } : {}),
+      });
+      p = await ctx.newPage();
+    }${needsResetFirst ? `
+    else {
+      ${SESSION_RESET_CODE.replace(/\n/g, "\n      ")}
+    }` : ""}
+    PERSONA_PAGES.set(name, p);
+    return { p, fresh: true };
+  };
+`;
+
+/**
+ * The code at the first step of a persona block: switch `page` to that persona's own page, and on
+ * its first use run its login block. The block's fills are `${env:TEST_*__<SLUG>}` references, so
+ * the spec reads them from the environment like every other credential and never contains a value.
  */
 function personaLoginCode(ir: IR, name: string): string {
   const def = personaDef(ir, name);
@@ -1578,7 +1608,9 @@ function personaLoginCode(ir: IR, name: string): string {
       ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
       : emitted;
   });
-  return `// Sign in as ${name.replace(/[\r\n]/g, " ")}.\n${SESSION_RESET_CODE}\n${steps.join("\n")}\n`;
+  return `// As ${name.replace(/[\r\n]/g, " ")}: this persona's own browser context, signed in on first use.\n`
+    + `{ const persona = await openPersona(${q(name)}); page = persona.p; await page.bringToFront().catch(() => {});\n`
+    + `  if (persona.fresh) {\n${steps.join("\n").split("\n").map((l) => "    " + l).join("\n")}\n  } }\n`;
 }
 
 export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
@@ -1586,6 +1618,9 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
   // as the wrong user — refused here rather than emitted (personas.ts).
   const personaProblem = personaProblems(ir);
   if (personaProblem) throw new Error(`cannot build this test: ${personaProblem}`);
+  const personaCount = personasUsed(ir.steps).length;
+  // Default-user steps before the first persona leave a session on the test's page to clear.
+  const firstPersonaAt = ir.steps.findIndex((s) => s.persona);
   // Forward slashes and no trailing separator: this string is embedded in generated code and
   // has to be valid on Windows too, where path.join produces backslashes that would need
   // escaping inside a JS string literal.
@@ -1732,8 +1767,9 @@ test.afterEach(async ({ page }) => {
 });
 
   test(${ q(ir.meta.title)
-}, async ({ page }) => {
-${ body }
+}, async ({ page${personaCount ? ", browser" : ""} }) => {
+${ personaCount ? PERSONA_HELPER(firstPersonaAt > 0) : "" }${ body }${ personaCount ? `
+  for (const p of PERSONA_PAGES.values()) if (p !== PERSONA_PAGES.values().next().value) await p.context().close().catch(() => {});` : "" }
 });
 `;
 

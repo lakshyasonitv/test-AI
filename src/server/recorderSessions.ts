@@ -8,7 +8,6 @@ import {
   appendAction, isAllowedScheme, isBlockedAddress, PASSWORD_REF, stepsAsText, USERNAME_REF, withCredentialRefs, type RecordedAction,
 } from "../stages/recorder.js";
 import { PERSONA_NAME, personaEnvRef } from "../stages/personas.js";
-import { runStepLive } from "../stages/liveExtend.js";
 import { resolveLive } from "../stages/targetResolver.js";
 import { AccessError } from "./authz.js";
 
@@ -66,12 +65,16 @@ interface Session {
   lastActive: number;
   busy: Promise<unknown>;
   closed: boolean;
+  /** PERSONAS_ENABLED: each persona's login block as recorded (references only once saved). */
+  personas: Map<string, { login: Step[] }>;
   /**
-   * PERSONAS_ENABLED. Each persona's login block as recorded, and — in this process's memory only,
-   * for the length of the recording — the values typed into it, so switching back to a persona can
-   * sign it in again without asking. Never saved, never returned to a client (CLAUDE.md rule 5).
+   * Each persona's own page, in its own browser context — separate cookies, storage, IndexedDB and
+   * identity-provider session, like an incognito window per persona. Switching back to a persona
+   * shows its still-signed-in page, so no password is ever kept to sign it in again.
    */
-  personas: Map<string, { login: Step[]; username?: string; password?: string }>;
+  personaPages: Map<string, Page>;
+  /** The default user's page (the one the recording started on). */
+  defaultPage: Page;
   /** The persona the next steps are assigned to; null = the default user. */
   persona: string | null;
   /** While set, recorded actions go into this persona's login block instead of the test's steps. */
@@ -108,7 +111,7 @@ export async function startRecording(opts: { userId: string; orgId: string; proj
       browser, context, page, cdp: null, frame: null, frameSeq: 0,
       steps: [], checkMode: false, typing: null, pendingSelect: null, notices: [],
       createdAt: Date.now(), lastActive: Date.now(), busy: Promise.resolve(), closed: false,
-      personas: new Map(), persona: null, loginFor: null,
+      personas: new Map(), persona: null, loginFor: null, personaPages: new Map(), defaultPage: page,
     };
     sessions.set(id, s);
     wirePage(s, page);
@@ -201,7 +204,8 @@ async function guardNetwork(context: BrowserContext): Promise<void> {
 
 async function startScreencast(s: Session): Promise<void> {
   if (s.cdp) await s.cdp.detach().catch(() => {});
-  const cdp = await s.context.newCDPSession(s.page);
+  // The page's own context: a persona's page lives in its own context (PERSONAS_ENABLED).
+  const cdp = await s.page.context().newCDPSession(s.page);
   s.cdp = cdp;
   cdp.on("Page.screencastFrame", (f: { data: string; sessionId: number }) => {
     // Ack first: an un-acked frame stops the stream.
@@ -223,15 +227,18 @@ function wirePage(s: Session, page: Page): void {
 
 /** A link that opened a new tab: show that tab from now on, as the person would see it. */
 async function adoptPopup(s: Session, p: Page): Promise<void> {
-  if (s.closed || p === s.page) return;
+  // Only a tab opened from the page being recorded (a persona's other context is not on screen).
+  if (s.closed || p === s.page || p.context() !== s.page.context()) return;
   await p.waitForLoadState("domcontentloaded").catch(() => {});
   const old = s.page;
   s.page = p;
+  if (old === s.defaultPage) s.defaultPage = p;
+  for (const [name, pp] of s.personaPages) if (pp === old) s.personaPages.set(name, p);
   wirePage(s, p);
   await startScreencast(s).catch(() => {});
   await old.close().catch(() => {});
   s.notices.push("A new tab opened; the recording continues in it. The saved test will open that address directly.");
-  s.steps = appendAction(s.steps, { kind: "navigate", url: p.url() });
+  record(s, { kind: "navigate", url: p.url() });
 }
 
 /** The latest frame, or null when nothing newer than `after` has arrived. */
@@ -487,16 +494,7 @@ async function captureTyped(s: Session): Promise<void> {
     if (!e.isConnected) return null;
     return typeof e.value === "string" ? e.value : (e.textContent ?? "");
   });
-  if (t.secret) {
-    // While a persona signs in, its password is kept in this session's memory (never stored) so the
-    // recorder can sign that persona in again on a later switch. The step itself stays a reference.
-    if (s.loginFor) {
-      const typed = await read(t.handle).catch(() => null);
-      if (typed) s.personas.get(s.loginFor)!.password = typed;
-    }
-    record(s, { kind: "fill", target: t.target, value: "", secret: true });
-    return;
-  }
+  if (t.secret) { record(s, { kind: "fill", target: t.target, value: "", secret: true }); return; }
   let value = await read(t.handle).catch(() => null);
   if (value === null) {
     const active = (await s.page.evaluateHandle(ACTIVE_EXPR).catch(() => null))?.asElement() as ElementHandle | null;
@@ -727,17 +725,19 @@ function personaLoginRefs(name: string, login: Step[]): Step[] {
       : st);
 }
 
-/** Sign the recording browser out: cookies, and both storages of the page's origin. */
-async function clearSession(s: Session): Promise<void> {
-  await s.context.clearCookies().catch(() => {});
-  await s.page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch { /* opaque origin */ } }).catch(() => {});
+/** Show `p` in the live view from now on. */
+async function showPage(s: Session, p: Page): Promise<void> {
+  s.page = p;
+  await p.bringToFront().catch(() => {});
+  await startScreencast(s).catch(() => {});
+  s.frame = null; // the next frame request takes a fresh picture of this page
 }
 
 /**
- * Switch who the next steps are done by. The browser is signed out first. A persona met before is
- * signed in again by replaying its login block with the values typed earlier in this recording;
- * a new one starts recording its login block at the start page ("Done signing in" ends it).
- * `null` goes back to the default user (signed out — they sign in again by hand if needed).
+ * Switch who the next steps are done by. Each persona has its own browser context (its own
+ * cookies, storage, IndexedDB and identity-provider session), so nothing of one user leaks into
+ * another on any site. A persona met before is shown again, still signed in; a new one gets a fresh
+ * context and its login is recorded first ("Done signing in" ends it). `null` = the default user.
  */
 export function switchPersona(s: Session, name: string | null): Promise<void> {
   return serial(s, async () => {
@@ -745,27 +745,32 @@ export function switchPersona(s: Session, name: string | null): Promise<void> {
     if (s.loginFor) throw new AccessError(409, `finish signing in as ${s.loginFor} first`);
     await flushTyping(s, true);
     if (name === s.persona) return;
-    await clearSession(s);
-    s.persona = name;
     if (name === null) {
-      await s.page.goto(s.startUrl, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => {});
+      s.persona = null;
+      await showPage(s, s.defaultPage);
       return;
     }
-    const known = s.personas.get(name);
-    if (known && known.username !== undefined && known.password !== undefined) {
-      const creds = { username: known.username, password: known.password, secret: true };
-      for (const step of personaLoginRefs(name, known.login)) {
-        await runStepLive(s.page, step, new URL(s.startUrl).origin, creds).catch((err) => {
-          s.notices.push(`Signing in as ${name} again stopped at "${stepsAsText([step])[0].text}": ${(err as Error).message.split("\n")[0]}`);
-        });
-      }
-      s.notices.push(`Signed in as ${name}. The next steps are done as ${name}.`);
+    const known = s.personaPages.get(name);
+    if (known && !known.isClosed()) {
+      s.persona = name;
+      await showPage(s, known);
+      s.notices.push(`Back to ${name}, still signed in. The next steps are done as ${name}.`);
       return;
     }
+    const ctx = await s.browser.newContext({
+      ...browserContextOptions(), viewport: VIEWPORT, deviceScaleFactor: 1, acceptDownloads: false, serviceWorkers: "block",
+    });
+    await guardNetwork(ctx);
+    ctx.on("page", (p) => { void adoptPopup(s, p); });
+    const page = await ctx.newPage();
+    wirePage(s, page);
+    s.personaPages.set(name, page);
     s.personas.set(name, { login: [] });
+    s.persona = name;
     s.loginFor = name;
-    await s.page.goto(s.startUrl, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => {});
-    record(s, { kind: "navigate", url: s.page.url() !== "about:blank" ? s.page.url() : s.startUrl });
+    await showPage(s, page);
+    await page.goto(s.startUrl, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => {});
+    record(s, { kind: "navigate", url: page.url() !== "about:blank" ? page.url() : s.startUrl });
     s.notices.push(`Sign in as ${name} in the screen, then press "Done signing in". Those steps become ${name}'s login; the password is saved only as a reference.`);
   });
 }
@@ -777,22 +782,18 @@ export function finishPersonaLogin(s: Session): Promise<void> {
     if (!name) return;
     await flushTyping(s, true);
     const p = s.personas.get(name)!;
-    // The box typed into just before the password is the username (withCredentialRefs' rule); its
-    // typed value is kept in memory with the password so a later switch can sign in again.
-    const pwAt = p.login.findIndex((st) => st.value === PASSWORD_REF);
-    for (let j = pwAt - 1; j >= 0; j--) {
-      if (p.login[j].action === "click") continue;
-      if (p.login[j].action === "fill") p.username = p.login[j].value;
-      break;
-    }
+    s.loginFor = null;
     if (p.login.length < 2) {
       s.personas.delete(name);
+      const page = s.personaPages.get(name);
+      s.personaPages.delete(name);
       s.persona = null;
+      await showPage(s, s.defaultPage);
+      await page?.context().close().catch(() => {});
       s.notices.push(`Nothing was recorded for ${name}'s login, so ${name} was not added.`);
-    } else {
-      s.notices.push(`${name}'s login is recorded. The next steps are done as ${name}.`);
+      return;
     }
-    s.loginFor = null;
+    s.notices.push(`${name}'s login is recorded. The next steps are done as ${name}.`);
   });
 }
 

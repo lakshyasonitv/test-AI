@@ -6645,8 +6645,8 @@ Phase 1 of personas (ASSIGNED_WORK_CHECKLIST section 15) is built on branch `fea
 closed pattern — `isEnvValueRef`), `personaProblems` refusing an unknown persona / a login typing another
 persona's password / an unassigned step after a persona step, the generated spec signing each persona in at
 every change (run for real in `tests/personas.test.ts` and `tests/personasRecorder.test.ts`), one replay prompt
-per persona, and "Recording as" in the recorder. **Still open:** (1) AI generation (New test) does not assign
+per persona, and "Recording as" in the recorder. Each persona runs in its **own browser context** (own cookies, storage, IndexedDB and identity-provider session), so switching is correct whatever a site keeps its login in; `tests/personasSites.test.ts` runs an IndexedDB-session site and a cross-origin SSO site for real, plus a control showing that clearing cookies and storage in one shared browser fails. **Still open:** (1) AI generation (New test) does not assign
 personas yet — the run options, per-persona login prompt, prompts, grounding checks, cache keys and executor env
 are the next step; (2) `liveExtend`'s grounding walk does not switch persona, so editing and saving a persona
 case whose change needs a re-ground walks as the default user and can report post-login targets as missing;
-(3) self-heal regenerates without persona assignments. Do not enable the flag in production until (1)–(3) land.
+(3) self-heal regenerates without persona assignments; (4) only the first persona's page is in the run's video and trace — later personas' pages have screenshots only; (5) a login with MFA or CAPTCHA cannot be replayed (the TOTP / auth-profile work). Do not enable the flag in production until (1)–(3) land.
