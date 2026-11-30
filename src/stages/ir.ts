@@ -1,3 +1,5 @@
+import { assignPersonas, personaProblems, stripModelLogin } from "./personas.js";
+import { currentRunPersonas, personaCacheDimension, personaGuidanceForIr } from "../runPersonas.js";
 import { llm, providerFor, cacheModelDimension } from "../llm/client.js";
 import { LlmBudget } from "../llm/llmBudget.js";
 import { parseJson } from "../llm/json.js";
@@ -18,7 +20,7 @@ import { hollowPassGuardsEnabled, isPositiveCase, describeMarkers } from "./holl
 import { applyTestData, dateTimeFills, datedFieldChecks, testDataEnabled } from "./testData.js";
 import {
   applyCredentials, credentialPolicyFor, promptCarriesCredentials,
-  credentialFieldMap, credentialKindForTarget, credentialFieldsNeeded, envValueRef,
+  credentialFieldMap, credentialKindForTarget, credentialFieldsNeeded, envValueRef, isEnvValueRef,
   NEGATIVE_CATEGORIES, type Credentials, type CredentialKind,
 } from "./credentials.js";
 import { fixedLoginRun, sameSalesforceApp } from "./salesforceOrgLogin.js";
@@ -2389,7 +2391,8 @@ Example — handling duplicate selectors with nth:
   ]
 }`;
   // "" unless this is a Salesforce run — then `system`, and the cache key that hashes it, differ.
-  const system = baseSystem + salesforceGuidance("ir");
+  // PERSONAS_ENABLED: "" without personas, so the prompt and its key are byte-identical to before.
+  const system = baseSystem + salesforceGuidance("ir") + personaGuidanceForIr();
 
   // Keyed AFTER `system` is built, and on `system` itself. The disk half of this cache never
   // expires, so anything the key omits is served stale forever — and the prompt was the
@@ -2461,7 +2464,10 @@ Example — handling duplicate selectors with nth:
     // D-65: a fixed-login compile swaps a login case's own login for the recorded one, so it must
     // never share a cache entry with a compile that does not. Absent when off: every key unchanged.
     // D-70 adds sf-post-login: IRs cached before the post-login correction must not be served again.
-    ...(fixedLoginRun() ? ["sf-fixed-login:1", "sf-post-login:1"] : []));
+    ...(fixedLoginRun() ? ["sf-fixed-login:1", "sf-post-login:1"] : []),
+    // PERSONAS_ENABLED: an IR grounded by walks signed in as one set of accounts is never served to
+    // another (names + a fingerprint of each persona's account). [] without personas: key unchanged.
+    ...personaCacheDimension());
   const cached = llmCacheGet<IR>(cacheKey);
   if (cached) return { ir: cached, updatedAppModel: appModel };
 
@@ -3073,10 +3079,37 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
       }
     }
 
+    // PERSONAS_ENABLED: each persona signs in with its own login block (meta.personas), built in code
+    // from the recorded login — so a login the model wrote is removed, every step is assigned to a
+    // persona of THIS run (carried forward, matched by name, never guessed), and anything left that
+    // would run as the wrong user is rejected and retried (personaProblems). No default prefix.
+    const runPersonas = currentRunPersonas();
+    if (runPersonas) {
+      const pwFieldMap = credentialFieldMap(currentModel);
+      const recordedCss = new Set((currentModel.auth?.loginSteps ?? []).filter((s) => s.credential).map((s) => s.css.toLowerCase()));
+      const isLoginFill = (s: Step) => s.action === "fill"
+        && (!!isEnvValueRef(s.value)
+          || (!!s.target?.css && recordedCss.has(s.target.css.toLowerCase()))
+          || credentialKindForTarget(s.target, pwFieldMap) === "password");
+      const before = parsed.data.steps.length;
+      const stripped = stripModelLogin(parsed.data.steps, isLoginFill, currentModel.auth?.loginUrl);
+      if (stripped.length !== before) console.log(`[ir] personas: removed ${before - stripped.length} sign-in step(s) the model wrote — each persona signs itself in`);
+      const assigned = assignPersonas(stripped, runPersonas.defs.map((d) => d.name));
+      if ("error" in assigned) { console.log("[ir] persona refused:", assigned.error); reject("persona", assigned.error); continue; }
+      if (!assigned.steps.length) { reject("persona", "no steps are left once the sign-in steps are removed"); continue; }
+      parsed.data.steps = assigned.steps;
+      const used = new Set(assigned.steps.map((s) => s.persona));
+      parsed.data.meta.personas = runPersonas.defs.filter((d) => used.has(d.name));
+      const problem = personaProblems(parsed.data);
+      if (problem) { console.log("[ir] persona refused:", problem); reject("persona", problem); continue; }
+    }
+
     // Sign in BEFORE grounding. The spec runs in a fresh browser with no session, and so does
     // liveExtend's grounding replay — without this the flow bounces to the login page and every
     // step past the first fails to ground.
-    if (needsLoginPrefix(testCase, currentModel.auth)
+    if (runPersonas) {
+      // Signed in per persona above; no default login prefix.
+    } else if (needsLoginPrefix(testCase, currentModel.auth)
       && !irAlreadyLogsIn(parsed.data, currentModel.auth, currentModel)) {
       const prefix = buildLoginPrefix(currentModel.auth);
       if (prefix.length) {

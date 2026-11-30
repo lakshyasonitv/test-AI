@@ -1,3 +1,4 @@
+import { personaGuidanceForCases } from "../runPersonas.js";
 import { z } from "zod";
 import { llm, cacheModelDimension, providerFor, modelFor } from "../llm/client.js";
 import { parseJson, unwrapArray } from "../llm/json.js";
@@ -548,7 +549,8 @@ exactly one case (the plan's own literal ask) carries "fromPrompt": true:
     "steps": ["Go to the '/login' page.", "Type the given identifier into the '<the model's own identifier field>' field.", "Type an incorrect password into the '<the model's own password field>' field.", "Click the '<the model's own submit button>' button."],
     "expected": "An 'invalid credentials' error is shown and the user stays on the login page" } ]`;
   // "" unless this is a Salesforce run — then `system`, and the cache key that hashes it, differ.
-  const system = baseSystem + salesforceGuidance("cases");
+  // PERSONAS_ENABLED: "" without personas, so the prompt and its key are byte-identical to before.
+  const system = baseSystem + salesforceGuidance("cases") + personaGuidanceForCases();
   const gapsLine = gaps.length
     ? `\nConcepts with NO checklist entry — apply the 5 reasoning dimensions above to these directly, do not just emit one generic case: ${gaps.join(", ")}\n`
     : "";

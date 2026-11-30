@@ -115,7 +115,7 @@ import {
   type Credentials,
 } from "../stages/credentials.js";
 import { resolveCredentialsVia, resolvePersonaCredentialsVia } from "./resolveCredentials.js";
-import { personaProblems, personasNeedingCredentials } from "../stages/personas.js";
+import { PERSONA_NAME, personaProblems, personaSlug, personasNeedingCredentials } from "../stages/personas.js";
 import { toElementIndex } from "../schema/appModel.js";
 import { proposeRewrite, proposeStepTranslation, consumeRewriteAttempt, nlStepsEnabled,
          proposeGateRewrite, gateRewriteEnabled } from "./rewrite.js";
@@ -359,10 +359,28 @@ app.post("/api/runs", requireRole("tester"), async (req, res) => {
     }
   }
 
+  // PERSONAS_ENABLED: `options.personas`, the users this test acts as. Ignored while the flag is off
+  // (a flag-off server answers every request exactly as before); checked, not trusted, when on —
+  // names in the persona pattern, two names may not share a credentials name, and an org-connection
+  // run (one Salesforce sign-in) cannot have personas.
+  const rawPersonas = personasEnabled() && options && typeof options === "object" ? options.personas : undefined;
+  let personas: string[] | undefined;
+  if (rawPersonas !== undefined && rawPersonas !== null) {
+    if (!Array.isArray(rawPersonas) || !rawPersonas.every((n) => typeof n === "string" && PERSONA_NAME.test(n.trim()))) {
+      return res.status(400).json({ error: "`personas` is a list of names: letters, digits, spaces, _ or -, starting with a letter, up to 30 characters" });
+    }
+    const names = [...new Set((rawPersonas as string[]).map((n) => n.trim()))];
+    const slugs = new Set(names.map(personaSlug));
+    if (slugs.size !== names.length) return res.status(400).json({ error: "two personas have names that differ only in case or punctuation — rename one" });
+    if (names.length && sfFrontdoor) return res.status(400).json({ error: "a run signed in through a Salesforce org connection cannot use personas yet" });
+    if (names.length) personas = names;
+  }
+
   // Only the known keys are forwarded — the body is untrusted input, and
   // spreading it straight into runPipeline would let a caller set anything.
   const runOptions = options && typeof options === "object"
     ? {
+      ...(personas ? { personas } : {}),
       ...(typeof options.gateReview === "boolean" ? { gateReview: options.gateReview } : {}),
       ...(typeof options.selfHeal === "boolean" ? { selfHeal: options.selfHeal } : {}),
       // Org-connection runs: true = crawl again even when a saved discovery matches the org setup.

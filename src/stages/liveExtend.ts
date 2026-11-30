@@ -1,3 +1,4 @@
+import { currentRunPersonas, personaCacheDimension } from "../runPersonas.js";
 import { isNamedToggle, nameFromAriaSnapshot, hasMadeUpNames } from "../text.js";
 import { chromium, type Page } from "playwright";
 import { chromiumLaunchOptions, browserContextOptions, localeCacheDimension } from "../browserLaunch.js";
@@ -454,6 +455,9 @@ export function walkCacheKey(
   if (frontdoor) keyParts.push(`sf-frontdoor:${frontdoor.instanceHost}`);
   // A walk that waited for a text can hold content an immediate one missed. Only when asked for.
   if (options.waitForText) keyParts.push(`wait-text:${options.waitForText}`);
+  // PERSONAS_ENABLED: a walk signed in as one set of accounts is never served to another. Only for a
+  // prefix that has personas, so every other walk keeps its exact key.
+  if (prefix.some((s) => s.persona)) keyParts.push(...personaCacheDimension());
   return makeCacheKey(...keyParts);
 }
 
@@ -516,8 +520,13 @@ async function replayAndSnapshot(
     // localised page than the AppModel it is being checked against. One page, so the options go
     // on newPage() — not newContext() + context.newPage(), which would lose sessionStorage
     // (TD-41 / D-23) on exactly the authenticated flows this function exists to replay.
-    const page = await browser.newPage(browserContextOptions());
+    let page = await browser.newPage(browserContextOptions());
     prepareReplayPage(page, prefix);
+    // PERSONAS_ENABLED: each persona walks in its own page and context (browser.newPage makes one),
+    // signed in once with its login block and its own credentials from the run rail — the same
+    // isolation the generated spec uses, so the walk reaches the pages each persona really sees.
+    const runPersonas = prefix.some((s) => s.persona) ? currentRunPersonas() : null;
+    const personaPages = new Map<string, Page>();
     // Only a screen capture reads this; counting from the first request so a fetch a click starts
     // is seen even if it began before the capture's own wait does.
     // Phase 1 (NETWORK_SETTLE_ENABLED): the long-poll-aware tracker replaces the old one, and is
@@ -534,9 +543,28 @@ async function replayAndSnapshot(
     const lastInteraction = options.errorSignals ? lastInteractionIndex(prefix) : -1;
     let pageAlertsBefore: string[] | undefined;
     for (let i = 0; i < prefix.length; i++) {
+      const step = prefix[i];
+      if (runPersonas && step.persona && (i === 0 || prefix[i - 1].persona !== step.persona)) {
+        let personaPage = personaPages.get(step.persona);
+        if (!personaPage) {
+          // The first persona keeps the walk's own page when no default-user step came before it.
+          personaPage = personaPages.size === 0 && !prefix.slice(0, i).some((s) => !s.persona)
+            ? page
+            : await browser.newPage(browserContextOptions());
+          if (personaPage !== page) { prepareReplayPage(personaPage, prefix); if (settleOn) trackNetwork(personaPage); }
+          personaPages.set(step.persona, personaPage);
+          const def = runPersonas.defs.find((d) => d.name === step.persona);
+          const personaCreds = runPersonas.creds.get(step.persona);
+          for (const loginStep of def?.login ?? []) {
+            await runStepLive(personaPage, loginStep, model.baseUrl, personaCreds, fieldMap, "full", true);
+            if (isAuthTriggeringStep(loginStep)) await waitForAuthSettle(personaPage);
+          }
+        }
+        page = personaPage;
+        await page.bringToFront().catch(() => {});
+      }
       if (i === prefix.length - 1) urlBeforeLastStep = page.url();
       if (i === lastInteraction) pageAlertsBefore = await pageAlertTexts(page);
-      const step = prefix[i];
       // Value-first, matching runStepLive and lastFillIndexByKind. All three have to agree about
       // which fills are credential fills or `isFinalAttempt` is computed against a different set
       // of steps than the substitution uses. TD-84.

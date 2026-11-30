@@ -7,6 +7,7 @@ import { siteHost } from "../text.js";
 import { browserContextOptions } from "../browserLaunch.js";
 import { currentRunId } from "../runContext.js";
 import { FRONTDOOR_ENV, SECOND_USER_ENV, currentFrontdoor, withoutFrontdoorSecret } from "./salesforceFrontdoor.js";
+import { runPersonaEnv } from "../runPersonas.js";
 
 /**
  * `RUN_LOCALE` / `RUN_TIMEZONE` for the Playwright child, or nothing when pinning is off.
@@ -254,6 +255,22 @@ function secretCreds(secretEnv: Record<string, string>): Credentials | undefined
   return { username: username ?? "", password: password ?? "", secret: true };
 }
 
+/** PERSONAS_ENABLED: each persona's pair (`TEST_USERNAME__<SLUG>` / `TEST_PASSWORD__<SLUG>`), so a
+ *  persona's values are scrubbed from every served file exactly like the default pair's. */
+function personaSecretCreds(secretEnv: Record<string, string>): Credentials[] {
+  const out: Credentials[] = [];
+  for (const key of Object.keys(secretEnv)) {
+    const m = /^TEST_USERNAME__([A-Z][A-Z0-9_]{0,29})$/.exec(key);
+    if (!m) continue;
+    out.push({ username: secretEnv[key] ?? "", password: secretEnv[`TEST_PASSWORD__${m[1]}`] ?? "", secret: true });
+  }
+  for (const key of Object.keys(secretEnv)) {
+    const m = /^TEST_PASSWORD__([A-Z][A-Z0-9_]{0,29})$/.exec(key);
+    if (m && !secretEnv[`TEST_USERNAME__${m[1]}`]) out.push({ username: "", password: secretEnv[key] ?? "", secret: true });
+  }
+  return out;
+}
+
 /**
  * The spec's afterEach writes the visible page text (final-page.txt), Playwright writes the
  * failure error-context attachment, and results.json embeds both — and a page the user is
@@ -263,18 +280,20 @@ function secretCreds(secretEnv: Record<string, string>): Credentials | undefined
  */
 export function scrubServedSecrets(raw: any, artifactsDir: string, resultsJson: string, errorContextFiles: string[], secretEnv: Record<string, string>): any {
   const creds = secretCreds(secretEnv);
+  const allCreds = [...(creds ? [creds] : []), ...personaSecretCreds(secretEnv)];
   // D-63: the frontdoor URL carries a Salesforce access token, and a failed page.goto prints the
   // URL it was navigating to into the error that results.json and the error context embed.
   const frontdoorUrl = secretEnv[FRONTDOOR_ENV];
-  if (!creds && !frontdoorUrl) return raw;
+  if (!allCreds.length && !frontdoorUrl) return raw;
+  const redactAll = <T,>(v: T): T => allCreds.reduce((acc, c) => redactCredentials(acc, c), v);
   const scrubText = (s: string): string => {
-    const t = creds ? redactCredentials(s, creds) : s;
+    const t = redactAll(s);
     return frontdoorUrl ? withoutFrontdoorSecret(t, frontdoorUrl) : t;
   };
   let out = raw;
   try {
     if (raw) {
-      out = creds ? redactCredentials(raw, creds) : raw;
+      out = redactAll(raw);
       if (frontdoorUrl) out = JSON.parse(withoutFrontdoorSecret(JSON.stringify(out), frontdoorUrl));
       writeFileSync(resultsJson, JSON.stringify(out, null, 2), "utf8");
     }
@@ -323,6 +342,9 @@ export async function runSpec(
   specCode: string, runDir: string, secretEnv: Record<string, string> = {}
 ): Promise<ExecResult> {
   console.log(executorRunTag() + "[executor] runSpec() called, runDir:", runDir);
+  // PERSONAS_ENABLED: a generated run's personas sign in from these (process memory only, like the
+  // default pair). Empty without personas; an explicit value from the caller wins.
+  secretEnv = { ...runPersonaEnv(), ...secretEnv };
   const genDir = path.join(runDir, "generated");
   mkdirSync(genDir, { recursive: true });
   const specPath = path.join(genDir, "test.spec.ts");

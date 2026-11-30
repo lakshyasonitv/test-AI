@@ -110,6 +110,78 @@ export function personasNeedingCredentials(irs: IR[]): { name: string; slug: str
   return out;
 }
 
+// ---------------------------------------------------------------------------------------------
+// AI generation (New test with personas)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A persona's login block from the site's recorded login (`buildLoginPrefix`): the same steps every
+ * user takes, with the default `${env:TEST_USERNAME}` / `${env:TEST_PASSWORD}` swapped for THIS
+ * persona's references. Deterministic — the model never writes a persona's login.
+ */
+export function personaLoginFromPrefix(prefix: Step[], name: string): Step[] {
+  return prefix.map((s, i) => {
+    const kind = kindOfEnvVar(isEnvValueRef(s.value));
+    const step: Step = { ...s, id: `pl${i + 1}` };
+    if (kind) step.value = personaEnvRef(kind, name);
+    return step;
+  });
+}
+
+/**
+ * Make the model's persona assignment complete and safe, by structure only:
+ *   - a persona name is matched to the run's list case-insensitively ("learner" -> "Learner");
+ *   - a step with no persona carries the persona of the step before it (an author writes "As Admin:"
+ *     once, not on every line); steps before the first assigned one belong to the first persona;
+ *   - a name not in the list is an error, never guessed — the caller rejects and retries.
+ */
+export function assignPersonas(steps: Step[], names: string[]): { steps: Step[] } | { error: string } {
+  if (!names.length) return { steps };
+  const byLower = new Map(names.map((n) => [n.toLowerCase(), n]));
+  const out: Step[] = [];
+  let current: string | undefined;
+  for (const s of steps) {
+    let p = s.persona;
+    if (p) {
+      const known = byLower.get(p.trim().toLowerCase());
+      if (!known) return { error: `step ${s.id} is assigned to "${p}", but this test's personas are ${names.map((n) => `"${n}"`).join(", ")}` };
+      p = known;
+      current = p;
+    }
+    out.push({ ...s, persona: p ?? current });
+  }
+  const first = out.find((s) => s.persona)?.persona ?? names[0];
+  return { steps: out.map((s) => (s.persona ? s : { ...s, persona: first })) };
+}
+
+/**
+ * Remove a sign-in the model wrote itself. With personas, every persona is signed in by its login
+ * block before its first step, so a model-written login would type the default user's credentials
+ * (which this run does not have) into a form that is not even on screen. Recognised by structure:
+ * a fill of a credential field (`isCredentialFill`, from the recorded login and the DOM's input
+ * types), the navigate straight before it to the login page, and the click/press that submits it.
+ */
+export function stripModelLogin(steps: Step[], isCredentialFill: (s: Step) => boolean, loginUrl?: string): Step[] {
+  const drop = new Set<number>();
+  steps.forEach((s, i) => {
+    if (!isCredentialFill(s)) return;
+    drop.add(i);
+    // The username box typed straight before the password (a login's first half). Only adjacent, so
+    // an ordinary "Email" field elsewhere in a form is never mistaken for a login.
+    let j = i - 1;
+    if (steps[j]?.action === "fill" && !isCredentialFill(steps[j])) { drop.add(j); j--; }
+    const prev = steps[j];
+    if (prev?.action === "navigate" && loginUrl && (prev.target?.url ?? "").replace(/\/$/, "").endsWith(new URL(loginUrl, "http://x").pathname.replace(/\/$/, ""))) drop.add(j);
+  });
+  // The submit after the LAST credential fill of each run of fills.
+  for (const i of [...drop].sort((a, b) => a - b)) {
+    if (drop.has(i + 1)) continue;
+    const next = steps[i + 1];
+    if (next && (next.action === "click" || next.action === "press")) drop.add(i + 1);
+  }
+  return steps.filter((_, i) => !drop.has(i));
+}
+
 /**
  * The generated-spec code that signs one browser out before another persona signs in: cookies, then
  * local and session storage of the current origin. Kept as data so the live replay and the spec

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Fo
 import { api, ApiError, type Project } from "../../lib/api";
 import { go } from "../../lib/router";
 import { JiraRow } from "./components/JiraRow";
+import { PersonasField } from "./components/PersonasField";
 import { proRunWarnings, usePro } from "./hooks/usePro";
 import { useSalesforce } from "./hooks/useSalesforce";
 import { runOptions as sharedRunOptions, useRunOptions } from "../../lib/runOptions";
@@ -48,6 +49,8 @@ export function NewTestPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState("");
   const [projectFresh, setProjectFresh] = useState(false);
+  // PERSONAS_ENABLED: the users this generated test acts as (sent only when the server has the flag on).
+  const [personas, setPersonas] = useState<string[]>([]);
   // The header's Settings toggles (one shared store, like the classic popover). Only keys the person
   // toggled are sent; untouched, the server keeps its own configured default.
   useRunOptions();
@@ -159,7 +162,9 @@ export function NewTestPage() {
       : runOptions;
     // D-72: "Explore the site again" adds `freshDiscovery` for this run only, never on an org-connection run.
     const freshBox = health?.projectDiscovery === true;
-    const baseOptions = freshBox && projectFresh && !(sfOn && conn) ? { ...baseOptions0, freshDiscovery: true } : baseOptions0;
+    const baseOptions1 = freshBox && projectFresh && !(sfOn && conn) ? { ...baseOptions0, freshDiscovery: true } : baseOptions0;
+    // Additive optional field; absent when empty or the flag is off, so the request is as before.
+    const baseOptions = health?.personas === true && personas.length ? { ...baseOptions1, personas } : baseOptions1;
     if (freshBox) setProjectFresh(false);
 
     try {
@@ -234,6 +239,9 @@ export function NewTestPage() {
               </button>
             </div>
 
+            {health?.personas === true && !(sf.flags.targetApp && sf.targetChecked && sf.conn) && (
+              <PersonasField personas={personas} onChange={setPersonas} />
+            )}
             <SalesforceControls sf={sf} />
             {health?.specIntake === true && <ProToggle pro={pro} />}
             {health?.projectDiscovery === true && (
