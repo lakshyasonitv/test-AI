@@ -405,6 +405,8 @@ const EXEMPT: Record<string, string> = {
   "POST /api/recordings/:id/input": "as above",
   "POST /api/recordings/:id/pdf": "recordingFor checks the caller and organisation before accepting the file",
   "POST /api/recordings/:id/continue": "recordingFor checks the caller and organisation before resuming the trial",
+  "POST /api/recordings/:id/upload": "as above; raw bytes are accepted only after getRecording binds the random session id to its owning user and organisation, and the project was authorised when that session started",
+  "POST /api/recordings/:id/upload-mode": "as above; changes only the caller's own in-memory recording session",
   "POST /api/recordings/:id/check-mode": "as above",
   "POST /api/recordings/:id/undo": "as above",
   "GET /api/recordings/:id/script": "as above; builds the script from that recording's own steps only",

@@ -59,6 +59,7 @@ export const STEP_VOCABULARY: readonly string[] = [
   `Click on button "Name"`,
   `Type "value" into textbox "Name"`,
   `Choose "option" from combobox "Name"`,
+  `Upload "file.pdf" to button "Upload"`,
   `Check checkbox "Name"`,
   `Uncheck checkbox "Name"`,
   `Press the Enter key`,
@@ -105,6 +106,8 @@ export function formatIrStep(step: Step | null | undefined): string {
       return `Click on ${targetDesc}`;
     case "select":
       return `Choose "${step.value ?? ""}" from ${targetDesc}`;
+    case "upload":
+      return `Upload "${(step.assets ?? (step.asset ? [step.asset] : [])).map((a) => a.fileName).join(", ") || "file"}" to ${targetDesc}${step.uploadMode === "drop" ? " by drag and drop" : ""}`;
     case "check":
       return `${step.value === "false" ? "Uncheck" : "Check"} ${targetDesc}`;
     case "press":
@@ -299,6 +302,21 @@ export function parseIrStep(text: string, base?: Step, idHint?: string): ParseRe
     const changed = tChanged || !base || base.action !== "click";
     return { ok: true, step: { ...(base ?? { id, action: "click" }), id, action: "click", target, value: keep(base?.value, undefined) }, changed, targetChanged: tChanged };
   }
+  if ((m = /^Upload\s+"([\s\S]*)"\s+to\s+([\s\S]+?)(?:\s+by drag and drop)?$/i.exec(raw))) {
+    const baseAssets = base?.assets ?? (base?.asset ? [base.asset] : []);
+    if (!baseAssets.length || base?.action !== "upload") {
+      return { ok: false, error: `step ${id}: choose files through the recorder so Testbench can store the asset securely` };
+    }
+    const parsed = parseTargetDesc(m[2]);
+    if (!parsed) return { ok: false, error: `step ${id}: could not read "${m[2]}" — write it as role "name"` };
+    const { target, changed: tChanged } = mergeTarget(parsed, base.target);
+    const names = baseAssets.map((a) => a.fileName).join(", ");
+    const changed = tChanged || m[1] !== names;
+    if (m[1] !== names) {
+      return { ok: false, error: `step ${id}: replace the file through the recorder instead of renaming its metadata` };
+    }
+    return { ok: true, step: { ...base, id, action: "upload", target }, changed, targetChanged: tChanged };
+  }
   if ((m = /^Choose\s+"([\s\S]*)"\s+from\s+([\s\S]+)$/i.exec(raw))) {
     const value = m[1];
     const parsed = parseTargetDesc(m[2]);
@@ -342,7 +360,7 @@ export function parseIrStep(text: string, base?: Step, idHint?: string): ParseRe
     error:
       `step ${id}: could not read "${raw}". Write one of: ` +
       `Go to /path · Click on button "Name" · Type "value" into textbox "Name" · ` +
-      `Choose "option" from combobox "Name" · Check checkbox "Name" · Uncheck checkbox "Name" · Press the Enter key · ` +
+      `Choose "option" from combobox "Name" · Upload "file.pdf" to button "Upload" · Check checkbox "Name" · Uncheck checkbox "Name" · Press the Enter key · ` +
       `Check that button "Name" appears on the page · Check that the text "..." is displayed · ` +
       `Check the page address contains "/path"`,
   };

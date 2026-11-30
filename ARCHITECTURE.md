@@ -327,7 +327,8 @@ Full walkthrough of the editing flow, saved cases and gate cases both:
 
 | File | LLM? | Purpose |
 |------|------|---------|
-| `stepText.ts` | No | **The IR <-> English mapping, in one place.** `formatIrStep` renders a step as the sentence a person edits; `parseIrStep` reads it back, merged onto the step it came from. `parseIrSteps` aligns edited rows to originals **by content**, in two passes, so a delete or an insert keeps every surviving step's id and re-verifies only what genuinely moved (TD-90). Also owns `STEP_VOCABULARY` and `estimateRegrounding` (what a save will cost, computed without doing any of it). `public/app.js` has a display-only copy of `formatIrStep` that `tests/stepText.test.ts` pins identical — drift is a failing test, not a silent bug |
+| `stepText.ts` | No | **The IR <-> English mapping, in one place.** `formatIrStep` renders a step as the sentence a person edits; `parseIrStep` reads it back, merged onto the step it came from. `parseIrSteps` aligns edited rows to originals **by content**, in two passes, so a delete or an insert keeps every surviving step's id and re-verifies only what genuinely moved (TD-90). Also owns `STEP_VOCABULARY` and `estimateRegrounding` (what a save will cost, computed without doing any of it). `public/app.js` has a display-only copy of `formatIrStep` that `tests/stepText.test.ts` pins identical — drift is a failing test, not a silent bug. An upload sentence preserves its stored asset metadata; changing the displayed filename is refused because it would mislabel immutable bytes. |
+| `testAssetStore.ts` | No | Default-off (`TEST_ASSET_UPLOAD_ENABLED`) local asset materializer for recorder uploads. Raw bytes live under an opaque 128-bit reference in `TESTBENCH_ASSET_DIR`; IR stores the reference, original filename, MIME type, byte count and SHA-256, never the user's local path or base64. |
 | `caseEdit.ts` | Gemini (ceiling only) | Re-grounds the steps whose **target** changed, by replaying the earlier steps to arrive at the right page. Grounding is DOM-first, so it usually spends no model call at all. Passes a `GroundingScope` so only those steps are re-verified, and records the URL each walk reached so an edited step resolves against the page actually visited (TD-86). `caseElementContext` supplies the controls a rewrite may name — source-run model first, then cached walk snapshots for the same site (TD-91) |
 | `replay.ts` | No | Walks a stored IR prefix in a real browser and snapshots where it lands. Prefix-cached, so two edits on the same page share one walk. Also owns the replay pre-pass: `ungroundedStepIndexes` + `maybeRegroundForReplay` ground a replay's un-grounded steps against the live page behind `REPLAY_REGROUND` (default off, zero LLM calls, never writes back to the saved case — TD-77) |
 
@@ -492,7 +493,10 @@ IR
           truncated?, truncationNote?, hasTerminalAssertion? }
   steps: Step[]
     id: string
-    action: "navigate" | "click" | "fill" | "select" | "check" | "press" | "wait" | "assert"
+    action: "navigate" | "click" | "fill" | "select" | "check" | "press" | "wait" | "upload" | "assert"
+    asset?: { ref, fileName, mimeType, size, sha256 }  backward-compatible single upload asset
+    assets?: Asset[]                                  one or more opaque upload assets
+    uploadMode?: "input" | "drop"                    native chooser or DataTransfer replay
     target?: { url?, role?, name?, nth?, label?, text?, placeholder?, testId?, css?,
                frame?, groundedAt? }
               -- css is written in code during grounding (copied from a verified AppModel

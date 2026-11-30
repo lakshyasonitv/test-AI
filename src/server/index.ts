@@ -141,14 +141,15 @@ import { beginSignIn, dropConnection, finishSignIn, getConnection, saveConnectio
 import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
 import {
-  closeRecording, currentSteps, finalSteps, getRecording, handleInput, latestFrame, recordingStartUrl,
-  recordingState, resumePdfTrial, setCheckMode, supplyTrialPdf, startRecording, undoLastStep, type RecorderInput,
+  closeRecording, currentSteps, finalSteps, getRecording, handleInput, handleUpload, latestFrame, recordingStartUrl,
+  recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyTrialPdf, startRecording, undoLastStep, type RecorderInput,
 } from "./recorderSessions.js";
 import { isPdf, maxPdfBytes, pdfTask } from "../stages/salesforcePdfTrial.js";
 import { storeUrl } from "../stages/liveStoreTrial.js";
 import { normaliseStartUrl, recordingIr } from "../stages/recorder.js";
 import { generateSpec } from "../stages/generator.js";
 import { IR as IRSchema } from "../schema/ir.js";
+import { saveTestAsset, testAssetEnabled, testAssetMaxBytes } from "../testAssetStore.js";
 
 /** runId shape from makeRunId(). No "/", "." or ".." so it can never escape runs/. */
 const RUN_ID = /^[\dT-]+Z-[0-9a-f]{8}$/;
@@ -2706,6 +2707,43 @@ app.post("/api/recordings/:id/continue", requireRole("tester"), async (req,res) 
   res.json(await recordingState(s));
 });
 
+/**
+ * Upload one file for the file control currently selected in the recorder. Raw bytes keep local
+ * paths and base64 out of the request and IR. The recording session already carries the project,
+ * organisation and user ownership checked by recordingFor().
+ */
+app.post(
+  "/api/recordings/:id/upload",
+  requireRole("tester"),
+  express.raw({ type: "application/octet-stream", limit: "100mb" }),
+  async (req, res) => {
+    const s = recordingFor(req, res);
+    if (!s) return;
+    if (!testAssetEnabled()) return res.status(404).json({ error: "test asset upload is turned off on this server" });
+    const rawName = req.header("x-file-name") ?? "upload.bin";
+    let fileName = rawName;
+    try { fileName = decodeURIComponent(rawName); } catch { /* keep the bounded header text */ }
+    if (fileName.length > 500) return res.status(400).json({ error: "file name is too long" });
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (body.length > testAssetMaxBytes()) {
+      return res.status(413).json({ error: `file exceeds the ${Math.round(testAssetMaxBytes() / 1024 / 1024)} MB project limit` });
+    }
+    try {
+      const asset = saveTestAsset(body, fileName, req.header("x-file-type") ?? "application/octet-stream");
+      await handleUpload(s, asset, req.header("x-upload-final") !== "false");
+      res.status(201).json(await recordingState(s));
+    } catch (err) { sendAccessError(res, err); }
+  },
+);
+
+app.post("/api/recordings/:id/upload-mode", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  if (!testAssetEnabled()) return res.status(404).json({ error: "test asset upload is turned off on this server" });
+  setUploadMode(s, req.body?.on === true);
+  res.json(await recordingState(s));
+});
+
 app.post("/api/recordings/:id/check-mode", requireRole("tester"), async (req, res) => {
   const s = recordingFor(req, res);
   if (!s) return;
@@ -3044,6 +3082,8 @@ export const BOOLEAN_ENV_FLAGS = [
   // docs/phases/PLAN_RECORD_ONCE.md: record a flow in a live browser inside the app. Off: every
   // /api/recordings route answers 404 and /api/health has no `recorder` field.
   "RECORDER_ENABLED",
+  // Project test assets and recorder upload steps. Off: no file bytes are accepted or recorded.
+  "TEST_ASSET_UPLOAD_ENABLED",
   // Local development only: let the recording browser reach private/loopback addresses.
   "RECORDER_ALLOW_PRIVATE_NETWORK",
   "LIVE_STORE_TRIAL",

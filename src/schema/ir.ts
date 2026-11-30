@@ -52,9 +52,24 @@ export type Target = z.infer<typeof Target>;
 
 export const Step = z.object({
   id: z.string(),
-  action: z.enum(["navigate", "click", "fill", "select", "check", "press", "wait", "assert"]),
+  action: z.enum(["navigate", "click", "fill", "select", "check", "press", "wait", "upload", "assert"]),
   target: Target.optional(),
   value: z.string().optional(),
+  asset: z.object({
+    ref: z.string().regex(/^[0-9a-f]{32}$/),
+    fileName: z.string().min(1).max(180),
+    mimeType: z.string().max(160),
+    size: z.number().int().positive(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  }).optional(),
+  assets: z.array(z.object({
+    ref: z.string().regex(/^[0-9a-f]{32}$/),
+    fileName: z.string().min(1).max(180),
+    mimeType: z.string().max(160),
+    size: z.number().int().positive(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  })).min(1).max(20).optional(),
+  uploadMode: z.enum(["input", "drop"]).optional(),
   // title_contains/title_equals assert against the page's <title> metadata, NOT body text.
   // Added because there was no way to express "verify the page title is X" at all: the model
   // degraded such a step to text_equals/text_contains against a {text} target, which compiles

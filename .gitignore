@@ -8,6 +8,7 @@ test-results/
 playwright-report/
 .claude/
 artifacts/
+.testbench-assets/
 
 # Local dev server output (npm run serve redirect)
 server.log

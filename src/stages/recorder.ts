@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import type { Step, Target } from "../schema/ir.js";
+import type { TestAsset } from "../testAssetStore.js";
 import { formatIrStep, nextStepId } from "./stepText.js";
 
 /**
@@ -17,6 +18,7 @@ export type RecordedAction =
   | { kind: "fill"; target: Target; value: string; secret: boolean }
   | { kind: "check"; target: Target; checked?: boolean }
   | { kind: "select"; target: Target; value: string }
+  | { kind: "upload"; target: Target; assets: TestAsset[]; mode?: "input" | "drop" }
   | { kind: "press"; key: string }
   | { kind: "assert_visible"; target: Target }
   | { kind: "assert_text"; text: string }
@@ -72,6 +74,9 @@ export function appendAction(steps: Step[], action: RecordedAction): Step[] {
       out.push({ id, action: "select", target: action.target, value: action.value });
       return out;
     }
+    case "upload":
+      out.push({ id, action: "upload", target: action.target, assets: action.assets, uploadMode: action.mode ?? "input" });
+      return out;
     case "press":
       out.push({ id, action: "press", value: action.key });
       return out;
