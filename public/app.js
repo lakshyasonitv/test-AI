@@ -6867,6 +6867,7 @@ fetch("/api/health")
     if (h && h.jira === true) renderJiraRow();
     if (h && h.projectDiscovery === true) renderProjectFreshBox();
     if (h && typeof h.landingUrl === "string") renderLandingLink(h.landingUrl);
+    renderNewUiLinks(h);
     if (h && h.platformAdmins === true) { platformModel = true; renderProjectPicker(); }
     if (!h || !h.defaults) return;
     Object.assign(optionDefaults, h.defaults);
@@ -6968,6 +6969,22 @@ function renderDashboardLink() {
   // the two health-driven links happen to be created.
   const settings = link("navSettings", "#/settings", "Settings");
   actions.insertBefore(settings, actions.querySelector(".hdr-menu-wrap"));
+}
+
+/** Record and Agentic testing open the new interface (/app/, a different path, so a plain
+ *  navigation). Same gates as web/src/components/Header.tsx. Created, never .hidden (rule 4);
+ *  reuses .topbar-btn (rule 3). Appended to #appNav after History; no nav yet means no links. */
+function renderNewUiLinks(h) {
+  const nav = document.getElementById("appNav");
+  if (!nav || !h || document.getElementById("navRecord")) return;
+  const add = (id, href, text) => {
+    const a = document.createElement("a");
+    a.id = id; a.className = "topbar-btn"; a.href = href; a.textContent = text;
+    a.style.cssText = "display:inline-flex;align-items:center;text-decoration:none";
+    nav.appendChild(a);
+  };
+  if (h.recorder === true) add("navRecord", "/app/#/record", "Record");
+  if (h.salesforcePdfTrial === true || h.liveStoreTrial === true) add("navAgentic", "/app/#/agentic", "Agentic testing");
 }
 
 /** The dashboard's "New test" does exactly what the sidebar's New run button does (clear the
