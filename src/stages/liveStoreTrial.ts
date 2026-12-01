@@ -53,6 +53,13 @@ export async function runStoreTrial(page: Page, state: TrialState, decide = asyn
   const started = Date.now();
   try {
     for (let i = 0; i <= 6; i++) {
+      // Take control: stop between actions; hand back runs this loop again from the page as it is.
+      if (state.pauseRequested) {
+        state.pauseRequested = false;
+        state.status = "paused";
+        state.detail = "You are in control. Hand back when you are done.";
+        return;
+      }
       if (page.url() !== storeUrl) throw Error("Left the demo store.");
       const screen = await page.locator("body").ariaSnapshot();
       if (state.screens.includes(screen)) throw Error("The last action did not reveal a new screen.");

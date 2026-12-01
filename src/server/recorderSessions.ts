@@ -835,7 +835,7 @@ function startTrialRun(s: Session, choose?: Choose): void {
 export function pauseTrial(s: Session): Promise<void> {
   return serial(s, async () => {
     const t = s.trial;
-    if (!s.pdfRun || !t) throw new AccessError(409, "This run cannot be paused.");
+    if (!t) throw new AccessError(409, "This run cannot be paused.");
     if (t.status === "running") t.pauseRequested = true;
     else if (t.status === "needs_input" && t.question?.kind === "stuck") {
       clearTimeout(s.stuckTimer);
@@ -875,6 +875,13 @@ export function answerTrial(s: Session, answer: string, remember = false, choose
 
 export function resumePdfTrial(s: Session, choose?: Choose): Promise<void> {
   return serial(s, async () => {
+    if (!s.pdfRun && s.trial?.status === "paused") {
+      // The demo store run: the same loop, started again on the page the person left.
+      s.trial.status = "running";
+      s.trial.detail = "";
+      void runStoreTrial(s.page, s.trial);
+      return;
+    }
     if (!s.pdfRun || !s.trial || !["ready", "waiting", "needs_pdf", "paused"].includes(s.trial.status)) return;
     if (s.trial.status === "paused") s.trial.handedBack = true;
     // A person signed in by hand while the run waited. Those clicks and keys are deliberately not
@@ -891,7 +898,7 @@ const PERSON_CHANGED = "a person changed the page during the run";
 
 export function handleInput(s: Session, events: RecorderInput[]): Promise<void> {
   return serial(s, async () => {
-    if (s.pdfRun) {
+    if (s.pdfRun || s.trial) {
       const status = s.trial?.status;
       if (status !== "waiting" && status !== "paused") return;
       // What the person does here is not saved as steps, so a replay would not do it.

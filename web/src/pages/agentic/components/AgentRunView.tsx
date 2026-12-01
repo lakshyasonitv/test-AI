@@ -94,7 +94,7 @@ export function AgentRunView(p: Props) {
   useEffect(() => { const el = steps.current; if (el) el.scrollTop = el.scrollHeight; }, [trial.actions.length, trial.detail]);
 
   const controls = <>
-    {trial.status === "running" && salesforceTrial && <button type="button" className="dl-btn-inline" disabled={!!trial.pauseRequested} onClick={() => void act(() => pauseTrial(id))}>
+    {trial.status === "running" && <button type="button" className="dl-btn-inline" disabled={!!trial.pauseRequested} onClick={() => void act(() => pauseTrial(id))}>
       {trial.pauseRequested ? "Pausing after this action" : "Take control"}</button>}
     {inControl && <button type="button" className="run-btn rx-ag-cta" onClick={() => void act(() => handBack(id))}>Hand back</button>}
   </>;

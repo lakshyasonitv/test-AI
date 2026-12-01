@@ -2654,7 +2654,7 @@ function recordingFor(req: express.Request, res: express.Response) {
       if (refusal) { res.status(409).json({ error: refusal }); return null; }
       return session;
     }
-    if (session.trial && req.method === "POST" && !(session.pdfRun && (["/continue", "/pdf", "/pause", "/handback", "/answer"].some(p => req.path.endsWith(p)) || (req.path.endsWith("/input") && ["waiting", "paused"].includes(session.trial.status))))) { res.status(409).json({error:"Demo browser is controlled by the worker."}); return null; }
+    if (session.trial && req.method === "POST" && !((session.pdfRun ? ["/continue", "/pdf", "/pause", "/handback", "/answer"] : ["/pause", "/handback"]).some(p => req.path.endsWith(p)) || (req.path.endsWith("/input") && ["waiting", "paused"].includes(session.trial.status)))) { res.status(409).json({error:"Demo browser is controlled by the worker."}); return null; }
     return session;
   } catch (err) { sendAccessError(res, err); return null; }
 }
@@ -2803,7 +2803,7 @@ app.post("/api/recordings/:id/pause", requireRole("tester"), async (req,res) => 
 app.post("/api/recordings/:id/handback", requireRole("tester"), async (req,res) => {
   const s = recordingFor(req,res);
   if (!s) return;
-  if (!s.pdfRun) return res.status(404).json({error:"No agent run in this session."});
+  if (!s.trial) return res.status(404).json({error:"No agent run in this session."});
   await resumePdfTrial(s);
   res.json(await recordingState(s));
 });
