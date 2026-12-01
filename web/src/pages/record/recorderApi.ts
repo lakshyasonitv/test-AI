@@ -9,7 +9,7 @@ export interface RecState {
   title: string;
   viewport: { width: number; height: number };
   frameSeq: number;
-  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]};
+  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"; text:string; options:string[]}; pauseRequested?:boolean; memoryNote?:string; answers?:{question:string; answer:string}[]};
   checkMode: boolean;
   uploadMode: boolean;
   steps: { id: string; text: string }[];
@@ -36,6 +36,9 @@ export const supplyPdf = (id: string, file: File) => acctJson<RecState>(
   {method:"POST", headers:{"Content-Type":file.type === "application/pdf" ? "application/pdf" : "application/octet-stream"}, body:file},
 );
 export const continueTrial = (id: string) => acctJson<RecState>(`${base(id)}/continue`, jsonBody("POST", {}));
+export const pauseTrial = (id: string) => acctJson<RecState>(`${base(id)}/pause`, jsonBody("POST", {}));
+export const handBack = (id: string) => acctJson<RecState>(`${base(id)}/handback`, jsonBody("POST", {}));
+export const answerTrial = (id: string, answer: string, remember = false) => acctJson<RecState>(`${base(id)}/answer`, jsonBody("POST", { answer, remember }));
 export const getState = (id: string) => acctJson<RecState>(base(id));
 export const sendInput = (id: string, events: RecInput[]) => acctJson<RecState>(`${base(id)}/input`, jsonBody("POST", { events }));
 export async function uploadRecordingFiles(id: string, files: File[]): Promise<RecState> {

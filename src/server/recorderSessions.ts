@@ -45,6 +45,7 @@ interface Typing { handle: ElementHandle; target: Target; secret: boolean; value
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
 import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
+import { proposeFact } from "../kb/projectMap.js";
 import { FRONTDOOR_REF, openFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
 
 interface Session {
@@ -72,6 +73,8 @@ interface Session {
   lastActive: number;
   busy: Promise<unknown>;
   closed: boolean;
+  /** Ends a stuck run nobody answers (STUCK_WAIT_MINUTES). */
+  stuckTimer?: NodeJS.Timeout;
 }
 
 const sessions = new Map<string, Session>();
@@ -174,6 +177,7 @@ export async function closeRecording(s: Session): Promise<void> {
   s.closed = true;
   sessions.delete(s.id);
   s.typing = null;
+  clearTimeout(s.stuckTimer);
   if (s.pdfRun) s.pdfRun.file = undefined;
   await s.browser.close().catch(() => {});
 }
@@ -804,25 +808,95 @@ export function trialSaveRefusal(s: Session): string | null {
   return null;
 }
 
-export function resumePdfTrial(s: Session, choose?: Parameters<typeof runPdfTrial>[4]): Promise<void> {
+type Choose = Parameters<typeof runPdfTrial>[4];
+const stuckWaitMs = () => Number(process.env.STUCK_WAIT_MINUTES ?? 10) * 60_000;
+export const STOP_RUN = "Stop the run";
+
+/** Starts (or restarts) the agent loop; a run that ends stuck waits for an answer, but not forever. */
+function startTrialRun(s: Session, choose?: Choose): void {
+  const trial = s.trial!;
+  trial.status = "running";
+  trial.detail = "";
+  trial.question = undefined;
+  trial.pauseRequested = false;
+  clearTimeout(s.stuckTimer);
+  void runPdfTrial(s.page, s.startUrl, trial, s.pdfRun!, choose, (e) => recordTrialEvent(s, e)).then(() => {
+    if (s.closed || trial.status !== "needs_input" || trial.question?.kind !== "stuck") return;
+    s.stuckTimer = setTimeout(() => void serial(s, async () => {
+      if (s.closed || trial.status !== "needs_input" || trial.question?.kind !== "stuck") return;
+      trial.stopRun = "Nobody answered in " + Math.round(stuckWaitMs() / 60_000) + " minutes, so the run stopped. " + trial.stuckReason;
+      startTrialRun(s, choose);
+    }), stuckWaitMs());
+    s.stuckTimer.unref();
+  });
+}
+
+/** Take control: a running agent stops after its current action; a stuck run stops at once. */
+export function pauseTrial(s: Session): Promise<void> {
   return serial(s, async () => {
-    if (!s.pdfRun || !s.trial || !["ready", "waiting", "needs_pdf"].includes(s.trial.status)) return;
+    const t = s.trial;
+    if (!s.pdfRun || !t) throw new AccessError(409, "This run cannot be paused.");
+    if (t.status === "running") t.pauseRequested = true;
+    else if (t.status === "needs_input" && t.question?.kind === "stuck") {
+      clearTimeout(s.stuckTimer);
+      t.status = "paused";
+      t.question = undefined;
+      t.detail = "You are in control. Hand back when you are done.";
+    } else if (t.status !== "waiting" && t.status !== "paused") throw new AccessError(409, "The run cannot be paused now.");
+  });
+}
+
+/** The person's answer to the agent's question (or "Stop the run" to a stuck run). */
+export function answerTrial(s: Session, answer: string, remember = false, choose?: Choose): Promise<void> {
+  return serial(s, async () => {
+    const t = s.trial;
+    const q = t?.question;
+    if (!s.pdfRun || !t || t.status !== "needs_input" || !q) throw new AccessError(409, "This run is not waiting for an answer.");
+    const text = answer.trim().slice(0, 500);
+    if (!text) throw new AccessError(400, "Type or choose an answer.");
+    if (q.kind === "stuck" && text === STOP_RUN) {
+      t.stopRun = "Stopped by the person after the run got stuck. " + t.stuckReason;
+    } else {
+      t.answers.push({ question: q.text, answer: text });
+      t.actions.push("Answered: " + text.slice(0, 100));
+      t.memoryNote = "";
+      if (remember) {
+        // Only ever a PROPOSED fact: it needs approval, and it is never used as evidence.
+        const saved = await proposeFact(s.orgId, s.projectId, {
+          kind: "person_answer", subject: { origin: new URL(s.startUrl).origin }, source: "person", confidence: 1,
+          statement: "When asked \"" + q.text + "\", the person answered \"" + text + "\".",
+        }).catch(() => null);
+        t.memoryNote = saved ? "Saved as a proposed fact for this site. It needs approval before it is used." : "Saved for this run only.";
+      }
+    }
+    startTrialRun(s, choose);
+  });
+}
+
+export function resumePdfTrial(s: Session, choose?: Choose): Promise<void> {
+  return serial(s, async () => {
+    if (!s.pdfRun || !s.trial || !["ready", "waiting", "needs_pdf", "paused"].includes(s.trial.status)) return;
+    if (s.trial.status === "paused") s.trial.handedBack = true;
     // A person signed in by hand while the run waited. Those clicks and keys are deliberately not
     // recorded (rule 5), so the saved steps start on a signed-in page a replay will not have.
     if (s.trial.status === "waiting") {
       const why = "sign-in was done by hand, so a replay needs its own way to sign in";
       if (!s.trial.replayGaps.includes(why)) s.trial.replayGaps.push(why);
     }
-    s.trial.status = "running";
-    s.trial.detail = "";
-    void runPdfTrial(s.page, s.startUrl, s.trial, s.pdfRun, choose, (e) => recordTrialEvent(s, e));
+    startTrialRun(s, choose);
   });
 }
+
+const PERSON_CHANGED = "a person changed the page during the run";
 
 export function handleInput(s: Session, events: RecorderInput[]): Promise<void> {
   return serial(s, async () => {
     if (s.pdfRun) {
-      if (s.trial?.status !== "waiting") return;
+      const status = s.trial?.status;
+      if (status !== "waiting" && status !== "paused") return;
+      // What the person does here is not saved as steps, so a replay would not do it.
+      if (status === "paused" && events.some((ev) => ev.type === "click" || ev.type === "text" || ev.type === "key")
+        && !s.trial!.replayGaps.includes(PERSON_CHANGED)) s.trial!.replayGaps.push(PERSON_CHANGED);
       for (const ev of events) {
         if (ev.type === "click") await s.page.mouse.click(ev.x * VIEWPORT.width, ev.y * VIEWPORT.height);
         if (ev.type === "text") await s.page.keyboard.insertText(ev.text);
