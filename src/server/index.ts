@@ -146,7 +146,7 @@ import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
 import {
   closeRecording, currentSteps, finalSteps, getRecording, handleInput, handleUpload, latestFrame, recordingStartUrl,
-  recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
+  answerTrial, pauseTrial, recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
 } from "./recorderSessions.js";
 import { isPdf, maxPdfBytes, pdfTask } from "../stages/salesforcePdfTrial.js";
 import { supportedFileType } from "../agent/skills/fillForm.js";
@@ -2654,7 +2654,7 @@ function recordingFor(req: express.Request, res: express.Response) {
       if (refusal) { res.status(409).json({ error: refusal }); return null; }
       return session;
     }
-    if (session.trial && req.method === "POST" && !(session.pdfRun && (req.path.endsWith("/continue") || req.path.endsWith("/pdf") || (req.path.endsWith("/input") && session.trial.status === "waiting")))) { res.status(409).json({error:"Demo browser is controlled by the worker."}); return null; }
+    if (session.trial && req.method === "POST" && !(session.pdfRun && (["/continue", "/pdf", "/pause", "/handback", "/answer"].some(p => req.path.endsWith(p)) || (req.path.endsWith("/input") && ["waiting", "paused"].includes(session.trial.status))))) { res.status(409).json({error:"Demo browser is controlled by the worker."}); return null; }
     return session;
   } catch (err) { sendAccessError(res, err); return null; }
 }
@@ -2790,6 +2790,31 @@ app.post("/api/recordings/:id/continue", requireRole("tester"), async (req,res) 
   if (!s.pdfRun) return res.status(404).json({error:"No PDF trial in this session."});
   await resumePdfTrial(s);
   res.json(await recordingState(s));
+});
+
+/** Take control: the agent stops after its current action and the live screen takes the person's input. */
+app.post("/api/recordings/:id/pause", requireRole("tester"), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  try { await pauseTrial(s); res.json(await recordingState(s)); } catch (err) { sendAccessError(res, err); }
+});
+
+/** Hand back: the agent reads the page again and carries on from where the person left it. */
+app.post("/api/recordings/:id/handback", requireRole("tester"), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  if (!s.pdfRun) return res.status(404).json({error:"No agent run in this session."});
+  await resumePdfTrial(s);
+  res.json(await recordingState(s));
+});
+
+/** The person's answer to the agent's question. `remember` stores it as a proposed fact for the site. */
+app.post("/api/recordings/:id/answer", requireRole("tester"), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  const { answer, remember } = req.body ?? {};
+  if (typeof answer !== "string" || !answer.trim() || answer.length > 500) return res.status(400).json({error:"Send `answer`: a short piece of text."});
+  try { await answerTrial(s, answer, remember === true); res.json(await recordingState(s)); } catch (err) { sendAccessError(res, err); }
 });
 
 /**

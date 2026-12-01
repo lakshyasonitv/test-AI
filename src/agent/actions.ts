@@ -34,6 +34,8 @@ export const actionSchemas = [
   z.object({ action: z.literal("upload"), ...control }),
   z.object({ action: z.literal("upload_input"), id: z.string().regex(/^file-\d+$/) }),
   z.object({ action: z.literal("reopen") }),
+  // Allowed for every skill: the loop owns it. The question and options are shown to a person; page text never fills them.
+  z.object({ action: z.literal("ask"), question: z.string().trim().min(1).max(300), options: z.array(z.string().trim().min(1).max(80)).max(4).default([]) }),
   z.object({ action: z.literal("stop") }),
 ] as const;
 
@@ -57,6 +59,7 @@ export const actionHelp: Record<ActionKind, string> = {
   upload: "upload (role, name)",
   upload_input: "upload_input (id)",
   reopen: "reopen",
+  ask: "ask (question, optional options of up to 4 short choices)",
   stop: "stop",
 };
 

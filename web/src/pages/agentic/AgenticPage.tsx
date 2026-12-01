@@ -107,7 +107,7 @@ export function AgenticPage({ projectId: fromRoute }: { projectId: string }) {
   };
 
   if (id && state?.trial) {
-    return <AgentRunView id={id} state={state} salesforceTrial={salesforceTrial} fillForm={task === "fill_form"} goal={goal} record={record} verification={verification}
+    return <AgentRunView id={id} state={state} salesforceTrial={salesforceTrial} fillForm={task === "fill_form"} goal={goal} record={record} verification={verification} projectName={project?.name ?? ""} startUrl={startUrl}
       error={error} busy={busy} title={title} setTitle={setTitle} suites={suites} suiteId={suiteId} setSuiteId={setSuiteId}
       hasResultCheck={hasResultCheck} act={act} take={take} save={() => void save()} cancel={() => void cancel()} />;
   }

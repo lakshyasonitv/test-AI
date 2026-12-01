@@ -71,6 +71,9 @@ export function assertSearchControl(role: string, name: string): void {
   if (!searchRole.has(role) || !/\b(search|find|filter)\b/i.test(name)) throw Error("The selected field is not a labeled search control.");
 }
 
+/** The run is going nowhere. The loop asks a person what to do instead of ending as inconclusive. */
+export class StuckError extends Error {}
+
 /** Counts proposals that could not be acted on. The same one failing twice on an unchanged screen ends the run. */
 export class FailureTracker {
   private seen = new Map<string, number>();
@@ -78,7 +81,7 @@ export class FailureTracker {
     const key = JSON.stringify([url, snapshot, action]);
     const attempts = (this.seen.get(key) ?? 0) + 1;
     this.seen.set(key, attempts);
-    if (attempts >= 2) throw Error("The same action failed twice on an unchanged screen.");
+    if (attempts >= 2) throw new StuckError("The same action failed twice on an unchanged screen.");
   }
 }
 
@@ -127,7 +130,7 @@ export class NoProgress {
   private last = "";
   private streak = 0;
   private stop(errors: string[]): never {
-    throw Error(errors.length ? formShows(errors) + " The page stopped changing, so the run stopped."
+    throw new StuckError(errors.length ? formShows(errors) + " The page stopped changing, so the run stopped."
       : "The screen did not change after the same action was repeated, so the run stopped.");
   }
   /** At the start of a turn. `afterScroll`: the previous turn only scrolled. */

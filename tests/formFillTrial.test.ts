@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  closeRecording, finalSteps, getRecording, recordingState, resumePdfTrial, startRecording, supplyTrialPdf, trialSaveRefusal,
+  answerTrial, STOP_RUN, closeRecording, finalSteps, getRecording, recordingState, resumePdfTrial, startRecording, supplyTrialPdf, trialSaveRefusal,
 } from "../src/server/recorderSessions.js";
 import { recordingIr } from "../src/stages/recorder.js";
 import { parseIrSteps } from "../src/stages/stepText.js";
@@ -250,6 +250,11 @@ describe("a form filled and submitted by the agent", () => {
     const inner = scripted();
     const s = await run(async (prompt) => progressOf(prompt).planned.length ? { action: "click", role: "button", name: "Next" } : inner(prompt));
     try {
+      // The run asks before giving up (Sprint 1); only "Stop the run" ends it as inconclusive.
+      expect(s.trial!.status).toBe("needs_input");
+      expect(s.trial!.question!.text).toContain("Enter your full name; Enter a valid email; Enter a phone number with 7 to 15 digits");
+      await answerTrial(s, STOP_RUN);
+      for (let i = 0; i < 100 && s.trial!.status === "running"; i++) await new Promise((r) => setTimeout(r, 100));
       expect(s.trial!.status).toBe("inconclusive");
       expect(s.pdfRun!.turns).toBeLessThanOrEqual(5);
       expect(s.trial!.report!.observed).toContain("The form shows: Enter your full name. Enter a valid email. Enter a phone number with 7 to 15 digits.");

@@ -24,7 +24,21 @@ export function trialState() {
     pending: [] as { title: string; screen: string; control: string }[], firstActionMs: null as number | null, tokens: 0, detail: "", report: undefined as PdfTrialReport | undefined,
     modelTurns: [] as {prompt: string; response?: unknown}[],
     // Why the path this run took cannot be saved as a replayable test yet (empty = it can).
-    replayGaps: [] as string[] };
+    replayGaps: [] as string[],
+    // A question for the person (status "needs_input"): the agent's own, or "I'm stuck" (kind "stuck").
+    question: undefined as { kind: "ask" | "stuck"; text: string; options: string[] } | undefined,
+    // The person pressed Take control: the loop stops between actions and sets status "paused".
+    pauseRequested: false,
+    // The person handed control back: the next prompt says so, once.
+    handedBack: false,
+    // What the person answered, in order; every later prompt repeats them (the model keeps no memory).
+    answers: [] as { question: string; answer: string }[],
+    // Set when the person chose to stop (or never answered a stuck run): the loop ends inconclusive with this.
+    stopRun: "",
+    // Why a stuck run stopped, kept while the person decides (shown nowhere until the run ends).
+    stuckReason: "",
+    // What happened to an answer marked "Remember for this site".
+    memoryNote: "" };
 }
 export type TrialState = ReturnType<typeof trialState>;
 const decision = z.object({ button: z.string().min(1), followups: z.array(z.object({
