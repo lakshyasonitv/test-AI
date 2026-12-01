@@ -19,7 +19,7 @@ export function Header({ route, me }: { route: Route; me: Identity | null }) {
 
   return (
     <header className="rx-top">
-      <a className="rx-brand" href="#/dashboard"><span className="rx-dots" aria-hidden="true" />Testbench <span className="rx-tag">React</span></a>
+      <a className="rx-brand" href="#/dashboard"><span className="rx-dots" aria-hidden="true" />Testbench</a>
       <nav className="rx-nav" aria-label="Main">
         <a href="#/dashboard" className={on(route.name === "dashboard")}>Dashboard</a>
         <a href="#/" className={on(route.name === "newtest")}>New test</a>

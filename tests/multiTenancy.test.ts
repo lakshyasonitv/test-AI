@@ -403,6 +403,8 @@ const EXEMPT: Record<string, string> = {
   "GET /api/recordings/:id": "a recording lives only in memory, keyed by a random id AND the user and organisation that started it — getRecording 404s for anyone else (tests/recorderSession.test.ts)",
   "GET /api/recordings/:id/frame": "as above",
   "POST /api/recordings/:id/input": "as above",
+  "POST /api/recordings/:id/upload": "as above; raw bytes are accepted only after getRecording binds the random session id to its owning user and organisation, and the project was authorised when that session started",
+  "POST /api/recordings/:id/upload-mode": "as above; changes only the caller's own in-memory recording session",
   "POST /api/recordings/:id/check-mode": "as above",
   "POST /api/recordings/:id/undo": "as above",
   "GET /api/recordings/:id/script": "as above; builds the script from that recording's own steps only",

@@ -1351,6 +1351,17 @@ function emitStep(step: Step, baseUrl: string): string {
       code += `  await choose(page, ${locator(step.target!, "select")}, ${valueCode(step.value)}${step.target!.frame ? `, ${frameRootCode(step.target!)}` : ""});`;
       break;
 
+    case "upload":
+      {
+      const assets = step.assets ?? (step.asset ? [step.asset] : []);
+      if (!assets.length) throw new Error(`Upload step ${step.id} has no asset`);
+      const payloads = `[${assets.map((a) => `resolveTestAsset(${q(a.ref)}, ${q(a.fileName)}, ${q(a.mimeType)})`).join(", ")}]`;
+      code += step.uploadMode === "drop"
+        ? `  await dropFiles(${locator(step.target!, "upload")}, ${payloads});`
+        : `  await ${locator(step.target!, "upload")}.setInputFiles(${payloads});`;
+      break;
+      }
+
     case "check":
       // A named radio or checkbox with no selector is found by its role and name. The generic field
       // lookup searched open dialogs near the text, and a screen flow's page (which has a modal-style
@@ -1422,6 +1433,7 @@ function stepLabel(step: Step, index: number, baseUrl: string): string {
     case "click": return `Click${name}`;
     case "fill": return `Fill${name} with${val}`;
     case "select": return `Select${val} in${name}`;
+    case "upload": return `Upload '${(step.assets ?? (step.asset ? [step.asset] : [])).map((a) => a.fileName).join(", ") || "file"}' to${name}${step.uploadMode === "drop" ? " by drag and drop" : ""}`;
     case "check": return `${step.value === "false" ? "Uncheck" : "Check"}${name}`;
     case "press": return name ? `Press${val || " Enter"} in${name}` : `Press${val || " Enter"}`;
     case "wait": return `Wait ${step.value ?? 1000}ms`;
@@ -1704,6 +1716,9 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
     "await waitForAuthSettle(page)"
   );
 
+  const needsTestAsset = body.includes("resolveTestAsset(");
+  const needsDropFiles = body.includes("await dropFiles(");
+
   const helper = [
     // Unconditional, unlike the others: every step calls shot(), so a `needsShot` flag could
     // only ever be true — and if the splice order ever shifted it could compute false and emit
@@ -1719,6 +1734,27 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
     needsAssertChoice ? ASSERT_CHOICE_HELPER : "",
     needsAssertGone ? ASSERT_GONE_HELPER : "",
     needsAuthSettle ? AUTH_SETTLE_HELPER : "",
+    needsTestAsset ? `function resolveTestAsset(ref: string, fileName: string, mimeType: string) {
+  if (!/^[0-9a-f]{32}$/.test(ref)) throw new Error("Invalid Testbench asset reference");
+  const file = path.resolve(process.env.TESTBENCH_ASSET_DIR || ".testbench-assets", ref);
+  if (!existsSync(file)) throw new Error("Test file " + fileName + " is unavailable on this runner (asset " + ref + ")");
+  return { name: fileName, mimeType, buffer: readFileSync(file) };
+}` : "",
+    needsDropFiles ? `async function dropFiles(target: import("@playwright/test").Locator, files: { name: string; mimeType: string; buffer: Buffer }[]) {
+  const encoded = files.map((f) => ({ name: f.name, mimeType: f.mimeType, base64: f.buffer.toString("base64") }));
+  await target.evaluate((el, items) => {
+    const transfer = new DataTransfer();
+    for (const item of items) {
+      const raw = atob(item.base64);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      transfer.items.add(new File([bytes], item.name, { type: item.mimeType }));
+    }
+    for (const type of ["dragenter", "dragover", "drop"]) {
+      el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    }
+  }, encoded);
+}` : "",
     login ? SALESFORCE_LOGIN_HELPER : "",
     // One context per run of this spec, for every run-token value (see valueCode): the same resolver
     // source the grounding replay uses (text.ts, TD-07). The context rides in results.json as the
@@ -1746,8 +1782,8 @@ test.beforeEach(() => { test.info().annotations.push({ type: "run-tokens", descr
     .join("\n\n");
 
   const spec = `import { test, expect } from "@playwright/test";
-import { writeFileSync } from "node:fs";
-
+import { writeFileSync${needsTestAsset ? ", existsSync, readFileSync" : ""} } from "node:fs";
+${needsTestAsset ? 'import path from "node:path";\n' : ""}
 ${ helper }
 
 // AUTO-GENERATED from IR — do not edit by hand.

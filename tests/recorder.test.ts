@@ -71,6 +71,33 @@ describe("recorder: actions -> steps", () => {
     ]);
   });
 
+  it("records an opaque file asset and generates setInputFiles without a local user path", () => {
+    const asset = {
+      ref: "a".repeat(32), fileName: "quote.pdf", mimeType: "application/pdf", size: 42, sha256: "b".repeat(64),
+    };
+    const steps = run([{ kind: "upload", target: { role: "button", name: "Upload Files", css: "input[type=file]" }, assets: [asset] }]);
+    expect(stepsAsText(steps)[0].text).toBe('Upload "quote.pdf" to button "Upload Files"');
+    const ir = IR.parse(recordingIr(steps, "https://shop.test/"));
+    const spec = generateSpec(ir);
+    expect(spec).toContain("setInputFiles([resolveTestAsset(");
+    expect(spec).toContain(asset.ref);
+    expect(spec).not.toContain("C:\\\\");
+    expect(JSON.stringify(ir)).not.toContain("base64");
+  });
+
+  it("records multiple files as one drag-and-drop step", () => {
+    const files = [
+      { ref: "a".repeat(32), fileName: "quote.pdf", mimeType: "application/pdf", size: 42, sha256: "b".repeat(64) },
+      { ref: "c".repeat(32), fileName: "terms.txt", mimeType: "text/plain", size: 9, sha256: "d".repeat(64) },
+    ];
+    const steps = run([{ kind: "upload", target: { testId: "drop-zone" }, assets: files, mode: "drop" }]);
+    expect(stepsAsText(steps)[0].text).toBe('Upload "quote.pdf, terms.txt" to element by drag and drop');
+    const spec = generateSpec(IR.parse(recordingIr(steps, "https://shop.test/")));
+    expect(spec).toContain("await dropFiles(");
+    expect(spec).toContain("dragenter");
+    expect(spec).toContain("terms.txt");
+  });
+
   it("turns the box typed into just before a password into the username reference", () => {
     const steps = withCredentialRefs(run([
       { kind: "fill", target: email, value: "me@corp.com", secret: false },

@@ -1882,6 +1882,8 @@ function formatIrStep(step) {
       return `Click on ${targetDesc}`;
     case "select":
       return `Choose "${step.value ?? ""}" from ${targetDesc}`;
+    case "upload":
+      return `Upload "${(step.assets ?? (step.asset ? [step.asset] : [])).map((a) => a.fileName).join(", ") || "file"}" to ${targetDesc}${step.uploadMode === "drop" ? " by drag and drop" : ""}`;
     case "check":
       return `${step.value === "false" ? "Uncheck" : "Check"} ${targetDesc}`;
     case "press":

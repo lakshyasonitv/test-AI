@@ -29,6 +29,7 @@ import {
 } from "./salesforceFrontdoor.js";
 import type { RunTokenContext } from "../text.js";
 import { armActionSettle } from "./actionSettle.js";
+import { readTestAsset } from "../testAssetStore.js";
 
 /** Per replay page (Phase A): the records its create forms saved, for a step back to one (recordRef). */
 const replayRecordPages = new WeakMap<Page, RecordPages>();
@@ -237,6 +238,32 @@ export async function runStepLive(
       }
       await chooseLive(page, await resolveLive(page, step.target!, "select"), step.value ?? "");
       return;
+    case "upload":
+      {
+      const assets = step.assets ?? (step.asset ? [step.asset] : []);
+      if (!assets.length) throw new Error(`upload step ${step.id} has no asset`);
+      const target = await resolveLive(page, step.target!, "upload");
+      if (step.uploadMode === "drop") {
+        const transfer = await page.evaluateHandle((files) => {
+          const dt = new DataTransfer();
+          for (const f of files) {
+            const raw = atob(f.base64);
+            const bytes = new Uint8Array(raw.length);
+            for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+            dt.items.add(new File([bytes], f.name, { type: f.mimeType }));
+          }
+          return dt;
+        }, assets.map((a) => ({ name: a.fileName, mimeType: a.mimeType, base64: readTestAsset(a.ref).toString("base64") })));
+        try {
+          for (const event of ["dragenter", "dragover", "drop"]) await target.dispatchEvent(event, { dataTransfer: transfer });
+        } finally { await transfer.dispose(); }
+      } else {
+        await target.setInputFiles(assets.map((a) => ({
+          name: a.fileName, mimeType: a.mimeType, buffer: readTestAsset(a.ref),
+        })));
+      }
+      return;
+      }
     case "check":
       // The spec's own rule (generator.ts isNamedToggle): a named radio or checkbox by role and name.
       if (isNamedToggle(step.target)) {
