@@ -54,8 +54,8 @@ Everything under `docs/phases/` was built to a standing set of rules. They still
 1. **Never change an existing route's request or response shape.** `public/app.js` reads these
    shapes in dozens of places. New functionality gets a NEW route; an existing route may gain
    **optional** fields only — never renamed, removed or reordered ones.
-2. **Every new capability ships behind an env flag defaulting to OFF.** With every flag off, the
-   tool behaves exactly as it did before any of this existed.
+2. **Every new capability ships behind an env flag defaulting to OFF** — or, for an additive agentic
+   feature, behind a per-project Supabase setting (may default ON) that changes no existing behaviour (D-87).
 3. **Never touch `public/style.css` class names.** `app.js` drives the entire UI by toggling
    documented class contracts (`.hidden`, `.view-active`, `li.completed`, `.phase-badge.running`,
    `.case-card.open`, `.history-item.active`, `.suite-progress-item.<status>`, `.tree-*`,
@@ -63,9 +63,9 @@ Everything under `docs/phases/` was built to a standing set of rules. They still
    class rather than minting one.
 4. **Never switch views by toggling `.hidden` directly.** `showView()` is the only function
    allowed to do that, and its comment documents a real bug this caused.
-5. **Real credentials never touch disk or the database.** They stay in process memory for the
-   length of one walk. Stored steps keep `${env:...}` references. Do not weaken
-   `scrubServedSecrets` or `redactCredentials`.
+5. **Real credentials never touch disk or the database in plain text.** Typed ones stay in memory for
+   one walk; a test-account secret may be stored sealed, key outside the database, never returned or
+   logged (D-87). Stored steps keep `${env:...}` refs. Do not weaken `scrubServedSecrets`/`redactCredentials`.
 6. **A model proposes, it never writes** (`DECISIONS.md` D-27). Every model-authored change to a
    saved test comes back as step *text*, is re-checked by the real parser, is shown as a diff, and
    is approved by a person before it enters the ordinary save path.

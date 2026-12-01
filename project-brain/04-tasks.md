@@ -4,8 +4,13 @@
 
 - [x] Trial reports its actions; session saves them as recorder steps; `{{uid}}` upload names; replayGaps.
 - [x] Save route allows a passed, gap-free trial (`trialSaveRefusal`); real-browser replay test with no model.
-- [x] Committed locally (not pushed; lead reviews and pushes).
-- [ ] A replayable sign-in for a saved trial (TD-205); without it no real Salesforce trial can be saved.
+- [x] Committed and pushed (`6186c5c`).
+- [x] A replayable sign-in for a saved Salesforce trial: project-bound org connection (D-87), local commits.
+- [ ] USER: apply `supabase/migrations/20261201120000_project_signin.sql` (not applied; needs your go).
+- [ ] Live: bind the real org on the project page, run + save a trial from the Lightning URL, replay it (Case page
+      and `/api/replay/unattended`).
+- [ ] Next sign-in kinds: credentials form + TOTP add-on, saved session (secrets sealed, rule 5); TD-205 rest.
+- [ ] A scheduler that calls `/api/replay/unattended`, and a "needs attention" view (TD-213); TD-214 edge cases.
 - [ ] Scroll/reveal step (TD-204), download comparison (TD-206), sha256 check at replay (TD-207).
 - [ ] Assets off local disk; clean up trial PDFs that were never saved (TD-208).
 - [ ] Live Salesforce rerun of the trial with a final report, still unproven.

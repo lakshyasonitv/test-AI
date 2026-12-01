@@ -2669,3 +2669,61 @@ name: the record keeps old uploads, so a fixed name would let a later replay pas
 **Cost.** A trial's PDF is written to the asset folder as soon as it is attached, whether or not the run is saved
 (TD-208). The replay's check is weaker than the trial's evidence (TD-209). A real Salesforce trial always needs a
 hand sign-in today, so none can be saved yet (TD-205).
+
+## D-87. Salesforce sign-in first: a project binds an org connection, and a failed sign-in is `blocked`, not `failed`
+
+**Context.** A saved Salesforce test signs in through `${env:SF_FRONTDOOR_URL}` (D-63), which only a live org
+connection can mint. `POST /api/replay` took that connection from the request body only, and the React Case and Suite
+pages never send one, so they could not replay such a test at all. A live AI trial on Salesforce always stopped for a
+hand sign-in, and a hand sign-in makes the run unsaveable (TD-205), so no real Salesforce trial could become a test.
+The user decided on 2026-12-01 (`project-brain/02-decisions.md`): test-account secrets may be stored encrypted;
+new agentic features are additions, on by default and gated per project in Supabase rather than by an Azure env flag;
+and the Salesforce connection binding is built first because it needs no new secret at all.
+
+**Decision.**
+- **A per-project binding, not an env flag.** Table `project_signin` (migration `20261201120000_project_signin.sql`,
+  RLS on, service role only): one row per project, `kind` constrained to `'salesforce-connection'`, an opaque
+  `salesforce_connection_id`, `updated_by`, `updated_at`. No secret is stored: the refresh token stays sealed in
+  `salesforce_connections`. No foreign key on the connection id, because a connection can live only in the server's
+  local connections file; `library.ts setProjectSignIn` instead checks the id is listed for the caller's own
+  organisation (`listConnections`) and never restores or refreshes it. Reads (`boundProjectSignIn`) treat no
+  database, no table or any read error as "no binding" and log once, so the code runs before the migration does.
+  Routes: `GET/PUT/DELETE /api/projects/:projectId/signin` (GET tester, PUT/DELETE admin, as `PATCH /api/projects`).
+- **Replay uses the binding only when nothing else was said.** In `POST /api/replay`, a request with no
+  `sfConnectionId` whose cases sign in through the connection takes the project's bound id; a request that names one
+  keeps it; a replay that does not sign in never reads the binding. The 400s (`sf-connection-*`) are unchanged for
+  every existing caller. The connection is restored through the existing `restoreConnection` only (D-63 rule: never a
+  second refresh path; a refresh elsewhere rotates the token away from the other servers).
+- **Unattended runs get their own route.** `POST /api/replay/unattended` is the same zero-LLM replay for a caller
+  with nobody at the screen: binding only, environment-first credentials, and a missing, expired or other-org
+  connection records a run in which each case that signs in is `blocked` with a sign-in `blockedBy` and
+  `needsAttention: true` (runReplay's `signInBlocked`, no browser started), while the other cases run.
+- **A failed sign-in is `blocked`, never `failed`.** `executor.ts detectSignInBlocked` decides it by structure: the
+  failing Playwright step is the IR's navigate to `FRONTDOOR_REF`, or the error is the spec's own refused-sign-in
+  message (`SF_LOGIN_ERROR`, now one exported constant used by `openFrontdoor` and inlined by the generator, text
+  unchanged). A mint that Salesforce refused before the browser started is mapped the same way. `blockedBy` is a fixed
+  sentence (`SIGN_IN_BLOCKED`), never the Playwright text, which can carry the frontdoor URL. `needsAttention` is an
+  optional field on the case result and the suite summary; no new status value. This applies to every replay, so a
+  saved test whose connection was revoked now reads `blocked` (it was the org, not the app) where it used to read
+  `failed` — the one existing outcome this changes, on purpose.
+- **A live trial on a bound project signs in through the server.** `POST /api/recordings` (PDF trial) restores the
+  bound connection and, when it is the same org as the start address (`connectionMatchesUrl`), passes a
+  `FrontdoorSession` to `startRecording`, which opens it with `openFrontdoor` before the start page and records a
+  navigate to `FRONTDOOR_REF` first, so the saved test signs in the same way on replay and no "sign-in was done by
+  hand" gap is added. No binding, another org, an expired connection or a refused frontdoor: today's hand sign-in, with
+  a notice; an address that may hold a session id is never recorded.
+- **CLAUDE.md rules 2 and 5 were reworded** to the user's two decisions: rule 2 lets an additive agentic feature
+  default on when it is gated per project and changes no existing behaviour; rule 5 lets test-account secrets be
+  stored sealed with the key outside the database, never returned or logged.
+
+**Rejected.** An env flag for the binding (the user cannot change Azure settings; a per-project row is the gate).
+Reusing `projects.credentials_ref` (unused, untyped, and a credential column is the wrong home for a connection id).
+Returning `200` with blocked cases from `/api/replay` itself (changes what existing callers see). A new status value
+for "needs attention" (`app.js`, `htmlReport.ts`, `xlsxReport.ts` branch on the five statuses). Restoring the
+connection on PUT to "validate" it (fires a refresh grant outside a run). Storing a password, TOTP seed or saved
+session now (allowed by the user, but this step needs none).
+
+**Cost.** `/api/replay/unattended` has no caller yet (no scheduler), and the UI shows `needsAttention` only as an
+ordinary blocked case (TD-213). `restoreConnection` returns null for a passing network fault too, so an unattended
+run may say "expired" when it was not, and a trial start page that redirects to another host of the org still waits
+for a hand sign-in (TD-214). Proven only against a stand-in frontdoor on 127.0.0.1, not on a real org.

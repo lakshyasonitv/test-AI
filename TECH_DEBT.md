@@ -6647,14 +6647,17 @@ and Save is refused. A replay of such a path without the scroll would wait on a 
 step kind that a generated spec and the live replay (`liveExtend.ts`) both execute; being researched, deliberately
 not added with D-86.
 
-### TD-205. A trial that needed a hand sign-in cannot be saved, so no real Salesforce trial can be saved yet — High / Strategic — **Open**
+### TD-205. A trial that needed a hand sign-in cannot be saved — High → Medium / Strategic — **Partly fixed (D-87)**
 
 While a trial waits for sign-in the person drives the browser; those clicks and keys are deliberately not recorded
 (rule 5, `handleInput` returns early for a PDF trial), so the saved steps would start on a signed-in page a replay
 does not have. `resumePdfTrial` adds a gap whenever it resumes from `waiting`. A fresh trial context has no cookies,
-so every real Salesforce trial hits this today. The first recorded step is also whatever address the start page
-landed on, which on Salesforce is the login page. Needs a scoped sign-in strategy for the replay (stored
-`${env:...}` login, an org connection / frontdoor); being researched.
+so every real Salesforce trial hit this. **Fixed for a project bound to a Salesforce org connection (D-87):** the
+trial opens the org through the server-minted frontdoor, records a navigate to `FRONTDOOR_REF` as its first step,
+adds no gap, and the saved test signs in the same way on replay (`tests/trialSignIn.test.ts`, a stand-in frontdoor
+on 127.0.0.1). **Still open:** a project without a binding, or any non-Salesforce app, still needs a hand sign-in
+and stays unsaveable — the next kinds (a stored `${env:...}` credentials form with an optional TOTP, a saved
+session) are the user-approved follow-up, with secrets sealed (CLAUDE.md rule 5). Not yet proven on a real org.
 
 ### TD-206. A round-trip trial's download comparison cannot be saved — Medium / Strategic — **Open**
 
@@ -6700,10 +6703,33 @@ replay gaps); `index.ts recordingFor` makes that call. `tests/trialReplay.test.t
 passed, gapped and unstarted trials, but no test drives the route itself, because saving needs the database
 (`saveCaseFromIr`). Before this gate the route refused every trial session with 409, which no test noticed either.
 
-### TD-212. `specRoutes.test.ts` "nothing under runs/" can fail when `listRunsRace.test.ts` runs at the same time — Low / Accidental — **Open**
+### TD-212. `specRoutes.test.ts` "nothing under runs/" can fail when `listRunsRace.test.ts` runs at the same time — Low / Accidental — **Fixed 2026-12-01**
 
 Seen 2026-12-01 in one full `npx vitest run` (1 failed of 3409): the test lists every file created under `runs/`
 during its upload and expects only `runs/_cache/spec/...`, but `listRunsRace.test.ts` was concurrently creating
 `runs/0000-listrace-*` folders. The file passed alone and the next full run was green (3386 passed, 23 skipped).
 The check should scope itself to files it could have caused (or the race test should use its own root), without
-dropping the assertion that the uploaded document's bytes never reach `runs/`.
+dropping the assertion that the uploaded document's bytes never reach `runs/`. Seen again three times later that day
+(full runs of 3445 tests), with `specScanRace.test.ts` (`runs/0000-scanrace-*`) as a second racer. **Fix:** the
+"only `runs/_cache/spec`" check skips `runs/0000-*` (the race tests' own fixtures, never written by intake), and the
+walk and the byte check skip an entry that vanished mid-walk. The byte check still reads every file that exists
+under `runs/`, so the assertion that the document never reaches disk is unchanged.
+
+### TD-213. Unattended replay has no caller, and `needsAttention` is not shown as its own thing — Medium / Strategic — **Open**
+
+`POST /api/replay/unattended` (D-87) records a run whose signing-in cases are `blocked` + `needsAttention` when the
+project's Salesforce connection is missing, expired or for another org — but nothing calls it yet (no scheduler or CI
+hook; deliberately out of scope). The flag travels on the case result and the suite summary only: `app.js`, the React
+run page, `htmlReport.ts` and `xlsxReport.ts` show such a case as an ordinary blocked one with its `blockedBy`
+sentence, and no list says "these projects need someone to reconnect the org". Needs a scheduler that calls the
+route, and a run/project-level "needs attention" view.
+
+### TD-214. Sign-in edge cases the binding does not cover yet — Low / Accidental — **Open**
+
+(1) `restoreConnection` returns null both when Salesforce refused the refresh token and for a passing network fault
+or missing key file, so `/api/replay/unattended` reports "the Salesforce connection expired" in both cases, and a
+live trial falls back to a hand sign-in. (2) The live trial treats any page on another origin than the start address
+as "needs sign-in" (`runPdfTrial`); a start address on the org's `my.salesforce.com` host that Salesforce redirects to
+its `lightning.force.com` host still waits for a person, and resuming adds the "by hand" gap even though nobody signed
+in. Start a bound trial on the Lightning host. (3) Binding a connection does not check it still works (doing so would
+fire a refresh grant outside a run, D-63); the first replay finds out.

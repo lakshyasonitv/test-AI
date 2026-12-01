@@ -123,3 +123,40 @@ Reused Salesforce's screen mode for ordinary sites rather than a new mechanism, 
 (6 screens, one URL, behind a link the crawl never reached) is the same shape. Off by default (platform rule 2);
 on locally. Fixing the page tracker alone was rejected: an unknown page falls back to every page's elements, which
 still holds /home's search box.
+
+## 2026-12-01 — Recorder/agent work: one shared branch, additive features, Salesforce sign-in first (user)
+- **One shared branch.** Garvit's `codex/recorder-dashboard-fix` (e284fac) was merged into
+  `prototype/recorder-browser-worker` (c067dc9) and left untouched; everyone now builds on the prototype branch.
+  Rejected: separate branches merged on request (more merges, more drift).
+- **Encrypted test-account secrets are allowed** (amends CLAUDE.md rule 5). Unattended regression login for own
+  apps, MFA and SSO needs a test user's password, TOTP seed or saved session; they may be stored sealed with the key
+  outside the database, never returned or logged. Rejected: Salesforce-only unattended runs (leaves every other app
+  needing a person at run time).
+- **New agentic features are additions and on by default**, gated per project in Supabase rather than by Azure env
+  flags (the user has no Azure access; amends rule 2 for this work). Existing features must not change. Caveat
+  agreed in discussion: asset upload capture turns on once assets live in Supabase (an Azure restart loses local
+  files); the live AI trial turns on once Salesforce sign-in and the generic loop work; the store demo stays off.
+- **One agent first, not a team of agents.** Research on a "thin prompt + skills + spawned sub-agents" proposal:
+  adopt a short generic loop prompt and skill files chosen by CODE; reject parallel sub-agents on one browser
+  (one page, one focus, interleaved steps) and the strong-orchestrator model split (only mini models on Azure).
+  A second agent is added only when measurements show a need. This narrows the earlier design doc, whose v1 had an
+  orchestrator plus sub-agents.
+- **Regression login design:** one sign-in method per project (salesforce-connection, credentials-form, totp
+  add-on, saved-session, test-login-endpoint); the saved test holds only references, never secrets; an expired or
+  refused sign-in is `blocked` + needsAttention, never `failed`. Build order: Salesforce connection binding first
+  (about 90% exists; the gap is that a project has no bound connection), then credentials + TOTP.
+- **A full test run that fails because the machine slept is not a code failure:** the failing files are re-run
+  alone, then the full suite again, before any push (one 8.7-hour run had 19 timing failures; both re-runs green).
+
+## 2026-12-01 (later) — Salesforce sign-in first, built (D-87)
+- **The gate is a project row, not an env flag.** `project_signin` (migration written, NOT applied) binds one of the
+  organisation's existing Salesforce connections to a project. No binding = exactly today's behaviour. No secret is
+  stored (only the opaque connection id), so the encrypted-secrets decision is not used yet.
+- **A failed sign-in is `blocked` + `needsAttention`, never `failed`**, decided by structure (the failing step is the
+  frontdoor navigate, or the spec's own login-page message), with fixed `blockedBy` sentences that never carry the
+  Playwright text (it can hold the frontdoor URL). This now applies to every replay — the one existing outcome that
+  changes, on purpose: a revoked connection is the org's fault, not the app's.
+- **Unattended runs got a NEW route** (`POST /api/replay/unattended`) instead of changing `/api/replay`'s 400s,
+  because existing callers (app.js, the React pages) read those 400s. Rejected: a 200 with blocked cases on the old route.
+- **No second refresh path.** Binding a connection only checks it is listed for the organisation; it is never
+  restored or refreshed there. Replay and the trial restore through `restoreConnection` only.

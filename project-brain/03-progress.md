@@ -1,7 +1,21 @@
 # Progress — where we are
 
+*Last updated: 2026-12-01, later. Branch `prototype/recorder-browser-worker`; `6186c5c` (the D-86 work below) is
+pushed. On top of it, LOCAL commits (not pushed): **Salesforce sign-in first (D-87).** A project can be bound to one
+of the organisation's Salesforce org connections (`project_signin`; migration
+`20261201120000_project_signin.sql` written, NOT applied). With a binding, a replay that names no connection uses
+it, `POST /api/replay/unattended` records a missing/expired connection as `blocked` + `needsAttention`, and a live
+PDF trial on that org signs in through the server and can be saved. A failed sign-in is `blocked`, never `failed`.
+No binding = exactly as before. Verification: tsc, web typecheck and web build clean. Full `npx vitest run` (258 files, 3445 tests): 3421 passed, 23 skipped,
+1 failed: `specRoutes.test.ts` test 15 hit its 20 s timeout on a heavily loaded machine (it passes alone, 22/22).
+Earlier full runs that day: one real failure from this work (a source-text test pins the
+`runReplay({ runId, cases, label: runLabel, creds` call; fixed by keeping that call on one line) and the TD-212
+race three times (now fixed in the test, assertion kept).
+Proven only against a stand-in frontdoor on 127.0.0.1; next: apply the migration (user's go), bind the real org,
+run and save a live trial, replay it. Open: TD-205 (unbound/other apps), TD-213, TD-214. See journal/2026-12-01.md.*
+
 *Last updated: 2026-12-01. Branch `prototype/recorder-browser-worker`. Garvit's upload work is merged
-(`c067dc9`). On top of it, two local commits (not pushed):
+(`c067dc9`). On top of it, two local commits (pushed later that day as `6186c5c`):
 - A passed live PDF trial can be saved as an ordinary test and replayed with no model (D-86).
 - Uploads are stored as `<name>-{{uid}}.pdf`; `replayGaps` records what a saved test cannot repeat yet.
 - The save route allows a trial only when it passed with no gaps. Before this fix the route refused every
