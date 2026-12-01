@@ -2727,3 +2727,23 @@ session now (allowed by the user, but this step needs none).
 ordinary blocked case (TD-213). `restoreConnection` returns null for a passing network fault too, so an unattended
 run may say "expired" when it was not, and a trial start page that redirects to another host of the org still waits
 for a hand sign-in (TD-214). Proven only against a stand-in frontdoor on 127.0.0.1, not on a real org.
+
+## D-88 (agent loop). Skills live at top-level `skills/`, are selected by code, and run in one generic loop
+
+**Context.** The live agent was one hard-wired task: `salesforcePdfTrial.ts runPdfTrial` mixed the turn loop, the
+guards and everything about uploading a PDF. More tasks (create a record, heal a step) would each have copied it. Design:
+"Multi-purpose agent design" (D-88 draft), sections 2 and 3, slice S1. (Another branch may add D-87.)
+
+**Decision.** `src/agent/loop.ts runAgentTask` is the generic loop; `guards.ts` holds the deterministic checks;
+`actions.ts` is the one zod union of action kinds; a skill is `skills/<name>/SKILL.md` (frontmatter read by a zod
+schema, body a short playbook whose every rule ends "(Backed by: X)" or "(No deterministic check.)") plus a code
+handler (`src/agent/skills/uploadFile.ts`). Skills sit at the top level because `.dockerignore` excludes `docs/`.
+Selection is code: `skillFor(taskKind)`; the model never picks a skill, and an action kind the skill does not list is
+refused. `tests/agentSkills.test.ts` fails when a `verifiers` entry is not registered, a `tools` entry is not an action
+kind, or a "Backed by" name exists nowhere in code. `runPdfTrial` stays, same signature and events, as a wrapper.
+
+**Rejected.** Letting the model choose or write skills (a prompt is a preference, not a constraint). Keeping the
+playbook text in TypeScript strings (not reviewable beside its checks). Putting skills under `docs/` (not shipped).
+
+**Cost.** The upload prompt is now assembled from SKILL.md; a reworded playbook line changes the prompt, which tests pin
+by substring only.
