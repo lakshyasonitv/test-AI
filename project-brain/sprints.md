@@ -23,9 +23,9 @@ guided by a person when it is unsure, save the tests, and replay them with no AI
 
 | # | Sprint | Visible outcome | Status |
 |---|---|---|---|
-| 0 | Agent reads the page before acting | fileeater: the agent sees the form, plans, fills | demo ready |
-| 1 | Interactive agent + new run layout | Screen in the middle, steps and questions on the right; you pause, take control, hand back, answer | demo ready |
-| 2 | One goal box, any task | Any plain-English goal runs; 3 public sites pass, saved tests replay | planned |
+| 0 | Agent reads the page before acting | fileeater: the agent sees the form, plans, fills | done |
+| 1 | Interactive agent + new run layout | Screen in the middle, steps and questions on the right; you pause, take control, hand back, answer | done |
+| 2 | One goal box, any task, definite verdicts | Any goal runs; every run ends Passed or Failed with evidence; 3 public sites pass | in progress |
 | 3 | Agent scorecard | A results page with pass rate, false passes, AI calls | planned |
 | 4 | Smarter with less | Scorecard shows fewer AI calls and turns for the same passes | planned |
 | 5 | Salesforce records | "Create a Case ... owner is TB Escalations" passes on the dev org | planned |
@@ -103,6 +103,7 @@ end, each saved and replayed green twice with no AI:
 - [ ] Values by code, never the model (names, unique emails, phones, dates)
 - [ ] Saved checks become the replay's assertions; replay uses no AI
 - [ ] A broken twin for each site task must not pass
+- [ ] Definite verdicts: every run that reaches the end is Passed or Failed with evidence per check. If no check matches but the page clearly changed after submit, the agent asks you "Is this the confirmation you expected?" and your answer decides and becomes the saved check. Inconclusive only when the run could not reach the end.
 
 **Done when:** all three goals show Passed in the tab with their checks, and their saved tests replay
 Passed twice.
@@ -240,3 +241,4 @@ regression replay with no AI, and the scorecard.
 - **2026-12-01:** Sprint 0 demo ready: review fixes merged (ae15220), full suite 3545 passed with 1 timeout that passed alone. Waiting for the user's live check on fileeater.
 - **2026-12-01:** Sprint 1 built (c24d95c on agent/interactive): ask action + question card, pause / take control / hand back, stuck asks instead of failing, remember-for-this-site facts, 3-column run layout (summary left, live screen centre, steps + conversation right). 10 new tests. Screenshots in Desktop/new/reports/sprint1. Merging into the prototype branch with the Sprint 0 fixes; Take control will be offered on every run (it was Salesforce-only).
 - **2026-12-01:** Sprint 1 merged (f7b789a) with Take control on every run incl. the demo store (bf5b553). Full suite 3556 passed, 0 failed. App restarted; waiting for the user's live check.
+- **2026-12-01:** User tested Sprints 0 and 1: working. Pushed f7f955b. Issue seen: one run ended Unconfirmed and another got confused after the form and file were submitted, because the pass check depended on guessing the confirmation wording. Sprint 2 now also delivers definite verdicts. Sprint 2 started on agent/sprint2-any-goal (worktree tb-sprint2).
