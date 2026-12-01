@@ -2747,3 +2747,12 @@ playbook text in TypeScript strings (not reviewable beside its checks). Putting 
 
 **Cost.** The upload prompt is now assembled from SKILL.md; a reworded playbook line changes the prompt, which tests pin
 by substring only.
+
+## D-89. Per-project site map: hints, not evidence; verdict-affecting facts need approval; agent settings default on per project
+
+**Context.** The live agent starts every run knowing nothing about the app (design "Multi-purpose live agent" section 5).
+
+**Decision.** A per-project map (entries, facts, org meta) in four tables scoped by organisation + project, written only by the server. It is hints, never evidence (D-54): grounding still needs the live page. A fact the agent notes is `proposed`; code (not the caller) sets `affects_verdict` from its kind, and a verdict-affecting fact is ignored until a tester approves it (any tester; who and when are recorded). An org setup change marks `org_api` entries stale and re-opens approved verdict-affecting facts; nothing is deleted automatically, and a deleted entry is a tombstone so a crawl does not bring it back. `project_agent_settings` gates the agent, heal, the map and cleanup per project; a missing row means all on.
+
+**Cost.** `staleCheck` re-opens every approved verdict-affecting fact on any org change, even ones it did not touch. Stored `data` is names only, so a renamed field is a new entry beside a stale one until someone deletes the old.
+
