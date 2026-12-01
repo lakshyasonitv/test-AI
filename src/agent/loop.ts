@@ -1,6 +1,6 @@
 import type { ElementHandle, Locator, Page } from "playwright";
 import { agentAction, controlRoles, describeActions, targetKinds, type AgentAction } from "./actions.js";
-import { assertLinkInOrigin, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals } from "./guards.js";
+import { assertLinkInOrigin, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm } from "./guards.js";
 import type { Skill } from "./skills.js";
 import { waitForNetworkSettle, waitForScreenSettle } from "../stages/networkSettle.js";
 import type { PdfTrialReport } from "../schema/pdfTrialReport.js";
@@ -13,8 +13,11 @@ import type { TrialState } from "../stages/liveStoreTrial.js";
  * hook. What differs per task (what to wait for, what to verify, how to act on an upload) lives in a
  * `SkillHandler` such as `skills/uploadFile.ts`; the playbook text lives in `skills/<name>/SKILL.md`.
  *
- * ZERO BEHAVIOUR CHANGE from the PDF-only loop it replaced: event order, verdicts and report fields
- * are what `tests/livePdfTrial.test.ts` and `tests/trialReplay.test.ts` pin.
+ * Event order, verdicts and report fields are what `tests/livePdfTrial.test.ts` and `tests/trialReplay.test.ts`
+ * pin. Shared improvements that DO reach every skill, upload included (DECISIONS.md D-88 amendment): the
+ * settle wait before each snapshot (capped at 6 s a turn), skip links hidden from the model, an
+ * uninteractable control refused, a timeout turned into feedback, and a plain click on a submit button
+ * guarded like a submit (refused outright for a skill without a `submit` action).
  */
 
 /**
@@ -92,6 +95,8 @@ export interface SkillHandler<Observed = unknown> {
   limitMessage: string;
   /** Called first each turn: set the report's stage. */
   begin(): void;
+  /** A plain click on a submit button of a skill that has `submit`: the refusal for the model, or "" to let it go ahead. */
+  guardClick?(ctx: Ctx, target: Locator): Promise<string>;
   /** Waits the skill needs before the snapshot; "waiting" pauses the run for a person. */
   prepare(ctx: Ctx): Promise<"waiting" | void>;
   /** After the snapshot: finish the run when the evidence is already there. True means finished. */
@@ -113,14 +118,22 @@ export type AgentSkill = Skill & { handler: SkillHandler<any> };
 
 export type Choose = (prompt: string) => Promise<unknown>;
 
-/** Lets a client-rendered page finish before it is read: load, quiet network (long-polls ignored), steady DOM, and a control inside <main>. */
-async function settlePage(page: Page): Promise<void> {
-  await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => {});
-  await waitForNetworkSettle(page, undefined, 5000).catch(() => {});
-  await waitForScreenSettle(page, 3000).catch(() => {});
+export const settleCapMs = 6000;
+
+/**
+ * Lets a client-rendered page finish before it is read: load, quiet network (long-polls ignored), steady
+ * DOM, and a control inside <main>. All of it shares one budget (`settleCapMs`). `skipMain`: the last
+ * snapshot already had controls on this URL, so the wait for the first control is not needed.
+ */
+export async function settlePage(page: Page, skipMain = false): Promise<void> {
+  const deadline = Date.now() + settleCapMs;
+  const left = (own: number) => Math.max(1, Math.min(own, deadline - Date.now()));
+  await page.waitForLoadState("domcontentloaded", { timeout: left(5000) }).catch(() => {});
+  await waitForNetworkSettle(page, undefined, left(5000)).catch(() => {});
+  await waitForScreenSettle(page, left(3000)).catch(() => {});
   const main = page.locator("main, [role=main]").first();
-  if (await main.count().catch(() => 0)) {
-    await main.locator("input:visible, select:visible, textarea:visible, button:visible, a[href]:visible").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+  if (!skipMain && await main.count().catch(() => 0)) {
+    await main.locator("input:visible, select:visible, textarea:visible, button:visible, a[href]:visible").first().waitFor({ state: "visible", timeout: left(5000) }).catch(() => {});
   }
 }
 
@@ -144,6 +157,8 @@ export async function runAgentTask(
   const invalid = new InvalidReplies();
   const noProgress = new NoProgress();
   let scrolled = false;
+  let settledUrl = "";
+  let hadControls = false;
   // A form run opens with a plan (code-enforced); a resumed run (turns > 0) already has one.
   let needPlan = skill.tools.includes("plan") && task.turns === 0;
   const ctx: Ctx = {
@@ -170,8 +185,10 @@ export async function runAgentTask(
       if (await signedOut()) { waitForPerson(); return; }
       if (await handler.prepare(ctx) === "waiting") { waitForPerson(); return; }
 
-      await settlePage(page);
+      await settlePage(page, hadControls && page.url() === settledUrl);
       const snapshot = (await page.locator("body").ariaSnapshot({ timeout: actionTimeout })).slice(0, 16000);
+      hadControls = /^\s*- (?:button|textbox|combobox|checkbox|radio|link|searchbox|spinbutton)\b/m.test(snapshot);
+      settledUrl = page.url();
       if (snapshot.trim()) state.screens.push(snapshot);
       if (await handler.afterSnapshot(ctx, snapshot)) return;
 
@@ -275,6 +292,12 @@ export async function runAgentTask(
           }
           const href = control.role === "link" ? await target.getAttribute("href") : null;
           assertLinkInOrigin(href, page.url(), origin);
+          if (await target.evaluate(submitsForm)) {
+            // A submit button posts the form whatever the model calls it: it gets the submit guard, not a free click.
+            const refusal = skill.tools.includes("submit") ? await handler.guardClick?.(ctx, target) ?? ""
+              : 'Skipped "' + control.name + '" because it submits a form, which this task does not do. Choose a different control.';
+            if (refusal) { ctx.note(refusal); continue; }
+          }
           await target.click({ timeout: actionTimeout });
           await ctx.emit({ kind: "click", role: control.role, name: control.name });
         } else {

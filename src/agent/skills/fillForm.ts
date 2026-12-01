@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { ElementHandle, Page } from "playwright";
+import type { ElementHandle, JSHandle, Page } from "playwright";
 import { actionTimeout, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
 import { isUniqueVisible, submitRefusal } from "../guards.js";
 import { playbookRules, skillFor } from "../skills.js";
@@ -65,6 +65,9 @@ export type FormRunState = {
   beforeBody: string;
   uploadedName?: string;
   replayName?: string;
+  /** The submitted form (or button) and the URL at submit time: a confirmation needs the form gone or the URL changed. */
+  submitForm?: JSHandle;
+  submitUrl?: string;
 };
 const keyOf = (role: string, name: string) => role + "|" + name;
 export const newFormState = (): FormRunState => ({
@@ -79,7 +82,8 @@ const signalTexts = async (page: Page) => (await page.locator(signals).allInnerT
 /**
  * The verdict after a submit, from NEW visible text only. Failed: an error message appeared (or the site
  * answered with an error status). Passed: the planned confirmation text appears exactly, or a heading,
- * status or alert says it was submitted AND the page repeats this run's unique code. Else undefined.
+ * status or alert says it was submitted AND repeats this run's unique code in that same element AND the
+ * submitted form is gone (or the URL changed): a review step or an autosave notice is not a confirmation.
  */
 export async function judgeSubmission(page: Page, form: FormRunState): Promise<{ verdict: "passed" | "failed"; observed: string; confirmation?: string } | undefined> {
   if (!form.submits) return undefined;
@@ -91,8 +95,9 @@ export async function judgeSubmission(page: Page, form: FormRunState): Promise<{
     && await page.getByText(form.expect, { exact: true }).and(page.locator(":visible")).count() > 0) {
     return { verdict: "passed", observed: 'The page shows "' + form.expect + '".', confirmation: form.expect };
   }
-  const said = texts.find(t => confirmationWords.test(t));
-  if (said && (await page.locator("body").innerText()).includes(form.tokens.uid)) {
+  const said = texts.find(t => confirmationWords.test(t) && t.includes(form.tokens.uid));
+  const stillThere = form.submitForm ? await form.submitForm.evaluate(el => el.isConnected).catch(() => false) : false;
+  if (said && (!stillThere || page.url() !== form.submitUrl)) {
     return { verdict: "passed", observed: 'The page says "' + said.slice(0, 200) + "\" and repeats this run's unique details.", confirmation: said };
   }
   return undefined;
@@ -111,6 +116,20 @@ const describeField = (el: Element) => {
 };
 const typeable = new Set(["text", "email", "tel", "url", "number", "search", "date", "time", "textarea", "other"]);
 
+/** Read in the page. The button's own `formaction` wins over the form's `action`. No named helper functions here: see screenSignals in guards.ts (tsx adds a `__name` call the page lacks). */
+const submitFacts = (el: HTMLButtonElement) => {
+  const owner = el.form;
+  const files = owner ? Array.from(owner.querySelectorAll<HTMLInputElement>('input[type="file"]')) : [];
+  return {
+    inForm: !!owner, action: el.getAttribute("formaction") ? el.formAction : owner?.action ?? "",
+    fileEmpty: files.some(i => i.files?.length === 0), fileRequired: files.some(i => i.required && i.files?.length === 0),
+    emptyRequired: owner ? Array.from(owner.querySelectorAll<HTMLInputElement>("input,select,textarea"))
+      .filter(i => i.type !== "file" && i.type !== "hidden" && (i as HTMLElement).offsetParent !== null && (i.required || i.getAttribute("aria-required") === "true")
+        && (i.type === "checkbox" || i.type === "radio" ? !i.checked : !i.value))
+      .map(i => i.labels?.[0]?.textContent?.trim() || i.getAttribute("aria-label") || i.name || i.type) : [],
+  };
+};
+
 export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): SkillHandler<FileInput[]> {
   const origin = new URL(startUrl).origin;
   const form = () => run.form ??= newFormState();
@@ -121,6 +140,9 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
     return todo.length ? "Still to fill: " + todo.join(", ") + ". Use fill, select or check for the next one."
       : "Every planned field is filled. Use click for the next step, or upload_input and then submit on the last step.";
   };
+
+  /** Whether a submit to `action` (the form's, or the button's own formaction) stays on the authorized site. */
+  const postsToSite = (action: string) => new URL(action || page.url()).origin === origin && new URL(page.url()).origin === origin;
 
   /** The file to attach with its run-unique name, or why not: a pause for the file, or the run ended on a type the input rejects. */
   const takeFile = (ctx: Ctx, accept: string, label: string) => {
@@ -144,6 +166,11 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
       stage = f.submits ? "confirm_upload" : f.uploadedName ? "submit_file" : "locate_record_or_upload";
     },
     async prepare() { /* nothing to wait for */ },
+    /** A plain click on a submit button posts the form too: it may not leave the authorized site. */
+    async guardClick(_ctx, target) {
+      const facts = await target.evaluate(submitFacts);
+      return submitRefusal({ inForm: true, sameOrigin: postsToSite(facts.action), unfilled: [], fileWaiting: false });
+    },
 
     async afterSnapshot(ctx) {
       const f = form();
@@ -158,7 +185,8 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
       if (!result) return false;
       if (result.verdict === "failed") { ctx.finish("failed", "no", "application", result.observed); return true; }
       const body = await page.locator("body").innerText();
-      if (result.confirmation) await ctx.emit({ kind: "verified", text: result.confirmation });
+      // Saved with `{{uid}}` for this run's code, or a replay (which has its own code) could never match.
+      if (result.confirmation) await ctx.emit({ kind: "verified", text: result.confirmation.split(f.tokens.uid).join("{{uid}}") });
       for (const p of f.plan) {
         if (p.token.includes("{{uid}}") && f.filled.includes(keyOf(p.role, p.name)) && body.includes(resolveRunTokens(p.token, f.tokens))) await ctx.emit({ kind: "verified", text: p.token });
       }
@@ -213,7 +241,8 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           f.plan = f.plan.filter(p => keyOf(p.role, p.name) !== keyOf(field.role, field.name)).concat(planned);
           names.push(field.name);
         }
-        if (action.expect) f.expect = action.expect;
+        // The pass condition is fixed before the submit: after it, the model has seen the result and could pick text that matches.
+        if (action.expect && !f.submits) f.expect = action.expect;
         if (known) { ctx.note("Those fields are already planned. " + next()); return "continue"; }
         const fileHint = fileFields.length ? " " + fileFields.join(", ") + " is a file input: use upload_input with its id from Native file inputs, never plan it." : "";
         if (!names.length) { ctx.didNotResolve((fileHint || "None of the planned fields is a visible field on this screen. Plan the fields you can see.").trim()); return "continue"; }
@@ -231,9 +260,8 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         stage = "submit_file";
         const payload = { name: file.filename, mimeType: file.mime, buffer: file.bytes };
         if (chosen) {
-          // Named BEFORE the file is set: an upload widget may replace its input once it has a file.
-          await ctx.emit({ kind: "upload", input: chosen.handle, fileName: file.filename, replayName: file.replayName, bytes: file.bytes, mimeType: file.mime });
           await chosen.handle.setInputFiles(payload, { timeout: actionTimeout });
+          await ctx.emit({ kind: "upload", input: chosen.handle, fileName: file.filename, replayName: file.replayName, bytes: file.bytes, mimeType: file.mime });
         } else {
           const [picker] = await Promise.all([page.waitForEvent("filechooser", { timeout: actionTimeout }), target!.click({ timeout: actionTimeout })]);
           const accept = await picker.element().evaluate((el: HTMLInputElement) => el.accept);
@@ -241,8 +269,8 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
             ctx.finish("inconclusive", "unverified", "runner", "The file input accepts " + accept + ", which does not include the supplied file.");
             return "return";
           }
-          await ctx.emit({ kind: "upload", input: picker.element(), fileName: file.filename, replayName: file.replayName, bytes: file.bytes, mimeType: file.mime });
           await picker.setFiles(payload, { timeout: actionTimeout });
+          await ctx.emit({ kind: "upload", input: picker.element(), fileName: file.filename, replayName: file.replayName, bytes: file.bytes, mimeType: file.mime });
         }
         f.uploadedName = file.filename; f.replayName = file.replayName;
         run.file = undefined;
@@ -280,30 +308,18 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
       }
 
       // submit
-      const facts = await target!.evaluate((el: HTMLButtonElement) => {
-        // No named helper functions here: see screenSignals in guards.ts (tsx adds a `__name` call the page lacks).
-        const owner = el.form;
-        const files = owner ? Array.from(owner.querySelectorAll<HTMLInputElement>('input[type="file"]')) : [];
-        return {
-          inForm: !!owner, action: owner?.action ?? "",
-          fileEmpty: files.some(i => i.files?.length === 0), fileRequired: files.some(i => i.required && i.files?.length === 0),
-          emptyRequired: owner ? Array.from(owner.querySelectorAll<HTMLInputElement>("input,select,textarea"))
-            .filter(i => i.type !== "file" && i.type !== "hidden" && (i as HTMLElement).offsetParent !== null && (i.required || i.getAttribute("aria-required") === "true")
-              && (i.type === "checkbox" || i.type === "radio" ? !i.checked : !i.value))
-            .map(i => i.labels?.[0]?.textContent?.trim() || i.getAttribute("aria-label") || i.name || i.type) : [],
-        };
-      });
+      const facts = await target!.evaluate(submitFacts);
       const unfilled = [...facts.emptyRequired];
       for (const p of f.plan) {
         const live = page.getByRole(p.role as "textbox", { name: p.name, exact: true });
         if (p.required && !f.filled.includes(keyOf(p.role, p.name)) && !unfilled.includes(p.name) && await live.count() === 1 && await live.isVisible()) unfilled.push(p.name);
       }
       if (facts.fileRequired && !run.file) { state.status = "needs_pdf"; state.detail = "Choose the file this form requires."; return "return"; }
-      const sameOrigin = new URL(facts.action || page.url()).origin === origin && new URL(page.url()).origin === origin;
-      const refusal = submitRefusal({ inForm: facts.inForm, sameOrigin, unfilled, fileWaiting: facts.fileEmpty && !!run.file && !f.uploadedName });
+      const refusal = submitRefusal({ inForm: facts.inForm, sameOrigin: postsToSite(facts.action), unfilled, fileWaiting: facts.fileEmpty && !!run.file && !f.uploadedName });
       if (refusal) { ctx.note(refusal); return "continue"; }
       f.before = await signalTexts(page);
       f.beforeBody = await page.locator("body").innerText();
+      f.submitForm = await target!.evaluateHandle(el => (el as HTMLButtonElement).form ?? el); f.submitUrl = page.url();
       f.httpStatus = 0; f.waited = false; f.submits++;
       stage = "confirm_upload";
       await ctx.emit({ kind: "click", role: control.role, name: control.name });

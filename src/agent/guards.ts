@@ -156,3 +156,9 @@ export function submitRefusal(f: { inForm: boolean; sameOrigin: boolean; unfille
   if (f.fileWaiting) return "Skipped the submit. Attach the supplied file with upload_input first.";
   return "";
 }
+
+/** Runs in the page: clicking this control submits a form (a submit-type button or input that has a form owner). */
+export const submitsForm = (el: Element) => {
+  const control = el as HTMLButtonElement;
+  return !!control.form && (control.tagName === "BUTTON" ? control.type === "submit" : control.tagName === "INPUT" && (["submit", "image"] as string[]).includes(control.type));
+};
