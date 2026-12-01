@@ -160,3 +160,10 @@ still holds /home's search box.
   because existing callers (app.js, the React pages) read those 400s. Rejected: a 200 with blocked cases on the old route.
 - **No second refresh path.** Binding a connection only checks it is listed for the organisation; it is never
   restored or refreshed there. Replay and the trial restore through `restoreConnection` only.
+
+
+## 2026-12-01 (later) — Agentic tab, ownership split, intelligence approach (user + lead)
+- The agent lives in its own "Agentic testing" tab; the Record tab stays the plain manual recorder. Garvit owns recording and upload capture; this work owns only the agentic part.
+- Agent settings are admin-only; map edits and fact approvals stay with any tester.
+- Intelligence with small models comes from fewer decisions (code-owned values, plans, checks and widget routines), not more prompt advice; every gain is measured on a fixed suite with broken twins (zero false passes) before adoption.
+- Lesson: never present a capability as working end to end before it has run end to end on a real target; say what is not built yet before a live run.

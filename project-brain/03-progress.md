@@ -201,3 +201,6 @@ See `04-tasks.md`.
 
 
 **2026-12-01 (lead):** multi-purpose agent design done; S1 (generic loop + skills) and S8 heal-diff built on their own branches; S2 site map and Record page UI refinement in progress; Salesforce sign-in (D-87) on the prototype branch. Start here: merge the agent branches, run the full suite alone, push.
+
+
+**2026-12-01 (lead, later):** prototype branch pushed at 9251e83 (sign-in, agent loop, site map, heal check, Agentic testing tab, review fixes). The agent cannot fill forms yet (fileeater looped on Next); the form-fill skill is being built on agent/form-fill. Start here: review and merge it, run fileeater live.
