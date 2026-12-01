@@ -24,7 +24,7 @@ guided by a person when it is unsure, save the tests, and replay them with no AI
 | # | Sprint | Visible outcome | Status |
 |---|---|---|---|
 | 0 | Agent reads the page before acting | fileeater: the agent sees the form, plans, fills | in progress |
-| 1 | Interactive agent | You pause, take control, hand back, answer its questions | planned |
+| 1 | Interactive agent | You pause, take control, hand back, answer its questions | in progress |
 | 2 | Forms on real public sites | 3 public sites pass end to end, saved tests replay | planned |
 | 3 | Agent scorecard | A results page with pass rate, false passes, AI calls | planned |
 | 4 | Smarter with less | Scorecard shows fewer AI calls and turns for the same passes | planned |
@@ -224,3 +224,4 @@ regression replay with no AI, and the scorecard.
 ## Log
 
 - **2026-12-01:** Plan written. Sprint 0 in progress: 07eea11 (settle, plan-first, failed-click feedback, skip links) built, full suite 3537 passed; live fileeater runs reached a sign-in page and paused as designed.
+- **2026-12-01:** Sprint 0 review (Opus) started on f25a7df + 07eea11. Sprint 1 build started in parallel on branch agent/interactive (worktree tb-interactive, based on 07eea11): pause, take control, hand back, ask action with question card, stuck asks instead of failing, remember-for-this-site facts.
