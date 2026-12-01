@@ -952,7 +952,9 @@ export function setUploadMode(s: Session, on: boolean): void { s.uploadMode = on
 export function undoLastStep(s: Session): Promise<void> {
   return serial(s, async () => {
     await flushTyping(s, true);
-    if (s.steps.length > 1) s.steps = s.steps.slice(0, -1); // the first navigate stays
+    // The first navigate stays; signed in through the connection, the landed page's navigate stays too.
+    const keep = s.steps[0]?.action === "navigate" && s.steps[0].target?.url === FRONTDOOR_REF ? 2 : 1;
+    if (s.steps.length > keep) s.steps = s.steps.slice(0, -1);
   });
 }
 

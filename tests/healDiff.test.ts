@@ -38,13 +38,19 @@ describe("healDiffAllowed", () => {
     expect(healDiffAllowed(base(), after, "s3")).toEqual({ ok: true });
   });
 
-  it("lets an assert's grounding-only fields change, but not its element", () => {
+  it("refuses any change to an assert, grounding fields included", () => {
     const after = clone(base());
     after.steps[2].target = { role: "button", name: "Save changes" };
     after.steps[4].target = { role: "status", name: "Toast", css: ".other", nth: 3 };
-    expect(healDiffAllowed(base(), after, "s3")).toEqual({ ok: true });
+    expect(refused(after)).toMatch(/changed what it checks/);
     after.steps[4].target = { role: "status", name: "Banner" };
     expect(refused(after)).toMatch(/changed what it checks/);
+  });
+
+  it("refuses when the failed step is a navigate", () => {
+    const after = clone(base());
+    after.steps[0].target = { url: "https://evil.test/" };
+    expect(refused(after, "s1")).toMatch(/page visit/);
   });
 
   it("refuses a changed value", () => {
@@ -138,7 +144,7 @@ describe("healDiffAllowed", () => {
         else if (f === "target") s.target = { role: "link", name: `changed-${i}` };
         else s[f] = `${orig ?? ""}-mut`;
         const r = healDiffAllowed(before, after, before.steps[i].id);
-        const expectOk = f === "target" && before.steps[i].action !== "assert";
+        const expectOk = f === "target" && !["assert", "navigate"].includes(before.steps[i].action);
         expect(r.ok, `step ${i} field ${f}`).toBe(expectOk);
         if (!r.ok) expect(r.reason.length).toBeGreaterThan(10);
       }

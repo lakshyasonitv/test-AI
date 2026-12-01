@@ -71,7 +71,7 @@ export function productionOrgsEnabled(): boolean {
   return process.env.SALESFORCE_PRODUCTION_ORGS_ENABLED === "true";
 }
 
-function isSalesforceHost(host: string): boolean {
+export function isSalesforceHost(host: string): boolean {
   const h = host.toLowerCase();
   // `.salesforce-setup.com` is Setup's own domain (<org>.my.salesforce-setup.com): the same org.
   return h.endsWith(".salesforce.com") || h.endsWith(".force.com") || h.endsWith(".salesforce-setup.com");

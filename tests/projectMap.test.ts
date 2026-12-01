@@ -62,6 +62,10 @@ function makeBuilder(table: string) {
   const match = (r: any) => eqs.every(([c, v]) => get(r, c) === v) && ins.every(([c, vs]) => vs.includes(r[c]));
 
   const run = () => {
+    // Postgres refuses a non-uuid for a uuid column (the ids are uuids) before it looks for a row.
+    if (eqs.some(([c, v]) => c === "id" && typeof v === "string" && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v))) {
+      return { data: null, error: { code: "22P02", message: "invalid input syntax for type uuid" } };
+    }
     const rows = (db[table] ??= []) as any[];
     if (pending?.kind === "insert" || pending?.kind === "upsert") {
       const payloads = Array.isArray(pending.payload) ? pending.payload : [pending.payload];
@@ -549,6 +553,17 @@ describe("routes", () => {
     expect(entry.status).toBe("active");
     expect(db.project_map_facts[0].status).toBe("proposed");
     expect(db.project_agent_settings).toHaveLength(0);
+  });
+
+  it("a malformed id is a 404, never a raw database error", async () => {
+    const app = appFor();
+    const r = [
+      await as(request(app).patch(`${base}/map/entries/not-a-uuid`).send({ status: "stale" }), tester),
+      await as(request(app).delete(`${base}/map/entries/not-a-uuid`), tester),
+      await as(request(app).post(`${base}/map/facts/not-a-uuid/approve`), tester),
+      await as(request(app).post(`${base}/map/facts/not-a-uuid/reject`), tester),
+    ];
+    for (const x of r) { expect(x.status).toBe(404); expect(JSON.stringify(x.body)).not.toMatch(/22P02|uuid/i); }
   });
 
   it("any tester edits, deletes and approves; the approver is recorded", async () => {

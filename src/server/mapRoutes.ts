@@ -67,6 +67,13 @@ function parseSettingsPut(body: unknown): AgentSettingsPatch {
   return out;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A malformed id can never name a row; answer 404 instead of letting Postgres reject the uuid (22P02). */
+function uuidParam(id: string, what: string): string {
+  if (!UUID.test(id)) throw new AccessError(404, `no such ${what} in this project`);
+  return id;
+}
+
 function sendError(res: Response, err: unknown): void {
   if (err instanceof AccessError) {
     res.status(err.status).json({ error: err.message });
@@ -114,7 +121,7 @@ export function registerMapRoutes(app: Express, deps: MapRouteDeps = {}): void {
       const patch = parseEntryPatch(req.body);
       needDb();
       const s = await scope(req);
-      const entry = await updateMapEntry(s.orgId, s.projectId, req.params.entryId, patch, s.userId);
+      const entry = await updateMapEntry(s.orgId, s.projectId, uuidParam(req.params.entryId, "map entry"), patch, s.userId);
       if (!entry) throw new AccessError(404, "no such map entry in this project");
       res.json({ entry });
     } catch (err) { sendError(res, err); }
@@ -124,7 +131,7 @@ export function registerMapRoutes(app: Express, deps: MapRouteDeps = {}): void {
     try {
       needDb();
       const s = await scope(req);
-      if (!(await deleteMapEntry(s.orgId, s.projectId, req.params.entryId, s.userId))) {
+      if (!(await deleteMapEntry(s.orgId, s.projectId, uuidParam(req.params.entryId, "map entry"), s.userId))) {
         throw new AccessError(404, "no such map entry in this project");
       }
       res.status(204).end();
@@ -145,7 +152,7 @@ export function registerMapRoutes(app: Express, deps: MapRouteDeps = {}): void {
       try {
         needDb();
         const s = await scope(req);
-        res.json({ fact: await decideFact(s.orgId, s.projectId, req.params.factId, decision, s.userId) });
+        res.json({ fact: await decideFact(s.orgId, s.projectId, uuidParam(req.params.factId, "fact"), decision, s.userId) });
       } catch (err) { sendError(res, err); }
     });
   }

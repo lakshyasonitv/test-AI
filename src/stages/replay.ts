@@ -234,6 +234,10 @@ export async function runReplay(
       if (signInBlocked && signsInThroughConnection(c.ir.steps)) {
         const irPath = path.join(caseDir, "04-ir.json");
         writeFileSync(irPath, JSON.stringify(c.ir, null, 2));
+        // Nothing ran, but the file other cases always have must exist (same shape runSpec's result has).
+        writeFileSync(path.join(caseDir, "05-result.json"), JSON.stringify({
+          passed: false, exitCode: null, artifactsDir: "", resultsJsonPath: "", raw: null,
+        }, null, 2));
         results.push({
           caseId, title: c.title, status: "blocked", blockedBy: signInBlocked, needsAttention: true,
           irPath, resultPath: path.join(caseDir, "05-result.json"), expected: c.ir.meta.title,

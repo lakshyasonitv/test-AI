@@ -1145,7 +1145,7 @@ const missingTable = (e: { code?: string; message?: string }) =>
  * The project's binding WITHOUT an access check, for a caller that has already proven the project
  * visible (the replay route through loadCasesForReplay, the recording route through
  * assertProjectVisible). The organisation is part of the query, so a row can never cross tenants.
- * Never throws: no database, no table or any read error is "no binding".
+ * No database or a missing table is "no binding"; any other read error throws (the route answers 500).
  */
 export async function boundProjectSignIn(orgId: string, projectId: string): Promise<ProjectSignIn | null> {
   const client = getServiceClient();
@@ -1153,7 +1153,10 @@ export async function boundProjectSignIn(orgId: string, projectId: string): Prom
   try {
     const { data, error } = await client.from("project_signin").select(SIGNIN_COLUMNS)
       .eq("project_id", projectId).eq("organisation_id", orgId).maybeSingle();
-    if (error) return signInUnavailable(error.message ?? String(error.code ?? "read error"));
+    if (error) {
+      if (missingTable(error)) return signInUnavailable(error.message ?? String(error.code ?? "read error"));
+      throw new AccessError(500, `could not read the project's sign-in: ${error.message}`);
+    }
     const row = data as {
       project_id: string; organisation_id: string; kind: string; salesforce_connection_id: string | null;
       updated_by: string | null; updated_at: string | null;
@@ -1164,6 +1167,7 @@ export async function boundProjectSignIn(orgId: string, projectId: string): Prom
       updatedBy: row.updated_by ?? null, updatedAt: row.updated_at ?? null,
     };
   } catch (err) {
+    if (err instanceof AccessError || !missingTable(err as Error)) throw err;
     return signInUnavailable((err as Error)?.message ?? String(err));
   }
 }

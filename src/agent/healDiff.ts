@@ -1,13 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import type { IR, Step, Target } from "../schema/ir.js";
+import type { IR, Step } from "../schema/ir.js";
 import { formatIrStep } from "../stages/stepText.js";
 
 /**
  * Freeze check for a healed test (design section 6, step 5): may a healed IR even be PROPOSED?
  * Pure. Allowed only when step count, ids, order and actions match; `meta` is deep-equal (no meta
  * field is purely grounding, so none is exempted); the failed step exists and is not an assert;
- * every other step is deep-equal, except asserts, which ignore the grounding-only target fields
- * (css, testId, nth, frame, groundedAt); and the failed step differs in a non-empty `target` alone.
+ * every other step, asserts included, is fully deep-equal (a grounding field such as css or nth
+ * could re-point a passing check at another element); the failed step may not be a `navigate`
+ * (its target.url is its value); and the failed step differs in a non-empty `target` alone.
  *
  * Stricter than `heal.ts conclusion()`, which fingerprints only the LAST step: a heal could change
  * an earlier assert, a fill value, an upload asset, or add/remove/reorder steps and still pass it.
@@ -17,8 +18,6 @@ export type HealDiffResult = { ok: true } | { ok: false; reason: string };
 // JSON round trip makes `{a: undefined}` equal `{}`, as it is once stored.
 const same = (a: unknown, b: unknown) => isDeepStrictEqual(JSON.parse(JSON.stringify(a ?? null)), JSON.parse(JSON.stringify(b ?? null)));
 
-const ungrounded = (t?: Target): Target | undefined => t && { ...t, css: undefined, testId: undefined, nth: undefined, frame: undefined, groundedAt: undefined };
-const assertView = (s: Step) => ({ ...s, target: ungrounded(s.target), preAction: s.preAction && { ...s.preAction, target: ungrounded(s.preAction.target) } });
 const label = (s: Step, i: number) => `step ${i + 1} (${s.id}: ${formatIrStep(s)})`;
 
 export function healDiffAllowed(before: IR, after: IR, failedStepId: string): HealDiffResult {
@@ -38,12 +37,14 @@ export function healDiffAllowed(before: IR, after: IR, failedStepId: string): He
 
   for (let i = 0; i < b.length; i++) {
     if (i === f) continue;
-    if (b[i].action === "assert" ? !same(assertView(b[i]), assertView(a[i])) : !same(b[i], a[i])) {
+    if (!same(b[i], a[i])) {
       return no(b[i].action === "assert"
         ? `${label(b[i], i)} is a check and the heal changed what it checks (its assertion, expected value or the element it points at). Checks must stay identical.`
         : `${label(b[i], i)} was changed by the heal. Only the failed step may change.`);
     }
   }
+
+  if (b[f].action === "navigate") return no(`The failed step (${label(b[f], f)}) is a page visit. Its address is the whole step, so a heal could send the test to another page.`);
 
   const { target: bt, ...bRest } = b[f];
   const { target: at, ...aRest } = a[f];

@@ -46,9 +46,12 @@ const plainIr = {
 let db: Record<string, any[]>;
 /** Set to make every read/write of project_signin answer like a database without the table. */
 let signInTableMissing = false;
+/** Set to make every read of project_signin fail with an error that is NOT a missing table. */
+let signInReadFails = false;
 
 function reset() {
   signInTableMissing = false;
+  signInReadFails = false;
   db = {
     organisation_members: [
       { organisation_id: ORG, user_id: OWNER, role: "owner" },
@@ -82,6 +85,7 @@ function makeBuilder(table: string) {
     if (table === "project_signin" && signInTableMissing) {
       return { data: null, error: { code: "PGRST205", message: "Could not find the table 'public.project_signin' in the schema cache" } };
     }
+    if (table === "project_signin" && signInReadFails) return { data: null, error: { code: "XX000", message: "connection reset" } };
     const rows = (db[table] ??= []);
     if (pending?.kind === "insert" || pending?.kind === "upsert") {
       const payloads = Array.isArray(pending.payload) ? pending.payload : [pending.payload];
@@ -126,6 +130,13 @@ vi.mock("@supabase/supabase-js", () => ({
     from: (table: string) => makeBuilder(table),
     auth: { admin: { listUsers: async () => ({ data: { users: [] } }) } },
   }),
+}));
+
+/** The options each POST /api/recordings handed to the (mocked) browser start. */
+const started = vi.hoisted(() => [] as any[]);
+vi.mock("../src/server/recorderSessions.js", async (orig) => ({
+  ...(await orig<any>()),
+  startRecording: async (opts: any) => { started.push(opts); return "r".repeat(32); },
 }));
 
 /** What each mocked browser run saw: the frontdoor rail's connection id, or null. */
@@ -201,6 +212,7 @@ beforeEach(() => {
   oauth.resetSalesforceOAuthForTests();
   lib.resetProjectSignInLogForTests();
   runSpecCalls.length = 0;
+  started.length = 0;
   runSpecImpl = async () => ({ passed: true, exitCode: 0, resultsJsonPath: "", artifactsDir: "", raw: null });
   process.env.SALESFORCE_ENABLED = "true";
   process.env.SALESFORCE_OAUTH_ENABLED = "true";
@@ -452,5 +464,80 @@ describe("runReplay: a refused sign-in is blocked + needsAttention, never failed
     runSpecImpl = async () => { throw new Error("spawn ENOENT"); };
     const out = await run();
     expect(out.results[0].status).toBe("failed");
+  });
+});
+
+describe("review fixes", () => {
+  const PROJ2 = "aaaa2222-0000-4000-8000-00000000a002";
+  const CASE_SF2 = "c333aaaa-0000-4000-8000-0000000000c3";
+  const CASE_NOSIGN = "c444aaaa-0000-4000-8000-0000000000c4";
+
+  it("L1: a replay across two projects takes the binding from the first case that signs in", async () => {
+    db.projects.push({ id: PROJ2, organisation_id: ORG, name: "sf2.example.com", base_url: SF_SITE });
+    db.test_cases.push({ id: CASE_SF2, project_id: PROJ2, title: "Attach a PDF 2", ir: sfIr, current_version: 1 });
+    const noSignIn = { ...sfIr, steps: sfIr.steps.slice(1) };
+    db.test_cases.push({ id: CASE_NOSIGN, project_id: PROJ, title: "List cases", ir: noSignIn, current_version: 1 });
+    const id = await connect(ORG);
+    db.project_signin.push({ project_id: PROJ2, organisation_id: ORG, kind: "salesforce-connection", salesforce_connection_id: id });
+    const res = await request(app).post("/api/replay").set(as(OWNER)).send({ caseIds: [CASE_NOSIGN, CASE_SF2] });
+    expect(res.status).toBe(202);
+    await summaryOf(res.body.runId);
+    expect(runSpecCalls).toContain(id);
+  });
+
+  it("L3: a read error that is not a missing table throws; a missing table is still 'no binding'", async () => {
+    signInReadFails = true;
+    await expect(lib.boundProjectSignIn(ORG, PROJ)).rejects.toMatchObject({ status: 500 });
+    const res = await request(app).get(`/api/projects/${PROJ}/signin`).set(as(OWNER));
+    expect(res.status).toBe(500);
+    signInReadFails = false;
+    signInTableMissing = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try { expect(await lib.boundProjectSignIn(ORG, PROJ)).toBeNull(); } finally { warn.mockRestore(); }
+  });
+
+  it("L6: an unattended case blocked before running still gets a 05-result.json", async () => {
+    const res = await request(app).post("/api/replay/unattended").set(as(TESTER)).send({ caseIds: [CASE_SF] });
+    await summaryOf(res.body.runId);
+    const f = path.join("runs", res.body.runId, "cases", "case-0", "05-result.json");
+    expect(JSON.parse(readFileSync(f, "utf8"))).toMatchObject({ passed: false });
+  });
+
+  describe("POST /api/recordings", () => {
+    const env = { rec: process.env.RECORDER_ENABLED, pdf: process.env.LIVE_PDF_TRIAL, auth: process.env.AUTH_ENABLED };
+    const pdfBody = (verification?: string, url = SF_SITE) =>
+      ({ projectId: PROJ, url, pdfTask: { goal: "attach a pdf", record: "Case 1", ...(verification ? { verification } : {}) } });
+    beforeEach(() => {
+      process.env.RECORDER_ENABLED = "true"; process.env.LIVE_PDF_TRIAL = "true"; process.env.AUTH_ENABLED = "false";
+    });
+    afterAll(() => {
+      for (const [k, v] of [["RECORDER_ENABLED", env.rec], ["LIVE_PDF_TRIAL", env.pdf], ["AUTH_ENABLED", env.auth]] as const) {
+        if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      }
+    });
+
+    it("M2: refuses an agent trial with 403 when the project's agent is off; no row means on", async () => {
+      db.project_agent_settings = [{ project_id: PROJ, organisation_id: ORG, agent_enabled: false, heal_enabled: true, map_enabled: true, cleanup_enabled: true }];
+      const off = await request(app).post("/api/recordings").set(as(OWNER)).send(pdfBody());
+      expect(off.status).toBe(403);
+      expect(off.body.error).toBe("The AI agent is turned off for this project. A project admin can turn it on.");
+      expect(started).toEqual([]);
+      db.project_agent_settings = [];
+      expect((await request(app).post("/api/recordings").set(as(OWNER)).send(pdfBody())).status).toBe(201);
+    });
+
+    it("L2: only a record test on a Salesforce address signs in through the binding", async () => {
+      const id = await connect(ORG);
+      db.project_signin.push({ project_id: PROJ, organisation_id: ORG, kind: "salesforce-connection", salesforce_connection_id: id });
+      await request(app).post("/api/recordings").set(as(OWNER)).send(pdfBody());
+      expect(started[0].signIn).toBeTruthy();
+      expect(started[0].signInNotice).toBeUndefined();
+      for (const [v, url] of [["acceptance", SF_SITE], ["round_trip", SF_SITE], [undefined, "https://example.com"]] as const) {
+        started.length = 0;
+        await request(app).post("/api/recordings").set(as(OWNER)).send(pdfBody(v, url));
+        expect(started[0].signIn).toBeUndefined();
+        expect(started[0].signInNotice).toBeUndefined();
+      }
+    });
   });
 });

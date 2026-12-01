@@ -132,7 +132,7 @@ import { isAllowedEntryUrl, orgDiscoveryCacheEnabled, savedDiscoveriesFor } from
 import { isTargetApp, salesforceEnabled, TARGET_APPS, withTargetApp, type TargetApp } from "../runTarget.js";
 import {
   salesforceOAuthEnabled, startAuthorization, completeAuthorization, connectionMatchesUrl,
-  frontdoorSessionFor, appOrigin, replaySessionFor, restoreConnection, listConnections, forgetConnection, identifyConnection,
+  frontdoorSessionFor, isSalesforceHost, appOrigin, replaySessionFor, restoreConnection, listConnections, forgetConnection, identifyConnection,
 } from "./salesforceOAuth.js";
 import { SIGN_IN_BLOCKED, signsInThroughConnection, withFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
 import {
@@ -155,6 +155,7 @@ import { generateSpec } from "../stages/generator.js";
 import { IR as IRSchema } from "../schema/ir.js";
 import { saveTestAsset, testAssetEnabled, testAssetMaxBytes } from "../testAssetStore.js";
 import { registerMapRoutes } from "./mapRoutes.js";
+import { agentSettings } from "../kb/projectMap.js";
 
 /** runId shape from makeRunId(). No "/", "." or ".." so it can never escape runs/. */
 const RUN_ID = /^[\dT-]+Z-[0-9a-f]{8}$/;
@@ -2704,6 +2705,10 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     const userId = req.user?.id ?? LOCAL_USER_ID;
     const role = await assertOrgAccess(userId, req.organisationId!, "tester");
     await assertProjectVisible(userId, req.organisationId!, role, projectId);
+    // An agent trial (PDF or demo) is the agent: refused when a project admin turned it off.
+    if ((demo || task) && !(await agentSettings(req.organisationId!, projectId)).agentEnabled) {
+      return res.status(403).json({ error: "The AI agent is turned off for this project. A project admin can turn it on." });
+    }
     // D-87: a live PDF trial on a project bound to a Salesforce connection of the SAME org as the
     // start address opens the org through the server-minted frontdoor instead of waiting for a hand
     // sign-in. Restored (and refreshed only when old) through restoreConnection, the one refresh path.
@@ -2711,7 +2716,9 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     // hand sign-in, with a notice saying why.
     let signIn: FrontdoorSession | undefined;
     let signInNotice: string | undefined;
-    if (task?.success && salesforceOAuthEnabled()) {
+    // Only a record test on a Salesforce address signs in this way (acceptance and round-trip tests do not).
+    const startHost = (() => { try { return new URL(start).hostname; } catch { return ""; } })();
+    if (task?.success && (task.data.verification ?? "record") === "record" && isSalesforceHost(startHost) && salesforceOAuthEnabled()) {
       const bound = await boundProjectSignIn(req.organisationId!, projectId);
       if (bound) {
         const conn = await restoreConnection(bound.salesforceConnectionId, req.organisationId ?? null);
@@ -2950,10 +2957,11 @@ async function startReplay(req: express.Request, res: express.Response, unattend
     // D-87: a request that names no connection, for cases that sign in through one, uses the
     // project's bound connection (project_signin). Looked up only then, so every other replay is
     // exactly what it was: no extra read, no restore.
+    // Cases may span projects, so the binding comes from the first case that signs in.
     let connectionId: unknown = sfConnectionId;
-    if (salesforceOAuthEnabled() && (connectionId === undefined || connectionId === null || connectionId === "")
-      && cases[0] && cases.some((c) => signsInThroughConnection(c.ir.steps))) {
-      const bound = await boundProjectSignIn(req.organisationId!, cases[0].projectId);
+    const signingCase = cases.find((c) => signsInThroughConnection(c.ir.steps));
+    if (salesforceOAuthEnabled() && (connectionId === undefined || connectionId === null || connectionId === "") && signingCase) {
+      const bound = await boundProjectSignIn(req.organisationId!, signingCase.projectId);
       if (bound) connectionId = bound.salesforceConnectionId;
     }
     if (salesforceOAuthEnabled() && connectionId) await restoreConnection(connectionId, req.organisationId ?? null);
@@ -3004,8 +3012,8 @@ async function startReplay(req: express.Request, res: express.Response, unattend
       status: "incomplete",
       started_at: new Date().toISOString(),
     });
-    // Every case in a replay shares one project (loadCasesForReplay proves it), so the run files
-    // under that project rather than being inferred from a URL.
+    // Cases can span projects; the run files under its first case's project rather than being
+    // inferred from a URL.
     if (cases[0]) recordRunProject(runId, cases[0].projectId);
 
     const onEvent = (event: Parameters<typeof record>[0]) => {
