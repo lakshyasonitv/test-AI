@@ -13,7 +13,21 @@ const control = {
   name: z.string().min(1).max(250),
 };
 
+/** Fields the fill-form skill types into, picks from or ticks. Kept apart from controlRoles, which the prompt prints. */
+export const fieldRoles = ["textbox", "combobox", "searchbox", "spinbutton", "checkbox", "radio"] as const;
+const field = { role: z.enum(fieldRoles), name: z.string().min(1).max(250) };
+
 export const actionSchemas = [
+  // The model only says WHICH field gets WHICH purpose; code makes every value (src/agent/skills/fillForm.ts).
+  z.object({
+    action: z.literal("plan"),
+    fields: z.array(z.object({ ...field, purpose: z.string().trim().max(120).default("") })).min(1).max(30),
+    expect: z.string().trim().max(300).default(""),
+  }),
+  z.object({ action: z.literal("fill"), ...field }),
+  z.object({ action: z.literal("select"), ...field }),
+  z.object({ action: z.literal("check"), ...field }),
+  z.object({ action: z.literal("submit"), ...control }),
   z.object({ action: z.literal("click"), ...control }),
   z.object({ action: z.literal("search"), ...control, query: z.string().trim().min(1).max(150), submit: z.boolean().default(false) }),
   z.object({ action: z.literal("scroll"), name: z.string().min(1).max(250).optional() }),
@@ -32,6 +46,11 @@ export const actionKinds = actionSchemas.map(schema => schema.shape.action.value
 
 /** How the prompt's "Return one JSON object with action ..." sentence describes each kind. */
 export const actionHelp: Record<ActionKind, string> = {
+  plan: "plan (fields, expect)",
+  fill: "fill (role, name)",
+  select: "select (role, name)",
+  check: "check (role, name)",
+  submit: "submit (role, name)",
   click: "click (role, name)",
   search: "search (role, name, query, optional submit boolean)",
   scroll: "scroll (optional heading name)",
@@ -42,7 +61,7 @@ export const actionHelp: Record<ActionKind, string> = {
 };
 
 /** Kinds the loop resolves to one element on the page (role + exact name) before acting. */
-export const targetKinds: ReadonlySet<ActionKind> = new Set<ActionKind>(["click", "search", "upload"]);
+export const targetKinds: ReadonlySet<ActionKind> = new Set<ActionKind>(["click", "search", "upload", "fill", "select", "check", "submit"]);
 
 export const isActionKind = (value: string): value is ActionKind => (actionKinds as string[]).includes(value);
 

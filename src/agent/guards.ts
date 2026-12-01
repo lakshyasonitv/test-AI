@@ -1,4 +1,4 @@
-import type { Locator } from "playwright";
+import type { Locator, Page } from "playwright";
 
 /**
  * The deterministic checks the loop runs before it acts on a model proposal (D-88 agent loop). They
@@ -62,4 +62,70 @@ export class InvalidReplies {
   bad(lastError: string): void {
     if (++this.count >= 3) throw Error("The model returned three invalid actions. Last validation error: " + lastError);
   }
+}
+
+/**
+ * What the page shows right now that says whether a turn changed anything: its headings and visible
+ * validation messages. No named helper functions inside the page function: tsx (the server's loader)
+ * wraps those in a `__name` call the page does not have, which would fail here on the server only.
+ */
+export async function screenSignals(page: Page): Promise<{ headings: string; errors: string[] }> {
+  try {
+    return await page.evaluate(() => {
+      const shown = Array.from(document.querySelectorAll('[role="alert"],[aria-invalid="true"],h1,h2,h3,[role="heading"]'))
+        .filter(el => (el as HTMLElement).offsetParent !== null || getComputedStyle(el).position === "fixed");
+      const alerts = shown.filter(el => el.getAttribute("role") === "alert");
+      const described = shown.filter(el => el.getAttribute("aria-invalid") === "true")
+        .flatMap(el => ((el.getAttribute("aria-errormessage") ?? "") + " " + (el.getAttribute("aria-describedby") ?? "")).split(/\s+/).filter(Boolean))
+        .map(id => document.getElementById(id)).filter(el => el !== null && (el as HTMLElement).offsetParent !== null) as Element[];
+      const found = new Set([...alerts, ...described].map(el => (el.textContent ?? "").replace(/\s+/g, " ").trim()).filter(Boolean));
+      const headings = shown.filter(el => !el.getAttribute("aria-invalid") && el.getAttribute("role") !== "alert")
+        .map(el => (el.textContent ?? "").replace(/\s+/g, " ").trim()).join("|");
+      return { headings, errors: [...found].map(e => e.slice(0, 160)).slice(0, 8) };
+    });
+  } catch { return { headings: "", errors: [] }; }
+}
+
+/** "The form shows: Enter your full name. Enter a valid email." */
+export const formShows = (errors: string[]) => "The form shows: " + errors.map(e => /[.!?]$/.test(e) ? e : e + ".").join(" ");
+
+/**
+ * Ends a run that is going nowhere (any skill). A screen's fingerprint is its URL, headings, visible
+ * validation messages and the skill's own progress. The same proposal on the same fingerprint twice,
+ * or three turns in a row that start where the last one did, stops the run. Scrolling changes none of
+ * these, so a scroll turn is not counted.
+ */
+export class NoProgress {
+  private seen = new Set<string>();
+  private last = "";
+  private streak = 0;
+  private stop(errors: string[]): never {
+    throw Error(errors.length ? formShows(errors) + " The page stopped changing, so the run stopped."
+      : "The screen did not change after the same action was repeated, so the run stopped.");
+  }
+  /** At the start of a turn. `afterScroll`: the previous turn only scrolled. */
+  turn(fingerprint: string, errors: string[], afterScroll: boolean): void {
+    if (fingerprint !== this.last) this.streak = 0;
+    else if (!afterScroll && ++this.streak >= 3) this.stop(errors);
+    this.last = fingerprint;
+  }
+  /** When the model has proposed an action (not a scroll). */
+  proposed(fingerprint: string, action: unknown, errors: string[]): void {
+    const key = JSON.stringify([fingerprint, action]);
+    if (this.seen.has(key)) this.stop(errors);
+    this.seen.add(key);
+  }
+}
+
+/**
+ * Whether a submit may run: the control is in a form, that form posts to the authorized site, every
+ * required field on the screen has been filled by this run, and a supplied file is attached. Returns
+ * the feedback for the model, or "" when the submit may go ahead. The facts come from the page.
+ */
+export function submitRefusal(f: { inForm: boolean; sameOrigin: boolean; unfilled: string[]; fileWaiting: boolean }): string {
+  if (!f.sameOrigin) return "Skipped the submit because it sends the form outside the authorized site.";
+  if (!f.inForm) return "Skipped the submit because the button is not part of a form. Use click for other buttons.";
+  if (f.unfilled.length) return "Skipped the submit. Fill every required field first: " + f.unfilled.map(n => '"' + n + '"').join(", ") + ". Add a field to the plan if it is missing.";
+  if (f.fileWaiting) return "Skipped the submit. Attach the supplied file with upload_input first.";
+  return "";
 }

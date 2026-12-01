@@ -3,7 +3,7 @@ import { api, type Project, type Suite } from "../../lib/api";
 import { ErrorNote } from "../../components/ui";
 import { loadHealth } from "../../lib/identity";
 import { continueTrial, getState, saveRecording, startRecording, stopRecording, supplyPdf, type RecState } from "../record/recorderApi";
-import { AgentStartForm, type Verification } from "./components/AgentStartForm";
+import { AgentStartForm, type TaskKind, type Verification } from "./components/AgentStartForm";
 import { AgentRunView } from "./components/AgentRunView";
 import "../record/record.css"; // the shared two-column layout and live screen
 import "./agentic.css";
@@ -30,6 +30,7 @@ export function AgenticPage({ projectId: fromRoute }: { projectId: string }) {
   const [salesforceTrial, setSalesforceTrial] = useState(false);
   const [goal, setGoal] = useState("");
   const [record, setRecord] = useState("");
+  const [task, setTask] = useState<TaskKind>("fill_form");
   const [verification, setVerification] = useState<Verification>("record");
   const [pdf, setPdf] = useState<File | null>(null);
   const project = projects.find((x) => x.id === projectId) ?? null;
@@ -68,7 +69,7 @@ export function AgenticPage({ projectId: fromRoute }: { projectId: string }) {
   const start = async (demo = false, salesforce = false) => {
     setBusy(true); setError("");
     try {
-      const { recordingId } = await startRecording(projectId, startUrl, demo, salesforce ? { goal, record, verification } : undefined);
+      const { recordingId } = await startRecording(projectId, startUrl, demo, salesforce ? (task === "fill_form" ? { goal, record: "", kind: task } : { goal, record, verification, kind: task }) : undefined);
       setSalesforceTrial(salesforce);
       setId(recordingId);
       setPdf(null);
@@ -106,7 +107,7 @@ export function AgenticPage({ projectId: fromRoute }: { projectId: string }) {
   };
 
   if (id && state?.trial) {
-    return <AgentRunView id={id} state={state} salesforceTrial={salesforceTrial} goal={goal} record={record} verification={verification}
+    return <AgentRunView id={id} state={state} salesforceTrial={salesforceTrial} fillForm={task === "fill_form"} goal={goal} record={record} verification={verification}
       error={error} busy={busy} title={title} setTitle={setTitle} suites={suites} suiteId={suiteId} setSuiteId={setSuiteId}
       hasResultCheck={hasResultCheck} act={act} take={take} save={() => void save()} cancel={() => void cancel()} />;
   }
@@ -132,7 +133,7 @@ export function AgenticPage({ projectId: fromRoute }: { projectId: string }) {
         </label>
         {salesforceEnabled || trialEnabled
           ? <AgentStartForm projectId={projectId} startUrl={startUrl} busy={busy} salesforceEnabled={salesforceEnabled}
-              goal={goal} setGoal={setGoal} record={record} setRecord={setRecord} verification={verification} setVerification={setVerification}
+              goal={goal} setGoal={setGoal} record={record} setRecord={setRecord} task={task} setTask={setTask} verification={verification} setVerification={setVerification}
               pdf={pdf} setPdf={setPdf} onStart={() => void start(false, true)} onDemo={trialEnabled ? () => void start(true) : undefined} />
           : <p className="rx-ag-hint" style={{ marginTop: 16 }}>Agentic testing is not turned on for this server.</p>}
         {error && <ErrorNote error={error} />}

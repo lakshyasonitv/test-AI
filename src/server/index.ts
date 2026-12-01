@@ -149,6 +149,7 @@ import {
   recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
 } from "./recorderSessions.js";
 import { isPdf, maxPdfBytes, pdfTask } from "../stages/salesforcePdfTrial.js";
+import { supportedFileType } from "../agent/skills/fillForm.js";
 import { storeUrl } from "../stages/liveStoreTrial.js";
 import { normaliseStartUrl, recordingIr } from "../stages/recorder.js";
 import { generateSpec } from "../stages/generator.js";
@@ -2696,7 +2697,7 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
   const wantsPdf = req.body?.pdfTask !== undefined;
   if (wantsPdf && !livePdfEnabled()) return res.status(404).json({error:"Live PDF trial is disabled"});
   const task = wantsPdf ? pdfTask.safeParse(req.body.pdfTask) : undefined;
-  if (task && (!task.success || ((task.data.verification ?? "record") === "record" && !task.data.record))) {
+  if (task && (!task.success || (task.data.kind !== "fill_form" && (task.data.verification ?? "record") === "record" && !task.data.record))) {
     return res.status(400).json({error:"Enter a goal and a visible record identifier for record tests."});
   }
   const start = demo ? storeUrl : normaliseStartUrl(url);
@@ -2718,7 +2719,7 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     let signInNotice: string | undefined;
     // Only a record test on a Salesforce address signs in this way (acceptance and round-trip tests do not).
     const startHost = (() => { try { return new URL(start).hostname; } catch { return ""; } })();
-    if (task?.success && (task.data.verification ?? "record") === "record" && isSalesforceHost(startHost) && salesforceOAuthEnabled()) {
+    if (task?.success && task.data.kind !== "fill_form" && (task.data.verification ?? "record") === "record" && isSalesforceHost(startHost) && salesforceOAuthEnabled()) {
       const bound = await boundProjectSignIn(req.organisationId!, projectId);
       if (bound) {
         const conn = await restoreConnection(bound.salesforceConnectionId, req.organisationId ?? null);
@@ -2766,14 +2767,16 @@ app.post("/api/recordings/:id/input", requireRole("tester"), async (req, res) =>
   }
 });
 
-app.post("/api/recordings/:id/pdf", requireRole("tester"), express.raw({type:"application/pdf",limit:maxPdfBytes}), async (req,res) => {
+app.post("/api/recordings/:id/pdf", requireRole("tester"), express.raw({type:["application/pdf","application/octet-stream"],limit:maxPdfBytes}), async (req,res) => {
   const s = recordingFor(req,res);
   if (!s) return;
   if (!s.pdfRun) return res.status(404).json({error:"No PDF trial in this session."});
   const filename = req.query.name;
-  if (typeof filename !== "string" || !/^[\p{L}\p{N} _.-]{1,100}\.pdf$/iu.test(filename)
-      || !Buffer.isBuffer(req.body) || !isPdf(req.body)) {
-    return res.status(400).json({error:"Choose a PDF (up to 10 MB) with a simple filename."});
+  // A form trial takes any file its form may ask for; every other trial takes a PDF only.
+  const form = s.pdfRun.task.kind === "fill_form";
+  if (typeof filename !== "string" || !/^[\p{L}\p{N} _.-]{1,100}\.[a-z]{3,4}$/iu.test(filename) || !Buffer.isBuffer(req.body)
+      || !(form ? supportedFileType(filename, req.body) : /\.pdf$/i.test(filename) && isPdf(req.body))) {
+    return res.status(400).json({error: form ? "Choose a PDF, DOC, DOCX, PNG or JPG file (up to 10 MB) with a simple filename." : "Choose a PDF (up to 10 MB) with a simple filename."});
   }
   try {
     await supplyTrialPdf(s, {name: filename, bytes: req.body});

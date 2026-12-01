@@ -747,6 +747,15 @@ async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
       record(s, { kind: "fill", target: { role: e.role, name: e.name }, value: e.query, secret: false });
       if (e.submit) record(s, { kind: "press", key: "Enter" });
       return;
+    case "fill":
+      record(s, { kind: "fill", target: { role: e.role, name: e.name }, value: e.value, secret: false });
+      return;
+    case "select":
+      record(s, { kind: "select", target: { role: e.role, name: e.name }, value: e.option });
+      return;
+    case "check":
+      record(s, { kind: "check", target: { role: e.role, name: e.name }, checked: true });
+      return;
     case "reopen":
       record(s, { kind: "navigate", url: e.url });
       return;
@@ -771,7 +780,7 @@ async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
       // Stored under the name with `{{uid}}` in place of this run's code: each replay uploads under
       // a fresh name, so its check can only be met by its own upload (generator.ts, upload).
       let stored: TestAsset;
-      try { stored = saveTestAsset(e.bytes, e.fileName, "application/pdf"); } catch (err) {
+      try { stored = saveTestAsset(e.bytes, e.fileName, e.mimeType ?? "application/pdf"); } catch (err) {
         gap(`the PDF could not be stored for replay (${(err as Error).message})`);
         return;
       }
