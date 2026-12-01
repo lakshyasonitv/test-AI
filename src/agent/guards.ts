@@ -35,6 +35,33 @@ export async function isUniqueVisible(target: Pick<Locator, "count" | "isVisible
   return await target.count() === 1 && await target.isVisible();
 }
 
+/** A "Skip to content" link or button: a keyboard shortcut for people, never part of a task. */
+export function isSkipLink(role: string, name: string): boolean {
+  return (role === "link" || role === "button") && /^\s*skip to\b/i.test(name);
+}
+
+/**
+ * The target can really be acted on: after scrolling it into view it has a non-zero box whose centre
+ * is inside the viewport. A control that is "visible" to Playwright but clipped away fails here.
+ */
+export async function isInteractable(target: Locator, page: Page): Promise<boolean> {
+  try {
+    await target.scrollIntoViewIfNeeded({ timeout: 2000 });
+    const box = await target.boundingBox();
+    const view = page.viewportSize();
+    if (!box || box.width <= 0 || box.height <= 0) return false;
+    if (!view) return true;
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    return x >= 0 && y >= 0 && x <= view.width && y <= view.height;
+  } catch { return false; }
+}
+
+/** An error raised while acting on one element (timeout, detached, covered): the model may try another control. */
+export function isActionFailure(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return err.name === "TimeoutError" || /Timeout \d+ms exceeded|element is not (?:visible|enabled|stable|attached)|detached from the DOM|intercepts pointer events|Execution context was destroyed/i.test(err.message);
+}
+
 export function noUniqueTarget(role: string, name: string): string {
   return 'No unique visible ' + role + ' named "' + name + '". Choose a real control or a native file input.';
 }
@@ -129,3 +156,9 @@ export function submitRefusal(f: { inForm: boolean; sameOrigin: boolean; unfille
   if (f.fileWaiting) return "Skipped the submit. Attach the supplied file with upload_input first.";
   return "";
 }
+
+/** Runs in the page: clicking this control submits a form (a submit-type button or input that has a form owner). */
+export const submitsForm = (el: Element) => {
+  const control = el as HTMLButtonElement;
+  return !!control.form && (control.tagName === "BUTTON" ? control.type === "submit" : control.tagName === "INPUT" && (["submit", "image"] as string[]).includes(control.type));
+};

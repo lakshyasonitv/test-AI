@@ -2748,6 +2748,16 @@ playbook text in TypeScript strings (not reviewable beside its checks). Putting 
 **Cost.** The upload prompt is now assembled from SKILL.md; a reworded playbook line changes the prompt, which tests pin
 by substring only.
 
+## D-88 (agent loop), amendment: shared loop changes that also reach the upload skill
+
+**Decision.** Fixing the form agent changed `loop.ts` for every skill, on purpose: one settle budget of 6 s a turn (the
+wait for a first control inside `<main>` is skipped when the last snapshot already had controls on the same URL), skip
+links hidden from the model, an uninteractable control refused, a timeout reported to the model as feedback, and a plain
+`click` on a submit button guarded like a submit (a skill without a `submit` action is refused with feedback; fill-form
+checks the target origin, `formaction` included). `tests/livePdfTrial.test.ts` still pins the upload skill's behaviour.
+
+**Cost.** The upload skill no longer clicks a submit-type button in a form; it never needed to.
+
 ## D-89. Per-project site map: hints, not evidence; verdict-affecting facts need approval; agent settings default on per project
 
 **Context.** The live agent starts every run knowing nothing about the app (design "Multi-purpose live agent" section 5).
