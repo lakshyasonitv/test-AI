@@ -83,7 +83,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   startUrl = `${base}/lightning/o/Invoice/list`;
   assetDir = mkdtempSync(path.join(tmpdir(), "tb-signin-assets-"));
-  runDir = path.join("runs", `zq-trial-signin-${process.pid}`);
+  runDir = path.join("runs", `0000-signin-trial-${process.pid}`);
   mkdirSync(runDir, { recursive: true });
   process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
   process.env.TEST_ASSET_UPLOAD_ENABLED = "true";
@@ -157,7 +157,7 @@ describe("a live trial on a project with a Salesforce connection", () => {
     expect(result.passed, JSON.stringify(result.raw?.errors ?? "")).toBe(true);
 
     // The same saved test, when Salesforce refuses the session: blocked + needsAttention, not failed.
-    const runId = `zq-signin-replay-${process.pid}`;
+    const runId = `0000-signin-replay-${process.pid}`;
     replayRuns.push(runId);
     const out = await withFrontdoor(session(BAD), () => runReplay({ runId, cases: [{ id: "c1", title: "Attach a PDF", ir }], label: "x" }));
     expect(out.results[0]).toMatchObject({ status: "blocked", blockedBy: SIGN_IN_BLOCKED.refused, needsAttention: true });

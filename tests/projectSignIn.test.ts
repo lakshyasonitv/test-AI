@@ -407,7 +407,7 @@ describe("POST /api/replay/unattended", () => {
 describe("runReplay: a refused sign-in is blocked + needsAttention, never failed", () => {
   const caseOf = () => ({ id: CASE_SF, title: "Attach a PDF", ir: sfIr as any });
   const run = async () => {
-    const runId = `zq-signin-${randomUUID().slice(0, 8)}`;
+    const runId = `0000-signin-${randomUUID().slice(0, 8)}`;
     minted.push(runId);
     return runReplay({ runId, cases: [caseOf()], label: "x" });
   };

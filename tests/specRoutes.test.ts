@@ -223,10 +223,14 @@ describe("the uploaded document is not stored anywhere under runs/ (test 15)", (
     const created = filesUnder("runs").filter((f) => !before.has(f));
     try {
       // The only thing intake may write is the distilled spec, in the cache's "spec" namespace.
-      // TD-212: `runs/0000-*` are the race tests' own fixtures (listRunsRace, specScanRace), made
-      // concurrently by another file, never by intake. They are still read by the bytes check below.
+      // TD-212: other test files write under runs/ at the same moment — `runs/0000-*` (the race
+      // tests' and sign-in tests' fixtures) and real replay runs the library/sign-in route tests start
+      // (`runs/<run id>/`). Intake starts no run and writes neither. They are still read by the bytes
+      // check below, so the document reaching any of them would still fail this test.
+      const RUN_DIR = /^\d{4}-\d{2}-\d{2}T[\dT-]+Z-[0-9a-f]{8}$/;
       for (const f of created) {
-        if (f.split(path.sep)[1]?.startsWith("0000-")) continue;
+        const top = f.split(path.sep)[1] ?? "";
+        if (top.startsWith("0000-") || RUN_DIR.test(top)) continue;
         expect(f.split(path.sep).slice(0, 3)).toEqual(["runs", "_cache", "spec"]);
       }
       for (const f of filesUnder("runs")) {
@@ -239,7 +243,7 @@ describe("the uploaded document is not stored anywhere under runs/ (test 15)", (
       // its own run at the same moment (00-input.json, events.ndjson); deleting it broke that run.
       for (const f of created) if (f.split(path.sep).slice(0, 3).join("/") === "runs/_cache/spec") rmSync(f, { force: true });
     }
-  });
+  }, 90_000); // reads every file under runs/ (~3,000), 14-22 s on a busy machine (TD-212)
 });
 
 describe("flag ON — POST /api/spec/confirm", () => {
