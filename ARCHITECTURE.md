@@ -393,6 +393,12 @@ Routes (`src/server/index.ts`, all new, all 404 when the flag is off): `GET /api
 | `testStrategy.ts` | Static QA knowledge: coverage taxonomy, scope classification, filtering |
 | `projectDiscovery.ts` | D-72, `PROJECT_DISCOVERY_SHARING`: a project's discovery saved under organisation + project + the site key (URL + login + strategy) for 7 days, read by `discoverSiteHybrid` when the run route passes a `discoveryScope`; `readOrClaim` lets only one discovery of a key run at a time (others wait and reuse it). In-process, single replica |
 
+### `src/agent/` — Multi-purpose agent (design slice S8, pure part only)
+
+| File | LLM? | Purpose |
+|---|---|---|
+| `healDiff.ts` | No | Pure freeze check for a healed test. `healDiffAllowed(before, after, failedStepId)` allows a proposal only when step count, ids, order and actions match, `meta` is deep-equal, every other step is deep-equal (assert steps compared ignoring the grounding-only `css`/`testId`/`nth`/`frame`/`groundedAt`), and the failed non-assert step differs in `target` alone (non-empty, changed). Stricter than `heal.ts conclusion()`, which fingerprints only the last step. `healStepDiffLines` renders the before/after sentence pair via `formatIrStep`. Not yet wired to any job or route. |
+
 ### `src/server/` — Web Server
 
 | File | Purpose |

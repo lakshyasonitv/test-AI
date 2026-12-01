@@ -198,3 +198,6 @@ was not touched. Our numbers were moved to avoid clashes: D-54 -> D-56, TD-130/1
 ## Not yet done
 
 See `04-tasks.md`.
+
+
+**2026-12-01 (lead):** multi-purpose agent design done; S1 (generic loop + skills) and S8 heal-diff built on their own branches; S2 site map and Record page UI refinement in progress; Salesforce sign-in (D-87) on the prototype branch. Start here: merge the agent branches, run the full suite alone, push.

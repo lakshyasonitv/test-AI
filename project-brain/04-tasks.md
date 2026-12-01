@@ -192,3 +192,5 @@
       its own page.
 - Decided 2026-10-22 by the user: app only — no Setup pages, no portals (`my.site.com`).
 
+- [ ] Merge agent/s1-agent-loop, agent/s2-site-map, agent/s8-heal-diff, agent/record-ui into prototype/recorder-browser-worker; full suite alone; push (2026-12-01)
+- [ ] Multi-purpose agent slices S3, S4, S5, S6, S7, S8 rest (design: Desktop/new/reports/Multi-purpose agent design.md)
