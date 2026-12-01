@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Project, type Suite } from "../../lib/api";
 import { ErrorNote } from "../../components/ui";
+import { AgentStartForm, type Verification } from "./components/AgentStartForm";
+import { AgentRunView } from "./components/AgentRunView";
 import { LiveScreen } from "./components/LiveScreen";
 import { StepsPanel } from "./components/StepsPanel";
 import { ScriptPanel } from "./components/ScriptPanel";
@@ -41,7 +43,8 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
   const [salesforceTrial, setSalesforceTrial] = useState(false);
   const [goal, setGoal] = useState("");
   const [record, setRecord] = useState("");
-  const [verification, setVerification] = useState<"record" | "acceptance" | "round_trip">("record");
+  const [verification, setVerification] = useState<Verification>("record");
+  const [mode, setMode] = useState<"manual" | "agent">("manual");
   const [pdf, setPdf] = useState<File | null>(null);
   useEffect(() => { void loadHealth().then(h=>{setTrialEnabled(!!h.liveStoreTrial); setSalesforceEnabled(!!h.salesforcePdfTrial);}); }, []);
 
@@ -132,7 +135,7 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
       {project && <a className="dl-btn-inline" href={`#/projects/${encodeURIComponent(project.id)}`}>← {project.name}</a>}
       <div className="eyebrow" style={{ marginTop: 12 }}>RECORD A FLOW</div>
       <h1 className="page-head-title">Show it once, save it as a test</h1>
-      <p className="tagline">Use the site below the way a person would. Every click and every box you type into becomes a step. No AI is used.</p>
+      <p className="tagline">Use the site below the way a person would. Every click and every box you type into becomes a step. You can also let an AI agent run the test.</p>
     </div>
   );
 
@@ -140,76 +143,16 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
     && /^Check\b/i.test((edits[s.id] ?? s.text).trim())) ?? false;
 
   if (id && state?.trial) {
-    const trial = state.trial;
-    const report = trial.report;
-    const stageLabels = {
-      locate_record_or_upload: "Find the record or upload control",
-      submit_file: "Send the PDF through the file picker",
-      confirm_upload: "Confirm the upload",
-      verify_saved_file: report?.verification === "round_trip" ? "Compare the downloaded PDF with the original" : "Verify the file on the reopened record",
-    };
-    return <div className="wide"><h1>{salesforceTrial ? "Live PDF upload" : "Live store trial"}</h1>
-      <div ref={node => { if (node) node.inert = trial.status !== "waiting"; }}><LiveScreen id={id} checkMode={false} onState={take}/></div>
-      {salesforceTrial && <p>{goal}{record && verification === "record" ? " · Record " + record : ""}</p>}
-      <p role="status">{trial.status === "needs_pdf" ? "Waiting for PDF" : trial.status === "waiting" ? "Waiting for sign-in" : trial.status} · {salesforceTrial ? `${trial.actions.length} completed actions` : `${trial.screens.length} screens observed · First action ${trial.firstActionMs ?? "…"} ms`}</p>
-      {["waiting", "ready"].includes(trial.status) && <button onClick={() => void act(() => continueTrial(id))}>Continue test</button>}
-      {salesforceTrial && ["ready", "needs_pdf"].includes(trial.status) && <label>
-        PDF for this run <input type="file" accept=".pdf,application/pdf" onChange={e => {
-          const file = e.currentTarget.files?.[0];
-          if (file) void act(async () => { await supplyPdf(id,file); return continueTrial(id); });
-        }} />
-      </label>}
-      {error && <ErrorNote error={error}/>}
-
-      {report && <section className="panel" aria-label="PDF test result">
-        <h2>{report.verdict === "passed"
-          ? report.verification === "acceptance" ? "Passed · PDF accepted" : report.verification === "round_trip" ? "Passed · Download matched the PDF" : "Passed · PDF saved"
-          : report.verdict === "failed" ? "Failed · " + (report.saved === "no" ? "PDF rejected" : "Upload check failed") : "Inconclusive · Outcome unverified"}</h2>
-        <dl>
-          <dt>Check</dt><dd>{stageLabels[report.stage]}</dd>
-          <dt>Expected</dt><dd>{report.expected}</dd>
-          <dt>{report.source === "application" ? "Application evidence" : "Testbench reported"}</dt><dd>{report.observed}</dd>
-          {report.record && <><dt>Record</dt><dd>{report.record}</dd></>}
-          {report.file && <><dt>File</dt><dd>{report.file}</dd></>}
-        </dl>
-      </section>}
-      {salesforceTrial && trial.status === "passed" && state.steps.length > 1 && <section className="panel" aria-label="Save this run as a test">
-        <h2>Save this run as a test</h2>
-        <p>These are the steps that ran. A saved test repeats them with no AI, and uploads the file under a new name on every run.</p>
-        <ol>{state.steps.map(s => <li key={s.id}>{s.text}</li>)}</ol>
-        {trial.replayGaps?.length ? <>
-          <p>This run cannot be saved as a repeatable test yet, because it needed:</p>
-          <ul>{trial.replayGaps.map((gap,i) => <li key={i}>{gap}</li>)}</ul>
-        </> : <>
-          <label className="field">Test name <input className="project-form-input" value={title}
-            onChange={e => setTitle(e.target.value)} placeholder="e.g. Attach a PDF to a case" /></label>
-          <button type="button" disabled={busy || !hasResultCheck} onClick={() => void save()}>{busy ? "Saving…" : "Save as test case"}</button>
-        </>}
-      </section>}
-      <ol>{trial.actions.map((action,i)=><li key={i}>{action}</li>)}</ol>
-      {trial.pending.length > 0 && <><h2>Pending test cases</h2><ul>{trial.pending.map((c,i)=><li key={i}>{c.title}</li>)}</ul></>}
-      {!!trial.modelTurns?.length && <section aria-label="Model prompts and actions">
-        <h2>Model prompts and actions</h2>
-        {trial.modelTurns.map((turn, index) => <details key={index}>
-          <summary>Step {index + 1} · {turn.response === undefined ? "Waiting for response" : JSON.stringify(turn.response)?.slice(0, 160)}</summary>
-          <h3>Prompt sent to the model</h3>
-          <pre style={{whiteSpace:"pre-wrap", overflowWrap:"anywhere"}}>{turn.prompt}</pre>
-          <h3>Model response</h3>
-          <pre style={{whiteSpace:"pre-wrap", overflowWrap:"anywhere"}}>{JSON.stringify(turn.response, null, 2)}</pre>
-        </details>)}
-      </section>}
-      <details><summary>Observed screens</summary>{trial.screens.map((screen,i)=><pre key={i}>{screen}</pre>)}</details>
-      {trial.status !== "running" && <a download={salesforceTrial ? "live-pdf-trial.json" : "live-store-trial.json"} href={"data:application/json;charset=utf-8,"+encodeURIComponent(JSON.stringify(trial,null,2))}>Download trial evidence</a>}
-      {trial.detail && (trial.status === "failed" || trial.status === "blocked"
-        ? <ErrorNote error={trial.detail}/> : <p role="status">{trial.detail}</p>)}
-      <button onClick={()=>void cancel()}>Close trial</button></div>;
+    return <AgentRunView id={id} state={state} salesforceTrial={salesforceTrial} goal={goal} record={record} verification={verification}
+      error={error} busy={busy} title={title} setTitle={setTitle} suites={suites} suiteId={suiteId} setSuiteId={setSuiteId}
+      hasResultCheck={hasResultCheck} act={act} take={take} save={() => void save()} cancel={() => void cancel()} />;
   }
 
   if (!id) {
     return (
       <div className="wide">
         {head}
-        <div className="panel" style={{ padding: 16, marginTop: 12 }}>
+        <div className="panel rx-rec-form" style={{ padding: 16, marginTop: 12 }}>
           <label className="field" style={{ display: "block", marginBottom: 10 }}>
             <span className="field-label">Save the test in project</span>
             <select className="team-select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
@@ -220,32 +163,22 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
           <label className="field" style={{ display: "block" }}>
             <span className="field-label">Start at (any website)</span>
             <input className="project-form-input" style={{ width: "100%" }} value={startUrl} placeholder="https://example.com/login"
-              onChange={(e) => setStartUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void start(); }} />
+              onChange={(e) => setStartUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && mode === "manual") void start(); }} />
           </label>
-          <p className="tagline" style={{ margin: "10px 0" }}>
-            A browser opens on the server. Passwords you type are never stored: a password box is saved as <code>{"${env:TEST_PASSWORD}"}</code>.
-          </p>
-          <button type="button" className="run-btn" disabled={busy || !startUrl.trim() || !projectId} onClick={() => void start()}>
-            {busy ? "Opening…" : "● Start recording"}
-          </button>
-          {salesforceEnabled && <fieldset>
-            <legend>Live PDF trial</legend>
-            <label className="field">Goal <input className="project-form-input" value={goal}
-              onChange={e => setGoal(e.target.value)} placeholder="Find a record, attach a PDF, and verify it" /></label>
-            <label className="field">Verify <select className="team-select" value={verification}
-              onChange={e => setVerification(e.target.value as typeof verification)}>
-              <option value="record">File saved on the reopened record</option>
-              <option value="acceptance">Form confirms the upload</option>
-              <option value="round_trip">Form accepts the file and download matches</option>
-            </select></label>
-            {verification === "record" && <label className="field">Record title or number <input className="project-form-input" value={record}
-              onChange={e => setRecord(e.target.value)} /></label>}
-            <label className="field">PDF (optional now) <input type="file" accept=".pdf,application/pdf"
-              onChange={e => setPdf(e.target.files?.[0] ?? null)} /></label>
-            <button type="button" disabled={busy || !projectId || !goal.trim() || (verification === "record" && !record.trim()) || !startUrl.trim()}
-              onClick={() => void start(false, true)}>Run live PDF trial</button>
-          </fieldset>}
-          {trialEnabled && <button disabled={busy || !projectId} onClick={()=>void start(true)}>Run live store trial</button>}
+          {(salesforceEnabled || trialEnabled) && <div className="seg" role="group" aria-label="How to test">
+            <button type="button" className={`seg-btn${mode === "manual" ? " active" : ""}`} aria-pressed={mode === "manual"} onClick={() => setMode("manual")}>Record it yourself</button>
+            <button type="button" className={`seg-btn${mode === "agent" ? " active" : ""}`} aria-pressed={mode === "agent"} onClick={() => setMode("agent")}>Let the AI agent test it</button>
+          </div>}
+          {mode === "manual" || !(salesforceEnabled || trialEnabled) ? <>
+            <p className="tagline" style={{ margin: "10px 0" }}>
+              A browser opens on the server. Passwords you type are never stored. A password box is saved as <code>{"${env:TEST_PASSWORD}"}</code>.
+            </p>
+            <button type="button" className="run-btn rx-rec-cta" disabled={busy || !startUrl.trim() || !projectId} onClick={() => void start()}>
+              {busy ? "Opening…" : "Start recording"}
+            </button>
+          </> : <AgentStartForm projectId={projectId} startUrl={startUrl} busy={busy} salesforceEnabled={salesforceEnabled}
+            goal={goal} setGoal={setGoal} record={record} setRecord={setRecord} verification={verification} setVerification={setVerification}
+            pdf={pdf} setPdf={setPdf} onStart={() => void start(false, true)} onDemo={trialEnabled ? () => void start(true) : undefined} />}
           {error && <ErrorNote error={error} />}
         </div>
       </div>
