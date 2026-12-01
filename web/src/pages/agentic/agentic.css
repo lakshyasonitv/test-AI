@@ -1,0 +1,70 @@
+/* Agentic testing page. rx-ag-* only (CLAUDE.md rule 3). The two-column .rx-rec layout and the live screen come from ../record/record.css. */
+.rx-ag, .rx-rec { --rx-ring: 0 0 0 2px #fff, 0 0 0 4px rgba(var(--accent-rgb), .55); }
+.rx-ag ::selection, .rx-rec ::selection { background: rgba(var(--accent-rgb), .22); }
+.rx-ag, .rx-rec { caret-color: var(--accent); }
+.rx-ag ::placeholder { color: var(--muted); opacity: 1; }
+.rx-ag textarea { width: 100%; min-height: 84px; resize: vertical; font: inherit; line-height: 1.5; padding: 10px 12px; box-sizing: border-box; }
+.rx-ag .seg { width: max-content; max-width: 100%; height: auto; margin: 14px 0 4px; }
+.rx-ag .team-select { max-width: 100%; }
+.rx-ag .seg-btn { min-height: 32px; padding: 0 14px; cursor: pointer; transition: background .18s ease-out, color .18s ease-out; }
+.rx-ag .seg-btn:focus-visible, .rx-ag-opt:has(input:focus-visible), .rx-ag-drop:focus-within { outline: none; box-shadow: var(--rx-ring); }
+.rx-ag-group { margin-top: 16px; display: flex; flex-direction: column; gap: 6px; }
+.rx-ag-group > .field-label { margin-bottom: 2px; }
+.rx-ag-hint { margin: 0; font-size: .75rem; line-height: 1.5; color: var(--muted); max-width: 70ch; }
+.rx-ag-opts { display: flex; flex-direction: column; gap: 6px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.rx-ag-opt { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; box-sizing: border-box; padding: 9px 12px; border: 1px solid rgba(18, 20, 24, .14); border-radius: 8px; cursor: pointer; transition: border-color .18s ease-out, background .18s ease-out; }
+.rx-ag-opt:hover { background: var(--surface-hover); }
+.rx-ag-opt:has(input:checked) { border-color: var(--accent); background: rgba(var(--accent-rgb), .06); }
+.rx-ag-opt input { width: 16px; height: 16px; min-width: 0; padding: 0; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+.rx-ag-opt div { min-width: 0; flex: 1; }
+.rx-ag-opt b { display: block; font-size: .8rem; font-weight: 600; }
+.rx-ag-opt span { display: block; font-size: .75rem; color: var(--muted); line-height: 1.45; }
+.rx-ag-drop { position: relative; display: flex; flex-direction: column; gap: 2px; justify-content: center; min-height: 64px; box-sizing: border-box; padding: 10px 14px; border: 1px dashed rgba(18, 20, 24, .3); border-radius: 8px; cursor: pointer; font-size: .8rem; transition: border-color .18s ease-out, background .18s ease-out; }
+.rx-ag-drop:hover { border-color: var(--accent); background: rgba(var(--accent-rgb), .04); }
+.rx-ag-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.rx-ag-drop input:disabled { cursor: default; }
+.rx-ag-drop strong { font-weight: 600; color: var(--accent-deep); }
+.rx-ag-file { display: flex; gap: 10px; align-items: center; justify-content: space-between; min-height: 44px; padding: 8px 12px; border: 1px solid rgba(18, 20, 24, .14); border-radius: 8px; font-size: .8rem; }
+.rx-ag-file span { overflow-wrap: anywhere; }
+.rx-ag-file small { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 6px; }
+.rx-ag-cta { height: 40px; }
+.rx-ag-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.rx-ag-link { border: 0; background: none; padding: 8px 4px; min-height: 40px; font: inherit; font-size: .78rem; color: var(--accent-deep); text-decoration: underline; cursor: pointer; }
+.rx-ag-link:hover { color: var(--accent); }
+.rx-ag-link:focus-visible { outline: none; box-shadow: var(--rx-ring); border-radius: 4px; }
+.rx-ag-link:disabled { color: var(--muted); cursor: default; text-decoration: none; }
+.rx-ag .team-error, .rx-rec .team-error { margin: 6px 0 0; }
+
+.rx-ag-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+.rx-ag-chip { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: .72rem; font-weight: 600; background: rgba(18, 20, 24, .07); color: var(--text); }
+.rx-ag-chip.run { background: var(--running-bg); color: var(--running); }
+.rx-ag-chip.ok { background: var(--done-bg); color: var(--done); }
+.rx-ag-chip.bad { background: var(--failed-bg); color: var(--failed); }
+.rx-ag-chip.warn { background: var(--partial-bg); color: var(--partial); }
+.rx-ag-goal { margin: 0 0 12px; font-size: .84rem; line-height: 1.5; max-width: 75ch; overflow-wrap: anywhere; }
+.rx-ag-goal span { color: var(--muted); }
+.rx-ag-callout { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 8px; padding: 10px 14px; border: 1px solid rgba(var(--partial-rgb), .4); border-radius: 8px; background: var(--partial-bg); font-size: .8rem; }
+.rx-ag-callout b { font-weight: 600; }
+.rx-ag-section { padding: 14px; }
+.rx-ag-section h2 { padding: 0; border: 0; font-size: .78rem; margin: 0 0 8px; }
+.rx-ag-timeline { margin: 0; padding: 0; list-style: none; counter-reset: rxa; display: flex; flex-direction: column; gap: 6px; max-height: 38vh; overflow: auto; }
+.rx-ag-timeline li { counter-increment: rxa; display: flex; gap: 8px; font-size: .78rem; line-height: 1.45; overflow-wrap: anywhere; }
+.rx-ag-timeline li::before { content: counter(rxa); flex: none; min-width: 20px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.rx-ag-counts { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rx-ag-detail { margin: 8px 0 0; font-size: .78rem; line-height: 1.5; }
+.rx-ag-verdict { font-size: .95rem; font-weight: 600; margin: 0 0 10px; }
+.rx-ag-verdict.passed { color: var(--done); }
+.rx-ag-verdict.failed { color: var(--failed); }
+.rx-ag-verdict.inconclusive { color: var(--partial); }
+.rx-ag-dl { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px 10px; margin: 0; font-size: .78rem; line-height: 1.45; }
+.rx-ag-dl dt { color: var(--muted); }
+.rx-ag-dl dd { margin: 0; overflow-wrap: anywhere; }
+.rx-ag-steps-list { margin: 0 0 10px; padding-left: 22px; font-size: .78rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.rx-ag-warn { margin: 6px 0 0; padding: 8px 12px 8px 28px; border: 1px solid rgba(var(--partial-rgb), .4); border-radius: 8px; background: var(--partial-bg); font-size: .78rem; line-height: 1.5; }
+.rx-ag-more summary { cursor: pointer; font-size: .78rem; font-weight: 500; color: var(--accent-deep); min-height: 32px; display: flex; align-items: center; }
+.rx-ag-more summary:focus-visible { outline: none; box-shadow: var(--rx-ring); border-radius: 4px; }
+.rx-ag-more pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 "JetBrains Mono", ui-monospace, monospace; background: rgba(18, 20, 24, .04); padding: 8px; border-radius: 8px; max-height: 240px; overflow: auto; }
+.rx-ag-more h3 { font-size: .72rem; margin: 8px 0 4px; }
+@media (prefers-reduced-motion: reduce) { .rx-ag *, .rx-rec * { transition: none !important; } }
+/* The recorder screen has a dark fill behind its translucent 1px border, which read as a black outline. Clip the fill to the padding box so the soft border shows. */
+.rx-ag .rx-rec-screen { background-clip: padding-box; border-color: rgba(18, 20, 24, .14); border-radius: 10px; }

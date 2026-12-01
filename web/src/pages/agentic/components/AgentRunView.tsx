@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { ErrorNote } from "../../../components/ui";
-import { LiveScreen } from "./LiveScreen";
+import { LiveScreen } from "../../record/components/LiveScreen";
 import { FileDrop } from "./AgentStartForm";
-import { continueTrial, supplyPdf, type RecState } from "../recorderApi";
+import { continueTrial, supplyPdf, type RecState } from "../../record/recorderApi";
 import type { Suite } from "../../../lib/api";
 
 const CHIPS: Record<string, [string, string]> = {
@@ -37,21 +37,21 @@ export function AgentRunView(p: Props) {
   const canSave = salesforceTrial && trial.status === "passed" && state.steps.length > 1;
   const gaps = trial.replayGaps ?? [];
 
-  return <div className="wide">
+  return <div className="wide rx-ag">
     <div className="rx-rec">
       <div>
-        <div className="rx-rec-head">
+        <div className="rx-ag-head">
           <h1 className="page-head-title" style={{ margin: 0, fontSize: "1.15rem" }}>{salesforceTrial ? "AI agent test" : "Demo store test"}</h1>
-          <span className={`rx-rec-chip ${tone}`} role="status">{chip}</span>
+          <span className={`rx-ag-chip ${tone}`} role="status">{chip}</span>
         </div>
-        {salesforceTrial && <p className="rx-rec-goal">{p.goal}{p.record && p.verification === "record" ? <span> Record: {p.record}</span> : null}</p>}
-        {trial.status === "waiting" && <div className="rx-rec-callout">
+        {salesforceTrial && <p className="rx-ag-goal">{p.goal}{p.record && p.verification === "record" ? <span> Record: {p.record}</span> : null}</p>}
+        {trial.status === "waiting" && <div className="rx-ag-callout">
           <b>Sign in in the browser below, then continue.</b>
-          <button type="button" className="run-btn rx-rec-cta" onClick={() => void act(() => continueTrial(id))}>Continue test</button>
+          <button type="button" className="run-btn rx-ag-cta" onClick={() => void act(() => continueTrial(id))}>Continue test</button>
         </div>}
-        {trial.status === "ready" && <div className="rx-rec-callout">
+        {trial.status === "ready" && <div className="rx-ag-callout">
           <b>The browser is ready.</b>
-          <button type="button" className="run-btn rx-rec-cta" onClick={() => void act(() => continueTrial(id))}>Continue test</button>
+          <button type="button" className="run-btn rx-ag-cta" onClick={() => void act(() => continueTrial(id))}>Continue test</button>
         </div>}
         {salesforceTrial && ["ready", "needs_pdf"].includes(trial.status) && <div style={{ marginBottom: 8 }}>
           <div className="field-label" style={{ marginBottom: 6 }}>{trial.status === "needs_pdf" ? "The agent needs a PDF to continue" : "PDF for this run"}</div>
@@ -67,25 +67,25 @@ export function AgentRunView(p: Props) {
       </div>
 
       <div className="rx-rec-side">
-        <div className="panel rx-rec-section">
+        <div className="panel rx-ag-section">
           <h2>Activity</h2>
-          {trial.actions.length ? <ol className="rx-rec-timeline">{trial.actions.map((a, i) => <li key={i}>{a}</li>)}</ol>
-            : <p className="rx-rec-hint">Each action the agent takes will appear here.</p>}
+          {trial.actions.length ? <ol className="rx-ag-timeline">{trial.actions.map((a, i) => <li key={i}>{a}</li>)}</ol>
+            : <p className="rx-ag-hint">Each action the agent takes will appear here.</p>}
           {trial.detail && (trial.status === "failed" || trial.status === "blocked"
-            ? <ErrorNote error={trial.detail} /> : <p className="rx-rec-detail" role="status">{trial.detail}</p>)}
-          <p className="rx-rec-counts">{salesforceTrial
+            ? <ErrorNote error={trial.detail} /> : <p className="rx-ag-detail" role="status">{trial.detail}</p>)}
+          <p className="rx-ag-counts">{salesforceTrial
             ? `${trial.actions.length} actions · ${trial.modelTurns?.length ?? 0} model turns`
             : `${trial.screens.length} screens observed · First action ${trial.firstActionMs ?? "…"} ms`}</p>
           {trial.pending.length > 0 && <>
             <div className="field-label" style={{ marginTop: 10 }}>Pending test cases</div>
-            <ul className="rx-rec-steps-list">{trial.pending.map((c, i) => <li key={i}>{c.title}</li>)}</ul>
+            <ul className="rx-ag-steps-list">{trial.pending.map((c, i) => <li key={i}>{c.title}</li>)}</ul>
           </>}
         </div>
 
-        {report && <section className="panel rx-rec-section" aria-label="PDF test result">
+        {report && <section className="panel rx-ag-section" aria-label="PDF test result">
           <h2>Result</h2>
-          <p className={`rx-rec-verdict ${report.verdict}`}>{verdict}</p>
-          <dl className="rx-rec-dl">
+          <p className={`rx-ag-verdict ${report.verdict}`}>{verdict}</p>
+          <dl className="rx-ag-dl">
             {row("Check", stageLabels[report.stage])}
             {row("Expected", report.expected)}
             {row(report.source === "application" ? "Application evidence" : "Testbench reported", report.observed)}
@@ -94,13 +94,13 @@ export function AgentRunView(p: Props) {
           </dl>
         </section>}
 
-        {canSave && <section className="panel rx-rec-section" aria-label="Save this run as a test">
+        {canSave && <section className="panel rx-ag-section" aria-label="Save this run as a test">
           <h2>Save as a test</h2>
-          <p className="rx-rec-hint">A saved test repeats these steps with no AI. It uploads the file under a new name on every run.</p>
-          <ol className="rx-rec-steps-list" style={{ marginTop: 8 }}>{state.steps.map(s => <li key={s.id}>{s.text}</li>)}</ol>
+          <p className="rx-ag-hint">A saved test repeats these steps with no AI. It uploads the file under a new name on every run.</p>
+          <ol className="rx-ag-steps-list" style={{ marginTop: 8 }}>{state.steps.map(s => <li key={s.id}>{s.text}</li>)}</ol>
           {gaps.length ? <>
-            <p className="rx-rec-hint">This run cannot be saved as a repeatable test yet, because it needed the following.</p>
-            <ul className="rx-rec-warn">{gaps.map((g, i) => <li key={i}>{g}</li>)}</ul>
+            <p className="rx-ag-hint">This run cannot be saved as a repeatable test yet, because it needed the following.</p>
+            <ul className="rx-ag-warn">{gaps.map((g, i) => <li key={i}>{g}</li>)}</ul>
           </> : <>
             <label className="field" style={{ marginTop: 6 }}>
               <span className="field-label">Test name</span>
@@ -114,23 +114,23 @@ export function AgentRunView(p: Props) {
               </select>
             </label>}
             <div className="rx-rec-row" style={{ marginTop: 12 }}>
-              <button type="button" className="run-btn rx-rec-cta" disabled={p.busy || !p.hasResultCheck} onClick={p.save}>{p.busy ? "Saving…" : "Save as a test"}</button>
+              <button type="button" className="run-btn rx-ag-cta" disabled={p.busy || !p.hasResultCheck} onClick={p.save}>{p.busy ? "Saving…" : "Save as a test"}</button>
             </div>
-            {!p.hasResultCheck && <p className="rx-rec-hint" style={{ marginTop: 6 }}>This run has no result check step, so it cannot be saved.</p>}
+            {!p.hasResultCheck && <p className="rx-ag-hint" style={{ marginTop: 6 }}>This run has no result check step, so it cannot be saved.</p>}
           </>}
         </section>}
 
-        {(trial.modelTurns?.length || trial.screens.length) ? <details className="rx-rec-more">
+        {(trial.modelTurns?.length || trial.screens.length) ? <details className="rx-ag-more">
           <summary>Behind the scenes</summary>
           {!!trial.modelTurns?.length && <section aria-label="Model prompts and actions">
             <h3>Model prompts and actions</h3>
-            {trial.modelTurns.map((turn, i) => <details key={i} className="rx-rec-more">
+            {trial.modelTurns.map((turn, i) => <details key={i} className="rx-ag-more">
               <summary>Step {i + 1} · {turn.response === undefined ? "Waiting for response" : JSON.stringify(turn.response)?.slice(0, 120)}</summary>
               <h3>Prompt sent to the model</h3><pre>{turn.prompt}</pre>
               <h3>Model response</h3><pre>{JSON.stringify(turn.response, null, 2)}</pre>
             </details>)}
           </section>}
-          <details className="rx-rec-more"><summary>Observed screens</summary>{trial.screens.map((s, i) => <pre key={i}>{s}</pre>)}</details>
+          <details className="rx-ag-more"><summary>Observed screens</summary>{trial.screens.map((s, i) => <pre key={i}>{s}</pre>)}</details>
         </details> : null}
 
         <div className="rx-rec-row">

@@ -1,17 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Project, type Suite } from "../../lib/api";
 import { ErrorNote } from "../../components/ui";
-import { AgentStartForm, type Verification } from "./components/AgentStartForm";
-import { AgentRunView } from "./components/AgentRunView";
 import { LiveScreen } from "./components/LiveScreen";
 import { StepsPanel } from "./components/StepsPanel";
 import { ScriptPanel } from "./components/ScriptPanel";
 import {
-  continueTrial, getState, supplyPdf, saveRecording, sendInput, setCheckMode, setUploadMode, startRecording, stopRecording, undoStep,
+  getState, saveRecording, sendInput, setCheckMode, setUploadMode, startRecording, stopRecording, undoStep,
   uploadRecordingFiles, type RecState,
 } from "./recorderApi";
 import "./record.css";
-import {loadHealth} from "../../lib/identity";
 
 /**
  * Record a flow (#/record, or #/record/<projectId> from a project; RECORDER_ENABLED): a live browser
@@ -38,16 +35,6 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [address, setAddress] = useState("");
   const saved = useRef(false);
-  const [trialEnabled, setTrialEnabled] = useState(false);
-  const [salesforceEnabled, setSalesforceEnabled] = useState(false);
-  const [salesforceTrial, setSalesforceTrial] = useState(false);
-  const [goal, setGoal] = useState("");
-  const [record, setRecord] = useState("");
-  const [verification, setVerification] = useState<Verification>("record");
-  const [mode, setMode] = useState<"manual" | "agent">("manual");
-  const [pdf, setPdf] = useState<File | null>(null);
-  useEffect(() => { void loadHealth().then(h=>{setTrialEnabled(!!h.liveStoreTrial); setSalesforceEnabled(!!h.salesforcePdfTrial);}); }, []);
-
   useEffect(() => {
     api<{ projects?: Project[] }>("/api/projects").then((d) => setProjects(d.projects ?? [])).catch(() => {});
   }, []);
@@ -85,15 +72,12 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
     return () => window.removeEventListener("beforeunload", bye);
   }, [id]);
 
-  const start = async (demo = false, salesforce = false) => {
+  const start = async () => {
     setBusy(true); setError("");
     try {
-      const { recordingId } = await startRecording(projectId, startUrl, demo, salesforce ? {goal,record,verification} : undefined);
-      setSalesforceTrial(salesforce);
+      const { recordingId } = await startRecording(projectId, startUrl);
       setId(recordingId);
-      setPdf(null);
-      if (salesforce && pdf) await supplyPdf(recordingId, pdf);
-      take(await (salesforce ? continueTrial(recordingId) : getState(recordingId)));
+      take(await getState(recordingId));
     } catch (e) { setError((e as Error).message); }
     setBusy(false);
   };
@@ -135,24 +119,18 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
       {project && <a className="dl-btn-inline" href={`#/projects/${encodeURIComponent(project.id)}`}>← {project.name}</a>}
       <div className="eyebrow" style={{ marginTop: 12 }}>RECORD A FLOW</div>
       <h1 className="page-head-title">Show it once, save it as a test</h1>
-      <p className="tagline">Use the site below the way a person would. Every click and every box you type into becomes a step. You can also let an AI agent run the test.</p>
+      <p className="tagline">Use the site below the way a person would. Every click and every box you type into becomes a step. No AI is used.</p>
     </div>
   );
 
   const hasResultCheck = state?.steps.some((s) => !removed.has(s.id)
     && /^Check\b/i.test((edits[s.id] ?? s.text).trim())) ?? false;
 
-  if (id && state?.trial) {
-    return <AgentRunView id={id} state={state} salesforceTrial={salesforceTrial} goal={goal} record={record} verification={verification}
-      error={error} busy={busy} title={title} setTitle={setTitle} suites={suites} suiteId={suiteId} setSuiteId={setSuiteId}
-      hasResultCheck={hasResultCheck} act={act} take={take} save={() => void save()} cancel={() => void cancel()} />;
-  }
-
   if (!id) {
     return (
       <div className="wide">
         {head}
-        <div className="panel rx-rec-form" style={{ padding: 16, marginTop: 12 }}>
+        <div className="panel" style={{ padding: 16, marginTop: 12 }}>
           <label className="field" style={{ display: "block", marginBottom: 10 }}>
             <span className="field-label">Save the test in project</span>
             <select className="team-select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
@@ -163,22 +141,14 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
           <label className="field" style={{ display: "block" }}>
             <span className="field-label">Start at (any website)</span>
             <input className="project-form-input" style={{ width: "100%" }} value={startUrl} placeholder="https://example.com/login"
-              onChange={(e) => setStartUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && mode === "manual") void start(); }} />
+              onChange={(e) => setStartUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void start(); }} />
           </label>
-          {(salesforceEnabled || trialEnabled) && <div className="seg" role="group" aria-label="How to test">
-            <button type="button" className={`seg-btn${mode === "manual" ? " active" : ""}`} aria-pressed={mode === "manual"} onClick={() => setMode("manual")}>Record it yourself</button>
-            <button type="button" className={`seg-btn${mode === "agent" ? " active" : ""}`} aria-pressed={mode === "agent"} onClick={() => setMode("agent")}>Let the AI agent test it</button>
-          </div>}
-          {mode === "manual" || !(salesforceEnabled || trialEnabled) ? <>
-            <p className="tagline" style={{ margin: "10px 0" }}>
-              A browser opens on the server. Passwords you type are never stored. A password box is saved as <code>{"${env:TEST_PASSWORD}"}</code>.
-            </p>
-            <button type="button" className="run-btn rx-rec-cta" disabled={busy || !startUrl.trim() || !projectId} onClick={() => void start()}>
-              {busy ? "Opening…" : "Start recording"}
-            </button>
-          </> : <AgentStartForm projectId={projectId} startUrl={startUrl} busy={busy} salesforceEnabled={salesforceEnabled}
-            goal={goal} setGoal={setGoal} record={record} setRecord={setRecord} verification={verification} setVerification={setVerification}
-            pdf={pdf} setPdf={setPdf} onStart={() => void start(false, true)} onDemo={trialEnabled ? () => void start(true) : undefined} />}
+          <p className="tagline" style={{ margin: "10px 0" }}>
+            A browser opens on the server. Passwords you type are never stored: a password box is saved as <code>{"${env:TEST_PASSWORD}"}</code>.
+          </p>
+          <button type="button" className="run-btn" disabled={busy || !startUrl.trim() || !projectId} onClick={() => void start()}>
+            {busy ? "Opening…" : "● Start recording"}
+          </button>
           {error && <ErrorNote error={error} />}
         </div>
       </div>
