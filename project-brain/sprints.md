@@ -1,0 +1,226 @@
+---
+project: testbench-agentic
+type: sprint-plan
+finish_line: Director-ready agent demo on the live Azure site
+sprint_length: 1 day
+updated: 2026-12-01
+---
+
+# Agentic testing sprints
+
+**Finish line:** a director watches the AI agent on the live Testbench site run real tests end to end
+(a public form with a file upload, Salesforce records and flows on the dev org, an LMS flow), get
+guided by a person when it is unsure, save the tests, and replay them with no AI.
+
+**Rules for every sprint**
+- One day each. Each sprint ends with something you can see and try in the **Agentic testing** tab.
+- Built on `prototype/recorder-browser-worker` (checkout `Documents\testbench\test-AI-recorder-agent`).
+- Sonnet builds, Opus reviews and debugs. Full test suite green before merge. Pushed only after review.
+- Garvit owns the Record tab and recording/upload capture. These sprints touch only the agentic part.
+- Status values: `planned`, `in progress`, `demo ready`, `done`, `blocked`.
+
+## Board
+
+| # | Sprint | Visible outcome | Status |
+|---|---|---|---|
+| 0 | Agent reads the page before acting | fileeater: the agent sees the form, plans, fills | in progress |
+| 1 | Interactive agent | You pause, take control, hand back, answer its questions | planned |
+| 2 | Forms on real public sites | 3 public sites pass end to end, saved tests replay | planned |
+| 3 | Agent scorecard | A results page with pass rate, false passes, AI calls | planned |
+| 4 | Smarter with less | Scorecard shows fewer AI calls and turns for the same passes | planned |
+| 5 | Salesforce records | "Create a Case ... owner is TB Escalations" passes on the dev org | planned |
+| 6 | Salesforce flows and lookups | Discount screen flow, close-date error, lookup pass | planned |
+| 7 | Regression from agent tests | A suite of agent-saved tests re-runs, checks data, cleans up | planned |
+| 8 | Discover the site | "Explore this site" builds a map and suggests tests | planned |
+| 9 | Self-healing with approval | A changed button: agent proposes a fix, you approve | planned |
+| 10 | Live and demo | Same demo on the live Azure site, dry run of the script | planned |
+
+---
+
+## Sprint 0: Agent reads the page before acting
+
+**Why:** on fileeater the agent looked before the page had loaded, saw no form, clicked a hidden
+"Skip to form content" link, and the timeout ended the run.
+
+**Visible outcome:** start a "Fill and submit a form" run on fileeater in the Agentic testing tab. The
+agent's first step is a plan listing the form's fields, then it fills them. A failed click shows as a
+note in the activity and the agent tries something else instead of stopping.
+
+**Tasks**
+- [x] Fill-form skill: code makes the values, guarded submit, any accepted file type, code verdict (f25a7df)
+- [x] Wait for the page to settle before each look; plan-first enforced; failed clicks become feedback; skip links refused (07eea11)
+- [ ] Opus review of 07eea11, merge into the prototype branch, restart the app
+- [ ] Live check in the tab on fileeater (both its applicant form and its sign-in variant)
+
+**Done when:** the live run shows a plan, filled fields and either a verdict or a clear pause, never a
+timeout error as the result.
+
+**Notes:** the builder's 3 live runs met a fileeater sign-in page (Email + Password) and paused for a
+person, as designed. Sprint 1 makes that pause useful.
+
+---
+
+## Sprint 1: Interactive agent
+
+**Visible outcome:** during a run you can
+1. press **Pause / Take control**: the live screen unlocks, you click and type yourself;
+2. press **Hand back**: the agent reads the page again and carries on;
+3. see a **question card** when the agent is unsure ("Two buttons could submit this form, which
+   one?"), answer it, and watch it continue;
+4. see "I'm stuck. The form shows ... What should I do?" instead of an Inconclusive result.
+
+**Tasks**
+- [ ] `ask` action: question + options + free text; run status `needs_input`; answer fed into the next turn
+- [ ] Pause / take control / hand back (server routes + run view buttons); agent re-reads the page after hand-back
+- [ ] No-progress and repeated failures ask the person before giving up
+- [ ] Sign-in pause uses the same take-control flow (you sign in, then hand back)
+- [ ] An answer that applies to the site is offered as a fact for the site map (saved only if approved)
+
+**Done when:** on fileeater's sign-in variant you sign in during a pause, hand back, the agent fills
+and submits the form and the run passes; and a scripted fixture shows the question card end to end.
+
+---
+
+## Sprint 2: Forms on real public sites
+
+**Visible outcome:** three public sites pass end to end from the tab, each saved as a test that replays
+green with no AI:
+- fileeater (applicant form + file upload + confirmation)
+- a practice form site (www.qa-practice.com forms)
+- a login + multi-step flow (saucedemo: log in, add to cart, checkout form, "Thank you for your order")
+
+**Tasks**
+- [ ] Dropdowns that are not native selects (custom comboboxes), radio groups, date fields
+- [ ] Login with a test account through take control (no passwords typed by the agent)
+- [ ] Save from the run view, open the saved case, replay it
+- [ ] Fix whatever these three sites expose; each fix gets a fixture test
+
+**Done when:** all three show Passed in the tab and their saved tests replay Passed twice.
+
+---
+
+## Sprint 3: Agent scorecard
+
+**Visible outcome:** a **Scorecard** page in the Agentic testing tab listing each benchmark task with
+pass/fail over 3 repeats, false passes, AI calls, tokens, turns and time, plus the change since the
+last scorecard.
+
+**Tasks**
+- [ ] Task set: the 3 public sites, the 13 Salesforce sprint prompts, a few LMS goals
+- [ ] A "broken twin" for each fixture task (missing confirmation, wrong value, error after submit); the agent must never pass one
+- [ ] Runner: replayed AI answers in CI (free), live mode on demand
+- [ ] Results saved per run; page reads them
+
+**Done when:** the scorecard shows today's numbers, and zero false passes on the broken twins.
+
+---
+
+## Sprint 4: Smarter with less
+
+**Visible outcome:** the scorecard shows the same or more passes with fewer AI calls, tokens and turns
+than Sprint 3's numbers.
+
+**Tasks**
+- [ ] Show the model only the open dialog or form, interactive lines only, plus "what changed since your last action"
+- [ ] Strict answer format (checked once on our Azure deployment first)
+- [ ] More thinking for the plan step, little for routine steps
+- [ ] Action cache: a field that worked on this screen is reused without an AI call
+
+**Done when:** scorecard before/after shows the drop, with no new false passes.
+
+---
+
+## Sprint 5: Salesforce records
+
+**Visible outcome:** on the dev org project (bound connection, no hand sign-in) the agent runs
+"Create a Case with Subject Urgent Outage, Priority High and Case Origin Phone, then verify the Case
+Owner is TB Escalations", passes, and the saved test replays signed in with no person.
+
+**Tasks**
+- [ ] create-record and edit-record skills; code checks the plan against the org (fields, picklists, rules, flows)
+- [ ] Values by code; record names carry a run code; pass decided by reading the record through the API
+- [ ] Agent may Save/New only in sandbox, scratch and Developer Edition orgs, only on forms it opened
+- [ ] Records it creates are cleaned up
+
+**Done when:** Sprint 3 Case prompts (S3-1, S3-3, S3-4) pass live and on replay.
+
+---
+
+## Sprint 6: Salesforce flows and lookups
+
+**Visible outcome:** the Request Discount screen flow (15% applied, 25% needs approval), the "Close Date
+cannot be in the past" error, the Lead rating flow and a lookup to a record created earlier all pass.
+
+**Tasks**
+- [ ] Fixed routines for picklists, lookups, dates and flow screens (the AI says what, code does how)
+- [ ] Error-path checks matched to real validation rule messages
+- [ ] Complex tasks split into sub-steps by code, one re-plan per failed sub-step
+
+**Done when:** all 13 Salesforce sprint prompts pass on the scorecard.
+
+---
+
+## Sprint 7: Regression from agent tests
+
+**Visible outcome:** select the agent-saved tests in a suite, run them unattended: each signs in, runs
+with no AI, re-checks the saved data in Salesforce and deletes its records; an expired connection
+shows as "blocked, needs attention".
+
+**Tasks**
+- [ ] Replays run the data checks and cleanup (today only authoring runs do)
+- [ ] Unattended run from the suite page; results in History
+
+**Done when:** a 6-test agent suite runs green twice in a row with no AI calls.
+
+---
+
+## Sprint 8: Discover the site
+
+**Visible outcome:** "Explore this site" on a project walks the main screens, fills the **Site map**
+tab (pages, forms, fields, buttons), and proposes test cases you can run with one click. A second run
+on the same site needs fewer AI calls.
+
+**Tasks**
+- [ ] Explorer run that adds to the site map (hints only, never evidence)
+- [ ] Site map tab: view, correct, delete entries; approve facts
+- [ ] Suggested tests from forms, validation rules and flows
+- [ ] Agent looks things up in the map during runs
+
+**Done when:** exploring fileeater and the dev org produces a map and at least 5 sensible suggested tests each.
+
+---
+
+## Sprint 9: Self-healing with approval
+
+**Visible outcome:** rename a button on a fixture site; the saved test fails; the agent finds the new
+button, re-runs, shows "passed (healed, needs review)" with a before/after line; you approve and a
+new version is saved.
+
+**Tasks**
+- [ ] Heal job using the existing heal check (only the broken step's target may change)
+- [ ] Approve / reject in the case page
+- [ ] Approved heals update the action cache
+
+**Done when:** the rename demo works, and a heal that would change a check is refused.
+
+---
+
+## Sprint 10: Live and demo
+
+**Visible outcome:** the director demo runs on the live Azure site: fileeater form + upload, a
+Salesforce Case with owner check, the discount flow, a pause where you guide the agent, saving, a
+regression replay with no AI, and the scorecard.
+
+**Tasks**
+- [ ] Apply the Supabase migrations (project sign-in, site map) after you approve the SQL
+- [ ] Pull request from the prototype branch to main, after your approval
+- [ ] Deploy, smoke-test on the live site
+- [ ] Demo script and one dry run with you
+
+**Done when:** the dry run on the live site goes through without manual fixes.
+
+---
+
+## Log
+
+- **2026-12-01:** Plan written. Sprint 0 in progress: 07eea11 (settle, plan-first, failed-click feedback, skip links) built, full suite 3537 passed; live fileeater runs reached a sign-in page and paused as designed.
