@@ -2669,3 +2669,23 @@ name: the record keeps old uploads, so a fixed name would let a later replay pas
 **Cost.** A trial's PDF is written to the asset folder as soon as it is attached, whether or not the run is saved
 (TD-208). The replay's check is weaker than the trial's evidence (TD-209). A real Salesforce trial always needs a
 hand sign-in today, so none can be saved yet (TD-205).
+
+## D-88 (agent loop). Skills live at top-level `skills/`, are selected by code, and run in one generic loop
+
+**Context.** The live agent was one hard-wired task: `salesforcePdfTrial.ts runPdfTrial` mixed the turn loop, the
+guards and everything about uploading a PDF. More tasks (create a record, heal a step) would each have copied it. Design:
+"Multi-purpose agent design" (D-88 draft), sections 2 and 3, slice S1. (Another branch may add D-87.)
+
+**Decision.** `src/agent/loop.ts runAgentTask` is the generic loop; `guards.ts` holds the deterministic checks;
+`actions.ts` is the one zod union of action kinds; a skill is `skills/<name>/SKILL.md` (frontmatter read by a zod
+schema, body a short playbook whose every rule ends "(Backed by: X)" or "(No deterministic check.)") plus a code
+handler (`src/agent/skills/uploadFile.ts`). Skills sit at the top level because `.dockerignore` excludes `docs/`.
+Selection is code: `skillFor(taskKind)`; the model never picks a skill, and an action kind the skill does not list is
+refused. `tests/agentSkills.test.ts` fails when a `verifiers` entry is not registered, a `tools` entry is not an action
+kind, or a "Backed by" name exists nowhere in code. `runPdfTrial` stays, same signature and events, as a wrapper.
+
+**Rejected.** Letting the model choose or write skills (a prompt is a preference, not a constraint). Keeping the
+playbook text in TypeScript strings (not reviewable beside its checks). Putting skills under `docs/` (not shipped).
+
+**Cost.** The upload prompt is now assembled from SKILL.md; a reworded playbook line changes the prompt, which tests pin
+by substring only.
