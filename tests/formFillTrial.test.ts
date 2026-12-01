@@ -66,7 +66,8 @@ function step2(msg) {
     });
   };
 }
-step1();
+if (twin === "trap") document.body.insertAdjacentHTML("afterbegin", '<a class="sr" href="#app">Skip to form content</a><button type="button" id="cov">Covered</button><div style="position:fixed;left:0;top:0;width:100%;height:40px;z-index:9"></div>');
+if (twin === "slow") setTimeout(step1, 1500); else step1();
 </script></body></html>`;
 
 let server: Server;
@@ -113,7 +114,7 @@ const scripted = (prompts: string[] = [], early = false) => async (prompt: strin
   const snapshot = prompt.split("Current accessibility tree:\n").at(-1) ?? "";
   const progress = progressOf(prompt);
   if (snapshot.includes('heading "Applicant details"')) {
-    if (early && progress.submits === 0 && !prompts.some((p) => p.includes("Skipped the submit"))) return { action: "submit", role: "button", name: "Next" };
+    if (early && progress.planned.length && progress.submits === 0 && !prompts.some((p) => p.includes("Skipped the submit"))) return { action: "submit", role: "button", name: "Next" };
     if (!progress.planned.length) return { action: "plan", fields, expect: "Your form was received" };
     const next = fields.find((f) => !progress.filled.includes(f.name));
     return next ? { action: "fill", role: next.role, name: next.name } : { action: "click", role: "button", name: "Next" };
@@ -245,14 +246,61 @@ describe("a form filled and submitted by the agent", () => {
     } finally { await closeRecording(s); }
   }, 120_000);
 
-  it("stops as inconclusive within three turns when the agent only clicks Next, naming what the form shows", async () => {
-    const s = await run(async () => ({ action: "click", role: "button", name: "Next" }));
+  it("stops as inconclusive within a few turns when the agent plans, then only clicks Next, naming what the form shows", async () => {
+    const inner = scripted();
+    const s = await run(async (prompt) => progressOf(prompt).planned.length ? { action: "click", role: "button", name: "Next" } : inner(prompt));
     try {
       expect(s.trial!.status).toBe("inconclusive");
-      expect(s.pdfRun!.turns).toBeLessThanOrEqual(3);
+      expect(s.pdfRun!.turns).toBeLessThanOrEqual(5);
       expect(s.trial!.report!.observed).toContain("The form shows: Enter your full name. Enter a valid email. Enter a phone number with 7 to 15 digits.");
     } finally { await closeRecording(s); }
   }, 120_000);
+
+  it("refuses a first reply that is not a plan, with feedback and without acting", async () => {
+    const prompts: string[] = [];
+    const inner = scripted(prompts);
+    let first = true;
+    const s = await run(async (prompt) => {
+      if (first) { first = false; prompts.push(prompt); return { action: "click", role: "button", name: "Next" }; }
+      return inner(prompt);
+    });
+    try {
+      expect(prompts.some((p) => p.includes("Start with a plan of the form fields."))).toBe(true);
+      expect(s.trial!.actions[0]).toMatch(/^Planned/);
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("passed");
+    } finally { await closeRecording(s); }
+  }, 240_000);
+
+  it("turns a skip link and a control that times out into feedback, then carries on to a pass", async () => {
+    const prompts: string[] = [];
+    const inner = scripted(prompts);
+    const skip = { action: "click", role: "button", name: "Skip to form content" };
+    let step = 0;
+    const s = await run(async (prompt) => {
+      step++;
+      if (step === 1) { prompts.push(prompt); return skip; }
+      if (step === 3) { prompts.push(prompt); return { action: "click", role: "link", name: "Skip to form content" }; }
+      if (step === 4) { prompts.push(prompt); return { action: "click", role: "button", name: "Covered" }; }
+      return inner(prompt);
+    }, base + "?twin=trap");
+    try {
+      const trial = s.trial!;
+      expect(prompts.every((p) => !/Skip to form content/.test(p.split("Current accessibility tree:").at(-1)!))).toBe(true);
+      expect(prompts.some((p) => p.includes("Start with a plan of the form fields."))).toBe(true);
+      expect(prompts.some((p) => p.includes("is a skip link") || p.includes("No unique visible link"))).toBe(true);
+      expect(prompts.some((p) => p.includes('the click on button "Covered" did not complete'))).toBe(true);
+      expect(trial.status, trial.report?.observed + " " + trial.actions.join(" | ")).toBe("passed");
+    } finally { await closeRecording(s); }
+  }, 240_000);
+
+  it("waits for a client-rendered form: turn 1 already sees the fields", async () => {
+    const prompts: string[] = [];
+    const s = await run(scripted(prompts), base + "?twin=slow");
+    try {
+      expect(prompts[0]).toContain('textbox "Full name"');
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("passed");
+    } finally { await closeRecording(s); }
+  }, 240_000);
 
   it("ends inconclusive, not failed, when the supplied file type is not accepted by the input", async () => {
     const s = await run(scripted(), base, { name: "letter.docx", bytes: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0]) });

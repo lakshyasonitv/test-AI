@@ -1,7 +1,8 @@
 import type { ElementHandle, Locator, Page } from "playwright";
 import { agentAction, controlRoles, describeActions, targetKinds, type AgentAction } from "./actions.js";
-import { assertLinkInOrigin, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals } from "./guards.js";
+import { assertLinkInOrigin, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals } from "./guards.js";
 import type { Skill } from "./skills.js";
+import { waitForNetworkSettle, waitForScreenSettle } from "../stages/networkSettle.js";
 import type { PdfTrialReport } from "../schema/pdfTrialReport.js";
 import type { TrialState } from "../stages/liveStoreTrial.js";
 
@@ -112,6 +113,17 @@ export type AgentSkill = Skill & { handler: SkillHandler<any> };
 
 export type Choose = (prompt: string) => Promise<unknown>;
 
+/** Lets a client-rendered page finish before it is read: load, quiet network (long-polls ignored), steady DOM, and a control inside <main>. */
+async function settlePage(page: Page): Promise<void> {
+  await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => {});
+  await waitForNetworkSettle(page, undefined, 5000).catch(() => {});
+  await waitForScreenSettle(page, 3000).catch(() => {});
+  const main = page.locator("main, [role=main]").first();
+  if (await main.count().catch(() => 0)) {
+    await main.locator("input:visible, select:visible, textarea:visible, button:visible, a[href]:visible").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+  }
+}
+
 export async function runAgentTask(
   page: Page,
   task: AgentTask,
@@ -132,6 +144,8 @@ export async function runAgentTask(
   const invalid = new InvalidReplies();
   const noProgress = new NoProgress();
   let scrolled = false;
+  // A form run opens with a plan (code-enforced); a resumed run (turns > 0) already has one.
+  let needPlan = skill.tools.includes("plan") && task.turns === 0;
   const ctx: Ctx = {
     page, task, state, origin, feedback: "", signedOut,
     note(reason) { ctx.feedback = reason; state.detail = reason; },
@@ -156,6 +170,7 @@ export async function runAgentTask(
       if (await signedOut()) { waitForPerson(); return; }
       if (await handler.prepare(ctx) === "waiting") { waitForPerson(); return; }
 
+      await settlePage(page);
       const snapshot = (await page.locator("body").ariaSnapshot({ timeout: actionTimeout })).slice(0, 16000);
       if (snapshot.trim()) state.screens.push(snapshot);
       if (await handler.afterSnapshot(ctx, snapshot)) return;
@@ -180,7 +195,8 @@ export async function runAgentTask(
         "User task: " + JSON.stringify(task.brief),
         "Progress: " + JSON.stringify({ actions: state.actions.slice(-8), ...parts.progress }),
         ctx.feedback ? "Result of the last proposed action: " + ctx.feedback : "",
-        "Current accessibility tree:\n" + snapshot,
+        // Skip links are a keyboard shortcut, not a control for the task: the model never sees them.
+        "Current accessibility tree:\n" + snapshot.split("\n").filter(line => !/^\s*- (?:link|button) "Skip to\b/i.test(line)).join("\n"),
       ].join("\n");
       const modelTurn: { prompt: string; response?: unknown } = { prompt };
       state.modelTurns.push(modelTurn);
@@ -196,9 +212,15 @@ export async function runAgentTask(
         state.detail = "The model returned an invalid action. Retrying with feedback.";
         continue;
       }
+      const next = proposed.data;
+      if (needPlan && next.action !== "plan") {
+        ctx.feedback = "Start with a plan of the form fields.";
+        invalid.bad(ctx.feedback);
+        continue;
+      }
+      needPlan = false;
       invalid.ok();
       ctx.feedback = "";
-      const next = proposed.data;
       if (next.action !== "scroll") noProgress.proposed(fingerprint, next, signals.errors);
       ctx.didNotResolve = reason => {
         ctx.note(reason);
@@ -226,30 +248,45 @@ export async function runAgentTask(
       }
 
       const control = next as Extract<AgentAction, { role: string }>;
-      const target = page.getByRole(control.role, { name: control.name, exact: true });
-      if (!await isUniqueVisible(target)) {
-        ctx.didNotResolve(noUniqueTarget(control.role, control.name));
-        continue;
-      }
-
-      if (control.action === "search") {
-        assertSearchControl(control.role, control.name);
-        await target.fill(control.query, { timeout: actionTimeout });
-        if (control.submit) await target.press("Enter", { timeout: actionTimeout });
-        await ctx.emit({ kind: "search", role: control.role, name: control.name, query: control.query, submit: control.submit });
-      } else if (control.action === "click") {
-        if (clickRefused(control.role, control.name)) {
-          ctx.note(clickRefusal(control.name, task.scope));
+      try {
+                const target = page.getByRole(control.role, { name: control.name, exact: true });
+        if (!await isUniqueVisible(target)) {
+          ctx.didNotResolve(noUniqueTarget(control.role, control.name));
           continue;
         }
-        const href = control.role === "link" ? await target.getAttribute("href") : null;
-        assertLinkInOrigin(href, page.url(), origin);
-        await target.click({ timeout: actionTimeout });
-        await ctx.emit({ kind: "click", role: control.role, name: control.name });
-      } else {
-        const outcome = await handler.act(ctx, control, target, observed);
-        if (outcome === "return") return;
-        if (outcome === "continue") continue;
+        if (isSkipLink(control.role, control.name)) {
+          ctx.didNotResolve('"' + control.name + '" is a skip link, not part of the task. Choose a control in the form.');
+          continue;
+        }
+        if (!await isInteractable(target, page)) {
+          ctx.didNotResolve('The ' + control.role + ' named "' + control.name + '" is not interactable on screen. Choose a different control.');
+          continue;
+        }
+
+        if (control.action === "search") {
+          assertSearchControl(control.role, control.name);
+          await target.fill(control.query, { timeout: actionTimeout });
+          if (control.submit) await target.press("Enter", { timeout: actionTimeout });
+          await ctx.emit({ kind: "search", role: control.role, name: control.name, query: control.query, submit: control.submit });
+        } else if (control.action === "click") {
+          if (clickRefused(control.role, control.name)) {
+            ctx.note(clickRefusal(control.name, task.scope));
+            continue;
+          }
+          const href = control.role === "link" ? await target.getAttribute("href") : null;
+          assertLinkInOrigin(href, page.url(), origin);
+          await target.click({ timeout: actionTimeout });
+          await ctx.emit({ kind: "click", role: control.role, name: control.name });
+        } else {
+          const outcome = await handler.act(ctx, control, target, observed);
+          if (outcome === "return") return;
+          if (outcome === "continue") continue;
+        }
+      } catch (err) {
+        if (!isActionFailure(err)) throw err;
+        const why = err instanceof Error && err.name === "TimeoutError" ? "timeout" : "the element changed or was covered";
+        ctx.didNotResolve("the " + control.action + " on " + control.role + ' "' + control.name + '" did not complete (' + why + "). Choose a different control.");
+        continue;
       }
       state.actions.push(control.action === "search" ? "Searched using " + control.name : "Clicked " + control.name);
       state.detail = "";
