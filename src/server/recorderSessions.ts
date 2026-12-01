@@ -1,14 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { chromium, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Locator, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Frame, type Locator, type Page } from "playwright";
 import { browserContextOptions, chromiumLaunchOptions } from "../browserLaunch.js";
 import type { PersonaDef, Step, Target } from "../schema/ir.js";
 import {
   appendAction, isAllowedScheme, isBlockedAddress, PASSWORD_REF, stepsAsText, USERNAME_REF, withCredentialRefs, type RecordedAction,
 } from "../stages/recorder.js";
 import { PERSONA_NAME, personaEnvRef } from "../stages/personas.js";
-import { resolveLive } from "../stages/targetResolver.js";
+import { FRAME_PATH_SEPARATOR, resolveLive } from "../stages/targetResolver.js";
 import { AccessError } from "./authz.js";
 
 /**
@@ -346,6 +346,9 @@ const elementAtExpr = (x: number, y: number) => `(() => {
   var el = document.elementFromPoint(${x}, ${y});
   while (el && el.shadowRoot) { var inner = el.shadowRoot.elementFromPoint(${x}, ${y}); if (!inner || inner === el) break; el = inner; }
   if (!el) return null;
+  // The empty area below an editor's last line hits <html>; in an editable document (a rich-text
+  // editor in an iframe) that click is a click into the editor's body.
+  if (el === document.documentElement && document.body && document.body.isContentEditable) el = document.body;
   var cur = el;
   for (var i = 0; i < 6 && cur; i++) {
     var t = cur.tagName ? cur.tagName.toLowerCase() : "";
@@ -356,7 +359,105 @@ const elementAtExpr = (x: number, y: number) => `(() => {
   return el;
 })()`;
 
-const ACTIVE_EXPR = `(() => { var a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a && a !== document.body ? a : null; })()`;
+/**
+ * Where an element lives: the top page, or an iframe reached through `path` (one verified-unique
+ * selector per <iframe>, outermost first — the `Target.frame` format). Message boxes very often
+ * sit in a frame: rich-text editors (TinyMCE, CKEditor 4), chat widgets, email composers.
+ */
+interface InFrame { root: Page | Frame; path: string[] }
+
+/**
+ * null when `v` looks stable; otherwise the part before its generated tail ("" when the whole
+ * value looks generated). A tail is generated when it mixes letters and digits over 6+ characters,
+ * or is a long digit run: "card-fields-number-uyov2nzx39o00000" → "card-fields-number-".
+ */
+export function generatedTail(v: string): string | null {
+  const m = /^(.*?[-_.])?([A-Za-z0-9]+)$/.exec(v);
+  if (!m) return looksGenerated(v) ? "" : null;
+  const tail = m[2];
+  const random = (tail.length >= 6 && /\d/.test(tail) && /[A-Za-z]/.test(tail)) || /\d{4,}/.test(tail);
+  if (random) return m[1] ?? "";
+  return looksGenerated(v) ? "" : null;
+}
+
+/** A selector for this <iframe> that matches exactly it in `parent`, or null. */
+async function frameSelector(parent: Page | Frame, iframe: ElementHandle): Promise<string | null> {
+  const f = await iframe.evaluate((el) => ({
+    id: (el as Element).getAttribute("id") || "", name: (el as Element).getAttribute("name") || "", title: (el as Element).getAttribute("title") || "",
+  })).catch(() => null);
+  if (!f) return null;
+  const cands: string[] = [];
+  // A frame's id/name is often generated per page load: Shopify's card fields are named
+  // "card-fields-number-uyov2nzx39o00000", a new tail every visit, so the exact name recorded never
+  // matches on replay. Such a value is used by its fixed start ("card-fields-number-") instead —
+  // still checked below to match exactly this one frame.
+  const add = (attr: "id" | "name", v: string) => {
+    if (!v || !/^[\w.-]{1,80}$/.test(v)) return;
+    const prefix = generatedTail(v);
+    if (prefix === null) cands.push(attr === "id" ? `#${v}` : `iframe[name="${v}"]`);
+    else if (prefix.length >= 4) cands.push(`iframe[${attr}^="${prefix}"]`);
+  };
+  add("id", f.id);
+  add("name", f.name);
+  if (f.title && f.title.length <= 120 && !/["\\\n]/.test(f.title)) cands.push(`iframe[title="${f.title}"]`);
+  const structural = (await iframe.evaluate(DESCRIBE).catch(() => null))?.structuralCss;
+  if (structural) cands.push(structural);
+  for (const sel of cands) {
+    if (sel.includes(FRAME_PATH_SEPARATOR.trim())) continue;
+    const r = await indexIn(parent.locator(sel), iframe);
+    if (r.index >= 0 && r.count === 1) return sel;
+  }
+  return null;
+}
+
+/**
+ * Step from an <iframe> handle into its document. Null when it has no reachable document or no
+ * selector that names it uniquely (then it is handled as before: not recorded, with a notice).
+ */
+async function intoFrame(where: InFrame, iframe: ElementHandle): Promise<InFrame | null> {
+  const frame = await iframe.contentFrame().catch(() => null);
+  if (!frame) return null;
+  const sel = await frameSelector(where.root, iframe);
+  return sel ? { root: frame, path: [...where.path, sel] } : null;
+}
+
+/** The control under a page point, following into iframes (up to 4 deep). */
+async function elementAt(s: Session, x: number, y: number): Promise<{ handle: ElementHandle; info: ElementInfo; where: InFrame } | null> {
+  let where: InFrame = { root: s.page, path: [] };
+  for (let depth = 0; ; depth++) {
+    const handle = (await where.root.evaluateHandle(elementAtExpr(x, y)).catch(() => null))?.asElement() as ElementHandle | null;
+    if (!handle) return null;
+    const info = await handle.evaluate(DESCRIBE).catch(() => null) as ElementInfo | null;
+    if (!info) { await handle.dispose().catch(() => {}); return null; }
+    if (!info.isFrame || depth >= 4) return { handle, info, where };
+    const inner = await intoFrame(where, handle);
+    if (!inner) return { handle, info, where };
+    // The point in the frame's own coordinates: minus the frame's position and border.
+    const off = await handle.evaluate((el) => { const e = el as Element; const r = e.getBoundingClientRect(); return { x: r.left + e.clientLeft, y: r.top + e.clientTop }; }).catch(() => null);
+    await handle.dispose().catch(() => {});
+    if (!off) return null;
+    x -= off.x; y -= off.y;
+    where = inner;
+  }
+}
+
+/** The focused box, following focus into iframes (an iframe holding focus is not the box). */
+async function activeBox(s: Session): Promise<{ handle: ElementHandle | null; where: InFrame }> {
+  let where: InFrame = { root: s.page, path: [] };
+  for (let depth = 0; depth <= 4; depth++) {
+    const h = (await where.root.evaluateHandle(ACTIVE_EXPR).catch(() => null))?.asElement() as ElementHandle | null;
+    if (!h) return { handle: null, where };
+    const tag = await h.evaluate((el) => (el as Element).tagName.toLowerCase()).catch(() => "");
+    if (tag !== "iframe" && tag !== "frame") return { handle: h, where };
+    const inner = await intoFrame(where, h);
+    if (!inner) return { handle: h, where };
+    await h.dispose().catch(() => {});
+    where = inner;
+  }
+  return { handle: null, where };
+}
+
+const ACTIVE_EXPR = `(() => { var a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a && (a !== document.body || a.isContentEditable) ? a : null; })()`;
 
 /** Chromium's own role and accessible name for an element (exactly what getByRole matches). */
 async function axRoleName(s: Session, handle: ElementHandle): Promise<{ role: string; name: string } | null> {
@@ -400,13 +501,21 @@ async function indexIn(loc: Locator, handle: ElementHandle): Promise<{ index: nu
  * honours it); testId/label/placeholder/text only when unique, because the generator ends those
  * with `.first()`.
  */
-export async function resolveTarget(s: Session, handle: ElementHandle, info: ElementInfo): Promise<Target | null> {
-  const page = s.page;
+export async function resolveTarget(s: Session, handle: ElementHandle, info: ElementInfo, where?: InFrame): Promise<Target | null> {
+  const t = await resolveIn(s, handle, info, where?.root ?? s.page);
+  // Inside an iframe: the same locators, looked for inside that frame (Target.frame, which the
+  // generator and the live resolver already turn into page.frameLocator(...)).
+  return t && where?.path.length ? { ...t, frame: where.path.join(FRAME_PATH_SEPARATOR) } : t;
+}
+
+async function resolveIn(s: Session, handle: ElementHandle, info: ElementInfo, page: Page | Frame): Promise<Target | null> {
   if (info.testId) {
     const r = await indexIn(page.getByTestId(info.testId), handle);
     if (r.index >= 0) return r.count > 1 ? { testId: info.testId, nth: r.index } : { testId: info.testId };
   }
-  const ax = await axRoleName(s, handle);
+  // Chromium's accessibility read goes through the top document's CDP session; inside a frame the
+  // label / placeholder / text / id fallbacks below name the box instead.
+  const ax = page === s.page ? await axRoleName(s, handle) : null;
   if (ax) {
     const r = await indexIn(page.getByRole(ax.role as Parameters<Page["getByRole"]>[0], { name: ax.name, exact: true }), handle);
     if (r.index >= 0) return r.count > 1 ? { role: ax.role, name: ax.name, nth: r.index } : { role: ax.role, name: ax.name };
@@ -497,7 +606,7 @@ async function captureTyped(s: Session): Promise<void> {
   if (t.secret) { record(s, { kind: "fill", target: t.target, value: "", secret: true }); return; }
   let value = await read(t.handle).catch(() => null);
   if (value === null) {
-    const active = (await s.page.evaluateHandle(ACTIVE_EXPR).catch(() => null))?.asElement() as ElementHandle | null;
+    const active = (await activeBox(s)).handle;
     if (active) {
       value = await read(active).catch(() => null);
       await t.handle.dispose().catch(() => {});
@@ -528,7 +637,7 @@ async function flushTyping(s: Session, end: boolean): Promise<void> {
 }
 
 async function beginTyping(s: Session): Promise<boolean> {
-  const active = (await s.page.evaluateHandle(ACTIVE_EXPR)).asElement() as ElementHandle | null;
+  const { handle: active, where } = await activeBox(s);
   if (!active && s.typing) {
     // A controlled input may have remounted and dropped focus between two input batches. Restore
     // focus to the already-grounded target so the next characters reach the same field.
@@ -547,7 +656,7 @@ async function beginTyping(s: Session): Promise<boolean> {
   await flushTyping(s, true);
   const info = await active.evaluate(DESCRIBE).catch(() => null);
   if (!info?.editable) { await active.dispose().catch(() => {}); return false; }
-  const target = await resolveTarget(s, active, info);
+  const target = await resolveTarget(s, active, info, where);
   if (!target) {
     s.notices.push("Typing into a box that could not be named — it was not recorded.");
     await active.dispose().catch(() => {});
@@ -563,17 +672,18 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   await flushTyping(s, true);
   const x = clamp(xf * VIEWPORT.width, VIEWPORT.width);
   const y = clamp(yf * VIEWPORT.height, VIEWPORT.height);
-  const handle = (await s.page.evaluateHandle(elementAtExpr(x, y)).catch(() => null))?.asElement() as ElementHandle | null;
-  const info = handle ? await handle.evaluate(DESCRIBE).catch(() => null) : null;
+  const at = await elementAt(s, x, y);
+  const handle = at?.handle ?? null;
+  const info = at?.info ?? null;
 
   if (!handle || !info) { await s.page.mouse.click(x, y); return; }
   if (info.isFrame) {
-    s.notices.push("Clicks inside an embedded frame are not recorded yet — the click still happened.");
+    s.notices.push("That click is inside an embedded frame that could not be named, so it was not recorded — the click still happened.");
     await s.page.mouse.click(x, y);
     return;
   }
 
-  const target = await resolveTarget(s, handle, info);
+  const target = await resolveTarget(s, handle, info, at!.where);
 
   if (s.checkMode) {
     if (target) record(s, { kind: "assert_visible", target });

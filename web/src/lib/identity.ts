@@ -43,7 +43,12 @@ export function loadHealth(): Promise<Health> {
         recorder: h?.recorder === true,
         personas: h?.personas === true,
       }))
-      .catch(() => ({ platformAdmins: false, defaults: { gateReview: false, selfHeal: false }, recorder: false, personas: false }));
+      .catch(() => {
+        // Not cached: a page opened while the server was restarting kept "recorder off" (and hid
+        // the Record menu item) until a full reload. The next call asks again.
+        healthPromise = null;
+        return { platformAdmins: false, defaults: { gateReview: false, selfHeal: false }, recorder: false, personas: false };
+      });
   }
   return healthPromise;
 }

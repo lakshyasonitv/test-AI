@@ -13,7 +13,9 @@ export function Header({ route, me }: { route: Route; me: Identity | null }) {
   const inLibrary = ["projects", "project", "suite", "case", "compare"].includes(route.name);
   const on = (yes: boolean) => (yes ? "on" : "");
   const [recorder, setRecorder] = useState(false);
-  useEffect(() => { loadHealth().then((h) => setRecorder(h.recorder)).catch(() => {}); }, []);
+  // Re-read on every page change: free once the server has answered (cached), and a menu that
+  // missed the answer — the server was restarting — gets the Record item back on the next click.
+  useEffect(() => { loadHealth().then((h) => setRecorder(h.recorder)).catch(() => {}); }, [route.name]);
 
   return (
     <header className="rx-top">

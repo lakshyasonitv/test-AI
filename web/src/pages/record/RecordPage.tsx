@@ -78,7 +78,12 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
   const start = async () => {
     setBusy(true); setError("");
     try {
-      const { recordingId } = await startRecording(projectId, startUrl);
+      // A project's saved address is often a bare host ("app.example.com"); the server only takes
+      // http(s) URLs, so the prefilled value failed to start. Add the scheme a browser would.
+      const raw = startUrl.trim();
+      const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`;
+      if (url !== startUrl) setStartUrl(url);
+      const { recordingId } = await startRecording(projectId, url);
       setId(recordingId);
       take(await getState(recordingId));
     } catch (e) { setError((e as Error).message); }
