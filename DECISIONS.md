@@ -2692,3 +2692,36 @@ user's choice; screenshots are small. *A person picker* — searching users need
 (a real server, Atlassian stubbed in-process, Chromium clicking through connect, project, type, add/remove fields, a
 refused Create, create, and "already reported"). The Atlassian app in the console must also have `write:jira-work`
 added before anyone can consent to it. See TECH_DEBT.md TD-204.
+
+## D-87. "Browse Jira": pick a Jira project, tick up to 10 tickets, run one test per ticket with review on
+
+**Context.** The user wants to start tests from Jira without typing ticket keys: see their Jira projects, open one,
+tick tickets, and run them. Their choices: all ticket types, review before each run, at most 10 per batch, one
+Testbench project (and website) per batch. And: keep it simple, and do not affect any other feature. Atlassian facts
+from the REST v3 OpenAPI spec (fetched 2026-11-17): `GET /project/search?action=browse&expand=issueTypes`, and
+`GET /search/jql` (`issues`, `nextPageToken`, `isLast`; the older `GET /search` is marked deprecated). Both need only
+`read:jira-work`, which the sign-in already asks for, so nobody consents again.
+
+**Decision.** Behind `JIRA_BROWSE_ENABLED` (needs `JIRA_ENABLED`; default off — no button, every new route 404s,
+`/api/health` and History rows unchanged):
+- **Read-only towards Jira** (`src/jira/browse.ts`). The ticket search is built on the server (`buildTicketJql`): the
+  project key must have a key's shape, the status is one of three fixed status categories, the type is a quoted JQL
+  string, and free text is reduced to plain words and quoted, so nothing typed can add search terms.
+- **No new way to start a run.** The browser starts each ticket through the ordinary `POST /api/runs` with the same
+  body the Run button sends (`prompt` = the ticket's title and description from the existing "Fetch story" route,
+  the Testbench project's website, `coverage`, the current options plus `gateReview: true`, `projectId`), so every
+  permission and project check a run has already applies, unchanged. One after another; at most 10.
+- **Progress** is read from the existing `/state` and `/case-selection-status` routes, as the run screen does.
+- **History shows the ticket.** `POST /api/runs/:runId/jira-ticket` (new, tester, run-access checked) writes
+  `jira-ticket.json` in the run's folder; `summariseRun` adds an optional `jiraKey` only when that file exists, and
+  the four History lists prefix `[KEY] `. Every other run's row keeps its exact shape.
+- **Browser:** a "Browse Jira" button on the Jira row and one panel (projects → tickets → set up → progress); no new
+  CSS class, the `hidden` attribute (not `.hidden`), no `showView`.
+
+**Rejected.** *A batch route on the server* — it would repeat the 250-line run route's checks, which have changed
+twice recently (D-84, TD-193); calling the route itself cannot drift from it. *Changing the run's prompt to mention
+the ticket* — that would change what the AI sees. *Ticket counts per project* — Atlassian marks `insight` experimental.
+
+**Not verified yet.** Never run against a real Atlassian site; the browser check used a simulated Jira and answered
+"start a run" with fake run ids (no AI, no cost). A run that needs a login still asks for it on its own run screen;
+the batch list then says "Running" until it is answered.

@@ -182,6 +182,11 @@ export interface RunSummary {
    * "no runs happened" rather than "the artifacts are gone".
    */
   artifactsAvailable?: false;
+  /**
+   * ADDITIVE (D-87): the Jira ticket this run was started from by "Browse Jira", present only when
+   * that run wrote `jira-ticket.json`. Absent on every other run, so their rows keep their shape.
+   */
+  jiraKey?: string;
   suite?: {
     total: number;
     passed: number;
@@ -252,6 +257,12 @@ export function summariseRun(runId: string): RunSummary {
 
   // Read suite summary if available
   const suiteSummary = readJson(runId, "07-suite-summary.json") as RunSummary["suite"] | undefined;
+  // D-87: only "Browse Jira" writes this file; a malformed one is ignored, never a failed listing.
+  let jiraKey: string | undefined;
+  try {
+    const t = readJson(runId, "jira-ticket.json") as { key?: unknown } | undefined;
+    if (typeof t?.key === "string" && /^[A-Z][A-Z0-9_]*-\d+$/.test(t.key)) jiraKey = t.key;
+  } catch { /* ignored */ }
 
   return {
     runId,
@@ -260,6 +271,7 @@ export function summariseRun(runId: string): RunSummary {
     status,
     startedAt: statSync(path.join("runs", runId)).birthtimeMs,
     hasEvents: events.length > 0,
+    ...(jiraKey ? { jiraKey } : {}),
     suite: suiteSummary,
   };
 }

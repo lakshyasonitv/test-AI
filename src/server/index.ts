@@ -137,6 +137,7 @@ import { proStoryPromptEnabled, storyPromptText } from "../stages/storyPrompt.js
 import { authorizeUrl, connect as connectJira, fetchStory, jiraBugsEnabled, jiraConfig, jiraEnabled, JiraError, parseIssueKey } from "../jira/client.js";
 import { attachFile, buildIssueFields, createIssue, getCreateFields, JiraBugError, linkRelates, listCreatableProjects, listIssueTypes } from "../jira/bugs.js";
 import { bugScreenshotFile, buildBugDraft, filedBugs, recordFiledBug } from "./jiraBugDraft.js";
+import { buildTicketJql, jiraBrowseEnabled, listBrowseProjects, MAX_BATCH_TICKETS, PROJECT_KEY, searchTickets } from "../jira/browse.js";
 import { beginSignIn, dropConnection, finishSignIn, getConnection, saveConnection } from "../jira/session.js";
 import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
@@ -960,6 +961,7 @@ app.get("/api/health", (_req, res) => {
     // "Connect Jira" row only when this is true; with the flag off the body is unchanged.
     ...(jiraEnabled() ? { jira: true } : {}),
     ...(jiraBugsEnabled() ? { jiraBugs: true } : {}),
+    ...(jiraBrowseEnabled() ? { jiraBrowse: true, jiraBatchMax: MAX_BATCH_TICKETS } : {}),
     // ADDITIVE, appended, and present ONLY when SPEC_INTAKE_ENABLED=true — the same shape as
     // `targetApps` above and for the same reason: the home screen renders the Pro toggle only when
     // this is true, and with the flag off the body is byte-identical to before.
@@ -1402,6 +1404,60 @@ app.post("/api/runs/:runId/cases/:caseId/jira-bug", requireRunRole("tester"), as
     }
     res.status(201).json({ key: issue.key, link: issue.link, attached, linked, warnings });
   } catch (err) { sendJiraBugError(req, res, err); }
+});
+
+// --------------------------------------------------------------------------
+// "Browse Jira" (D-87), behind JIRA_BROWSE_ENABLED (and JIRA_ENABLED). Off, every route below is 404.
+// Read-only towards Jira. Running the chosen tickets is NOT a route of its own: the browser starts
+// each one through the ordinary POST /api/runs, so every check a run already has still applies.
+// --------------------------------------------------------------------------
+
+const JIRA_BROWSE_OFF = { error: "Browsing Jira is not enabled on this server (JIRA_BROWSE_ENABLED is off)." };
+
+/** Jira projects this user can see, each with its issue type names. `?site&query&startAt`. */
+app.get("/api/jira/browse/projects", requireRole("tester"), async (req, res) => {
+  if (!jiraBrowseEnabled()) return res.status(404).json(JIRA_BROWSE_OFF);
+  const ctx = jiraSiteFor(req, res, req.query.site);
+  if (!ctx) return;
+  try {
+    res.json(await listBrowseProjects(ctx.conn, ctx.site, {
+      query: typeof req.query.query === "string" ? req.query.query : undefined,
+      startAt: Number(req.query.startAt) || 0,
+    }));
+  } catch (err) { sendJiraBugError(req, res, err); }
+});
+
+/** One page of a project's tickets. `?site&type&status(todo|inprogress|done)&text&pageToken`. */
+app.get("/api/jira/browse/projects/:projectKey/tickets", requireRole("tester"), async (req, res) => {
+  if (!jiraBrowseEnabled()) return res.status(404).json(JIRA_BROWSE_OFF);
+  const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+  const jql = buildTicketJql({ projectKey: req.params.projectKey, type: str(req.query.type), status: str(req.query.status), text: str(req.query.text) });
+  if (!jql) return res.status(400).json({ error: "invalid Jira project key" });
+  const ctx = jiraSiteFor(req, res, req.query.site);
+  if (!ctx) return;
+  try {
+    res.json(await searchTickets(ctx.conn, ctx.site, jql, str(req.query.pageToken)));
+  } catch (err) { sendJiraBugError(req, res, err); }
+});
+
+/**
+ * Note which Jira ticket a run was started from, so History can show it. Called by the browser
+ * right after POST /api/runs answered; the run itself is unaffected if this fails.
+ */
+app.post("/api/runs/:runId/jira-ticket", requireRunRole("tester"), (req, res) => {
+  if (!jiraBrowseEnabled()) return res.status(404).json(JIRA_BROWSE_OFF);
+  const key = parseIssueKey(req.body?.key);
+  if (!key || !PROJECT_KEY.test(key.split("-")[0])) return res.status(400).json({ error: "That isn't a Jira ticket key." });
+  const link = typeof req.body?.link === "string" && /^https:\/\/[^\s"<>]{1,500}$/.test(req.body.link) ? req.body.link : "";
+  const dir = path.join(RUNS_DIR, req.params.runId);
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "jira-ticket.json"), JSON.stringify({ key, link, savedAt: new Date().toISOString() }, null, 2));
+  } catch (err) {
+    console.error("[jira] could not note the run's ticket:", (err as Error)?.message ?? err);
+    return res.status(500).json({ error: "Couldn't note the ticket for this run." });
+  }
+  res.status(204).end();
 });
 
 /**
@@ -2882,6 +2938,9 @@ export const BOOLEAN_ENV_FLAGS = [
   // D-86: "Create Jira bug" on failed cases (needs JIRA_ENABLED). Off: no button, the sign-in asks
   // for read only, and every /api/jira/bug/* and .../jira-bug route answers 404.
   "JIRA_BUGS_ENABLED",
+  // D-87: "Browse Jira" — pick a Jira project, tick up to 10 tickets, run each one (needs JIRA_ENABLED).
+  // Off: no button, and every /api/jira/browse/* and .../jira-ticket route answers 404.
+  "JIRA_BROWSE_ENABLED",
   // D-72: a project's discovery is saved for 7 days and shared by every run of that project with the
   // same URL and login; one discovery at a time per project. Off: the global 30-minute cache as before.
   "PROJECT_DISCOVERY_SHARING",

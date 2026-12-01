@@ -2415,7 +2415,7 @@ function renderHistory(runs) {
     return `
     <li class="history-item" data-run-id="${escapeHtml(r.runId)}" data-prompt="${escapeHtml(r.prompt || "")}" data-url="${escapeHtml(r.url || "")}">
       <span class="badge ${escapeHtml(r.status)}" title="${escapeHtml(STATUS_LABEL[r.status] ?? r.status)}">${icon(STATUS_ICON[r.status] ?? "circle", { size: 14 })}</span>
-      <span class="hprompt">${escapeHtml(r.prompt || "(no prompt)")}</span>
+      <span class="hprompt">${escapeHtml(jiraRunTag(r) + (r.prompt || "(no prompt)"))}</span>
       ${suiteInfo}
       <span class="hurl" title="${escapeHtml(r.url || "")}">${escapeHtml(displayUrl(r.url))}</span>
       <button type="button" class="history-del" title="Delete this run" aria-label="Delete run">${icon("trash", { size: 13 })}</button>
@@ -6742,6 +6742,7 @@ function paintJira() {
       <input type="text" data-jira="key" class="cd-line-input" style="flex:none;width:200px"
         placeholder="Story key, e.g. TBS-1" autocomplete="off" spellcheck="false" value="${escapeHtml(jira.key)}" />
       ${btn("fetch", jira.busy ? "Fetching…" : "Fetch story")}
+      ${jiraBrowseOn ? btn("browse", "Browse Jira") : ""}
       ${btn("disconnect", "Disconnect", "case-selection-link")}`;
   }
   jira.root.innerHTML = `
@@ -6755,6 +6756,7 @@ function onJiraClick(e) {
   if (what === "connect") connectJira();
   else if (what === "fetch") fetchJiraStory();
   else if (what === "disconnect") disconnectJira();
+  else if (what === "browse") openJiraBrowse(); // D-87, only drawn when /api/health says jiraBrowse
 }
 
 async function connectJira() {
@@ -6835,6 +6837,7 @@ fetch("/api/health")
     if (h && h.specIntake === true) renderProToggle();
     if (h && h.jira === true) renderJiraRow();
     if (h && h.jiraBugs === true) enableJiraBugs();
+    if (h && h.jiraBrowse === true) enableJiraBrowse(h.jiraBatchMax);
     if (h && h.projectDiscovery === true) renderProjectFreshBox();
     if (h && typeof h.landingUrl === "string") renderLandingLink(h.landingUrl);
     if (h && h.platformAdmins === true) { platformModel = true; renderProjectPicker(); }
@@ -7193,6 +7196,341 @@ function paintJiraBugPanel(panel, st) {
 
   panel.innerHTML = `${notice}
     <div style="display:flex;flex-direction:column;gap:var(--sp-3)">${sitePick}${projectPick}${typePick}${form}</div>`;
+}
+
+// -----------------------------------------------------------------------------
+// "Browse Jira" (D-87): from the Jira row, pick a Jira project, tick up to 10 tickets, choose the
+// Testbench project to test in, and start one run per ticket. Each run pauses for review, as asked.
+//
+// Kept deliberately small, and kept out of every other feature's way:
+//   - Nothing exists unless /api/health says `jiraBrowse: true`. Flag off, the Jira row is unchanged.
+//   - A run is started through the ordinary POST /api/runs with the ordinary body — the same route
+//     the Run button uses, so every permission and project check applies — plus `gateReview: true`.
+//   - The ticket text comes from the existing GET /api/jira/issue/:key ("Fetch story").
+//   - No new style.css class (rule 3); the panel shows and hides with the `hidden` attribute and never
+//     calls showView (rule 4). Progress is read from /state and /case-selection-status, as the run
+//     screen does.
+// -----------------------------------------------------------------------------
+
+let jiraBrowseOn = false;
+let jiraBatchMax = 10;
+
+/** "[SHOP-12] " for a run started from a Jira ticket; "" for every other run. */
+function jiraRunTag(r) {
+  return r && typeof r.jiraKey === "string" && r.jiraKey ? `[${r.jiraKey}] ` : "";
+}
+
+function enableJiraBrowse(max) {
+  jiraBrowseOn = true;
+  if (Number.isInteger(max) && max > 0) jiraBatchMax = max;
+  paintJira(); // adds the "Browse Jira" button to the Jira row when connected
+}
+
+const jb = {
+  root: null, step: "projects", busy: false, notice: "",
+  query: "", projects: [], projectsLast: true,
+  project: null, type: "", status: "", text: "", tickets: [], nextToken: null,
+  peek: "", stories: {}, selected: new Map(),
+  tbProjects: [], tbProjectId: "", salesforce: false,
+  batch: [], poll: null,
+};
+
+const JB_FINAL = new Set(["passed", "failed", "incomplete", "error", "not-started"]);
+const JB_STATUS = {
+  starting: ["Starting…", "badge-pending"], queued: ["Queued", "badge-pending"], running: ["Running", "badge-pending"],
+  review: ["Waiting for your review", "badge-blocked"], passed: ["Passed", "badge-passed"], failed: ["Failed", "badge-failed"],
+  incomplete: ["Couldn't confirm", "badge-partial"], error: ["Stopped with an error", "badge-failed"],
+  "not-started": ["Not started", "badge-failed"],
+};
+
+function jbSiteQ(sep = "?") {
+  return jira.siteId ? `${sep}site=${encodeURIComponent(jira.siteId)}` : "";
+}
+
+function openJiraBrowse() {
+  if (!jb.root) {
+    jb.root = document.createElement("div");
+    jb.root.className = "panel";
+    jb.root.style.cssText = "padding:var(--sp-3) var(--sp-4);margin-bottom:var(--sp-3)";
+    jb.root.hidden = true;
+    jira.root.insertAdjacentElement("afterend", jb.root);
+    jb.root.addEventListener("click", onJiraBrowseClick);
+    jb.root.addEventListener("change", onJiraBrowseChange);
+    jb.root.addEventListener("input", (e) => {
+      const w = e.target.dataset.jbr;
+      if (w === "pquery") jb.query = e.target.value;
+      else if (w === "text") jb.text = e.target.value;
+    });
+    jb.root.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      const w = e.target.dataset.jbr;
+      if (w === "pquery") { e.preventDefault(); jbLoadProjects(); }
+      else if (w === "text") { e.preventDefault(); jbLoadTickets(); }
+    });
+  }
+  jb.root.hidden = false;
+  // A batch in progress stays on screen; otherwise start from the project list.
+  if (jb.step !== "progress" && !jb.projects.length) jbLoadProjects();
+  else paintJiraBrowse();
+}
+
+async function jbRun(fn) {
+  jb.busy = true; jb.notice = ""; paintJiraBrowse();
+  // Wrapped in Promise.resolve: appJsDefined.test.ts flags awaiting a call to a name that is not declared.
+  try { await Promise.resolve(fn()); } catch (err) { jb.notice = err.message; }
+  jb.busy = false; paintJiraBrowse();
+}
+
+function jbLoadProjects(more = false) {
+  return jbRun(async () => {
+    const q = new URLSearchParams();
+    if (jira.siteId) q.set("site", jira.siteId);
+    if (jb.query.trim()) q.set("query", jb.query.trim());
+    if (more) q.set("startAt", String(jb.projects.length));
+    const r = await api(`/api/jira/browse/projects?${q}`);
+    jb.projects = more ? [...jb.projects, ...(r.projects || [])] : (r.projects || []);
+    jb.projectsLast = r.isLast !== false;
+    jb.step = "projects";
+  });
+}
+
+function jbLoadTickets(more = false) {
+  return jbRun(async () => {
+    const q = new URLSearchParams();
+    if (jira.siteId) q.set("site", jira.siteId);
+    if (jb.type) q.set("type", jb.type);
+    if (jb.status) q.set("status", jb.status);
+    if (jb.text.trim()) q.set("text", jb.text.trim());
+    if (more && jb.nextToken) q.set("pageToken", jb.nextToken);
+    const r = await api(`/api/jira/browse/projects/${encodeURIComponent(jb.project.key)}/tickets?${q}`);
+    jb.tickets = more ? [...jb.tickets, ...(r.tickets || [])] : (r.tickets || []);
+    jb.nextToken = r.nextPageToken || null;
+    jb.step = "tickets";
+  });
+}
+
+async function jbPeek(key) {
+  jb.peek = jb.peek === key ? "" : key;
+  paintJiraBrowse();
+  if (!jb.peek || jb.stories[key]) return;
+  try {
+    const s = await api(`/api/jira/issue/${encodeURIComponent(key)}${jbSiteQ()}`);
+    jb.stories[key] = { text: s.promptText };
+  } catch (err) {
+    jb.stories[key] = { error: err.message };
+  }
+  paintJiraBrowse();
+}
+
+function jbSetup() {
+  return jbRun(async () => {
+    const r = await api("/api/projects");
+    jb.tbProjects = (r.projects || []).filter((p) => p && p.id);
+    if (!jb.tbProjects.some((p) => p.id === jb.tbProjectId)) jb.tbProjectId = jb.tbProjects[0]?.id || "";
+    jb.step = "setup";
+  });
+}
+
+function jbProjectUrl(p) {
+  const u = String(p?.baseUrl || "").trim();
+  if (!u) return "";
+  return /^https?:\/\//i.test(u) ? u : `https://${u}`;
+}
+
+/** One run per ticket, one after another, each through the ordinary POST /api/runs. */
+async function jbStartBatch() {
+  const project = jb.tbProjects.find((p) => p.id === jb.tbProjectId);
+  const url = jbProjectUrl(project);
+  if (!project || !url) { jb.notice = "Choose a Testbench project that has a website address."; return paintJiraBrowse(); }
+  jb.batch = [...jb.selected.values()].slice(0, jiraBatchMax).map((t) => ({ key: t.key, title: t.title, status: "starting" }));
+  jb.step = "progress"; jb.notice = "";
+  paintJiraBrowse();
+  const options = {
+    ...runOptions, gateReview: true,
+    ...(jb.salesforce && targetAppBoxEl ? { targetApp: "salesforce", ...(sfConnection ? { sfConnectionId: sfConnection.connectionId } : {}) } : {}),
+  };
+  for (const row of jb.batch) {
+    try {
+      const story = await api(`/api/jira/issue/${encodeURIComponent(row.key)}${jbSiteQ()}`);
+      const started = await api("/api/runs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: story.promptText, url, coverage, options, projectId: project.id }),
+      });
+      row.runId = started.runId;
+      row.status = "queued";
+      // Only so History can show the ticket; the run does not depend on it.
+      api(`/api/runs/${encodeURIComponent(started.runId)}/jira-ticket`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: story.key, link: story.link || "" }),
+      }).catch(() => {});
+    } catch (err) {
+      row.status = "not-started";
+      row.error = err.message;
+    }
+    paintJiraBrowse();
+  }
+  jb.selected.clear();
+  jbWatchBatch();
+}
+
+function jbWatchBatch() {
+  clearInterval(jb.poll);
+  const started = Date.now();
+  jb.poll = setInterval(async () => {
+    const open = jb.batch.filter((r) => r.runId && !JB_FINAL.has(r.status));
+    if (!open.length || Date.now() - started > 6 * 3600_000) { clearInterval(jb.poll); jb.poll = null; return; }
+    for (const row of open) {
+      try {
+        const events = await api(`/api/runs/${encodeURIComponent(row.runId)}/state`);
+        const last = Array.isArray(events) ? events[events.length - 1] : null;
+        if (last && last.stage === "done") {
+          row.status = last.data && last.data.status === "truncated_no_assertion" ? "incomplete" : last.data && last.data.passed ? "passed" : "failed";
+        } else if (last && last.stage === "error") {
+          row.status = "error";
+        } else {
+          const gate = await fetch(`/api/runs/${encodeURIComponent(row.runId)}/case-selection-status`).then((r) => r.ok).catch(() => false);
+          row.status = gate ? "review" : Array.isArray(events) && events.length ? "running" : "queued";
+        }
+      } catch { /* try again on the next tick */ }
+    }
+    paintJiraBrowse();
+  }, 4000);
+}
+
+function onJiraBrowseClick(e) {
+  const b = e.target.closest("[data-jbr]");
+  if (!b || b.tagName === "INPUT" || b.tagName === "SELECT") return;
+  const w = b.dataset.jbr;
+  if (w === "close") jb.root.hidden = true;
+  else if (w === "psearch") jbLoadProjects();
+  else if (w === "pmore") jbLoadProjects(true);
+  else if (w === "project") {
+    jb.project = jb.projects.find((p) => p.key === b.dataset.key) || null;
+    jb.type = ""; jb.status = ""; jb.text = ""; jb.peek = ""; jb.selected.clear();
+    if (jb.project) jbLoadTickets();
+  } else if (w === "back-projects") { jb.step = "projects"; paintJiraBrowse(); }
+  else if (w === "tsearch") jbLoadTickets();
+  else if (w === "tmore") jbLoadTickets(true);
+  else if (w === "peek") jbPeek(b.dataset.key);
+  else if (w === "next") jbSetup();
+  else if (w === "back-tickets") { jb.step = "tickets"; paintJiraBrowse(); }
+  else if (w === "start") jbStartBatch();
+  else if (w === "open") navigate("#/run/" + b.dataset.run);
+  else if (w === "new") { jb.batch = []; jb.step = "projects"; paintJiraBrowse(); }
+}
+
+function onJiraBrowseChange(e) {
+  const el = e.target;
+  const w = el.dataset.jbr;
+  if (w === "tick") {
+    const t = jb.tickets.find((x) => x.key === el.dataset.key);
+    if (el.checked && t && jb.selected.size < jiraBatchMax) jb.selected.set(t.key, t);
+    else jb.selected.delete(el.dataset.key);
+    paintJiraBrowse();
+  } else if (w === "type") { jb.type = el.value; jbLoadTickets(); }
+  else if (w === "status") { jb.status = el.value; jbLoadTickets(); }
+  else if (w === "tbproject") { jb.tbProjectId = el.value; paintJiraBrowse(); }
+  else if (w === "salesforce") jb.salesforce = el.checked;
+}
+
+function paintJiraBrowse() {
+  if (!jb.root) return;
+  const dis = jb.busy ? " disabled" : "";
+  const head = (title, back) => `
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:var(--sp-3)">
+      ${back ? `<button type="button" class="case-selection-link" data-jbr="${back}">← Back</button>` : ""}
+      <span class="field-label" style="flex:1;font-size:.85rem">${title}</span>
+      <button type="button" class="case-selection-link" data-jbr="close" aria-label="Close">✕</button>
+    </div>`;
+  const notice = jb.notice ? `<p class="team-error" role="alert">${escapeHtml(jb.notice)}</p>` : "";
+  const busy = jb.busy ? `<p class="hrow-meta">Loading…</p>` : "";
+  const rowStyle = "display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)";
+  let body = "";
+
+  if (jb.step === "projects") {
+    body = `${head("Browse Jira — choose a project")}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:var(--sp-2)">
+        <input type="text" class="cd-line-input" data-jbr="pquery" placeholder="Search projects" value="${escapeHtml(jb.query)}" style="flex:none;max-width:260px" />
+        <button type="button" class="dl-btn" data-jbr="psearch"${dis}>Search</button>
+      </div>${notice}${busy}
+      ${jb.projects.map((p) => `<div style="${rowStyle}">
+          <button type="button" class="case-selection-link" data-jbr="project" data-key="${escapeHtml(p.key)}">${escapeHtml(p.name)}</button>
+          <span class="hrow-meta">${escapeHtml(p.key)}</span></div>`).join("")
+        || (jb.busy ? "" : `<p class="hrow-meta">No Jira projects you can see.</p>`)}
+      ${jb.projectsLast ? "" : `<button type="button" class="dl-btn" data-jbr="pmore" style="margin-top:var(--sp-2)"${dis}>Load more</button>`}`;
+  } else if (jb.step === "tickets" && jb.project) {
+    const full = jb.selected.size >= jiraBatchMax;
+    body = `${head(`Browse Jira › ${escapeHtml(jb.project.name)} (${escapeHtml(jb.project.key)})`, "back-projects")}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:var(--sp-2)">
+        <select class="team-select" data-jbr="type"${dis}>
+          <option value="">All types</option>
+          ${jb.project.issueTypes.map((t) => `<option value="${escapeHtml(t)}"${t === jb.type ? " selected" : ""}>${escapeHtml(t)}</option>`).join("")}
+        </select>
+        <select class="team-select" data-jbr="status"${dis}>
+          ${[["", "Any status"], ["todo", "To Do"], ["inprogress", "In Progress"], ["done", "Done"]]
+            .map(([v, l]) => `<option value="${v}"${v === jb.status ? " selected" : ""}>${l}</option>`).join("")}
+        </select>
+        <input type="text" class="cd-line-input" data-jbr="text" placeholder="Search tickets" value="${escapeHtml(jb.text)}" style="flex:none;max-width:240px" />
+        <button type="button" class="dl-btn" data-jbr="tsearch"${dis}>Search</button>
+      </div>${notice}${busy}
+      ${jb.tickets.map((t) => {
+        const on = jb.selected.has(t.key);
+        const story = jb.stories[t.key];
+        return `<div style="${rowStyle}">
+          <input type="checkbox" data-jbr="tick" data-key="${escapeHtml(t.key)}" style="width:auto;height:auto;flex:none;margin:0"${on ? " checked" : ""}${!on && full ? " disabled" : ""} aria-label="Select ${escapeHtml(t.key)}" />
+          <span class="hrow-meta" style="flex:none;width:80px">${escapeHtml(t.key)}</span>
+          <span class="hrow-meta" style="flex:none;width:70px">${escapeHtml(t.type)}</span>
+          <span class="hrow-meta" style="flex:none;width:90px">${escapeHtml(t.status)}</span>
+          <button type="button" class="case-selection-link" data-jbr="peek" data-key="${escapeHtml(t.key)}" style="text-align:left">${escapeHtml(t.title || "(no title)")}</button>
+        </div>${jb.peek === t.key ? `<div class="hrow-meta" style="white-space:pre-wrap;padding:8px 0 8px 30px">${
+          story ? escapeHtml(story.error || story.text) : "Loading…"}</div>` : ""}`;
+      }).join("") || (jb.busy ? "" : `<p class="hrow-meta">No tickets match.</p>`)}
+      ${jb.nextToken ? `<button type="button" class="dl-btn" data-jbr="tmore" style="margin-top:var(--sp-2)"${dis}>Load more</button>` : ""}
+      <div style="display:flex;align-items:center;gap:12px;justify-content:flex-end;margin-top:var(--sp-3)">
+        <span class="hrow-meta">${jb.selected.size} of ${jiraBatchMax} max selected${full ? " — up to " + jiraBatchMax + " tickets per batch" : ""}</span>
+        <button type="button" class="composer-save-btn" data-jbr="next"${jb.selected.size && !jb.busy ? "" : " disabled"}>Next: set up →</button>
+      </div>`;
+  } else if (jb.step === "setup") {
+    const p = jb.tbProjects.find((x) => x.id === jb.tbProjectId);
+    const url = jbProjectUrl(p);
+    const n = jb.selected.size;
+    body = `${head(`Run ${n} Jira ticket${n === 1 ? "" : "s"}`, "back-tickets")}${notice}${busy}
+      <label class="field"><span class="field-label">Test in Testbench project</span>
+        <select class="team-select" data-jbr="tbproject"${dis}>
+          ${jb.tbProjects.map((x) => `<option value="${escapeHtml(x.id)}"${x.id === jb.tbProjectId ? " selected" : ""}>${escapeHtml(x.name)}</option>`).join("")
+            || `<option value="">You're not in any project yet</option>`}
+        </select>
+      </label>
+      <p class="hrow-meta" style="margin:6px 0 var(--sp-3)">${url ? `Website: ${escapeHtml(url)} (from the project)` : "This project has no website address. Add one on its project page first."}</p>
+      ${targetAppBoxEl ? `<label class="field-label" style="display:flex;align-items:center;gap:8px;justify-content:flex-start;margin-bottom:var(--sp-3)">
+        <input type="checkbox" data-jbr="salesforce" style="width:auto;height:auto;flex:none;margin:0"${jb.salesforce ? " checked" : ""} /> This URL is a Salesforce org</label>` : ""}
+      <div class="field-label" style="margin-bottom:4px">Tickets</div>
+      ${[...jb.selected.values()].map((t) => `<div class="hrow-meta">${escapeHtml(t.key)} — ${escapeHtml(t.title)}</div>`).join("")}
+      <p class="field-label" style="margin:var(--sp-3) 0 4px">✓ Review test cases before each run (on)</p>
+      <p class="hrow-meta">Each run stops and waits for you to approve its test cases. This starts ${n} separate test run${n === 1 ? "" : "s"}; each one uses AI, like a normal run.</p>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:var(--sp-3)">
+        <button type="button" class="case-selection-link" data-jbr="close">Cancel</button>
+        <button type="button" class="composer-save-btn" data-jbr="start"${url && !jb.busy ? "" : " disabled"}>Run ${n} ticket${n === 1 ? "" : "s"}</button>
+      </div>`;
+  } else if (jb.step === "progress") {
+    const done = jb.batch.filter((r) => JB_FINAL.has(r.status)).length;
+    body = `${head(`Jira batch · ${jb.batch.length} ticket${jb.batch.length === 1 ? "" : "s"}`)}${notice}
+      ${jb.batch.map((r) => {
+        const [label, badge] = JB_STATUS[r.status] || [r.status, "badge-pending"];
+        return `<div style="${rowStyle}">
+          <span class="hrow-meta" style="flex:none;width:80px">${escapeHtml(r.key)}</span>
+          <span style="flex:1;min-width:0">${escapeHtml(r.title)}${r.error ? `<br><span class="hrow-meta">${escapeHtml(r.error)}</span>` : ""}</span>
+          <span class="case-badge ${badge}">${escapeHtml(label)}</span>
+          ${r.runId ? `<button type="button" class="dl-btn" data-jbr="open" data-run="${escapeHtml(r.runId)}">${r.status === "review" ? "Review test cases →" : "Open"}</button>` : ""}
+        </div>`;
+      }).join("")}
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:var(--sp-3)">
+        <span class="hrow-meta">${done} of ${jb.batch.length} finished</span>
+        ${done === jb.batch.length ? `<button type="button" class="case-selection-link" data-jbr="new">Start another batch</button>` : ""}
+      </div>`;
+  }
+  jb.root.innerHTML = body;
 }
 
 // -----------------------------------------------------------------------------
@@ -8606,7 +8944,7 @@ async function renderHistoryView() {
     <div class="hrow" data-run-id="${escapeHtml(r.runId)}">
       <span class="case-badge badge-${escapeHtml(st)}">${escapeHtml(statusText(r.status))}</span>
       <div class="hrow-main">
-        <div class="hrow-label">${escapeHtml(r.prompt || "(no prompt)")}</div>
+        <div class="hrow-label">${escapeHtml(jiraRunTag(r) + (r.prompt || "(no prompt)"))}</div>
         <div class="hrow-meta">${escapeHtml([suite, when, r.url].filter(Boolean).join(" · "))}</div>
         ${gone ? `<div class="hrow-meta">Artifacts no longer available — screenshots, trace and report were cleared. You can still re-run it.</div>` : ""}
       </div>
@@ -8805,7 +9143,7 @@ async function renderDashboardView() {
     return `
       <tr>
         <td><span class="case-badge badge-${escapeHtml(st)}">${escapeHtml(statusText(r.status))}</span></td>
-        <td data-dash="grow"><span data-dash="clip" title="${escapeHtml(r.prompt || "")}">${escapeHtml(r.prompt || "(no prompt)")}</span></td>
+        <td data-dash="grow"><span data-dash="clip" title="${escapeHtml(r.prompt || "")}">${escapeHtml(jiraRunTag(r) + (r.prompt || "(no prompt)"))}</span></td>
         <td data-dash="hide-sm">${result}</td>
         <td data-dash="hide-sm"><span data-dash="muted">${escapeHtml(when)}</span></td>
         <td style="text-align:right">${gone ? "" : `<a class="dl-btn-inline" href="#/run/${encodeURIComponent(r.runId)}">View</a>`}</td>
@@ -9087,7 +9425,7 @@ function drawOneProject(body, projectId) {
       ${runs.length ? runs.slice(0, 8).map((r) => `
         <div class="hrow" data-pv-row="run" data-pv-text="${escapeHtml(r.prompt || "")}">
           <span class="case-badge badge-${escapeHtml(statusKey(r.status))}">${escapeHtml(statusText(r.status))}</span>
-          <div class="hrow-main"><div class="hrow-label">${escapeHtml(r.prompt || "(no prompt)")}</div>
+          <div class="hrow-main"><div class="hrow-label">${escapeHtml(jiraRunTag(r) + (r.prompt || "(no prompt)"))}</div>
             <div class="hrow-meta">${escapeHtml(r.startedAt ? new Date(r.startedAt).toLocaleString() : "")}</div></div>
           <div class="hrow-actions">${r.artifactsAvailable === false ? "" : `<a class="dl-btn-inline" href="#/run/${encodeURIComponent(r.runId)}">View</a>`}</div>
         </div>`).join("") : empty("No recent runs at this address.")}

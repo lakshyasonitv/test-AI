@@ -370,6 +370,7 @@ Full walkthrough of the editing flow, saved cases and gate cases both:
 | `session.ts` | No | In-memory only: one-time sign-in `state` (32 random bytes, bound to the user, single use, 10 min) and each user's token + sites. Lost on restart by design — never on disk, in the DB or in logs |
 | `adf.ts` | No | Atlassian Document Format -> plain text (paragraphs, lists, tables, mentions; media skipped; unknown nodes walked for their text), and `textToAdf` back (paragraphs and line breaks only) for writing descriptions (D-86) |
 | `bugs.ts` | No | "Create Jira bug" (D-86, `JIRA_BUGS_ENABLED`): creatable projects, issue types, create-screen fields (`normalizeFields` -> form field kinds), `buildIssueFields` (checks the form against the field list re-read from Jira), `createIssue`, `attachFile`, `linkRelates` |
+| `browse.ts` | No | "Browse Jira" (D-87, `JIRA_BROWSE_ENABLED`): `listBrowseProjects` (`/project/search?action=browse&expand=issueTypes`), `buildTicketJql` (the search, built and quoted on the server), `searchTickets` (`/search/jql`, paged by token). Runs are started by the browser through the ordinary `POST /api/runs`; `POST /api/runs/:runId/jira-ticket` notes the ticket so History rows carry `jiraKey` |
 
 Routes (`src/server/index.ts`, all new, all 404 when the flag is off): `GET /api/jira/status`,
 `POST /api/jira/connect`, `GET /api/jira/callback` (public — identified by `state`, see D-71),

@@ -348,6 +348,8 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   // D-86: the draft carries org A's steps, errors and screenshot; the create would file them in Jira.
   { name: "read org A's case as a Jira bug draft", method: "get", path: `/api/runs/${RUN_A}/cases/case-0/jira-bug`, mounted: "GET /api/runs/:runId/cases/:caseId/jira-bug" },
   { name: "file org A's case as a Jira bug", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/jira-bug`, body: { projectId: "10000", issueTypeId: "10004", fields: {} }, mounted: "POST /api/runs/:runId/cases/:caseId/jira-bug" },
+  // D-87: writes into org A's run folder.
+  { name: "note a Jira ticket on org A's run", method: "post", path: `/api/runs/${RUN_A}/jira-ticket`, body: { key: "SHOP-1" }, mounted: "POST /api/runs/:runId/jira-ticket" },
   { name: "replay org A's case", method: "post", path: "/api/replay", body: { caseIds: [CASE_A] }, mounted: "POST /api/replay" },
 ];
 
@@ -404,6 +406,8 @@ const EXEMPT: Record<string, string> = {
   "GET /api/jira/bug/projects": "D-86: reads Jira with the caller's OWN token (req.user.id); names no stored resource, reads no row",
   "GET /api/jira/bug/projects/:jiraProjectId/issuetypes": "D-86: as above — a Jira project id, checked by Jira against the caller's own Jira permissions",
   "GET /api/jira/bug/projects/:jiraProjectId/issuetypes/:issueTypeId/fields": "D-86: as above",
+  "GET /api/jira/browse/projects": "D-87: reads Jira with the caller's OWN token (req.user.id); names no stored resource, reads no row",
+  "GET /api/jira/browse/projects/:projectKey/tickets": "D-87: as above — Jira shows only tickets the caller's own Jira account can see",
   "GET /api/cases/:caseId/steps/jobs/:jobId/events": "editing sessions are scoped by userId, not org — getJob 404s for anyone else",
   "GET /api/cases/:caseId/steps/jobs/:jobId/state": "as above",
   "POST /api/cases/:caseId/steps/jobs/:jobId/cancel": "as above",

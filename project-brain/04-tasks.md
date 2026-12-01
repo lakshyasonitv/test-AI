@@ -1,5 +1,11 @@
 # Open tasks
 
+## "Browse Jira" (D-87, 2026-12-01)
+
+- [x] Built and tested on `pro/salesforce-org-context` (uncommitted).
+- [ ] USER: say "commit" / "push"; merging to main deploys. Then `JIRA_BROWSE_ENABLED=true` to switch it on.
+- [ ] One real check against a real Jira project.
+
 *Last updated: 2026-11-17.*
 
 ## "Create Jira bug" (D-86, 2026-11-17)

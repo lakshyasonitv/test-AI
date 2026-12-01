@@ -68,7 +68,7 @@ export class JiraBugError extends JiraError {
 // Talking to Jira
 // ---------------------------------------------------------------------------
 
-function api(site: JiraSite): string {
+export function api(site: JiraSite): string {
   return `${JIRA_API_BASE}/${encodeURIComponent(site.id)}/rest/api/3`;
 }
 
@@ -77,7 +77,7 @@ function auth(conn: JiraConnection): Record<string, string> {
 }
 
 /** The statuses every call answers the same way. `what` names the thing, for the message. */
-async function failFor(res: Response, what: string): Promise<never> {
+export async function failFor(res: Response, what: string): Promise<never> {
   if (res.status === 401) throw new JiraBugError("Your Jira sign-in has expired. Click \"Connect Jira\" again.", 401, {}, true);
   if (res.status === 429) {
     const wait = Number(res.headers.get("Retry-After"));
@@ -88,7 +88,7 @@ async function failFor(res: Response, what: string): Promise<never> {
   throw new JiraBugError(`Jira returned an error (${res.status}) for ${what}.`, 502);
 }
 
-async function getJson(conn: JiraConnection, url: string, what: string): Promise<any> {
+export async function getJson(conn: JiraConnection, url: string, what: string): Promise<any> {
   const res = await call(url, { headers: auth(conn) });
   if (!res.ok) await failFor(res, what);
   return res.json().catch(() => ({}));
