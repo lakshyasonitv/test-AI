@@ -6703,16 +6703,18 @@ replay gaps); `index.ts recordingFor` makes that call. `tests/trialReplay.test.t
 passed, gapped and unstarted trials, but no test drives the route itself, because saving needs the database
 (`saveCaseFromIr`). Before this gate the route refused every trial session with 409, which no test noticed either.
 
-### TD-212. `specRoutes.test.ts` "nothing under runs/" can fail when `listRunsRace.test.ts` runs at the same time — Low / Accidental — **Fixed 2026-12-01**
+### TD-212. `specRoutes.test.ts` "nothing under runs/" can fail when `listRunsRace.test.ts` runs at the same time — Low / Accidental — **Fixed 2026-12-01 (race scoped, timeout raised)**
 
 Seen 2026-12-01 in one full `npx vitest run` (1 failed of 3409): the test lists every file created under `runs/`
 during its upload and expects only `runs/_cache/spec/...`, but `listRunsRace.test.ts` was concurrently creating
 `runs/0000-listrace-*` folders. The file passed alone and the next full run was green (3386 passed, 23 skipped).
 The check should scope itself to files it could have caused (or the race test should use its own root), without
 dropping the assertion that the uploaded document's bytes never reach `runs/`. Seen again three times later that day
-(full runs of 3445 tests), with `specScanRace.test.ts` (`runs/0000-scanrace-*`) as a second racer. **Fix:** the
-"only `runs/_cache/spec`" check skips `runs/0000-*` (the race tests' own fixtures, never written by intake), and the
-walk and the byte check skip an entry that vanished mid-walk. The byte check still reads every file that exists
+(full runs of 3445 tests), with `specScanRace.test.ts` (`runs/0000-scanrace-*`) and the replay runs that the library
+and project sign-in route tests start (`runs/<run id>/`) as further racers. **Fix:** the "only `runs/_cache/spec`"
+check skips `runs/0000-*` (test fixtures) and `runs/<run id>/` (intake starts no run), and the walk and the byte check
+skip an entry that vanished mid-walk. The test reads every file under `runs/` (about 3,000, mostly
+`_cache`), which took 14-22 s on 2026-12-01 on a busy machine; that test now has a 90 s timeout. A cap or cleanup for `runs/_cache` would remove the cause. The byte check still reads every file that exists
 under `runs/`, so the assertion that the document never reaches disk is unchanged.
 
 ### TD-213. Unattended replay has no caller, and `needsAttention` is not shown as its own thing — Medium / Strategic — **Open**

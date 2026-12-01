@@ -6,11 +6,10 @@ of the organisation's Salesforce org connections (`project_signin`; migration
 `20261201120000_project_signin.sql` written, NOT applied). With a binding, a replay that names no connection uses
 it, `POST /api/replay/unattended` records a missing/expired connection as `blocked` + `needsAttention`, and a live
 PDF trial on that org signs in through the server and can be saved. A failed sign-in is `blocked`, never `failed`.
-No binding = exactly as before. Verification: tsc, web typecheck and web build clean. Full `npx vitest run` (258 files, 3445 tests): 3421 passed, 23 skipped,
-1 failed: `specRoutes.test.ts` test 15 hit its 20 s timeout on a heavily loaded machine (it passes alone, 22/22).
-Earlier full runs that day: one real failure from this work (a source-text test pins the
-`runReplay({ runId, cases, label: runLabel, creds` call; fixed by keeping that call on one line) and the TD-212
-race three times (now fixed in the test, assertion kept).
+No binding = exactly as before. Verification: tsc, web typecheck and web build clean. Full `npx vitest run` (258 files, 3445 tests): final run 3422 passed, 23 skipped, 0 failed. Earlier runs
+that day: one real failure from this work (a source-text test pins the `runReplay({ runId, cases, label: runLabel,
+creds` call; fixed by keeping it on one line), TD-212 races (scoped in the test), and 20 s timeouts in
+`specRoutes` test 15 (it reads ~3,000 files under runs/; now 90 s) and once `irHiddenInputs` (passed alone).
 Proven only against a stand-in frontdoor on 127.0.0.1; next: apply the migration (user's go), bind the real org,
 run and save a live trial, replay it. Open: TD-205 (unbound/other apps), TD-213, TD-214. See journal/2026-12-01.md.*
 
