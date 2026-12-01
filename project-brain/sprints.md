@@ -24,7 +24,7 @@ guided by a person when it is unsure, save the tests, and replay them with no AI
 | # | Sprint | Visible outcome | Status |
 |---|---|---|---|
 | 0 | Agent reads the page before acting | fileeater: the agent sees the form, plans, fills | demo ready |
-| 1 | Interactive agent + new run layout | Screen in the middle, steps and questions on the right; you pause, take control, hand back, answer | in progress |
+| 1 | Interactive agent + new run layout | Screen in the middle, steps and questions on the right; you pause, take control, hand back, answer | demo ready |
 | 2 | One goal box, any task | Any plain-English goal runs; 3 public sites pass, saved tests replay | planned |
 | 3 | Agent scorecard | A results page with pass rate, false passes, AI calls | planned |
 | 4 | Smarter with less | Scorecard shows fewer AI calls and turns for the same passes | planned |
@@ -239,3 +239,4 @@ regression replay with no AI, and the scorecard.
 - **2026-12-01:** Sprint 2 redefined as "One goal box, any task" (general agent + success checks approved by the person, code runs them). Sprint 1 now also includes the new run layout: live screen in the middle, steps and questions on the right, summary on the left. Record and Agentic testing added to the classic UI menu (merged, 76b82da).
 - **2026-12-01:** Sprint 0 demo ready: review fixes merged (ae15220), full suite 3545 passed with 1 timeout that passed alone. Waiting for the user's live check on fileeater.
 - **2026-12-01:** Sprint 1 built (c24d95c on agent/interactive): ask action + question card, pause / take control / hand back, stuck asks instead of failing, remember-for-this-site facts, 3-column run layout (summary left, live screen centre, steps + conversation right). 10 new tests. Screenshots in Desktop/new/reports/sprint1. Merging into the prototype branch with the Sprint 0 fixes; Take control will be offered on every run (it was Salesforce-only).
+- **2026-12-01:** Sprint 1 merged (f7b789a) with Take control on every run incl. the demo store (bf5b553). Full suite 3556 passed, 0 failed. App restarted; waiting for the user's live check.
