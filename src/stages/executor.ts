@@ -6,7 +6,7 @@ import { redactCredentials, type Credentials } from "./credentials.js";
 import { siteHost } from "../text.js";
 import { browserContextOptions } from "../browserLaunch.js";
 import { currentRunId } from "../runContext.js";
-import { FRONTDOOR_ENV, SECOND_USER_ENV, currentFrontdoor, withoutFrontdoorSecret } from "./salesforceFrontdoor.js";
+import { FRONTDOOR_ENV, SECOND_USER_ENV, SF_LOGIN_ERROR, SIGN_IN_BLOCKED, currentFrontdoor, isFrontdoorRef, withoutFrontdoorSecret } from "./salesforceFrontdoor.js";
 import { testAssetDir } from "../testAssetStore.js";
 
 /**
@@ -649,6 +649,33 @@ export interface BlockedInfo {
   reason: string;
   /** The step screenshot showing the wall — the proof. */
   screenshot: string | null;
+  /** D-87: set when a person must act (reconnect the org) before this test can run again. */
+  needsAttention?: boolean;
+}
+
+/**
+ * D-87: did this saved test stop at its sign-in through the Salesforce org connection? A sign-in
+ * that fails is not the application's fault, so it is `blocked` (with a sign-in `blockedBy` and
+ * `needsAttention`), never `failed`. Decided by structure: the step Playwright reports as failing
+ * is the IR's navigate to FRONTDOOR_REF (generateSpec emits one test.step per IR step, in order),
+ * or the run's error is the spec's own refused-sign-in message. Only for a spec generated from
+ * `ir` — a hand-written override has no step mapping. Returns null otherwise.
+ */
+export function detectSignInBlocked(
+  ir: { steps: ReadonlyArray<{ action: string; target?: { url?: string } }> },
+  raw: unknown, artifactsDir: string,
+): BlockedInfo | null {
+  if (!ir.steps.some((s) => s.action === "navigate" && isFrontdoorRef(s.target?.url))) return null;
+  const detail = extractFailureDetail(raw);
+  const failed = detail.failedStep !== undefined ? ir.steps[detail.failedStep - 1] : undefined;
+  const refused = typeof detail.errorDetail === "string" && detail.errorDetail.includes(SF_LOGIN_ERROR);
+  const atSignIn = failed?.action === "navigate" && isFrontdoorRef(failed.target?.url);
+  if (!refused && !atSignIn) return null;
+  return {
+    reason: refused ? SIGN_IN_BLOCKED.refused : SIGN_IN_BLOCKED.failed,
+    screenshot: findScreenshot(artifactsDir),
+    needsAttention: true,
+  };
 }
 
 /**

@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import type { Step, Target } from "../schema/ir.js";
 import type { TestAsset } from "../testAssetStore.js";
 import { formatIrStep, nextStepId } from "./stepText.js";
+import { isFrontdoorRef } from "./salesforceFrontdoor.js";
 
 /**
  * The recorder's pure half (docs/phases/PLAN_RECORD_ONCE.md, option C): what a person did in the
@@ -121,7 +122,9 @@ export function stepsAsText(steps: Step[]): { id: string; text: string }[] {
  */
 export function recordingIr(steps: Step[], startUrl: string, title?: string) {
   const withRefs = withCredentialRefs(steps);
-  const first = withRefs.find((x) => x.action === "navigate")?.target?.url ?? startUrl;
+  // D-87: a trial signed in through the org connection starts with a navigate to FRONTDOOR_REF; the
+  // page it records is the one after it. A hand recording never has that step.
+  const first = withRefs.find((x) => x.action === "navigate" && !isFrontdoorRef(x.target?.url))?.target?.url ?? startUrl;
   let baseUrl = startUrl;
   try { baseUrl = new URL(first).origin; } catch { /* keep the start address */ }
   const caseTitle = title && title.trim() ? title.trim().slice(0, 200) : defaultRecordingTitle(withRefs);
@@ -133,7 +136,7 @@ export function recordingIr(steps: Step[], startUrl: string, title?: string) {
 
 /** A short title for a recording that was not given one: "Recorded flow on example.com". */
 export function defaultRecordingTitle(steps: Step[]): string {
-  const nav = steps.find((s) => s.action === "navigate")?.target?.url;
+  const nav = steps.find((s) => s.action === "navigate" && !isFrontdoorRef(s.target?.url))?.target?.url;
   try { if (nav) return `Recorded flow on ${new URL(nav).hostname}`; } catch { /* fall through */ }
   return "Recorded flow";
 }

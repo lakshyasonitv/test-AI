@@ -45,6 +45,7 @@ interface Typing { handle: ElementHandle; target: Target; secret: boolean; value
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
 import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
+import { FRONTDOOR_REF, openFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
 
 interface Session {
   pdfRun?: PdfRun;
@@ -81,7 +82,18 @@ const sessions = new Map<string, Session>();
 
 export function activeRecordingCount(): number { return sessions.size; }
 
-export async function startRecording(opts: { userId: string; orgId: string; projectId: string; url: string; demo?: boolean; pdfTask?: PdfTask }): Promise<string> {
+export async function startRecording(opts: {
+  userId: string; orgId: string; projectId: string; url: string; demo?: boolean; pdfTask?: PdfTask;
+  /**
+   * D-87: the project's Salesforce org connection, resolved by the route (index.ts) when the project
+   * is bound to one of the start address's own org. A PDF trial then signs in through the
+   * server-minted frontdoor before opening the start address, and the recorded steps begin with a
+   * navigate to FRONTDOOR_REF so a saved test signs in the same way. Absent: exactly as before.
+   */
+  signIn?: FrontdoorSession;
+  /** D-87: why the project's connection was not used (shown once on the page). */
+  signInNotice?: string;
+}): Promise<string> {
   sweep();
   if (sessions.size >= maxSessions()) {
     throw new AccessError(429, `${sessions.size} recording(s) already running on this server — finish one and try again.`);
@@ -111,10 +123,29 @@ export async function startRecording(opts: { userId: string; orgId: string; proj
     wirePage(s, page);
     context.on("page", (p) => { void adoptPopup(s, p); });
     await startScreencast(s);
+    if (opts.signInNotice) s.notices.push(opts.signInNotice);
+    // D-87: sign in through the project's org connection first (PDF trials only). The minted URL
+    // carries an access token: it is opened here and never logged, recorded or shown; the step
+    // records FRONTDOOR_REF instead. A refusal falls back to today's hand sign-in.
+    let signedIn = false;
+    if (opts.signIn && opts.pdfTask) {
+      try {
+        await openFrontdoor(page, opts.signIn);
+        signedIn = true;
+      } catch (err) {
+        s.notices.push(`Signing in through the project's Salesforce connection did not work, so sign in by hand. ${(err as Error).message.split("\n")[0]}`);
+        // Leave whatever Salesforce showed (its address can carry the refused session id).
+        await page.goto("about:blank").catch(() => {});
+      }
+    }
     await page.goto(opts.url, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch((err) => {
       s.notices.push(`Could not open the page: ${(err as Error).message.split("\n")[0]}`);
     });
-    s.steps = appendAction(s.steps, { kind: "navigate", url: page.url() !== "about:blank" ? page.url() : opts.url });
+    if (signedIn) s.steps = appendAction(s.steps, { kind: "navigate", url: FRONTDOOR_REF });
+    const landed = page.url();
+    // Never record an address that may hold a session id (a frontdoor or login redirect).
+    const unsafe = !!opts.signIn && /frontdoor\.jsp|[?&]sid=|startURL=/i.test(landed);
+    s.steps = appendAction(s.steps, { kind: "navigate", url: landed !== "about:blank" && !unsafe ? landed : opts.url });
     if (opts.demo) {
       s.trial = trialState();
       void runStoreTrial(page, s.trial);

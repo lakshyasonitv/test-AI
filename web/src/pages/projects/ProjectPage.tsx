@@ -6,6 +6,7 @@ import { canAuthorSuites, canDeleteSuites, canManageProjects, useMe } from "../.
 import { loadHealth } from "../../lib/identity";
 import { Wrap } from "./components/Wrap";
 import { MembersCard } from "./components/MembersCard";
+import { SignInCard } from "./components/SignInCard";
 import { errText } from "./helpers";
 import "../../styles/library.css";
 
@@ -36,7 +37,9 @@ export function ProjectPage({ projectId }: { projectId: string }) {
 
   useEffect(() => { setForm(null); setQ(""); setSuiteCases(new Map()); setNote(null); }, [projectId]);
   const [recorder, setRecorder] = useState(false);
-  useEffect(() => { loadHealth().then((h) => setRecorder(h.recorder)).catch(() => {}); }, []);
+  // D-87: org connections are on, so a project admin can bind one for saved tests.
+  const [sfOAuth, setSfOAuth] = useState(false);
+  useEffect(() => { loadHealth().then((h) => { setRecorder(h.recorder); setSfOAuth(h.salesforceOAuth === true); }).catch(() => {}); }, []);
 
   const suites = data ? data.suites.filter((s) => s.projectId === projectId) : [];
   const query = q.trim();
@@ -305,6 +308,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       </div>
 
       {me.platformModel && !unavailable && canManage && <MembersCard project={p} me={me} />}
+      {sfOAuth && !unavailable && canManage && <SignInCard project={p} />}
 
       <div data-dash="card">
         <div data-dash="card-head"><h2>Recent runs</h2><a className="dl-btn-inline" href="#/history">See all</a></div>

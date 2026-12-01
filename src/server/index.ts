@@ -78,6 +78,10 @@ import {
   deleteSuite,
   duplicateCase,
   getCase,
+  boundProjectSignIn,
+  getProjectSignIn,
+  setProjectSignIn,
+  clearProjectSignIn,
   getCaseScript,
   getCaseVersion,
   listCaseRuns,
@@ -130,7 +134,7 @@ import {
   salesforceOAuthEnabled, startAuthorization, completeAuthorization, connectionMatchesUrl,
   frontdoorSessionFor, appOrigin, replaySessionFor, restoreConnection, listConnections, forgetConnection, identifyConnection,
 } from "./salesforceOAuth.js";
-import { withFrontdoor } from "../stages/salesforceFrontdoor.js";
+import { SIGN_IN_BLOCKED, signsInThroughConnection, withFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
 import {
   checkSpecUpload, distillSpec, getRunSpecWarnings, specIntakeEnabled, DISTILL_FAILED_WARNING,
 } from "../stages/specIntake.js";
@@ -1602,6 +1606,49 @@ app.delete("/api/projects/:projectId/members/:userId", requireRole("admin"), asy
   }
 });
 
+// ---------------------------------------------------------------------------------------------
+// D-87: how a project's saved tests sign in when nobody is there. NEW routes (rule 1); the gate is
+// this per-project setting, stored in Supabase (project_signin), not an env flag. A project with no
+// binding behaves exactly as before. Only an opaque connection id is stored or returned, never a token.
+//
+// GET (tester, project visible) -> { signIn: { projectId, kind, salesforceConnectionId, ... } | null }
+// PUT (admin, as PATCH /api/projects) { salesforceConnectionId } -> { signIn }; the connection must be
+//     one of the caller's organisation's own (listConnections), and is NOT refreshed here.
+// DELETE (admin) -> 204.
+app.get("/api/projects/:projectId/signin", requireRole("tester"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    res.json({ signIn: await getProjectSignIn(userId, req.organisationId!, req.organisationRole!, req.params.projectId) });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+app.put("/api/projects/:projectId/signin", requireRole("admin"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    if (!salesforceEnabled() || !salesforceOAuthEnabled()) {
+      // The project is checked first, so another organisation is refused for being another one.
+      await getProjectSignIn(userId, req.organisationId!, req.organisationRole!, req.params.projectId);
+      return salesforceOAuthOff(res);
+    }
+    res.json({
+      signIn: await setProjectSignIn(userId, req.organisationId!, req.organisationRole!, req.params.projectId, req.body?.salesforceConnectionId),
+    });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+app.delete("/api/projects/:projectId/signin", requireRole("admin"), async (req, res) => {
+  try {
+    await clearProjectSignIn(req.user?.id ?? LOCAL_USER_ID, req.organisationId!, req.organisationRole!, req.params.projectId);
+    res.status(204).end();
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
 /** Every project assignment in the org — one call so the Team screen renders in one pass. */
 /**
  * Per-organisation LLM configuration — the admin panel's read and write.
@@ -2654,7 +2701,26 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     const userId = req.user?.id ?? LOCAL_USER_ID;
     const role = await assertOrgAccess(userId, req.organisationId!, "tester");
     await assertProjectVisible(userId, req.organisationId!, role, projectId);
-    const recordingId = await startRecording({ userId, orgId: req.organisationId!, projectId, url: start, demo: demo && !task, pdfTask: task?.data });
+    // D-87: a live PDF trial on a project bound to a Salesforce connection of the SAME org as the
+    // start address opens the org through the server-minted frontdoor instead of waiting for a hand
+    // sign-in. Restored (and refreshed only when old) through restoreConnection, the one refresh path.
+    // No binding: exactly as before. Another org, or a connection that cannot be restored: today's
+    // hand sign-in, with a notice saying why.
+    let signIn: FrontdoorSession | undefined;
+    let signInNotice: string | undefined;
+    if (task?.success && salesforceOAuthEnabled()) {
+      const bound = await boundProjectSignIn(req.organisationId!, projectId);
+      if (bound) {
+        const conn = await restoreConnection(bound.salesforceConnectionId, req.organisationId ?? null);
+        if (!conn) signInNotice = "The project's Salesforce connection has expired, so sign in by hand (reconnect the org and bind it to the project again to skip this).";
+        else if (!connectionMatchesUrl(conn, start)) signInNotice = "The project's Salesforce connection is for another org than this address, so sign in by hand.";
+        else signIn = frontdoorSessionFor(conn);
+      }
+    }
+    const recordingId = await startRecording({
+      userId, orgId: req.organisationId!, projectId, url: start, demo: demo && !task, pdfTask: task?.data,
+      ...(signIn ? { signIn } : {}), ...(signInNotice ? { signInNotice } : {}),
+    });
     res.status(201).json({ recordingId });
   } catch (err) { sendAccessError(res, err); }
 });
@@ -2835,8 +2901,23 @@ app.delete("/api/recordings/:id", requireRole("tester"), async (req, res) => {
  * is the line a read-only viewer should not cross. It spends no tokens, but it is not free of
  * consequence.
  */
-app.post("/api/replay", requireRole("tester"), async (req, res) => {
-  const { suiteId, caseIds, label, sfConnectionId } = req.body ?? {};
+app.post("/api/replay", requireRole("tester"), (req, res) => startReplay(req, res, false));
+
+/**
+ * D-87: an UNATTENDED replay — the same selection and the same zero-LLM path as POST /api/replay,
+ * for a caller with nobody at the screen (a scheduler, CI). A NEW route, so /api/replay's 400s stay
+ * exactly as they were for every existing caller. Differences, all because nobody can answer:
+ *  - the Salesforce sign-in is the project's bound connection only (a body `sfConnectionId` is ignored);
+ *  - a missing, expired or other-org connection does NOT refuse the request: the run is recorded, and
+ *    each case that signs in through the connection is `blocked` with a sign-in `blockedBy` and
+ *    `needsAttention: true` (runReplay's signInBlocked), while the rest run as usual;
+ *  - credentials come from the environment first (nobody is there to type them).
+ */
+app.post("/api/replay/unattended", requireRole("tester"), (req, res) => startReplay(req, res, true));
+
+async function startReplay(req: express.Request, res: express.Response, unattended: boolean) {
+  const { suiteId, caseIds, label } = req.body ?? {};
+  const sfConnectionId = unattended ? undefined : req.body?.sfConnectionId;
   if (typeof suiteId !== "string" && !Array.isArray(caseIds)) {
     return res.status(400).json({ error: "send a suiteId, caseIds, or both" });
   }
@@ -2862,11 +2943,28 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
     // across as many sites as it likes and never pays for the origin scan.
     // Session 102 (TD-166): cases saved from an org-connection run sign in through the connection,
     // so the replay needs one — checked here, before anything starts, like a fresh run's.
-    if (salesforceOAuthEnabled() && sfConnectionId) await restoreConnection(sfConnectionId, req.organisationId ?? null);
-    const sfReplay = salesforceOAuthEnabled()
-      ? replaySessionFor(cases, sfConnectionId, req.organisationId ?? null)
+    //
+    // D-87: a request that names no connection, for cases that sign in through one, uses the
+    // project's bound connection (project_signin). Looked up only then, so every other replay is
+    // exactly what it was: no extra read, no restore.
+    let connectionId: unknown = sfConnectionId;
+    if (salesforceOAuthEnabled() && (connectionId === undefined || connectionId === null || connectionId === "")
+      && cases[0] && cases.some((c) => signsInThroughConnection(c.ir.steps))) {
+      const bound = await boundProjectSignIn(req.organisationId!, cases[0].projectId);
+      if (bound) connectionId = bound.salesforceConnectionId;
+    }
+    if (salesforceOAuthEnabled() && connectionId) await restoreConnection(connectionId, req.organisationId ?? null);
+    const sfChecked = salesforceOAuthEnabled()
+      ? replaySessionFor(cases, connectionId, req.organisationId ?? null)
       : { session: null };
-    if ("error" in sfReplay) return res.status(400).json({ code: sfReplay.code, error: sfReplay.error });
+    let signInBlocked: string | undefined;
+    if ("error" in sfChecked) {
+      if (!unattended) return res.status(400).json({ code: sfChecked.code, error: sfChecked.error });
+      signInBlocked = sfChecked.code === "sf-connection-required" ? SIGN_IN_BLOCKED.missing
+        : sfChecked.code === "sf-connection-wrong-org" ? SIGN_IN_BLOCKED.wrongOrg
+        : SIGN_IN_BLOCKED.expired;
+    }
+    const sfReplay = "error" in sfChecked ? { session: null } : sfChecked;
 
     const credentialFields = credentialKindsNeeded(cases.flatMap((c) => c.ir.steps));
     if (credentialFields.length > 0) {
@@ -2962,7 +3060,8 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
           // PROMPT FIRST for a replay. A replay is started by a person, on a server whose
           // TEST_USERNAME/TEST_PASSWORD may belong to someone else entirely, so what they type
           // must win. The environment is the fallback for a skipped or timed-out prompt.
-          "prompt-first");
+          // D-87: an unattended replay has nobody to type, so the environment comes first.
+          unattended ? "env-first" : "prompt-first");
       // A replay can spend real LLM calls (REPLAY_REGROUND), so it bills to the same organisation
       // a fresh run would. Entered here because runReplay is not runPipeline and has no options
       // object of its own; the ambient config covers everything downstream of this point.
@@ -2973,7 +3072,8 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
       // scrubbed; the target app and the session, so the executor mints the sign-in for
       // `${env:SF_FRONTDOOR_URL}`. Null on an ordinary replay.
       return withRunId(runId, () => withTargetApp(sfReplay.session ? "salesforce" : null, () =>
-        withFrontdoor(sfReplay.session, () => runReplay({ runId, cases, label: runLabel, creds, suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined }, onEvent))));
+        // D-87: `signInBlocked` only on an unattended replay whose connection is unusable.
+        withFrontdoor(sfReplay.session, () => runReplay({ runId, cases, label: runLabel, creds, suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}) }, onEvent))));
     })
       .then((outcome) => {
         // Surface each case's latest verdict on the library row, so the Suite screen can show a
@@ -2994,7 +3094,7 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
 
     res.status(202).json({ runId, caseCount: cases.length });
   } catch (err) { sendAccessError(res, err); }
-});
+}
 
 app.get("/", (_req, res) => {
   res.sendFile(path.resolve("public/index.html"));

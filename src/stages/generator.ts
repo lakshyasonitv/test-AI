@@ -6,7 +6,7 @@ import {
 } from "./targetResolver.js";
 import { isAuthTriggeringStep } from "./authSettle.js";
 import { isEnvValueRef } from "./credentials.js";
-import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
+import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_LOGIN_ERROR, SF_LOGIN_FORM, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
 import { hasRunToken, isNamedToggle, RESOLVE_RUN_TOKENS_JS, SHOWN_NUMBER_JS } from "../text.js";
 
 const q = (s: string) => JSON.stringify(s);
@@ -1212,10 +1212,9 @@ async function safeClick(page, role, name, nth) {
 // Emit one IR step
 // -----------------------------------------------------------------------------
 
-/** Salesforce's login page after a frontdoor sign-in, inlined into the spec (which cannot import
- *  it): the same selector and message as openFrontdoor's in salesforceFrontdoor.ts. */
-const SF_LOGIN_FORM = 'input[type="password"], input#username, input[name="username"], #Login';
-const SF_LOGIN_ERROR = "The Salesforce org connection did not sign in: Salesforce showed its login page. The connection has expired or was revoked (another Testbench server refreshing the same connection does this). Click Connect org and run again.";
+// Salesforce's login page after a frontdoor sign-in (SF_LOGIN_FORM) and the refusal message
+// (SF_LOGIN_ERROR) are imported from salesforceFrontdoor.ts and inlined into the spec as TEXT (the
+// spec cannot import): one copy, so replay.ts can recognise a refused sign-in by its message (D-87).
 
 function emitStep(step: Step, baseUrl: string): string {
   let code: string;

@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { generateSpec } from "./generator.js";
-import { runSpec, findScreenshot, findVideo, detectBlocked } from "./executor.js";
+import { runSpec, findScreenshot, findVideo, detectBlocked, detectSignInBlocked, type BlockedInfo } from "./executor.js";
+import { SIGN_IN_BLOCKED, signsInThroughConnection } from "./salesforceFrontdoor.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { regroundEditedIr } from "./caseEdit.js";
 import { buildSuiteSummary, computeCaseStatus, type CaseRunResult } from "./suiteRunner.js";
@@ -163,10 +164,18 @@ export async function runReplay(
      * so a suite page can list its own runs; nothing else reads it. Absent for a hand-picked set.
      */
     suiteId?: string;
+    /**
+     * D-87, unattended replay only: why no Salesforce sign-in is available for this run (the
+     * project's connection is missing, expired, or for another org). Every case that signs in
+     * through the connection is then recorded `blocked` with this reason and `needsAttention`,
+     * without starting a browser (its spec could only fail on a missing SF_FRONTDOOR_URL). Cases
+     * that do not sign in run as usual. Absent on every other replay: exactly as before.
+     */
+    signInBlocked?: string;
   },
   onEvent: OnEvent = () => { },
 ): Promise<ReplayOutcome> {
-  const { runId, cases, label, creds, suiteId } = opts;
+  const { runId, cases, label, creds, suiteId, signInBlocked } = opts;
   const runDir = path.join("runs", runId);
   mkdirSync(runDir, { recursive: true });
 
@@ -222,6 +231,17 @@ export async function runReplay(
 
       const overridden = typeof c.scriptOverride === "string" && c.scriptOverride.trim().length > 0;
 
+      if (signInBlocked && signsInThroughConnection(c.ir.steps)) {
+        const irPath = path.join(caseDir, "04-ir.json");
+        writeFileSync(irPath, JSON.stringify(c.ir, null, 2));
+        results.push({
+          caseId, title: c.title, status: "blocked", blockedBy: signInBlocked, needsAttention: true,
+          irPath, resultPath: path.join(caseDir, "05-result.json"), expected: c.ir.meta.title,
+        });
+        emit("suite", "completed", { caseId, title: c.title, status: "blocked" });
+        continue;
+      }
+
       try {
         // Optional pre-pass: ground the steps discovery never saw against the live page.
         //
@@ -275,7 +295,12 @@ export async function runReplay(
 
         // THE shared ladder, not a copy of it. This was a hand-kept duplicate whose comment said
         // "same verdict rules the suite runner applies" — and it was, until TD-101 changed them.
-        const blocked = detectBlocked(path.join(caseDir, "artifacts"), originOf(entryUrl));
+        // D-87: a sign-in through the org connection that failed is checked FIRST, so its reason
+        // (reconnect the org) is the one shown. Only on a failed run of a generated spec.
+        const signIn = !result.passed && !overridden
+          ? detectSignInBlocked(c.ir, result.raw, path.join(caseDir, "artifacts"))
+          : null;
+        const blocked: BlockedInfo | null = signIn ?? detectBlocked(path.join(caseDir, "artifacts"), originOf(entryUrl));
         const status = computeCaseStatus(c.ir, result, blocked);
 
         results.push({
@@ -284,6 +309,7 @@ export async function runReplay(
           status,
           blockedBy: blocked?.reason,
           blockedScreenshot: blocked?.screenshot ?? undefined,
+          ...(blocked?.needsAttention ? { needsAttention: true } : {}),
           irPath,
           resultPath,
           expected: c.ir.meta.title,
@@ -294,6 +320,19 @@ export async function runReplay(
 
         emit("suite", "completed", { caseId, title: c.title, status });
       } catch (err: any) {
+        // D-87: minting the sign-in (executor.ts, before the browser starts) can throw when
+        // Salesforce refuses the connection's refresh token. That is a sign-in, not the app.
+        const refusedSignIn = signsInThroughConnection(c.ir.steps)
+          && (err?.refused === true || /^Salesforce refused the token request/.test(String(err?.message ?? "")));
+        if (refusedSignIn) {
+          results.push({
+            caseId, title: c.title, status: "blocked", blockedBy: SIGN_IN_BLOCKED.refused, needsAttention: true,
+            irPath: path.join(caseDir, "04-ir.json"),
+            resultPath: path.join(caseDir, "05-result.json"),
+          });
+          emit("suite", "completed", { caseId, title: c.title, status: "blocked" });
+          continue;
+        }
         results.push({
           caseId, title: c.title, status: "failed",
           irPath: path.join(caseDir, "04-ir.json"),

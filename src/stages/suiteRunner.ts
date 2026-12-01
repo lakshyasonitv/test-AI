@@ -107,6 +107,9 @@ export interface CaseRunResult {
    *  sign-in). Carries the proof screenshot. */
   blockedBy?: string;
   blockedScreenshot?: string;
+  /** D-87: optional, only ever `true` — a person must act (reconnect the org) before the case can
+   *  run again. Set with a sign-in `blockedBy`; absent on every other result. */
+  needsAttention?: boolean;
   irPath: string;
   resultPath: string;
   diagnosisPath?: string;
@@ -143,6 +146,8 @@ export interface SuiteSummary {
   cases: {
     caseId: string; title: string; status: string; resultPath: string;
     llmCalls?: number; llmTokens?: number; blockedBy?: string;
+    /** D-87, additive: present (true) only on a case blocked at its sign-in. */
+    needsAttention?: boolean;
     whyItMatters?: string; intent?: string; expected?: string; healed?: boolean;
     // Already returned by buildSuiteSummary below but never declared here — the same silent
     // interface/implementation drift that let whyItMatters go missing once. Declared now so a
@@ -279,6 +284,8 @@ export function buildSuiteSummary(results: CaseRunResult[], runDir: string): Sui
         llmCalls: r.llmCalls,
         llmTokens: r.llmTokens,
         blockedBy: r.blockedBy,
+        // D-87: only when set, so every existing summary keeps its exact shape.
+        ...(r.needsAttention ? { needsAttention: true } : {}),
         whyItMatters: r.whyItMatters,
         intent: r.intent,
         expected: r.expected,

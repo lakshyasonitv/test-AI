@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { isFrontdoorRef, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
+import { signsInThroughConnection, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
 import { rememberRunSecretStrings } from "../runSecrets.js";
 import { currentRunId } from "../runContext.js";
 import { getServiceClient } from "../db.js";
@@ -434,7 +434,7 @@ export function replaySessionFor(
   cases: ReadonlyArray<{ ir: { meta: { baseUrl?: string }; steps: ReadonlyArray<{ action: string; target?: { url?: string } }> } }>,
   rawConnectionId: unknown, orgId: string | null,
 ): { session: FrontdoorSession | null } | { code: "sf-connection-required" | "sf-connection-expired" | "sf-connection-wrong-org"; error: string } {
-  const signsIn = cases.some((c) => c.ir.steps.some((s) => s.action === "navigate" && isFrontdoorRef(s.target?.url)));
+  const signsIn = cases.some((c) => signsInThroughConnection(c.ir.steps));
   if (!signsIn) return { session: null };
   if (rawConnectionId === undefined || rawConnectionId === null || rawConnectionId === "") {
     return { code: "sf-connection-required", error: "These saved cases sign in through a Salesforce org connection. Connect the org, then replay." };

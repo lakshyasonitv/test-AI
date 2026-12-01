@@ -22,6 +22,8 @@ export interface Health {
   recorder: boolean;
   liveStoreTrial?: boolean;
   salesforcePdfTrial?: boolean;
+  /** SALESFORCE_ENABLED + SALESFORCE_OAUTH_ENABLED: org connections exist, so a project can bind one (D-87). */
+  salesforceOAuth?: boolean;
 }
 
 /** Role ladder mirrored from src/server/authz.ts (app.js ROLE_RANK). */
@@ -43,6 +45,7 @@ export function loadHealth(): Promise<Health> {
         recorder: h?.recorder === true,
         liveStoreTrial: h?.liveStoreTrial === true,
         salesforcePdfTrial: h?.salesforcePdfTrial === true,
+        salesforceOAuth: h?.salesforceOAuth === true,
       }))
       .catch(() => ({ platformAdmins: false, defaults: { gateReview: false, selfHeal: false }, recorder: false }));
   }

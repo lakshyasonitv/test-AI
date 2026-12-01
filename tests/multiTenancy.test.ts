@@ -302,6 +302,11 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "read org A's project members", method: "get", path: `/api/projects/${PROJ_A1}/members`, mounted: "GET /api/projects/:projectId/members" },
   { name: "add to org A's project", method: "post", path: `/api/projects/${PROJ_A1}/members`, body: { userId: OWNER_B }, mounted: "POST /api/projects/:projectId/members" },
   { name: "remove from org A's project", method: "delete", path: `/api/projects/${PROJ_A1}/members/${VIEWER_A}`, mounted: "DELETE /api/projects/:projectId/members/:userId" },
+  // D-87: a project's Salesforce sign-in for saved tests. Reading it says which connection org A's
+  // saved tests use; writing it would make org A's tests sign in as someone else.
+  { name: "read org A's project sign-in", method: "get", path: `/api/projects/${PROJ_A1}/signin`, mounted: "GET /api/projects/:projectId/signin" },
+  { name: "bind a connection to org A's project", method: "put", path: `/api/projects/${PROJ_A1}/signin`, body: { salesforceConnectionId: "zq-conn-b" }, mounted: "PUT /api/projects/:projectId/signin" },
+  { name: "clear org A's project sign-in", method: "delete", path: `/api/projects/${PROJ_A1}/signin`, mounted: "DELETE /api/projects/:projectId/signin" },
 
   { name: "rename org A's suite", method: "patch", path: `/api/suites/${SUITE_A}`, body: { name: "hijacked" }, mounted: "PATCH /api/suites/:suiteId" },
   { name: "delete org A's suite", method: "delete", path: `/api/suites/${SUITE_A}`, mounted: "DELETE /api/suites/:suiteId" },
@@ -347,6 +352,7 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "delete org A's run", method: "delete", path: `/api/runs/${RUN_A}`, mounted: "DELETE /api/runs/:runId" },
   { name: "save org A's run case into a library", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/save`, body: { projectId: PROJ_B1 }, mounted: "POST /api/runs/:runId/cases/:caseId/save" },
   { name: "replay org A's case", method: "post", path: "/api/replay", body: { caseIds: [CASE_A] }, mounted: "POST /api/replay" },
+  { name: "replay org A's case unattended", method: "post", path: "/api/replay/unattended", body: { caseIds: [CASE_A] }, mounted: "POST /api/replay/unattended" },
 ];
 
 /**
@@ -520,6 +526,49 @@ describe("two organisations — an id in a request BODY is never authority", () 
       .send({ caseId: CASE_A });
     expect([400, 403, 404]).toContain(res.status);
     expect(db.suite_cases.some((sc) => sc.suite_id === SUITE_B && sc.test_case_id === CASE_A)).toBe(false);
+  });
+});
+
+describe("two organisations — a project's Salesforce sign-in (D-87)", () => {
+  // With org connections ON, so a refusal below is the tenancy boundary, not the feature being off.
+  const saved = { sf: process.env.SALESFORCE_ENABLED, oauth: process.env.SALESFORCE_OAUTH_ENABLED };
+  beforeEach(() => {
+    process.env.SALESFORCE_ENABLED = "true";
+    process.env.SALESFORCE_OAUTH_ENABLED = "true";
+    db.salesforce_connections = [
+      { id: "zq-conn-a", organisation_id: ORG_A, instance_url: "https://zqa.scratch.my.salesforce.com", kind: "scratch", created_at: "2026-12-01T00:00:00Z" },
+      { id: "zq-conn-b", organisation_id: ORG_B, instance_url: "https://zqb.scratch.my.salesforce.com", kind: "scratch", created_at: "2026-12-01T00:00:00Z" },
+    ];
+    db.project_signin = [];
+  });
+  afterEach(() => {
+    for (const [k, v] of [["SALESFORCE_ENABLED", saved.sf], ["SALESFORCE_OAUTH_ENABLED", saved.oauth]] as const) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+
+  it("org A's owner binds org A's own connection and reads it back (the positive control)", async () => {
+    const put = await request(app).put(`/api/projects/${PROJ_A1}/signin`).set(as(OWNER_A)).send({ salesforceConnectionId: "zq-conn-a" });
+    expect(put.status).toBe(200);
+    const got = await request(app).get(`/api/projects/${PROJ_A1}/signin`).set(as(OWNER_A));
+    expect(got.status).toBe(200);
+    expect(got.body.signIn.salesforceConnectionId).toBe("zq-conn-a");
+  });
+
+  it("org B's owner can neither read, bind nor clear it, with the feature on", async () => {
+    db.project_signin.push({ project_id: PROJ_A1, organisation_id: ORG_A, kind: "salesforce-connection", salesforce_connection_id: "zq-conn-a" });
+    const get = await request(app).get(`/api/projects/${PROJ_A1}/signin`).set(as(OWNER_B));
+    const put = await request(app).put(`/api/projects/${PROJ_A1}/signin`).set(as(OWNER_B)).send({ salesforceConnectionId: "zq-conn-b" });
+    const del = await request(app).delete(`/api/projects/${PROJ_A1}/signin`).set(as(OWNER_B));
+    for (const r of [get, put, del]) expect([403, 404]).toContain(r.status);
+    expect(JSON.stringify(get.body)).not.toContain("zq-conn-a");
+    expect(db.project_signin).toEqual([{ project_id: PROJ_A1, organisation_id: ORG_A, kind: "salesforce-connection", salesforce_connection_id: "zq-conn-a" }]);
+  });
+
+  it("an id in the body is never authority: org A cannot bind org B's connection", async () => {
+    const res = await request(app).put(`/api/projects/${PROJ_A1}/signin`).set(as(OWNER_A)).send({ salesforceConnectionId: "zq-conn-b" });
+    expect(res.status).toBe(404);
+    expect(db.project_signin).toEqual([]);
   });
 });
 
