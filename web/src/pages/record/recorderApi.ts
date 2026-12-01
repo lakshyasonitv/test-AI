@@ -29,11 +29,11 @@ export type RecInput =
 
 const base = (id: string) => `/api/recordings/${encodeURIComponent(id)}`;
 
-export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']}) =>
+export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']; kind?:"fill_form"|"upload_file"}) =>
   acctJson<{ recordingId: string }>("/api/recordings", jsonBody("POST", { projectId, url, demo, pdfTask }));
 export const supplyPdf = (id: string, file: File) => acctJson<RecState>(
   `${base(id)}/pdf?name=${encodeURIComponent(file.name)}`,
-  {method:"POST", headers:{"Content-Type":"application/pdf"}, body:file},
+  {method:"POST", headers:{"Content-Type":file.type === "application/pdf" ? "application/pdf" : "application/octet-stream"}, body:file},
 );
 export const continueTrial = (id: string) => acctJson<RecState>(`${base(id)}/continue`, jsonBody("POST", {}));
 export const getState = (id: string) => acctJson<RecState>(base(id));

@@ -12,7 +12,7 @@ const CHIPS: Record<string, [string, string]> = {
 };
 
 interface Props {
-  id: string; state: RecState; salesforceTrial: boolean; goal: string; record: string; verification: string;
+  id: string; state: RecState; salesforceTrial: boolean; fillForm: boolean; goal: string; record: string; verification: string;
   error: string; busy: boolean; title: string; setTitle: (v: string) => void;
   suites: Suite[]; suiteId: string; setSuiteId: (v: string) => void; hasResultCheck: boolean;
   act: (fn: () => Promise<RecState>) => Promise<void>; take: (s: RecState) => void; save: () => void; cancel: () => void;
@@ -24,13 +24,17 @@ export function AgentRunView(p: Props) {
   const report = trial.report;
   const [uploading, setUploading] = useState(false);
   const [chip, tone] = CHIPS[trial.status] ?? [trial.status, "run"];
-  const stageLabels = {
+  const { fillForm } = p;
+  const stageLabels = fillForm ? {
+    locate_record_or_upload: "Fill in the form", submit_file: "Attach the file", confirm_upload: "Check the site confirms the submission",
+    verify_saved_file: "Check the site confirms the submission",
+  } : {
     locate_record_or_upload: "Find the record or upload control",
     submit_file: "Send the PDF through the file picker",
     confirm_upload: "Confirm the upload",
     verify_saved_file: report?.verification === "round_trip" ? "Compare the downloaded PDF with the original" : "Verify the file on the reopened record",
   };
-  const verdict = !report ? "" : report.verdict === "passed"
+  const verdict = !report ? "" : fillForm ? (report.verdict === "passed" ? "Passed. The site confirmed the submission." : report.verdict === "failed" ? "Failed. The site showed an error after the submit." : "Inconclusive. The outcome could not be verified.") : report.verdict === "passed"
     ? report.verification === "acceptance" ? "Passed. The form accepted the PDF." : report.verification === "round_trip" ? "Passed. The download matched the PDF." : "Passed. The PDF was saved."
     : report.verdict === "failed" ? (report.saved === "no" ? "Failed. The PDF was rejected." : "Failed. The upload check did not pass.") : "Inconclusive. The outcome could not be verified.";
   const row = (label: string, value?: ReactNode) => value ? <><dt>{label}</dt><dd>{value}</dd></> : null;
@@ -54,8 +58,8 @@ export function AgentRunView(p: Props) {
           <button type="button" className="run-btn rx-ag-cta" onClick={() => void act(() => continueTrial(id))}>Continue test</button>
         </div>}
         {salesforceTrial && ["ready", "needs_pdf"].includes(trial.status) && <div style={{ marginBottom: 8 }}>
-          <div className="field-label" style={{ marginBottom: 6 }}>{trial.status === "needs_pdf" ? "The agent needs a PDF to continue" : "PDF for this run"}</div>
-          <FileDrop file={null} busy={uploading} label="PDF for this run" onFile={f => {
+          <div className="field-label" style={{ marginBottom: 6 }}>{trial.status === "needs_pdf" ? (fillForm ? "The agent needs a file to continue" : "The agent needs a PDF to continue") : (fillForm ? "File for this run (optional)" : "PDF for this run")}</div>
+          <FileDrop file={null} busy={uploading} any={fillForm} label={fillForm ? "File for this run" : "PDF for this run"} onFile={f => {
             if (!f) return;
             setUploading(true);
             void act(async () => { await supplyPdf(id, f); return continueTrial(id); }).finally(() => setUploading(false));
@@ -82,7 +86,7 @@ export function AgentRunView(p: Props) {
           </>}
         </div>
 
-        {report && <section className="panel rx-ag-section" aria-label="PDF test result">
+        {report && <section className="panel rx-ag-section" aria-label={fillForm ? "Test result" : "PDF test result"}>
           <h2>Result</h2>
           <p className={`rx-ag-verdict ${report.verdict}`}>{verdict}</p>
           <dl className="rx-ag-dl">
@@ -96,7 +100,7 @@ export function AgentRunView(p: Props) {
 
         {canSave && <section className="panel rx-ag-section" aria-label="Save this run as a test">
           <h2>Save as a test</h2>
-          <p className="rx-ag-hint">A saved test repeats these steps with no AI. It uploads the file under a new name on every run.</p>
+          <p className="rx-ag-hint">A saved test repeats these steps with no AI. It {fillForm ? "types new details and attaches the file under a new name" : "uploads the file under a new name"} on every run.</p>
           <ol className="rx-ag-steps-list" style={{ marginTop: 8 }}>{state.steps.map(s => <li key={s.id}>{s.text}</li>)}</ol>
           {gaps.length ? <>
             <p className="rx-ag-hint">This run cannot be saved as a repeatable test yet, because it needed the following.</p>
