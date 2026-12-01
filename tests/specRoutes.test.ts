@@ -196,9 +196,14 @@ describe("the uploaded document is not stored anywhere under runs/ (test 15)", (
   function filesUnder(dir: string): string[] {
     if (!existsSync(dir)) return [];
     const out: string[] = [];
-    for (const name of readdirSync(dir)) {
+    // TD-212: listRunsRace / specScanRace create and delete folders under runs/ at the same time,
+    // so an entry can vanish between readdir and stat. A vanished entry holds nothing to check.
+    let names: string[] = [];
+    try { names = readdirSync(dir); } catch { return out; }
+    for (const name of names) {
       const p = path.join(dir, name);
-      const st = statSync(p);
+      let st;
+      try { st = statSync(p); } catch { continue; }
       if (st.isDirectory()) out.push(...filesUnder(p));
       else out.push(p);
     }
@@ -218,9 +223,16 @@ describe("the uploaded document is not stored anywhere under runs/ (test 15)", (
     const created = filesUnder("runs").filter((f) => !before.has(f));
     try {
       // The only thing intake may write is the distilled spec, in the cache's "spec" namespace.
-      for (const f of created) expect(f.split(path.sep).slice(0, 3)).toEqual(["runs", "_cache", "spec"]);
+      // TD-212: `runs/0000-*` are the race tests' own fixtures (listRunsRace, specScanRace), made
+      // concurrently by another file, never by intake. They are still read by the bytes check below.
+      for (const f of created) {
+        if (f.split(path.sep)[1]?.startsWith("0000-")) continue;
+        expect(f.split(path.sep).slice(0, 3)).toEqual(["runs", "_cache", "spec"]);
+      }
       for (const f of filesUnder("runs")) {
-        expect(readFileSync(f).includes(marker), `document bytes found in ${f}`).toBe(false);
+        let bytes: Buffer;
+        try { bytes = readFileSync(f); } catch { continue; } // deleted by a race test meanwhile
+        expect(bytes.includes(marker), `document bytes found in ${f}`).toBe(false);
       }
     } finally {
       // Only what intake itself may write. Anything else appeared because a live server was writing
