@@ -492,7 +492,7 @@ describe("pure mappers", () => {
 
 // ---------------------------------------------------------------------------
 describe("routes", () => {
-  type Who = { user: string; org: string; role: "viewer" | "tester" };
+  type Who = { user: string; org: string; role: "viewer" | "tester" | "admin" };
   const LADDER = ["viewer", "tester", "admin", "owner"];
 
   /** A fresh express app with a fake auth context: who the caller is comes from headers. */
@@ -514,6 +514,7 @@ describe("routes", () => {
   const as = (r: request.Test, w: Who) => r.set("x-user", w.user).set("x-org", w.org).set("x-role", w.role);
   const tester: Who = { user: TESTER_A, org: ORG_A, role: "tester" };
   const viewer: Who = { user: VIEWER_A, org: ORG_A, role: "viewer" };
+  const admin: Who = { user: TESTER_A, org: ORG_A, role: "admin" };
   const otherOrg: Who = { user: TESTER_B, org: ORG_B, role: "tester" };
   const base = `/api/projects/${PROJ_A}`;
 
@@ -544,6 +545,7 @@ describe("routes", () => {
     expect((await as(request(app).delete(`${base}/map/entries/${entry.id}`), viewer)).status).toBe(403);
     expect((await as(request(app).post(`${base}/map/facts/${fact.id}/approve`), viewer)).status).toBe(403);
     expect((await as(request(app).put(`${base}/agent-settings`).send({ agentEnabled: false }), viewer)).status).toBe(403);
+    expect((await as(request(app).put(`${base}/agent-settings`).send({ agentEnabled: false }), tester)).status).toBe(403);
     expect(entry.status).toBe("active");
     expect(db.project_map_facts[0].status).toBe("proposed");
     expect(db.project_agent_settings).toHaveLength(0);
@@ -578,7 +580,7 @@ describe("routes", () => {
     expect((await as(request(app).patch(`${base}/map/entries/${entry.id}`).send({ status: "stale" }), otherOrg)).status).toBe(404);
     expect((await as(request(app).delete(`${base}/map/entries/${entry.id}`), otherOrg)).status).toBe(404);
     expect((await as(request(app).post(`${base}/map/facts/${fact.id}/approve`), otherOrg)).status).toBe(404);
-    expect((await as(request(app).put(`${base}/agent-settings`).send({ agentEnabled: false }), otherOrg)).status).toBe(404);
+    expect((await as(request(app).put(`${base}/agent-settings`).send({ agentEnabled: false }), { ...otherOrg, role: "admin" })).status).toBe(404);
     expect(entry.status).toBe("active");
     expect(db.project_map_facts[0].status).toBe("proposed");
     expect(db.project_agent_settings).toHaveLength(0);
@@ -586,13 +588,13 @@ describe("routes", () => {
 
   it("settings round trip; bad bodies and unknown ids are refused", async () => {
     const app = appFor();
-    const put = await as(request(app).put(`${base}/agent-settings`).send({ cleanupEnabled: false, mapEnabled: false }), tester);
+    const put = await as(request(app).put(`${base}/agent-settings`).send({ cleanupEnabled: false, mapEnabled: false }), admin);
     expect(put.body.settings).toMatchObject({ agentEnabled: true, healEnabled: true, mapEnabled: false, cleanupEnabled: false });
     expect((await as(request(app).get(`${base}/agent-settings`), viewer)).body.settings.cleanupEnabled).toBe(false);
 
-    expect((await as(request(app).put(`${base}/agent-settings`).send({ agentEnabled: "no" }), tester)).status).toBe(400);
-    expect((await as(request(app).put(`${base}/agent-settings`).send({ nope: true }), tester)).status).toBe(400);
-    expect((await as(request(app).put(`${base}/agent-settings`).send({}), tester)).status).toBe(400);
+    expect((await as(request(app).put(`${base}/agent-settings`).send({ agentEnabled: "no" }), admin)).status).toBe(400);
+    expect((await as(request(app).put(`${base}/agent-settings`).send({ nope: true }), admin)).status).toBe(400);
+    expect((await as(request(app).put(`${base}/agent-settings`).send({}), admin)).status).toBe(400);
     expect((await as(request(app).get(`${base}/map/entries?kind=bogus`), viewer)).status).toBe(400);
     expect((await as(request(app).patch(`${base}/map/entries/${randomUUID()}`).send({ status: "stale" }), tester)).status).toBe(404);
     expect((await as(request(app).patch(`${base}/map/entries/${randomUUID()}`).send({ status: "weird" }), tester)).status).toBe(400);
@@ -605,7 +607,7 @@ describe("routes", () => {
     expect((await as(request(app).get(`${base}/map/entries`), viewer)).body).toEqual({ entries: [] });
     expect((await as(request(app).get(`${base}/map/facts`), viewer)).body).toEqual({ facts: [] });
     expect((await as(request(app).get(`${base}/agent-settings`), viewer)).body.settings.isDefault).toBe(true);
-    expect((await as(request(app).put(`${base}/agent-settings`).send({ agentEnabled: false }), tester)).status).toBe(503);
+    expect((await as(request(app).put(`${base}/agent-settings`).send({ agentEnabled: false }), admin)).status).toBe(503);
     expect((await as(request(app).post(`${base}/map/facts/${randomUUID()}/approve`), tester)).status).toBe(503);
   });
 });

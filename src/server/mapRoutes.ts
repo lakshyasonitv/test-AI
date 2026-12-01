@@ -157,7 +157,7 @@ export function registerMapRoutes(app: Express, deps: MapRouteDeps = {}): void {
     } catch (err) { sendError(res, err); }
   });
 
-  app.put("/api/projects/:projectId/agent-settings", need("tester"), async (req, res) => {
+  app.put("/api/projects/:projectId/agent-settings", need("admin"), async (req, res) => {
     try {
       const patch = parseSettingsPut(req.body);
       needDb();

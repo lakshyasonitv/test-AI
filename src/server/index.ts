@@ -154,6 +154,7 @@ import { normaliseStartUrl, recordingIr } from "../stages/recorder.js";
 import { generateSpec } from "../stages/generator.js";
 import { IR as IRSchema } from "../schema/ir.js";
 import { saveTestAsset, testAssetEnabled, testAssetMaxBytes } from "../testAssetStore.js";
+import { registerMapRoutes } from "./mapRoutes.js";
 
 /** runId shape from makeRunId(). No "/", "." or ".." so it can never escape runs/. */
 const RUN_ID = /^[\dT-]+Z-[0-9a-f]{8}$/;
@@ -1482,6 +1483,8 @@ app.post("/api/organisations", async (req, res) => {
 // All NEW routes. Every one takes its organisation from `req.organisationId`, which requireRole
 // derives from the *session* — never from the body or the query, per the plan's rule.
 // --------------------------------------------------------------------------
+
+registerMapRoutes(app);
 
 app.get("/api/projects", requireRole("viewer"), async (req, res) => {
   try {

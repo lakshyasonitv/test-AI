@@ -353,6 +353,15 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "save org A's run case into a library", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/save`, body: { projectId: PROJ_B1 }, mounted: "POST /api/runs/:runId/cases/:caseId/save" },
   { name: "replay org A's case", method: "post", path: "/api/replay", body: { caseIds: [CASE_A] }, mounted: "POST /api/replay" },
   { name: "replay org A's case unattended", method: "post", path: "/api/replay/unattended", body: { caseIds: [CASE_A] }, mounted: "POST /api/replay/unattended" },
+  // D-89: the site map and agent settings name a project; org B naming org A's project is refused (404), and every write is refused for the wrong org before it reads a row.
+  { name: "read org A's site map entries", method: "get", path: `/api/projects/${PROJ_A1}/map/entries`, mounted: "GET /api/projects/:projectId/map/entries" },
+  { name: "edit org A's site map entry", method: "patch", path: `/api/projects/${PROJ_A1}/map/entries/${randomUUID()}`, body: { status: "stale" }, mounted: "PATCH /api/projects/:projectId/map/entries/:entryId" },
+  { name: "delete org A's site map entry", method: "delete", path: `/api/projects/${PROJ_A1}/map/entries/${randomUUID()}`, mounted: "DELETE /api/projects/:projectId/map/entries/:entryId" },
+  { name: "read org A's site map facts", method: "get", path: `/api/projects/${PROJ_A1}/map/facts`, mounted: "GET /api/projects/:projectId/map/facts" },
+  { name: "approve org A's site map fact", method: "post", path: `/api/projects/${PROJ_A1}/map/facts/${randomUUID()}/approve`, mounted: "POST /api/projects/:projectId/map/facts/:factId/approve" },
+  { name: "reject org A's site map fact", method: "post", path: `/api/projects/${PROJ_A1}/map/facts/${randomUUID()}/reject`, mounted: "POST /api/projects/:projectId/map/facts/:factId/reject" },
+  { name: "read org A's agent settings", method: "get", path: `/api/projects/${PROJ_A1}/agent-settings`, mounted: "GET /api/projects/:projectId/agent-settings" },
+  { name: "set org A's agent settings", method: "put", path: `/api/projects/${PROJ_A1}/agent-settings`, body: { agentEnabled: false }, mounted: "PUT /api/projects/:projectId/agent-settings" },
 ];
 
 /**
