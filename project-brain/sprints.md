@@ -49,7 +49,8 @@ note in the activity and the agent tries something else instead of stopping.
 **Tasks**
 - [x] Fill-form skill: code makes the values, guarded submit, any accepted file type, code verdict (f25a7df)
 - [x] Wait for the page to settle before each look; plan-first enforced; failed clicks become feedback; skip links refused (07eea11)
-- [ ] Opus review of 07eea11, merge into the prototype branch, restart the app
+- [x] Opus review of f25a7df + 07eea11: not safe yet (1 high, 4 medium, 2 low)
+- [ ] Fix the review findings (in progress), then merge into the prototype branch and restart the app
 - [ ] Live check in the tab on fileeater (both its applicant form and its sign-in variant)
 
 **Done when:** the live run shows a plan, filled fields and either a verdict or a clear pause, never a
@@ -225,3 +226,4 @@ regression replay with no AI, and the scorecard.
 
 - **2026-12-01:** Plan written. Sprint 0 in progress: 07eea11 (settle, plan-first, failed-click feedback, skip links) built, full suite 3537 passed; live fileeater runs reached a sign-in page and paused as designed.
 - **2026-12-01:** Sprint 0 review (Opus) started on f25a7df + 07eea11. Sprint 1 build started in parallel on branch agent/interactive (worktree tb-interactive, based on 07eea11): pause, take control, hand back, ask action with question card, stuck asks instead of failing, remember-for-this-site facts.
+- **2026-12-01:** Sprint 0 review found a HIGH false-pass risk (the model could rewrite the success text after submitting) plus a submit-guard bypass via plain click, formaction off-origin, a review page passing early, a literal uid in the saved check, slow settle, and a double upload step. Fixes in progress; nothing merged until they pass.
