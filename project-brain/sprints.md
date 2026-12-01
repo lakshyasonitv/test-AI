@@ -24,8 +24,8 @@ guided by a person when it is unsure, save the tests, and replay them with no AI
 | # | Sprint | Visible outcome | Status |
 |---|---|---|---|
 | 0 | Agent reads the page before acting | fileeater: the agent sees the form, plans, fills | in progress |
-| 1 | Interactive agent | You pause, take control, hand back, answer its questions | in progress |
-| 2 | Forms on real public sites | 3 public sites pass end to end, saved tests replay | planned |
+| 1 | Interactive agent + new run layout | Screen in the middle, steps and questions on the right; you pause, take control, hand back, answer | in progress |
+| 2 | One goal box, any task | Any plain-English goal runs; 3 public sites pass, saved tests replay | planned |
 | 3 | Agent scorecard | A results page with pass rate, false passes, AI calls | planned |
 | 4 | Smarter with less | Scorecard shows fewer AI calls and turns for the same passes | planned |
 | 5 | Salesforce records | "Create a Case ... owner is TB Escalations" passes on the dev org | planned |
@@ -82,21 +82,30 @@ and submits the form and the run passes; and a scripted fixture shows the questi
 
 ---
 
-## Sprint 2: Forms on real public sites
+## Sprint 2: One goal box, any task
 
-**Visible outcome:** three public sites pass end to end from the tab, each saved as a test that replays
-green with no AI:
-- fileeater (applicant form + file upload + confirmation)
-- a practice form site (www.qa-practice.com forms)
-- a login + multi-step flow (saucedemo: log in, add to cart, checkout form, "Thank you for your order")
+**Why:** today the agent offers two fixed task types (attach a file, fill a form), each with its own
+built-in pass check. Other agentic tools (testRigor, mabl, Momentic, Explorbot; ACCELQ and Copado CRT
+with general actions) take any goal. Ours must too, without letting the AI decide pass or fail.
+
+**Visible outcome:** one goal box, no task type. Before it runs, the agent shows a **Success checks**
+card (for example "the text 'Thank you for your order' is visible", "the cart badge shows 1", "the
+address contains /confirmation"); you can edit or remove checks, then it runs. These goals pass end to
+end, each saved and replayed green twice with no AI:
+- fileeater: fill the applicant form, upload a file, submit, see the confirmation
+- www.qa-practice.com: a form with dropdowns, radio buttons and a date
+- saucedemo: log in with the public demo user, add a product, check out, see "Thank you for your order"
 
 **Tasks**
-- [ ] Dropdowns that are not native selects (custom comboboxes), radio groups, date fields
-- [ ] Login with a test account through take control (no passwords typed by the agent)
-- [ ] Save from the run view, open the saved case, replay it
-- [ ] Fix whatever these three sites expose; each fix gets a fixture test
+- [ ] One general skill with all actions: click, fill, select (native and custom dropdowns), check/radio, date, navigate (same site), upload, scroll, ask, submit (guarded)
+- [ ] Goal → success checks (visible text, element visible, address contains, element count/text; Salesforce record value via API later), shown for approval; code runs every check
+- [ ] Code picks a specialist skill (form, upload, Salesforce record) automatically when the goal fits; the person never picks a type
+- [ ] Values by code, never the model (names, unique emails, phones, dates)
+- [ ] Saved checks become the replay's assertions; replay uses no AI
+- [ ] A broken twin for each site task must not pass
 
-**Done when:** all three show Passed in the tab and their saved tests replay Passed twice.
+**Done when:** all three goals show Passed in the tab with their checks, and their saved tests replay
+Passed twice.
 
 ---
 
@@ -227,3 +236,4 @@ regression replay with no AI, and the scorecard.
 - **2026-12-01:** Plan written. Sprint 0 in progress: 07eea11 (settle, plan-first, failed-click feedback, skip links) built, full suite 3537 passed; live fileeater runs reached a sign-in page and paused as designed.
 - **2026-12-01:** Sprint 0 review (Opus) started on f25a7df + 07eea11. Sprint 1 build started in parallel on branch agent/interactive (worktree tb-interactive, based on 07eea11): pause, take control, hand back, ask action with question card, stuck asks instead of failing, remember-for-this-site facts.
 - **2026-12-01:** Sprint 0 review found a HIGH false-pass risk (the model could rewrite the success text after submitting) plus a submit-guard bypass via plain click, formaction off-origin, a review page passing early, a literal uid in the saved check, slow settle, and a double upload step. Fixes in progress; nothing merged until they pass.
+- **2026-12-01:** Sprint 2 redefined as "One goal box, any task" (general agent + success checks approved by the person, code runs them). Sprint 1 now also includes the new run layout: live screen in the middle, steps and questions on the right, summary on the left. Record and Agentic testing added to the classic UI menu (merged, 76b82da).
