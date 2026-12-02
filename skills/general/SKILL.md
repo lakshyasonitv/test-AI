@@ -2,7 +2,7 @@
 name: general
 description: Reach any goal on the start site: fill forms, use dropdowns, radio buttons and dates, move between pages, attach a file, submit, and finish when the approved success checks hold.
 taskKinds: [general]
-tools: [plan, fill, select, check, uncheck, click, scroll, upload, upload_input, submit, navigate, done, stop]
+tools: [plan, fill, select, check, uncheck, click, search, scroll, upload, upload_input, submit, navigate, done, stop]
 verifiers: [successChecks]
 commits: false
 maxTurns: 30
@@ -22,6 +22,7 @@ The run proposes one action per turn from the accessibility tree. Code makes eve
 ## Navigate
 
 - Move between steps and pages with click, or with navigate for another page of the same site. When a screen shows messages about fields, plan or fill the fields they name before you click again. (Backed by: NoProgress)
+- Use search for a search box: the words you search for are yours, and a check that only repeats them proves nothing. (Backed by: assertSearchControl)
 - Scroll when the control you need is not on the screen. (Backed by: NoProgress)
 - Never use click for a button that deletes, removes, pays, publishes or sends. (Backed by: clickRefused)
 
