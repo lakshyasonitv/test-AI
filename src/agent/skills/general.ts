@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { actionTimeout, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
-import { askWhichOption, chooseOption, namedBy, errorWords, fillFormHandler, keyOf, newFormState, signalTexts } from "./fillForm.js";
+import { answersIn, askWhichOption, chooseOption, errorWords, fillFormHandler, keyOf, newFormState, signalTexts } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
 import { checkEvents, describeCheck, echoed, evaluateCheck, waitForChecks, type CheckResult, type SuccessCheck } from "../checks.js";
 import { unsafeNamed } from "../guards.js";
@@ -199,8 +199,9 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     if (unsafeNamed(name)) { ctx.note('Skipped "' + name + '" because its name suggests it changes data. Choose a different control.'); return false; }
     await target.click({ timeout: actionTimeout });
     const labels = (await page.locator('[role="option"]:visible').allInnerTexts()).map(t => clip(t, 100)).filter(l => l && !unsafeNamed(l));
-    const option = chooseOption(labels.map(label => ({ value: label, label, disabled: false })), namedBy(ctx));
-    if (!option && labels.length) { askWhichOption(ctx, name, labels); return "asked" as const; }
+    const pick = chooseOption(labels.map(label => ({ value: label, label, disabled: false })), ctx.task.goal, answersIn(ctx), name);
+    if (pick.ask?.length) { askWhichOption(ctx, name, pick.ask); return "asked" as const; }
+    const option = pick.option;
     if (!option) { ctx.didNotResolve('Opening "' + name + '" showed no safe options. Choose a different control.'); return false; }
     const item = page.getByRole("option", { name: option.label, exact: true });
     if (await item.count() !== 1) { ctx.didNotResolve('The option "' + option.label + '" is not unique in the list.'); return false; }
@@ -276,7 +277,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       if (action.action === "pick") {
         const done = "pick|" + action.label;
         if (f.filled.includes(done)) { ctx.note('"' + action.label + '" is already chosen.'); return "continue"; }
-        const result = await pickFromCustomDropdown(page, action.label, namedBy(ctx));
+        const result = await pickFromCustomDropdown(page, action.label, opts => chooseOption(opts, ctx.task.goal, answersIn(ctx), action.label));
         if (!result.ok && result.ask) { askWhichOption(ctx, action.label, result.ask); return "return"; }
         if (!result.ok) { ctx.didNotResolve(result.why); return "continue"; }
         f.filled.push(done, "pick|" + result.option, "pick|" + result.control);

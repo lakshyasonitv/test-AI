@@ -8,7 +8,7 @@ import {
 import { PASSWORD_REF, recordingIr, withCredentialRefs } from "../src/stages/recorder.js";
 import { resolveLive } from "../src/stages/targetResolver.js";
 import { stableIdentity } from "../src/agent/identity.js";
-import { chooseOption, namedValues } from "../src/agent/skills/fillForm.js";
+import { chooseOption } from "../src/agent/skills/fillForm.js";
 import type { SuccessCheck } from "../src/agent/checks.js";
 import type { Step } from "../src/schema/ir.js";
 
@@ -28,8 +28,26 @@ const OTP = `<!doctype html><html lang="en"><head><title>Verify</title></head><b
 <form id="f"><label for="code">Verification code</label><input id="code" autocomplete="one-time-code" inputmode="numeric"><button type="submit" id="go">Verify</button></form></main>
 <script>document.getElementById("f").onsubmit = function (e) { e.preventDefault(); };</script></body></html>`;
 
+/** The eye icon swaps in a NEW input (type=text, no autocomplete) that carries the typed value. */
+const SWAP = `<!doctype html><html lang="en"><head><title>Sign in</title></head><body><main><h1>Sign in</h1>
+<form id="f"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"><button type="button" id="eye" aria-label="Show password">Show</button></form></main>
+<script>document.getElementById("eye").onclick = function () { var o = document.getElementById("pw"); var n = document.createElement("input"); n.id = "pw2"; n.type = "text"; n.setAttribute("aria-label", "Password"); n.value = o.value; o.replaceWith(n); };
+document.getElementById("f").onsubmit = function (e) { e.preventDefault(); };</script></body></html>`;
+
+/** Two boxes with one name: reached by Tab, they can only be told apart by the fieldset around each. */
+const tabPage = (same: boolean) => `<!doctype html><html lang="en"><head><title>Details</title></head><body><main><h1>Details</h1><form id="f">
+<label for="pw">Password</label><input id="pw" type="password">
+${same ? '<div><label for="n1">Note</label><input id="n1"></div><div><label for="n2">Note</label><input id="n2"></div>'
+  : '<fieldset id="shipping"><label for="n1">Note</label><input id="n1"></fieldset><fieldset id="billing"><label for="n2">Note</label><input id="n2"></fieldset>'}
+</form></main><script>document.getElementById("f").onsubmit = function (e) { e.preventDefault(); };</script></body></html>`;
+
+/** Sign-up: a password and its confirmation. */
+const SIGNUP = `<!doctype html><html lang="en"><head><title>Sign up</title></head><body><main><h1>Create account</h1>
+<form id="f"><label for="np">Password</label><input id="np" type="password" autocomplete="new-password"><label for="cp">Confirm password</label><input id="cp" type="password" autocomplete="new-password"><button type="submit">Create</button></form></main>
+<script>document.getElementById("f").onsubmit = function (e) { e.preventDefault(); };</script></body></html>`;
+
 const CHANGE = `<!doctype html><html lang="en"><head><title>Change</title></head><body><main><h1>Change password</h1>
-<form id="f"><label for="np">New password</label><input id="np" type="password" autocomplete="new-password"><label for="cp">Confirm password</label><input id="cp" type="password" autocomplete="new-password"><button type="submit">Save</button></form></main>
+<form id="f"><label for="op">Current password</label><input id="op" type="password" autocomplete="current-password"><label for="np">New password</label><input id="np" type="password" autocomplete="new-password"><label for="cp">Confirm password</label><input id="cp" type="password" autocomplete="new-password"><button type="submit">Save</button></form></main>
 <script>document.getElementById("f").onsubmit = function (e) { e.preventDefault(); };</script></body></html>`;
 
 /** Two forms: the page's own contact form, and a one-time-code box in another form nobody is using. */
@@ -67,7 +85,7 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     const url = req.url ?? "";
     res.setHeader("content-type", "text/html");
-    res.end(url.startsWith("/eye") ? LOGIN_EYE : url.startsWith("/otpelsewhere") ? OTP_ELSEWHERE : url.startsWith("/otp") ? OTP : url.startsWith("/change") ? CHANGE
+    res.end(url.startsWith("/eye") ? LOGIN_EYE : url.startsWith("/otpelsewhere") ? OTP_ELSEWHERE : url.startsWith("/otp") ? OTP : url.startsWith("/change") ? CHANGE : url.startsWith("/signup") ? SIGNUP : url.startsWith("/swap") ? SWAP : url.startsWith("/tab") ? tabPage(url.includes("same")) 
       : url.startsWith("/store") ? store(url.includes("same") ? "same" : "") : url.startsWith("/lang") ? LANG : url.startsWith("/go") ? GO(otherBase + "/away") : "<h1>x</h1>");
   });
   other = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end('<!doctype html><html><head><title>Away</title></head><body><main><h1>Somewhere else</h1></main></body></html>'); });
@@ -124,6 +142,56 @@ describe("HIGH 1: a password stays secret after the show-password toggle", () =>
       const everything = JSON.stringify({ prompts, screens: s.trial!.screens, turns: s.trial!.modelTurns, report: s.trial!.report, actions: s.trial!.actions, steps: await finalSteps(s) });
       expect(everything).not.toContain(PW.slice(0, 5));
       expect(prompts.join("\n")).toContain("[hidden]");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("HIGH 1b: a toggle that swaps in a NEW input", () => {
+  it("keeps the password out of the steps, prompts, screens, events and report once the fresh box is edited", async () => {
+    const s = await start(base + "/swap", "Sign in");
+    try {
+      await resumePdfTrial(s, stop);
+      await settled(s);
+      expect(s.trial!.status).toBe("waiting");
+      await handleInput(s, [await at(s, "#pw"), { type: "text", text: PW }, await at(s, "#eye")]);
+      await handleInput(s, [await at(s, "#pw2"), { type: "key", key: "Backspace" }]);
+      expect(await s.page.inputValue("#pw2")).toBe(PW.slice(0, -1));
+      const steps = await finalSteps(s);
+      expect(JSON.stringify(steps)).not.toContain(PW.slice(0, 5));
+      expect(steps.filter((x) => x.action === "fill").every((x) => x.value === PASSWORD_REF)).toBe(true);
+      const prompts: string[] = [];
+      await resumePdfTrial(s, async (p) => { prompts.push(p); return { action: "done" }; });
+      await settled(s);
+      expect(prompts.length).toBeGreaterThan(0);
+      const everything = JSON.stringify({ prompts, trial: s.trial, steps: await finalSteps(s) });
+      expect(everything).not.toContain(PW.slice(0, 5));
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("HIGH 2b: typing reached by Tab is named like a click", () => {
+  const go = async (path: string) => {
+    const s = await start(base + path, "Fill the note");
+    await resumePdfTrial(s, stop);
+    await settled(s);
+    expect(s.trial!.status).toBe("waiting");
+    await handleInput(s, [await at(s, "#pw"), { type: "text", text: PW }, { type: "key", key: "Tab" }, { type: "key", key: "Tab" }, { type: "text", text: "hello" }]);
+    return s;
+  };
+  it("saves a unique address for the second Note box, not its position", async () => {
+    const s = await go("/tab");
+    try {
+      const note = (await finalSteps(s)).filter((x) => x.action === "fill" && x.value === "hello");
+      expect(note).toHaveLength(1);
+      expect(note[0].target?.nth).toBeUndefined();
+      expect(note[0].target?.css).toMatch(/billing/);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+  it("records a gap, and no nth step, when the box has no unique address", async () => {
+    const s = await go("/tab?same");
+    try {
+      expect((await finalSteps(s)).some((x) => x.target?.nth !== undefined)).toBe(false);
+      expect(s.trial!.replayGaps.join(" ")).toMatch(/position/);
     } finally { await closeRecording(s); }
   }, 120_000);
 });
@@ -207,15 +275,28 @@ describe("MED 4: the username reference", () => {
     expect(withCredentialRefs(steps).map((x) => x.value)).toEqual(["bob", "${env:TEST_USERNAME}", PASSWORD_REF]);
   });
 
-  it("records a gap when two password boxes are filled (a change-password form)", async () => {
+  it("records no gap for a sign-up password and its confirmation: one value, one reference in both boxes", async () => {
+    const s = await start(base + "/signup", "Create an account");
+    try {
+      await resumePdfTrial(s, stop);
+      await settled(s);
+      expect(s.trial!.status).toBe("waiting");
+      await handleInput(s, [await at(s, "#np"), { type: "text", text: PW }, await at(s, "#cp"), { type: "text", text: PW }, await at(s, "h1")]);
+      expect(s.trial!.replayGaps.join(" ")).not.toMatch(/password/);
+      const fills = (await finalSteps(s)).filter((x) => x.action === "fill").map((x) => x.value);
+      expect(fills).toEqual([PASSWORD_REF, PASSWORD_REF]);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("records a gap when the form has the current and a new password (a change-password form)", async () => {
     const s = await start(base + "/change", "Change the password");
     try {
       await resumePdfTrial(s, stop);
       await settled(s);
       expect(s.trial!.status).toBe("waiting");
-      await handleInput(s, [await at(s, "#np"), { type: "text", text: PW }, await at(s, "#cp"), { type: "text", text: PW }]);
+      await handleInput(s, [await at(s, "#op"), { type: "text", text: "old-" + PW }, await at(s, "#np"), { type: "text", text: PW }, await at(s, "#cp"), { type: "text", text: PW }]);
       await handleInput(s, [await at(s, "h1")]);
-      expect(s.trial!.replayGaps.join(" ")).toMatch(/more than one password box/);
+      expect(s.trial!.replayGaps.join(" ")).toMatch(/current and a new password/);
       expect(JSON.stringify(recordingIr(await finalSteps(s), base, "x", personFillsOf(s)))).not.toContain(PW);
     } finally { await closeRecording(s); }
   }, 120_000);
@@ -273,18 +354,27 @@ describe("MED 5: an identity address is exact, unique and stable", () => {
 
 describe("MED 7: the option is chosen by exact text, or the person is asked", () => {
   const opts = ["Select", "Delhi", "New Delhi", "Delhi NCR"].map((label, i) => ({ value: i ? label : "", label, disabled: false }));
-  it("matches the whole text, case-insensitively, and never a substring or the first option", () => {
-    expect(chooseOption(opts, namedValues(["Choose delhi please"]))?.label).toBe("Delhi");
-    expect(chooseOption(opts, namedValues(["Pick New Delhi"]))?.label).toBe("New Delhi");
-    // "Delhi NCR" is the longest exact value named; "Delhi" inside it does not make Delhi the pick.
-    expect(chooseOption(opts, namedValues(["Use Delhi NCR"]))?.label).toBe("Delhi NCR");
-    expect(chooseOption(opts, namedValues(["Choose a city"]))).toBeUndefined();
-    expect(chooseOption(opts, namedValues(["Delh"]))).toBeUndefined();
-    expect(chooseOption(opts.slice(0, 2), namedValues([""]))).toBeUndefined();
+  const pick = (goal: string, label = "City", answers: string[] = []) => chooseOption(opts, goal, answers, label);
+  it("matches the whole text after the control's label or in quotes, case-insensitively, never a substring", () => {
+    expect(pick("Register, city: delhi").option?.label).toBe("Delhi");
+    expect(pick('Register, pick "New Delhi"').option?.label).toBe("New Delhi");
+    expect(pick("City Delhi NCR please").option?.label).toBe("Delhi NCR");
+    // Only a partial match ("Delh"), or a value that is no option at all: ask, showing the real options only.
+    expect(pick("Register, city Delh").ask).toEqual(["Delhi", "New Delhi", "Delhi NCR"]);
+    expect(pick("Register, city Mumbai").ask).toEqual(["Delhi", "New Delhi", "Delhi NCR"]);
+    // The person's answer is exact.
+    expect(pick("Register", "City", ["New Delhi"]).option?.label).toBe("New Delhi");
+  });
+
+  it("takes the first real option by code when the goal names no value, and ignores a stray No or Other", () => {
+    expect(pick("Register a student with a city").option?.label).toBe("Delhi");
+    const yn = ["Select", "Alpha", "No", "Other"].map((label, i) => ({ value: i ? label : "", label, disabled: false }));
+    expect(chooseOption(yn, "There is no need to wait; other fields can stay as they are", [], "Plan").option?.label).toBe("Alpha");
+    expect(chooseOption(yn, "Plan No", [], "Plan").option?.label).toBe("No");
   });
 
   it("asks the person with the visible options, and uses the answer", async () => {
-    const s = await start(base + "/lang", "Pick the best language and send it", [{ type: "text_visible", text: "You selected" }]);
+    const s = await start(base + "/lang", "Pick Language Rub and send it", [{ type: "text_visible", text: "You selected" }]);
     const chooser = async (prompt: string) => {
       if (prompt.includes("Write the success checks")) return { checks: [] };
       const p = JSON.parse(/^Progress: (.*)$/m.exec(prompt)![1]) as { planned: string[]; filled: string[] };

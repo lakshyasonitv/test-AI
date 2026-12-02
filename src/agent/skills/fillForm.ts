@@ -46,31 +46,63 @@ export function uniqueFormName(name: string, uid: string) {
 
 const normText = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
 
-/** The values the goal or the person named: each text whole, and every run of one to four words in it. */
-export function namedValues(texts: string[]): Set<string> {
-  const out = new Set<string>();
-  for (const text of texts) {
-    out.add(normText(text));
-    const words = text.split(/\s+/).map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean);
-    for (let i = 0; i < words.length; i++) for (let n = 1; n <= 4 && i + n <= words.length; n++) out.add(normText(words.slice(i, i + n).join(" ")));
+export type Opt = { value: string; label: string; disabled: boolean };
+/** `option`: use it. `ask`: show the person these labels (empty: the control has no options). */
+export type OptionPick = { option?: Opt; ask?: string[] };
+
+/** Not disabled, not empty, not a "Select..." placeholder. */
+export const usableOptions = <T extends Opt>(options: T[]) =>
+  options.filter(o => !o.disabled && o.value !== "" && !/^\s*(?:-+\s*)?(?:select|choose|please|pick)\b/i.test(o.label));
+
+const stopWords = /^(?:and|or|a|an|the|with|in|for|to|of|then|on|at|from|is|as|by|that|this|it|but|so|if|when)\b/i;
+
+/**
+ * The values the goal names for ONE control: text in double quotes, and the words that follow the control's own
+ * label ("State NCR", "city: Delhi"). A word elsewhere in the goal is not a value.
+ */
+function valuesNamed(goal: string, label: string): { quoted: string[]; after: string[] } {
+  const quoted = [...goal.matchAll(/["“”`]([^"“”`]{1,60})["“”`]/g)].map(m => m[1].trim()).filter(Boolean);
+  const core = label.replace(/^\s*(?:select|choose|pick|please)\s+/i, "").replace(/[\s:*]+$/, "").trim();
+  const after: string[] = [];
+  if (core.length >= 2) {
+    const re = new RegExp("\\b" + core.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+") + "\\b[\\s:=-]*(?:(?:is|as|to)\\s+)?([^.,;\\n]*)", "gi");
+    for (const m of goal.matchAll(re)) {
+      const rest = m[1].trim();
+      if (rest && !stopWords.test(rest)) after.push(rest);
+    }
   }
-  return out;
+  return { quoted, after };
 }
 
 /**
- * The option whose text EQUALS a value the goal or the person named (trimmed, case-insensitive). Never a substring and never
- * "the first one": with no exact match the caller asks the person, showing the visible options.
+ * The option for one control, decided in code. The person's earlier answer, or a value the goal quotes or puts right after the
+ * control's label, wins when it EQUALS an option's text (trimmed, case-insensitive). When the goal names a value that matches no
+ * option exactly, or only partly ("Delhi" for "New Delhi"), the person is asked, with the visible options. When the goal names
+ * nothing for this control, code takes the first real option itself.
  */
-export function chooseOption(options: { value: string; label: string; disabled: boolean }[], named: ReadonlySet<string>) {
-  const usable = options.filter(o => !o.disabled && o.value !== "" && !/^\s*(?:-+\s*)?(?:select|choose|please|pick)\b/i.test(o.label));
-  const hits = usable.filter(o => named.has(normText(o.label)));
-  const longest = Math.max(0, ...hits.map(o => normText(o.label).length));
-  const best = hits.filter(o => normText(o.label).length === longest);
-  return best.length === 1 ? best[0] : undefined;
+export function chooseOption(options: Opt[], goal: string, answers: string[], label: string): OptionPick {
+  const usable = usableOptions(options);
+  const equal = (v: string) => usable.filter(o => normText(o.label) === normText(v));
+  for (const a of [...answers].reverse()) { const hit = equal(a); if (hit.length === 1) return { option: hit[0] }; }
+  const { quoted, after } = valuesNamed(goal, label);
+  let asked = false;
+  for (const v of quoted) {
+    const hit = equal(v);
+    if (hit.length === 1) return { option: hit[0] };
+    const n = normText(v);
+    if (n.length >= 2 && usable.some(o => normText(o.label).includes(n) || (normText(o.label).length >= 3 && n.includes(normText(o.label))))) asked = true;
+  }
+  for (const rest of after) {
+    const words = rest.split(/\s+/);
+    for (let k = Math.min(4, words.length); k >= 1; k--) { const hit = equal(words.slice(0, k).join(" ")); if (hit.length === 1) return { option: hit[0] }; }
+    asked = true; // the goal names a value for this control and no option is it
+  }
+  if (asked) return { ask: usable.map(o => o.label) };
+  return usable[0] ? { option: usable[0] } : { ask: [] };
 }
 
-/** What the run was told to use: the goal and the person's answers, as exact values. */
-export const namedBy = (ctx: Ctx) => namedValues([ctx.task.goal, ...ctx.state.answers.map(a => a.answer)]);
+/** What the person answered during this run. */
+export const answersIn = (ctx: Ctx) => ctx.state.answers.map(a => a.answer);
 
 /** Ask the person which option to use, showing what the page offers; the run waits for the answer. */
 export function askWhichOption(ctx: Ctx, name: string, labels: string[]) {
@@ -325,8 +357,9 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         } else if (control.action === "select") {
           const options = planned.kind === "select" ? await target!.evaluate((el: HTMLSelectElement) =>
             Array.from(el.options, o => ({ value: o.value, label: o.label || o.textContent || "", disabled: o.disabled }))) : [];
-          const option = chooseOption(options, namedBy(ctx));
-          if (!option && options.length) { askWhichOption(ctx, control.name, options.map(o => o.label)); return "return"; }
+          const pick = chooseOption(options, run.task.goal, answersIn(ctx), control.name);
+          if (pick.ask?.length) { askWhichOption(ctx, control.name, pick.ask); return "return"; }
+          const option = pick.option;
           if (!option) { ctx.note('"' + control.name + '" is not a list with options. Use click for a custom list.'); return "continue"; }
           await target!.selectOption({ value: option.value }, { timeout: actionTimeout });
           await ctx.emit({ kind: "select", role: control.role, name: control.name, option: option.label.trim() });

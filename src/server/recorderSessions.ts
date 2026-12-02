@@ -41,7 +41,7 @@ export type RecorderInput =
   | { type: "back" }
   | { type: "select"; value: string };
 
-interface Typing { handle: ElementHandle; target: Target; secret: boolean; otp: boolean; value: string | null }
+interface Typing { handle: ElementHandle; target: Target; secret: boolean; otp: boolean; pw: string; value: string | null }
 
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
@@ -50,7 +50,7 @@ import { proposeFact } from "../kb/projectMap.js";
 import { describeCheck, evaluateCheck, validateChecks } from "../agent/checks.js";
 import { newRunTokenContext } from "../text.js";
 import { FRONTDOOR_REF, openFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
-import { IS_SECRET_JS, markSecrets } from "../agent/secrets.js";
+import { IS_SECRET_JS, markSecrets, matchesSecret, rememberSecret } from "../agent/secrets.js";
 
 interface Session {
   pdfRun?: PdfRun;
@@ -81,8 +81,8 @@ interface Session {
   personFrom?: number;
   /** Ids of fill steps the PERSON typed during a wait or pause (the agent's own fills are never rewritten as the username). */
   personFills?: Set<string>;
-  /** The password boxes filled so far (target as text): more than one means a change-password form. */
-  secretBoxes?: Set<string>;
+  /** The kinds of password box filled so far ("current", "new"): both in one session means a change-password form. */
+  secretKinds?: Set<string>;
   /** Ends a stuck run nobody answers (STUCK_WAIT_MINUTES). */
   stuckTimer?: NodeJS.Timeout;
 }
@@ -362,8 +362,10 @@ const DESCRIBE = new Function("el", `
   var secret = ${IS_SECRET_JS};
   if (secret) el.__tbSecret = true;
   var otp = /one-time-code/i.test((el.getAttribute && el.getAttribute("autocomplete")) || "");
+  var ac = (el.getAttribute && el.getAttribute("autocomplete")) || "";
+  var pw = /current-password/i.test(ac) ? "current" : /new-password/i.test(ac) ? "new" : "";
   return {
-    secret: secret, otp: otp,
+    secret: secret, otp: otp, pw: pw,
     tag: tag, type: type, testId: testId || "", label: label.replace(/\\s+/g, " ").slice(0, 120),
     placeholder: (el.getAttribute && el.getAttribute("placeholder")) || "",
     text: text.length <= 80 ? text : "",
@@ -386,7 +388,7 @@ interface ElementInfo {
   hint: string; structuralCss: string;
   isFrame: boolean; editable: boolean; accept: string; multiple: boolean;
   /** Seen as a password at any time this session (see secrets.ts). */
-  secret: boolean; otp: boolean;
+  secret: boolean; otp: boolean; pw: string;
 }
 
 /** An id that looks generated per render (React useId ":r1:", long digit runs) is not kept. */
@@ -581,6 +583,21 @@ async function personTarget(s: Session, handle: ElementHandle, info: ElementInfo
  * after the next click. Consecutive fills of one box merge (appendAction), so this costs no steps.
  * When the handle is gone, the box that has focus now is read instead.
  */
+/** A box the page has removed still answers with its OLD value, so a detached one reads as null. */
+const readValue = (h: ElementHandle) => h.evaluate((el) => {
+  const e = el as HTMLInputElement;
+  if (!e.isConnected) return null;
+  return typeof e.value === "string" ? e.value : (e.textContent ?? "");
+});
+
+/** A box that already holds a secret typed earlier (a toggle swapped in a fresh input) is secret too: it inherits the mark. */
+async function inheritSecret(s: Session, handle: ElementHandle, info: ElementInfo): Promise<void> {
+  if (info.secret || !info.editable) return;
+  if (!matchesSecret(s.page, await readValue(handle).catch(() => null))) return;
+  info.secret = true;
+  await handle.evaluate((el) => { (el as unknown as { __tbSecret: boolean }).__tbSecret = true; }).catch(() => {});
+}
+
 async function captureTyped(s: Session): Promise<void> {
   const t = s.typing;
   if (!t) return;
@@ -591,18 +608,16 @@ async function captureTyped(s: Session): Promise<void> {
   }
   if (t.secret) {
     record(s, { kind: "fill", target: t.target, value: "", secret: true });
+    // What was typed is kept in memory for this session only, so a copy of it in another box is recognised.
+    rememberSecret(s.page, await readValue(t.handle).catch(() => null));
     if (s.trial) {
-      (s.secretBoxes ??= new Set()).add(JSON.stringify(t.target));
-      if (s.secretBoxes.size > 1) trialGap(s, "more than one password box was filled (a change-password form): replay cannot tell which password goes where");
+      (s.secretKinds ??= new Set()).add(t.pw);
+      // A change-password form has the current and a new password: one reference cannot stand for both. A sign-up password and its confirmation are one value.
+      if (s.secretKinds.has("current") && s.secretKinds.has("new")) trialGap(s, "a form with the current and a new password was filled: replay cannot tell which password goes where");
     }
     return;
   }
-  // A box the page has removed still answers with its OLD value, so a detached one reads as null.
-  const read = (h: ElementHandle) => h.evaluate((el) => {
-    const e = el as HTMLInputElement;
-    if (!e.isConnected) return null;
-    return typeof e.value === "string" ? e.value : (e.textContent ?? "");
-  });
+  const read = readValue;
   let value = await read(t.handle).catch(() => null);
   if (value === null) {
     const active = (await s.page.evaluateHandle(ACTIVE_EXPR).catch(() => null))?.asElement() as ElementHandle | null;
@@ -622,6 +637,14 @@ async function captureTyped(s: Session): Promise<void> {
       await t.handle.dispose().catch(() => {});
       t.handle = current;
     }
+  }
+  // The same secret in a box that was not marked (the page swapped in a new input): it is a password too.
+  if (value !== null && matchesSecret(s.page, value)) {
+    t.secret = true;
+    await t.handle.evaluate((el) => { (el as unknown as { __tbSecret: boolean }).__tbSecret = true; }).catch(() => {});
+    rememberSecret(s.page, value);
+    record(s, { kind: "fill", target: t.target, value: "", secret: true });
+    return;
   }
   if (value !== null) t.value = value;
   if (t.value !== null) record(s, { kind: "fill", target: t.target, value: t.value, secret: false });
@@ -655,13 +678,16 @@ async function beginTyping(s: Session): Promise<boolean> {
   await flushTyping(s, true);
   const info = await active.evaluate(DESCRIBE).catch(() => null);
   if (!info?.editable) { await active.dispose().catch(() => {}); return false; }
-  const target = await resolveTarget(s, active, info);
+  await inheritSecret(s, active, info);
+  const resolved = await resolveTarget(s, active, info);
+  // Reached by Tab or a click: named like the agent names a control, never by position.
+  const target = personDriving(s) ? await personTarget(s, active, info, resolved) : resolved;
   if (!target) {
     s.notices.push("Typing into a box that could not be named — it was not recorded.");
     await active.dispose().catch(() => {});
     return false;
   }
-  s.typing = { handle: active, target, secret: info.secret, otp: info.otp, value: null };
+  s.typing = { handle: active, target, secret: info.secret, otp: info.otp, pw: info.pw, value: null };
   return true;
 }
 
@@ -676,6 +702,7 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   const info = handle ? await handle.evaluate(DESCRIBE).catch(() => null) : null;
 
   if (!handle || !info) { await s.page.mouse.click(x, y); return; }
+  if (s.trial) await inheritSecret(s, handle, info);
   if (info.isFrame) {
     const chooserPromise = testAssetEnabled()
       ? s.page.waitForEvent("filechooser", { timeout: 900 }).catch(() => null)
@@ -769,7 +796,7 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   } else {
     // Remember the exact field at click time. Waiting until the first text batch to discover the
     // active element loses React-controlled inputs that remount or blur themselves on focus.
-    s.typing = { handle, target, secret: info.secret, otp: info.otp, value: null };
+    s.typing = { handle, target, secret: info.secret, otp: info.otp, pw: info.pw, value: null };
     record(s, { kind: "click", target }); // dropped again if typing into this box follows
     return; // the typing state owns this handle
   }

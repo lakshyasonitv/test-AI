@@ -2,7 +2,7 @@ import type { ElementHandle, Page } from "playwright";
 import { actionTimeout } from "./loop.js";
 import { unsafeNamed } from "./guards.js";
 import { stableTextIdentity } from "./identity.js";
-import { chooseOption } from "./skills/fillForm.js";
+import type { OptionPick } from "./skills/fillForm.js";
 
 /**
  * A dropdown that is plain elements with no ARIA roles (a react-select style control): nothing in the
@@ -138,7 +138,7 @@ export const rolelessControls = (page: Page): Promise<string[]> => page.evaluate
 
 const shownText = (control: ElementHandle) => control.evaluate((el: Element) => (el.isConnected ? (el as HTMLElement).innerText.replace(/\s+/g, " ").trim() : null)).catch(() => null);
 
-export async function pickFromCustomDropdown(page: Page, label: string, named: ReadonlySet<string>): Promise<PickOutcome> {
+export async function pickFromCustomDropdown(page: Page, label: string, choose: (options: { value: string; label: string; disabled: boolean }[]) => OptionPick): Promise<PickOutcome> {
   if (unsafeNamed(label)) return { ok: false, why: 'Skipped "' + label + '" because its name suggests it changes data. Choose a different control.' };
   const found = await page.evaluateHandle(FIND_CONTROLS, label);
   const controls = [...(await found.getProperties()).values()].map(h => h.asElement()).filter((e): e is ElementHandle => !!e);
@@ -173,13 +173,14 @@ export async function pickFromCustomDropdown(page: Page, label: string, named: R
     if (list.length < 2) return { ok: false, why: 'Opening "' + label + '" showed no list of options.' };
     const items = await Promise.all(list.map(async el => ({ el, ...(await el.evaluate(OPTION_FACTS)) })));
     const safe = items.filter(i => i.text && !unsafeNamed(i.text));
-    const picked = chooseOption(safe.map(i => ({ value: i.text, label: i.text, disabled: i.disabled })), named);
-    if (!picked && safe.length) {
+    const decision = choose(safe.map(i => ({ value: i.text, label: i.text, disabled: i.disabled })));
+    if (decision.ask?.length) {
       // The person is asked next: leave the list closed so the next attempt opens it afresh.
       await page.keyboard.press("Escape").catch(() => {});
       if (await list[0].isVisible().catch(() => false)) await control.click({ timeout: actionTimeout }).catch(() => {});
+      return { ok: false, why: 'No option of "' + label + '" matches the value you were given exactly.', ask: decision.ask };
     }
-    if (!picked && safe.length) return { ok: false, why: 'No option of "' + label + '" matches a value you were given exactly.', ask: safe.map(i => i.text) };
+    const picked = decision.option;
     if (!picked) return { ok: false, why: 'Opening "' + label + '" showed no safe options. Choose a different control.' };
     // Several options with one text cannot be told apart by it: refuse rather than take the first.
     if (safe.filter(i => i.text === picked.label).length !== 1) return { ok: false, why: 'The option "' + picked.label + '" appears more than once in the list.' };

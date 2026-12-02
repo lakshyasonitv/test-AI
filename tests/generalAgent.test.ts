@@ -534,7 +534,7 @@ describe("a pass has to be earned: the model cannot make a check true or hide an
   it("asks about plain new text with no heading, shows it, and a Yes passes with that text saved", async () => {
     const calls: string[] = [];
     const chooser = withProposal([], pickSteps, calls);
-    const s = await run(chooser, base + "/pick", "Choose Python as the language and send it", [wording]);
+    const s = await run(chooser, base + "/pick", "Choose a language and send it", [wording]);
     try {
       expect(s.trial!.status, s.trial!.report?.observed).toBe("needs_input");
       expect(s.trial!.question).toMatchObject({ kind: "confirm", text: 'The site now shows: "You selected". Is this the result you expected?' });
@@ -546,7 +546,7 @@ describe("a pass has to be earned: the model cannot make a check true or hide an
   }, 120_000);
 
   it("fails with no question when the new text is an error message", async () => {
-    const s = await run(withProposal([], pickSteps), base + "/pick?twin=err", "Choose Python as the language and send it", [wording]);
+    const s = await run(withProposal([], pickSteps), base + "/pick?twin=err", "Choose a language and send it", [wording]);
     try {
       expect(s.trial!.status, s.trial!.report?.observed).toBe("failed");
       expect(s.trial!.question).toBeUndefined();

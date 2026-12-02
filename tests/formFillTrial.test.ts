@@ -14,7 +14,7 @@ import { runSpec } from "../src/stages/executor.js";
 import { IR as IRSchema } from "../src/schema/ir.js";
 import { formFieldValue } from "../src/stages/testData.js";
 import { formShows, NoProgress, submitRefusal } from "../src/agent/guards.js";
-import { acceptsFile, chooseOption, namedValues, supportedFileType, uniqueFormName } from "../src/agent/skills/fillForm.js";
+import { acceptsFile, chooseOption, supportedFileType, uniqueFormName } from "../src/agent/skills/fillForm.js";
 import { resolveRunTokens } from "../src/text.js";
 
 /**
@@ -153,9 +153,11 @@ describe("form values are made by code", () => {
     expect(resolved({ type: "text", label: "Full name", maxLength: 6 }).length).toBeLessThanOrEqual(6);
     const options = [{ value: "", label: "Select a topic", disabled: false }, { value: "x", label: "Retired", disabled: true },
       { value: "a", label: "Billing", disabled: false }, { value: "b", label: "Support", disabled: false }];
-    expect(chooseOption(options, namedValues(["send a form"]))).toBeUndefined(); // no first-option fallback
-    expect(chooseOption(options, namedValues(["ask Support a question"]))?.value).toBe("b");
-    expect(chooseOption(options, namedValues(["ask Supp"]))).toBeUndefined(); // no substring match
+    // The goal names nothing for this control: code picks the first real option itself.
+    expect(chooseOption(options, "send a form", [], "Topic").option?.value).toBe("a");
+    expect(chooseOption(options, "ask the Topic Support a question", [], "Topic").option?.value).toBe("b");
+    // A value after the label with no exact option is not guessed at: the person is asked, with the real options only.
+    expect(chooseOption(options, "pick Topic Supp", [], "Topic")).toEqual({ ask: ["Billing", "Support"] });
   });
   it("checks the file against the input's accept list and names it uniquely", () => {
     expect(acceptsFile(".pdf,.png", "a.pdf", "application/pdf")).toBe(true);
