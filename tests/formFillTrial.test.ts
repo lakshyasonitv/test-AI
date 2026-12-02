@@ -14,7 +14,7 @@ import { runSpec } from "../src/stages/executor.js";
 import { IR as IRSchema } from "../src/schema/ir.js";
 import { formFieldValue } from "../src/stages/testData.js";
 import { formShows, NoProgress, submitRefusal } from "../src/agent/guards.js";
-import { acceptsFile, chooseOption, supportedFileType, uniqueFormName } from "../src/agent/skills/fillForm.js";
+import { acceptsFile, chooseOption, namedValues, supportedFileType, uniqueFormName } from "../src/agent/skills/fillForm.js";
 import { resolveRunTokens } from "../src/text.js";
 
 /**
@@ -149,12 +149,13 @@ describe("form values are made by code", () => {
     expect(formFieldValue({ type: "url", label: "Website" })).toMatch(/^https:\/\//);
     expect(formFieldValue({ type: "text", label: "Zip code" })).toBe("94105");
   });
-  it("fits a short field and picks the first real option or the one the goal names", () => {
+  it("fits a short field and picks only the option the goal names exactly", () => {
     expect(resolved({ type: "text", label: "Full name", maxLength: 6 }).length).toBeLessThanOrEqual(6);
     const options = [{ value: "", label: "Select a topic", disabled: false }, { value: "x", label: "Retired", disabled: true },
       { value: "a", label: "Billing", disabled: false }, { value: "b", label: "Support", disabled: false }];
-    expect(chooseOption(options, "send a form").value).toBe("a");
-    expect(chooseOption(options, "ask Support a question").value).toBe("b");
+    expect(chooseOption(options, namedValues(["send a form"]))).toBeUndefined(); // no first-option fallback
+    expect(chooseOption(options, namedValues(["ask Support a question"]))?.value).toBe("b");
+    expect(chooseOption(options, namedValues(["ask Supp"]))).toBeUndefined(); // no substring match
   });
   it("checks the file against the input's accept list and names it uniquely", () => {
     expect(acceptsFile(".pdf,.png", "a.pdf", "application/pdf")).toBe(true);
