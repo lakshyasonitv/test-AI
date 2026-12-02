@@ -97,11 +97,11 @@ end, each saved and replayed green twice with no AI:
 - saucedemo: log in with the public demo user, add a product, check out, see "Thank you for your order"
 
 **Tasks**
-- [ ] One general skill with all actions: click, fill, select (native and custom dropdowns), check/radio, date, navigate (same site), upload, scroll, ask, submit (guarded)
-- [ ] Goal → success checks (visible text, element visible, address contains, element count/text; Salesforce record value via API later), shown for approval; code runs every check
-- [ ] Code picks a specialist skill (form, upload, Salesforce record) automatically when the goal fits; the person never picks a type
-- [ ] Values by code, never the model (names, unique emails, phones, dates)
-- [ ] Saved checks become the replay's assertions; replay uses no AI
+- [x] One general skill with all actions: click, fill, select (native and custom dropdowns), check/radio, date, navigate (same site), upload, scroll, ask, submit (guarded)
+- [x] Goal → success checks (visible text, element visible, address contains, element count/text; Salesforce record value via API later), shown for approval; code runs every check
+- [x] Code picks a specialist skill (form, upload, Salesforce record) automatically when the goal fits; the person never picks a type
+- [x] Values by code, never the model (names, unique emails, phones, dates)
+- [x] Saved checks become the replay's assertions; replay uses no AI
 - [ ] A broken twin for each site task must not pass
 
 **Done when:** all three goals show Passed in the tab with their checks, and their saved tests replay

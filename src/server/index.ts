@@ -2654,7 +2654,7 @@ function recordingFor(req: express.Request, res: express.Response) {
       if (refusal) { res.status(409).json({ error: refusal }); return null; }
       return session;
     }
-    if (session.trial && req.method === "POST" && !((session.pdfRun ? ["/continue", "/pdf", "/pause", "/handback", "/answer"] : ["/pause", "/handback"]).some(p => req.path.endsWith(p)) || (req.path.endsWith("/input") && ["waiting", "paused"].includes(session.trial.status)))) { res.status(409).json({error:"Demo browser is controlled by the worker."}); return null; }
+    if (session.trial && req.method === "POST" && !((session.pdfRun ? ["/continue", "/pdf", "/pause", "/handback", "/answer", "/checks"] : ["/pause", "/handback"]).some(p => req.path.endsWith(p)) || (req.path.endsWith("/input") && ["waiting", "paused"].includes(session.trial.status)))) { res.status(409).json({error:"Demo browser is controlled by the worker."}); return null; }
     return session;
   } catch (err) { sendAccessError(res, err); return null; }
 }
