@@ -362,6 +362,8 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "reject org A's site map fact", method: "post", path: `/api/projects/${PROJ_A1}/map/facts/${randomUUID()}/reject`, mounted: "POST /api/projects/:projectId/map/facts/:factId/reject" },
   { name: "read org A's agent settings", method: "get", path: `/api/projects/${PROJ_A1}/agent-settings`, mounted: "GET /api/projects/:projectId/agent-settings" },
   { name: "set org A's agent settings", method: "put", path: `/api/projects/${PROJ_A1}/agent-settings`, body: { agentEnabled: false }, mounted: "PUT /api/projects/:projectId/agent-settings" },
+  { name: "read org A's test-site switch", method: "get", path: `/api/projects/${PROJ_A1}/test-site`, mounted: "GET /api/projects/:projectId/test-site" },
+  { name: "set org A's test-site switch", method: "put", path: `/api/projects/${PROJ_A1}/test-site`, body: { enabled: true }, mounted: "PUT /api/projects/:projectId/test-site" },
 ];
 
 /**
