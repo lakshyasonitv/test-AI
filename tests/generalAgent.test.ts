@@ -74,8 +74,8 @@ function login() {
   app.innerHTML = '<h1>Shop login</h1><form id="lf"><label for="u">Username</label><input id="u"><label for="pw">Password</label><input id="pw" type="password"><button type="submit" id="go">Log in</button></form>';
   document.getElementById("lf").onsubmit = function (e) { e.preventDefault(); products(); };
 }
-function products() { history.pushState({}, "", "/inventory"); app.innerHTML = '<h1>Products</h1><p>Backpack $29.99</p><button id="add">Add Backpack to cart</button> <a href="#" id="cart">Cart</a>';
-  document.getElementById("add").onclick = function () { document.getElementById("cart").textContent = "Cart 1"; document.getElementById("cart").setAttribute("aria-label", "Cart 1"); };
+function products() { history.pushState({}, "", "/inventory"); app.innerHTML = '<h1>Products</h1><p>Backpack $29.99</p><button class="add">Add to cart</button><p>Bike light $9.99</p><button class="add">Add to cart</button> <a href="#" id="cart">Cart</a>';
+  document.querySelectorAll(".add")[0].onclick = function () { document.getElementById("cart").textContent = "Cart 1"; document.getElementById("cart").setAttribute("aria-label", "Cart 1"); };
   document.getElementById("cart").onclick = function (e) { e.preventDefault(); cart(); }; }
 function cart() { history.pushState({}, "", "/cart"); app.innerHTML = '<h1>Your cart</h1><p>Backpack $29.99</p><button id="co">Checkout</button>'; document.getElementById("co").onclick = info; }
 function info() { history.pushState({}, "", "/checkout-step-one"); app.innerHTML = '<h1>Your information</h1><form id="inf" novalidate><label for="fn">First name</label><input id="fn" required><label for="ln">Last name</label><input id="ln" required><label for="zp">Zip code</label><input id="zp" required><button type="submit">Continue</button></form>';
@@ -347,7 +347,7 @@ describe("fixture (c): login, cart, checkout", () => {
   const fields = [{ role: "textbox", name: "First name", purpose: "first name" }, { role: "textbox", name: "Last name", purpose: "last name" }, { role: "textbox", name: "Zip code", purpose: "zip code" }];
   const steps = (prompt: string) => {
     const snap = snapshotOf(prompt), p = progressOf(prompt);
-    if (snap.includes('heading "Products"')) return snap.includes("Cart 1") ? { action: "click", role: "link", name: "Cart 1" } : { action: "click", role: "button", name: "Add Backpack to cart" };
+    if (snap.includes('heading "Products"')) return snap.includes("Cart 1") ? { action: "click", role: "link", name: "Cart 1" } : { action: "click", role: "button", name: "Add to cart", ...(prompt.includes('Repeat the action with nth') ? { nth: 1 } : {}) };
     if (snap.includes('heading "Your cart"')) return { action: "click", role: "button", name: "Checkout" };
     if (snap.includes('heading "Your information"')) {
       if (!p.planned.length) return { action: "plan", fields };

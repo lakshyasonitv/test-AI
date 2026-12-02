@@ -296,11 +296,15 @@ export async function runAgentTask(
 
       const control = next as Extract<AgentAction, { role: string }>;
       try {
-                const target = page.getByRole(control.role, { name: control.name, exact: true });
-        if (!await isUniqueVisible(target)) {
-          ctx.didNotResolve(noUniqueTarget(control.role, control.name));
+        const named = page.getByRole(control.role, { name: control.name, exact: true });
+        const count = await named.count();
+        // Several controls with one name: the model may say which, counting from 1. Never a guess by code.
+        const target = control.nth && count > 1 ? named.nth(control.nth - 1) : named;
+        if (control.nth && count > 1 ? control.nth > count || !await target.isVisible() : !await isUniqueVisible(target)) {
+          ctx.didNotResolve(count > 1 ? count + " controls are named \"" + control.name + "\". Repeat the action with nth, a number from 1 to " + count + " counting from the top of the page." : noUniqueTarget(control.role, control.name));
           continue;
         }
+        if (control.nth && count > 1 && control.nth > 1) await ctx.emit({ kind: "unrecorded", what: "a control chosen by its position among several with the same name (a saved test cannot repeat that yet)" });
         if (isSkipLink(control.role, control.name)) {
           ctx.didNotResolve('"' + control.name + '" is a skip link, not part of the task. Choose a control in the form.');
           continue;

@@ -11,11 +11,13 @@ export const controlRoles = ["button", "link", "tab", "menuitem", "option", "tex
 const control = {
   role: z.enum(controlRoles),
   name: z.string().min(1).max(250),
+  /** Only when several visible controls share the exact name (six "Add to cart" buttons): which one, counting from 1 at the top. */
+  nth: z.number().int().min(1).max(30).optional(),
 };
 
 /** Fields the fill-form skill types into, picks from or ticks. Kept apart from controlRoles, which the prompt prints. */
 export const fieldRoles = ["textbox", "combobox", "searchbox", "spinbutton", "checkbox", "radio"] as const;
-const field = { role: z.enum(fieldRoles), name: z.string().min(1).max(250) };
+const field = { role: z.enum(fieldRoles), name: z.string().min(1).max(250), nth: z.number().int().min(1).max(30).optional() };
 
 export const actionSchemas = [
   // The model only says WHICH field gets WHICH purpose; code makes every value (src/agent/skills/fillForm.ts).

@@ -17,7 +17,7 @@ The run proposes one action per turn from the accessibility tree. Code makes eve
 - Choose plan only when the screen shows form fields that are not in the planned list of the Progress line. Then list every visible input (textbox, combobox, checkbox, radio) with its role, its exact name and its purpose, never a button. (Backed by: isUniqueVisible)
 - When every visible field is already in the planned list, never choose plan. Choose fill, select, check or uncheck for the next field that is not in the filled list. (Backed by: NoProgress)
 - Reply with exactly one JSON object with one action, for example {"action":"plan","fields":[{"role":"textbox","name":"Full name","purpose":"applicant name"}]} or {"action":"fill","role":"textbox","name":"Full name"} or {"action":"click","role":"button","name":"Next"}. Never put a value in fill. (No deterministic check.)
-- Never invent a role or a name. Use the ones written in the snapshot. (Backed by: isUniqueVisible)
+- Never invent a role or a name. Use the ones written in the snapshot. When several controls share one name, repeat the action with nth, a number counting from 1 at the top of the page. (Backed by: isUniqueVisible)
 
 ## Navigate
 
