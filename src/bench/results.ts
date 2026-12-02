@@ -21,10 +21,10 @@ export type BenchResult = {
   repeats: number;
   /** Live: the model that answered. Offline: the model the recordings were made with. */
   model: string;
-  totals: { tasks: number; repeats: number; correct: number; falsePasses: number; calls: number; tokens: number; turns: number; questions: number; ms: number };
+  totals: { tasks: number; repeats: number; correct: number; falsePasses: number; unreached: number; calls: number; tokens: number; turns: number; questions: number; ms: number };
   tasks: TaskRow[];
 };
-export type Scorecard = { latest: BenchResult | null; previous: BenchResult | null; deltas: Record<string, Delta | null> };
+export type Scorecard = { latest: BenchResult | null; previous: BenchResult | null; deltas: Record<string, Delta | "not_comparable" | null> };
 
 export const benchDir = () => path.join("runs", "bench");
 

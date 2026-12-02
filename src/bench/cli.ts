@@ -1,5 +1,6 @@
 import type { BenchResult } from "./results.js";
 import { readScorecard } from "./results.js";
+import { exitCode } from "./score.js";
 
 /**
  * npm run bench                      offline: replays recorded model answers, never calls a model
@@ -17,12 +18,13 @@ if (!live) {
   for (const k of Object.keys(process.env)) if (/^(AZURE_OPENAI_|GEMINI_|GOOGLE_API|ANTHROPIC_|OPENAI_)/.test(k)) delete process.env[k];
 }
 
+const n = (v: number | null, f: (x: number) => string = String) => (v === null ? "n/a" : f(v));
 const table = (r: BenchResult) => [
   "task | expected | as expected | false passes | calls | tokens | turns | questions | time",
   ...r.tasks.map((t) => t.ran && t.score
-    ? [t.id, t.expected, `${t.score.correct}/${t.score.repeats}`, t.score.falsePasses, t.score.calls, t.score.tokens, t.score.turns, t.score.questions, (t.score.ms / 1000).toFixed(1) + "s"].join(" | ")
+    ? [t.id, t.expected, `${t.score.correct}/${t.score.repeats}` + (t.score.unreached ? ` (${t.score.unreached} stale or no recording)` : ""), t.score.falsePasses, n(t.score.calls), n(t.score.tokens), n(t.score.turns), n(t.score.questions), n(t.score.ms, (x) => (x / 1000).toFixed(1) + "s")].join(" | ")
     : [t.id, t.expected, "not run: " + (t.skip ?? "")].join(" | ")),
-  ["TOTAL", "", `${r.totals.correct}/${r.totals.repeats}`, r.totals.falsePasses, r.totals.calls, r.totals.tokens, r.totals.turns, r.totals.questions, (r.totals.ms / 1000).toFixed(1) + "s"].join(" | "),
+  [`TOTAL for one pass over ${r.totals.tasks} tasks`, "", `${r.totals.correct}/${r.totals.repeats}`, r.totals.falsePasses, r.totals.calls, r.totals.tokens, r.totals.turns, r.totals.questions, (r.totals.ms / 1000).toFixed(1) + "s"].join(" | "),
 ].join("\n");
 
 const { runBench } = await import("./run.js");
@@ -35,4 +37,6 @@ const { result, file } = await runBench({
 console.log(table(result));
 console.log(`\n${result.mode} run, ${result.startedAt.slice(0, 10)}, commit ${result.commit}${result.dirty ? " (uncommitted changes)" : ""}, ${result.repeats} repeats, model ${result.model || "none"}`);
 console.log("Previous scorecard: " + (before.latest ? before.latest.startedAt : "none") + "\nSaved " + file);
-process.exit(result.totals.falsePasses > 0 ? 2 : 0);
+const code = exitCode(result.mode, result.totals);
+if (code === 3) console.log("Recorded answers are missing or out of date for some tasks: re-record them with --live --record.");
+process.exit(code);

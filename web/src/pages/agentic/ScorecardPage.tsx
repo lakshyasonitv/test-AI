@@ -7,27 +7,31 @@ import "./agentic.css";
  * Numbers come from `npm run bench` (runs/bench/*.json) through GET /api/bench/scorecard; this page
  * only reads and shows them. A twin that ends Passed is a false pass and is shown in red.
  */
-type Outcome = "passed" | "failed" | "waiting" | "inconclusive" | "asked_unscripted" | "no_recording" | "error";
-type Score = { repeats: number; correct: number; falsePasses: number; outcomes: Partial<Record<Outcome, number>>; calls: number; tokens: number; turns: number; questions: number; ms: number };
+type Outcome = "passed" | "failed" | "waiting" | "inconclusive" | "asked_unscripted" | "no_recording" | "stale" | "error";
+type Metric = number | null;
+type Score = { repeats: number; correct: number; falsePasses: number; unreached?: number; outcomes: Partial<Record<Outcome, number>>; calls: Metric; tokens: Metric; turns: Metric; questions: Metric; ms: Metric };
 type Row = { id: string; group: string; title: string; expected: "passed" | "failed" | "waiting"; twinOf?: string; twinKind?: string; ran: boolean; skip?: string; repeats: { note?: string }[]; score?: Score };
-type Totals = { tasks: number; repeats: number; correct: number; falsePasses: number; calls: number; tokens: number; turns: number; questions: number; ms: number };
+type Totals = { tasks: number; repeats: number; correct: number; falsePasses: number; unreached?: number; calls: number; tokens: number; turns: number; questions: number; ms: number };
 type Result = { mode: "offline" | "live"; startedAt: string; commit: string; dirty: boolean; repeats: number; model: string; totals: Totals; tasks: Row[] };
 type Delta = { correct: number; falsePasses: number; calls: number; tokens: number; turns: number; ms: number };
-type Card = { latest: Result | null; previous: Result | null; deltas: Record<string, Delta | null> };
+type Card = { latest: Result | null; previous: Result | null; deltas: Record<string, Delta | "not_comparable" | null> };
 
 const GROUPS: [string, string][] = [["fixture", "Local test pages"], ["public", "Public sites"], ["salesforce", "Salesforce"], ["lms", "LMS"]];
 const OUTCOME_WORDS: Record<Outcome, string> = {
   passed: "passed", failed: "failed", waiting: "waiting for sign-in", inconclusive: "inconclusive",
-  asked_unscripted: "asked, unscripted", no_recording: "no recording", error: "error",
+  asked_unscripted: "asked, unscripted", no_recording: "no recording", stale: "recorded answers are out of date: re-record", error: "error",
 };
 const EXPECTED_WORDS = { passed: "Passed", failed: "Failed", waiting: "Waiting for sign-in" };
 
+const na = (v: Metric, f: (x: number) => string = (x) => x.toLocaleString()) => (v === null ? "n/a" : f(v));
+const avg = (sum: number, n: number) => (n ? Math.round(sum / n).toLocaleString() : "n/a");
 const secs = (ms: number) => (ms / 1000).toFixed(1) + " s";
 const signed = (n: number, unit = "") => (n === 0 ? "no change" : (n > 0 ? "+" : "-") + Math.abs(n).toLocaleString() + unit);
 
 /** What changed since the last scorecard, in words. */
-function change(d: Delta | null | undefined, hasPrevious: boolean) {
+function change(d: Delta | "not_comparable" | null | undefined, hasPrevious: boolean) {
   if (!hasPrevious) return "First scorecard";
+  if (d === "not_comparable") return "Not comparable: the recordings differ";
   if (!d) return "New";
   const parts = [d.correct && `as expected ${signed(d.correct, " points")}`, d.falsePasses && `false passes ${signed(d.falsePasses)}`,
     d.calls && `calls ${signed(d.calls)}`, d.tokens && `tokens ${signed(d.tokens)}`, d.turns && `turns ${signed(d.turns)}`].filter(Boolean);
@@ -53,7 +57,7 @@ export function ScorecardPage() {
       <h1 className="page-head-title" style={{ marginTop: 12 }}>Agent scorecard</h1>
       <p className="tagline">How the agent does on a fixed set of tasks. A broken twin is a copy of a task with the page broken on purpose. The agent must never pass one.</p>
       {error ? <ErrorNote error={error} /> : !latest || !data
-        ? <Empty>No scorecard yet. Run <code>npm run bench</code> on the server to make one.</Empty>
+        ? <Empty>No scorecard yet. A developer runs the benchmark to fill this page.</Empty>
         : <Card card={{ ...data, latest }} />}
     </div>
   );
@@ -90,18 +94,24 @@ function Card({ card }: { card: Card & { latest: Result } }) {
             {rows.map((x) => !x.ran || !x.score
               ? <tr key={x.id} className="rx-ag-sc-off"><th scope="row">{x.title}</th><td>{EXPECTED_WORDS[x.expected]}</td><td colSpan={8}>Not run. {x.skip}</td></tr>
               : <tr key={x.id} className={x.score.falsePasses ? "rx-ag-sc-bad" : undefined}>
-                <th scope="row" className={x.twinOf ? "rx-ag-sc-twin" : undefined}>{x.twinOf ? <><span>Broken twin:</span> {x.twinKind}</> : x.title}</th>
+                <th scope="row" className={x.twinOf ? "rx-ag-sc-twin" : undefined}>{x.twinOf ? <><span>Broken twin of</span> {x.title}</> : x.title}</th>
                 <td>{EXPECTED_WORDS[x.expected]}</td>
                 <td><Outcomes row={x} /></td>
                 <td className="num">{x.score.falsePasses ? <span className="rx-ag-chip bad">{x.score.falsePasses} false {x.score.falsePasses === 1 ? "pass" : "passes"}</span> : 0}</td>
-                <td className="num">{x.score.calls}</td><td className="num">{x.score.tokens.toLocaleString()}</td><td className="num">{x.score.turns}</td>
-                <td className="num">{x.score.questions}</td><td className="num">{secs(x.score.ms)}</td>
+                <td className="num">{na(x.score.calls)}</td><td className="num">{na(x.score.tokens)}</td><td className="num">{na(x.score.turns)}</td>
+                <td className="num">{na(x.score.questions)}</td><td className="num">{na(x.score.ms, secs)}</td>
                 <td className="rx-ag-sc-change">{change(deltas[x.id], !!previous)}</td>
               </tr>)}
           </tbody>;
         })}
+        <tfoot>
+          <tr><th scope="row" colSpan={3}>Totals for one pass over all {t.tasks} tasks</th><td className="num">{t.falsePasses}</td>
+            <td className="num">{t.calls.toLocaleString()}</td><td className="num">{t.tokens.toLocaleString()}</td><td className="num">{t.turns.toLocaleString()}</td><td className="num">{t.questions}</td><td className="num">{secs(t.ms)}</td><td /></tr>
+          <tr><th scope="row" colSpan={3}>Average per task</th><td />
+            <td className="num">{avg(t.calls, t.tasks)}</td><td className="num">{avg(t.tokens, t.tasks)}</td><td className="num">{avg(t.turns, t.tasks)}</td><td className="num">{avg(t.questions, t.tasks)}</td><td className="num">{t.tasks ? secs(t.ms / t.tasks) : "n/a"}</td><td /></tr>
+        </tfoot>
       </table>
     </div>
-    <p className="rx-ag-hint" style={{ marginTop: 10 }}>AI calls, tokens, turns, questions and time are averages per repeat. Rows that were not run are left out of the totals.</p>
+    <p className="rx-ag-hint" style={{ marginTop: 10 }}>AI calls, tokens, turns, questions and time are averages per repeat. A repeat whose recorded answers are missing or out of date has no numbers, shown as n/a, and is left out of the averages. Rows that were not run are left out of the totals.</p>
   </>;
 }

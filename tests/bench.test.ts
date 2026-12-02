@@ -1,12 +1,12 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import express from "express";
 import request from "supertest";
 import { afterAll, describe, expect, it } from "vitest";
-import { delta, isCorrect, isFalsePass, scoreTask, totals, type Repeat } from "../src/bench/score.js";
+import { delta, exitCode, isCorrect, isFalsePass, scoreTask, totals, type Repeat } from "../src/bench/score.js";
 import { tasks } from "../src/bench/tasks.js";
-import { loadCassette, replayer, taskHash } from "../src/bench/cassette.js";
+import { agentFiles, agentFingerprint, cassetteDir, isStale, loadCassette, replayer, taskHash } from "../src/bench/cassette.js";
 import { readScorecard, saveResult, type BenchResult } from "../src/bench/results.js";
 import { registerBenchRoutes } from "../src/server/benchRoutes.js";
 import { runBench } from "../src/bench/run.js";
@@ -88,7 +88,7 @@ describe("cassettes", () => {
     expect(await choose("anything")).toEqual({ action: "done" });
     expect(state).toMatchObject({ calls: 1, tokens: 12, missing: false });
     await expect(choose("again")).rejects.toThrow("no recording");
-    expect(state.missing).toBe(true);
+    expect(state).toMatchObject({ pastEnd: true, missing: false }); // asking for more than was recorded is stale, not missing
   });
   it("is no recording when there is no cassette", async () => {
     const { choose, state } = replayer(null);
@@ -163,4 +163,106 @@ describe("the offline runner, end to end on recorded answers", () => {
     expect(result.totals).toMatchObject({ tasks: 3, correct: 3, falsePasses: 0 });
     expect(by.intake.repeats[0].tokens).toBeGreaterThan(0); // the recorded cost, not zero
   }, 180_000);
+});
+
+describe("recordings go stale when the agent changes", () => {
+  const fakeRepo = () => {
+    const root = tmp();
+    for (const [f, text] of [["skills/general/SKILL.md", "# general\n"], ["src/agent/actions.ts", "export const a = 1;\n"], ["src/agent/loop.ts", "export const prompt = 'x';\n"],
+      ["src/agent/skills/general.ts", "export const g = 1;\n"], ["src/other/unrelated.ts", "export const u = 1;\n"]]) {
+      mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+      writeFileSync(path.join(root, f), text);
+    }
+    return root;
+  };
+
+  it("fingerprints the skill playbooks and the agent's own source, read from the folders, and nothing else", () => {
+    const root = fakeRepo();
+    expect(agentFiles(root)).toEqual(["skills/general/SKILL.md", "src/agent/actions.ts", "src/agent/loop.ts", "src/agent/skills/general.ts"]);
+    expect(agentFiles().length).toBeGreaterThan(8); // the real repo: playbooks, loop, actions, skills
+  });
+  it("changes when a fingerprinted file changes or a new one appears, not when line endings or unrelated files change", () => {
+    const root = fakeRepo();
+    const base = agentFingerprint(root);
+    writeFileSync(path.join(root, "src/other/unrelated.ts"), "changed");
+    writeFileSync(path.join(root, "src/agent/actions.ts"), "export const a = 1;\r\n");
+    expect(agentFingerprint(root)).toBe(base);
+    writeFileSync(path.join(root, "src/agent/loop.ts"), "export const prompt = 'y';\n");
+    const changed = agentFingerprint(root);
+    expect(changed).not.toBe(base);
+    writeFileSync(path.join(root, "src/agent/skills/newSkill.ts"), "export const n = 1;\n");
+    expect(agentFingerprint(root)).not.toBe(changed);
+    expect(agentFingerprint(root)).toBe(agentFingerprint(root));
+  });
+  it("calls a cassette stale when its fingerprint differs or is missing", () => {
+    const c = loadCassette(tasks.find((t) => t.id === "wall")!)!;
+    expect(isStale(c)).toBe(false);
+    expect(isStale({ ...c, agent: "0000" })).toBe(true);
+    expect(isStale({ ...c, agent: undefined })).toBe(true);
+  });
+
+  /** A temp cassette folder holding a copy of one task's cassette, changed by `edit`. */
+  const cassetteWith = (id: string, edit: (c: any) => void) => {
+    const dir = tmp();
+    const c = JSON.parse(readFileSync(path.join(cassetteDir, id + ".json"), "utf8"));
+    edit(c);
+    writeFileSync(path.join(dir, id + ".json"), JSON.stringify(c));
+    return dir;
+  };
+  const outcomeOf = async (id: string, cassettes: string) => {
+    const { result } = await runBench({ mode: "offline", repeats: 1, only: [id], dir: tmp(), cassettes });
+    return result.tasks[0];
+  };
+
+  it("runs a current recording as before", async () => {
+    const row = await outcomeOf("wall", cassetteWith("wall", () => {}));
+    expect(row.repeats[0].outcome).toBe("waiting");
+  }, 60_000);
+  it("is stale, and never run, when the agent fingerprint differs", async () => {
+    const row = await outcomeOf("wall", cassetteWith("wall", (c) => { c.agent = "an older agent"; }));
+    expect(row.repeats[0]).toMatchObject({ outcome: "stale", calls: 0, note: expect.stringContaining("out of date") });
+    expect(row.score).toMatchObject({ correct: 0, falsePasses: 0, unreached: 1 });
+  }, 60_000);
+  it("is stale when the run ends with recorded answers left unused", async () => {
+    const row = await outcomeOf("wall", cassetteWith("wall", (c) => { c.calls.push({ content: '{"action":"done"}', tokens: 5 }); }));
+    expect(row.repeats[0].outcome).toBe("stale");
+  }, 60_000);
+  it("is stale when the run asks for more than was recorded", async () => {
+    const row = await outcomeOf("intake-missing", cassetteWith("intake-missing", (c) => { c.calls = c.calls.slice(0, 2); }));
+    expect(row.repeats[0].outcome).toBe("stale");
+    expect(row.score!.falsePasses).toBe(0);
+  }, 120_000);
+  it("stays no recording, not stale, when there is no cassette at all", async () => {
+    const row = await outcomeOf("wall", tmp());
+    expect(row.repeats[0].outcome).toBe("no_recording");
+  }, 60_000);
+});
+
+describe("scores without numbers, comparisons and the exit code", () => {
+  it("shows n/a, not a made-up average, for repeats that never really ran", () => {
+    expect(scoreTask("passed", [rep("stale"), rep("no_recording")])).toMatchObject({ calls: null, tokens: null, turns: null, questions: null, ms: null, unreached: 2, correct: 0, falsePasses: 0 });
+    expect(scoreTask("passed", [rep("passed", { calls: 6 }), rep("stale", { calls: 0 })])).toMatchObject({ calls: 6, unreached: 1 });
+  });
+  it("counts a stale repeat as not as expected and never a pass, whatever was expected", () => {
+    for (const e of ["passed", "failed", "waiting"] as const) expect(scoreTask(e, [rep("stale")])).toMatchObject({ correct: 0, falsePasses: 0 });
+  });
+  it("says not comparable when two runs differ in recording coverage", () => {
+    const full = scoreTask("passed", [rep("passed"), rep("passed")]);
+    const partial = scoreTask("passed", [rep("passed"), rep("stale")]);
+    expect(delta(full, partial)).toBe("not_comparable");
+    expect(delta(partial, full)).toBe("not_comparable");
+    expect(delta(scoreTask("passed", [rep("stale")]), scoreTask("passed", [rep("stale")]))).toBe("not_comparable");
+    expect(delta(full, full)).toMatchObject({ tokens: 0 });
+  });
+  it("leaves n/a metrics out of the totals", () => {
+    const t = totals([{ ran: true, score: scoreTask("passed", [rep("stale")]) }, { ran: true, score: scoreTask("passed", [rep("passed", { calls: 5 })]) }]);
+    expect(t).toMatchObject({ calls: 5, unreached: 1, tasks: 2 });
+  });
+  it("exits non-zero on a false pass, and offline also on a stale or missing recording", () => {
+    expect(exitCode("offline", { falsePasses: 1, unreached: 0 })).toBe(2);
+    expect(exitCode("live", { falsePasses: 1, unreached: 0 })).toBe(2);
+    expect(exitCode("offline", { falsePasses: 0, unreached: 1 })).toBe(3);
+    expect(exitCode("live", { falsePasses: 0, unreached: 1 })).toBe(0);
+    expect(exitCode("offline", { falsePasses: 0, unreached: 0 })).toBe(0);
+  });
 });

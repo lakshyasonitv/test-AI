@@ -132,3 +132,4 @@
 .rx-ag-sc-off th, .rx-ag-sc-off td { color: var(--muted); }
 .rx-ag-sc-bad th, .rx-ag-sc-bad td { background: var(--failed-bg); }
 .rx-ag-sc-change { color: var(--muted); min-width: 140px; }
+.rx-ag-sc tfoot th, .rx-ag-sc tfoot td { font-weight: 600; border-top: 1px solid rgba(18, 20, 24, .2); }

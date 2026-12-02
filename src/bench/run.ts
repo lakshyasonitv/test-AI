@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { answerTrial, closeRecording, getRecording, resumePdfTrial, startRecording, supplyTrialPdf } from "../server/recorderSessions.js";
 import { llm, cacheModelDimension } from "../llm/client.js";
-import { loadCassette, replayer, saveCassette, type Recorded } from "./cassette.js";
+import { agentFingerprint, isStale, loadCassette, replayer, saveCassette, type Recorded } from "./cassette.js";
 import { serveFixtures } from "./pages.js";
 import { scoreTask, totals, type Outcome, type Repeat } from "./score.js";
 import { tasks as allTasks, type Task } from "./tasks.js";
@@ -25,20 +25,23 @@ export type BenchOptions = {
   log?: (line: string) => void;
   /** Where the results file goes (a test points this at a temp folder). */
   dir?: string;
+  /** Where the cassettes are read from (a test points this at a temp folder). */
+  cassettes?: string;
 };
 
 const pdf = { name: "proof.pdf", bytes: Buffer.from("%PDF-1.4\n%%EOF") };
+const STALE = "Recorded answers are out of date: re-record.";
 const repeatLimitMs = 240_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const short = (s: string, n = 160) => s.replace(/\s+/g, " ").trim().slice(0, n);
 
 function git(args: string): string { try { return execSync("git " + args, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return ""; } }
 
-type Chooser = { choose: (prompt: string) => Promise<unknown>; state: { calls: number; tokens: number; missing: boolean } };
+type Chooser = { choose: (prompt: string) => Promise<unknown>; state: { calls: number; tokens: number; missing: boolean; pastEnd: boolean } };
 
 /** The real model, counted, and (when recording) written down. Same call the product's default chooser makes. */
 function liveChooser(record?: Recorded[]): Chooser {
-  const state = { calls: 0, tokens: 0, missing: false };
+  const state = { calls: 0, tokens: 0, missing: false, pastEnd: false };
   const choose = async (prompt: string): Promise<unknown> => {
     const r = await llm(prompt, { role: "main", stage: "live-pdf", json: true });
     state.calls++;
@@ -69,7 +72,8 @@ async function runOnce(task: Task, base: string, chooser: Chooser): Promise<Repe
       while (s.trial!.status === "running" && Date.now() - began < repeatLimitMs) await sleep(100);
       const trial = s.trial!;
       turns = s.pdfRun?.turns ?? 0;
-      if (chooser.state.missing) { outcome = "no_recording"; note = "The recording ran out or is missing."; break; }
+      if (chooser.state.missing) { outcome = "no_recording"; note = "There is no recording for this task."; break; }
+      if (chooser.state.pastEnd) { outcome = "stale"; note = STALE; break; }
       if (trial.status === "running") { outcome = "error"; note = "Timed out."; break; }
       if (trial.status === "needs_input") {
         questions++;
@@ -96,8 +100,8 @@ async function runOnce(task: Task, base: string, chooser: Chooser): Promise<Repe
       break;
     }
   } catch (err) {
-    outcome = chooser.state.missing ? "no_recording" : "error";
-    note = short(err instanceof Error ? err.message : String(err));
+    outcome = chooser.state.missing ? "no_recording" : chooser.state.pastEnd ? "stale" : "error";
+    note = outcome === "stale" ? STALE : short(err instanceof Error ? err.message : String(err));
   } finally { await closeRecording(s); }
   return { outcome, calls: chooser.state.calls, tokens: chooser.state.tokens, turns, questions, ms: Date.now() - began, ...(note ? { note } : {}) };
 }
@@ -117,6 +121,7 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
   process.env.TESTBENCH_ASSET_DIR = assets;
   const fixtures = await serveFixtures();
   const models = new Set<string>();
+  const fingerprint = agentFingerprint();
   const rows: TaskRow[] = [];
   try {
     for (const task of picked) {
@@ -124,13 +129,20 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
       rows.push(r);
       // Salesforce and LMS never run here. A public site needs the real model and the network.
       if (task.mode === "never" || (task.mode === "live" && !live)) { r.skip = task.skip; continue; }
-      const cassette = live ? null : loadCassette(task);
+      const cassette = live ? null : loadCassette(task, opts.cassettes);
+      const outOfDate = !!cassette && isStale(cassette, fingerprint);
       if (cassette) models.add(cassette.model);
       r.ran = true;
       for (let i = 0; i < repeats; i++) {
         const recorded: Recorded[] = [];
         const chooser = live ? liveChooser(opts.record && i === 0 && task.mode === "offline" ? recorded : undefined) : replayer(cassette);
-        const rep = await runOnce(task, fixtures.base, chooser);
+        // Answers recorded under another agent are not run at all: they would only look like a result.
+        const none = { calls: 0, tokens: 0, turns: 0, questions: 0, ms: 0 };
+        const rep: Repeat = !live && !cassette ? { outcome: "no_recording", ...none, note: "There is no recording for this task." }
+          : outOfDate ? { outcome: "stale", ...none, note: STALE }
+          : await runOnce(task, fixtures.base, chooser);
+        // A run that stops with recorded answers unused no longer asks what was recorded.
+        if (cassette && !outOfDate && rep.outcome !== "no_recording" && rep.outcome !== "stale" && chooser.state.calls < cassette.calls.length) { rep.outcome = "stale"; rep.note = STALE; }
         r.repeats.push(rep);
         log(`${task.id} #${i + 1}: ${rep.outcome} (expected ${task.expected}), ${rep.calls} calls, ${rep.tokens} tokens`);
         if (opts.record && i === 0 && live && task.mode === "offline") saveCassette(task, cacheModelDimension("main"), recorded);
