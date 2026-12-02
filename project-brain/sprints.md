@@ -103,6 +103,7 @@ end, each saved and replayed green twice with no AI:
 - [ ] Values by code, never the model (names, unique emails, phones, dates)
 - [ ] Saved checks become the replay's assertions; replay uses no AI
 - [ ] A broken twin for each site task must not pass
+- [ ] New test pipeline fixes (from run 2026-12-01T13-31-26-329Z-1d67c749 on sabjimitra.com): auto-correct an assert whose text sits in the target instead of the value; a failing case is reported in plain words and never crashes the whole run; OTP/SMS logins detected early ("This site sends a one-time code. A person has to enter it.")
 - [ ] Definite verdicts: every run that reaches the end is Passed or Failed with evidence per check. If no check matches but the page clearly changed after submit, the agent asks you "Is this the confirmation you expected?" and your answer decides and becomes the saved check. Inconclusive only when the run could not reach the end.
 
 **Done when:** all three goals show Passed in the tab with their checks, and their saved tests replay
@@ -242,3 +243,4 @@ regression replay with no AI, and the scorecard.
 - **2026-12-01:** Sprint 1 built (c24d95c on agent/interactive): ask action + question card, pause / take control / hand back, stuck asks instead of failing, remember-for-this-site facts, 3-column run layout (summary left, live screen centre, steps + conversation right). 10 new tests. Screenshots in Desktop/new/reports/sprint1. Merging into the prototype branch with the Sprint 0 fixes; Take control will be offered on every run (it was Salesforce-only).
 - **2026-12-01:** Sprint 1 merged (f7b789a) with Take control on every run incl. the demo store (bf5b553). Full suite 3556 passed, 0 failed. App restarted; waiting for the user's live check.
 - **2026-12-01:** User tested Sprints 0 and 1: working. Pushed f7f955b. Issue seen: one run ended Unconfirmed and another got confused after the form and file were submitted, because the pass check depended on guessing the confirmation wording. Sprint 2 now also delivers definite verdicts. Sprint 2 started on agent/sprint2-any-goal (worktree tb-sprint2).
+- **2026-12-02:** Diagnosed run 1d67c749 (sabjimitra.com, New test page): the site needs a phone OTP before prices and cart; the AI first used English button names on a Hindi site (correctly rejected 3 times); then one malformed check (text in the wrong field) crashed the whole run with a technical error. Three pipeline fixes added to Sprint 2 and started on fix/pipeline-otp-crash (worktree tb-pipeline-fix).
