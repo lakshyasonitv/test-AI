@@ -2,7 +2,7 @@
 name: general
 description: Reach any goal on the start site: fill forms, use dropdowns, radio buttons and dates, move between pages, attach a file, submit, and finish when the approved success checks hold.
 taskKinds: [general]
-tools: [plan, fill, select, check, uncheck, click, search, scroll, upload, upload_input, submit, navigate, done, stop]
+tools: [plan, fill, select, check, uncheck, click, search, scroll, upload, upload_input, submit, pick, navigate, done, stop]
 verifiers: [successChecks]
 commits: false
 maxTurns: 30
@@ -28,6 +28,7 @@ The run proposes one action per turn from the accessibility tree. Code makes eve
 
 ## Act
 
+- A dropdown that the tree shows only as plain text (no combobox, listbox or button role) cannot be named by role: use pick with the exact text of its label or placeholder, for example {"action":"pick","label":"Select State"}. Code opens it, reads the list that opens, chooses an option by its exact text and checks the control shows it. A dropdown that is disabled until another field is set is picked after that field. (Backed by: pickFromCustomDropdown)
 - Use fill for a text or date field, select for a list (a native list or a custom dropdown), check for a checkbox or radio button and uncheck to clear a checkbox. Code chooses the value and the option. Choose only fields that are in the plan. (Backed by: formFieldValue)
 - A file input is never planned or filled. When one is listed under Native file inputs and a file is supplied, use upload_input with its id before you submit. (Backed by: submitRefusal)
 - Use submit, never click, for the button that sends a form. It runs only when every required field on the screen is filled. (Backed by: submitRefusal)

@@ -2,6 +2,7 @@ import type { ElementHandle, Locator, Page } from "playwright";
 import { agentAction, controlRoles, describeActions, targetKinds, type AgentAction } from "./actions.js";
 import { assertLinkInOrigin, StuckError, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm } from "./guards.js";
 import type { Skill } from "./skills.js";
+import { stableIdentity } from "./identity.js";
 import { waitForNetworkSettle, waitForScreenSettle } from "../stages/networkSettle.js";
 import type { PdfTrialReport } from "../schema/pdfTrialReport.js";
 import type { TrialState } from "../stages/liveStoreTrial.js";
@@ -32,14 +33,18 @@ import type { TrialState } from "../stages/liveStoreTrial.js";
  * say the path is not replayable instead of saving a broken test.
  */
 export type TrialEvent =
-  | { kind: "click"; role: string; name: string }
-  | { kind: "search"; role: string; name: string; query: string; submit: boolean }
-  | { kind: "fill"; role: string; name: string; value: string }
-  | { kind: "select"; role: string; name: string; option: string }
-  | { kind: "check"; role: string; name: string; checked?: boolean }
+  // `css`: set by the loop (never by a skill) when several controls share this role and name: a unique,
+  // stable address found on the live page (identity.ts), saved in place of a position.
+  | { kind: "click"; role: string; name: string; css?: string }
+  | { kind: "search"; role: string; name: string; query: string; submit: boolean; css?: string }
+  | { kind: "fill"; role: string; name: string; value: string; css?: string }
+  | { kind: "select"; role: string; name: string; option: string; css?: string }
+  | { kind: "check"; role: string; name: string; checked?: boolean; css?: string }
   | { kind: "upload"; input: ElementHandle; fileName: string; replayName: string; bytes: Buffer; mimeType?: string }
   | { kind: "submit"; button: ElementHandle }
   | { kind: "reopen"; url: string }
+  // A dropdown with no roles (customDropdown.ts): each address is unique on the live page and holds no position, or null.
+  | { kind: "pick"; control: string; option: string; controlCss: string | null; optionCss: string | null; shownCss: string | null }
   | { kind: "verified"; text: string; role?: string; name?: string }
   | { kind: "verified_count"; role: string; name: string; n: number }
   | { kind: "verified_visible"; role: string; name: string }
@@ -66,10 +71,14 @@ export type Ctx = {
   task: AgentTask;
   state: TrialState;
   origin: string;
+  /** The control the current action is on, when several share its role and name: its unique address, or null when none was found. */
+  identity?: { role: string; name: string; css: string | null };
   /** What the last refused or unresolved proposal told the model; shown on the next turn. */
   feedback: string;
-  /** True when the page left the origin or shows a password field: the run waits for a person. */
+  /** True when the page left the origin or shows a password or one-time-code box: the run waits for a person. */
   signedOut(): Promise<boolean>;
+  /** Pause the run as "Needs you: sign in, then hand back" (never a verdict). */
+  needSignIn(): void;
   /** Tell the model why its proposal was skipped, without counting a failure. */
   note(reason: string): void;
   /** Like `note`, and ends the run when the same proposal fails twice on an unchanged screen. */
@@ -154,11 +163,12 @@ export async function runAgentTask(
 ): Promise<void> {
   const handler = skill.handler;
   const origin = new URL(task.startUrl).origin;
-  const password = page.locator('input[type="password"]:visible');
+  // A password box, or a box the page itself marks as taking a one-time code: structure, not wording.
+  const password = page.locator('input[type="password"]:visible, input[autocomplete~="one-time-code"]:visible');
   const signedOut = async () => new URL(page.url()).origin !== origin || await password.count() > 0;
   const waitForPerson = () => {
     state.status = "waiting";
-    state.detail = "Sign in yourself in the live screen, then hand back.";
+    state.detail = "Needs you: sign in in the live screen, then hand back.";
   };
   // Between actions only: a pause never interrupts the action in flight.
   const pausedNow = () => {
@@ -177,12 +187,20 @@ export async function runAgentTask(
   // A form run opens with a plan (code-enforced); a resumed run (turns > 0) already has one.
   let needPlan = skill.tools.includes("plan") && task.turns === 0 && handler.planRequired !== false;
   const ctx: Ctx = {
-    page, task, state, origin, feedback: "", signedOut,
+    page, task, state, origin, feedback: "", signedOut, needSignIn: waitForPerson,
     note(reason) { ctx.feedback = reason; state.detail = reason; },
     didNotResolve: reason => ctx.note(reason),
     // Saving the path is best-effort and never changes the verdict: a failure here is noted, not thrown.
     async emit(event) {
-      try { await onEvent(event); } catch {
+      try {
+        const sc = ctx.identity;
+        let sent = event;
+        if (sc && "role" in event && "name" in event && event.role === sc.role && event.name === sc.name && event.kind !== "verified" && event.kind !== "verified_count" && event.kind !== "verified_visible") {
+          if (sc.css) sent = { ...event, css: sc.css } as TrialEvent;
+          else await onEvent({ kind: "unrecorded", what: 'the control "' + sc.name + '" is one of several with the same name and no unique stable address was found for it (a saved test cannot tell them apart)' });
+        }
+        await onEvent(sent);
+      } catch {
         try { await onEvent({ kind: "unrecorded", what: "a step that could not be saved" }); } catch { /* the verdict stands */ }
       }
     },
@@ -199,6 +217,7 @@ export async function runAgentTask(
     for (; task.turns < skill.maxTurns; task.turns++) {
       if (pausedNow()) return;
       handler.begin();
+      ctx.identity = undefined;
       if (await signedOut()) { waitForPerson(); return; }
       if (await handler.prepare(ctx) === "waiting") { waitForPerson(); return; }
 
@@ -308,7 +327,6 @@ export async function runAgentTask(
           ctx.didNotResolve(count > 1 ? count + " controls are named \"" + control.name + "\". Repeat the action with nth, a number from 1 to " + count + " counting from the top of the page." : noUniqueTarget(control.role, control.name));
           continue;
         }
-        if (control.nth && count > 1 && control.nth > 1) await ctx.emit({ kind: "unrecorded", what: "a control chosen by its position among several with the same name (a saved test cannot repeat that yet)" });
         if (isSkipLink(control.role, control.name)) {
           ctx.didNotResolve('"' + control.name + '" is a skip link, not part of the task. Choose a control in the form.');
           continue;
@@ -318,6 +336,8 @@ export async function runAgentTask(
           continue;
         }
 
+        // A replay sees every exact role+name match, visible or not: more than one means it needs an address of its own.
+        ctx.identity = total > 1 ? { role: control.role, name: control.name, css: await stableIdentity(page, target, control.role, control.name) } : undefined;
         if (control.action === "search") {
           assertSearchControl(control.role, control.name);
           await target.fill(control.query, { timeout: actionTimeout });
@@ -349,6 +369,7 @@ export async function runAgentTask(
         ctx.didNotResolve("the " + control.action + " on " + control.role + ' "' + control.name + '" did not complete (' + why + "). Choose a different control.");
         continue;
       }
+      ctx.identity = undefined;
       state.actions.push(control.action === "search" ? "Searched using " + control.name : "Clicked " + control.name);
       state.detail = "";
     }

@@ -75,6 +75,8 @@ interface Session {
   lastActive: number;
   busy: Promise<unknown>;
   closed: boolean;
+  /** A person's click or typing on an agent run became a step since the run last waited or paused. */
+  personRecorded?: boolean;
   /** Ends a stuck run nobody answers (STUCK_WAIT_MINUTES). */
   stuckTimer?: NodeJS.Timeout;
 }
@@ -745,22 +747,26 @@ async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
   const trial = s.trial;
   if (!trial) return;
   const gap = (why: string) => { if (!trial.replayGaps.includes(why)) trial.replayGaps.push(why); };
+  // `css` is a unique, stable address the loop found for a control that shares its name with others (agent/identity.ts).
+  const named = (x: { role: string; name: string; css?: string }): Target => ({ role: x.role, name: x.name, ...(x.css ? { css: x.css } : {}) });
+  // A button or input shared with others by name: a position among them is not a stable address, so it is a gap, never a silent index.
+  const positional = (t: Target | null) => t?.nth !== undefined && t.nth !== null;
   switch (e.kind) {
     case "click":
-      record(s, { kind: "click", target: { role: e.role, name: e.name } });
+      record(s, { kind: "click", target: named(e) });
       return;
     case "search":
-      record(s, { kind: "fill", target: { role: e.role, name: e.name }, value: e.query, secret: false });
+      record(s, { kind: "fill", target: named(e), value: e.query, secret: false });
       if (e.submit) record(s, { kind: "press", key: "Enter" });
       return;
     case "fill":
-      record(s, { kind: "fill", target: { role: e.role, name: e.name }, value: e.value, secret: false });
+      record(s, { kind: "fill", target: named(e), value: e.value, secret: false });
       return;
     case "select":
-      record(s, { kind: "select", target: { role: e.role, name: e.name }, value: e.option });
+      record(s, { kind: "select", target: named(e), value: e.option });
       return;
     case "check":
-      record(s, { kind: "check", target: { role: e.role, name: e.name }, checked: e.checked !== false });
+      record(s, { kind: "check", target: named(e), checked: e.checked !== false });
       return;
     case "verified_visible":
       record(s, { kind: "assert_visible", target: { role: e.role, name: e.name } });
@@ -777,13 +783,20 @@ async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
     case "verified_count":
       record(s, { kind: "assert_count", target: { role: e.role, name: e.name }, n: e.n });
       return;
+    case "pick":
+      if (!e.controlCss || !e.optionCss) { gap('the dropdown "' + e.control + '" has no role and no unique stable address for its control or options, so a saved test cannot choose in it'); return; }
+      record(s, { kind: "click", target: { css: e.controlCss, text: e.control } });
+      record(s, { kind: "click", target: { css: e.optionCss, text: e.option } });
+      if (e.shownCss) record(s, { kind: "assert_visible", target: { css: e.shownCss, text: e.option } });
+      return;
     case "unrecorded":
       gap(e.what);
       return;
     case "submit": {
       const info = await e.button.evaluate(DESCRIBE).catch(() => null);
       const target = info ? await resolveTarget(s, e.button, info) : null;
-      if (target) record(s, { kind: "click", target });
+      if (positional(target)) gap("the form's submit button shares its name with others and could only be told apart by position");
+      else if (target) record(s, { kind: "click", target });
       else gap("the form's submit button could not be named uniquely");
       return;
     }
@@ -791,7 +804,7 @@ async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
       if (!testAssetEnabled()) { gap("saving uploaded files is turned off on this server (TEST_ASSET_UPLOAD_ENABLED)"); return; }
       const info = await e.input.evaluate(DESCRIBE).catch(() => null);
       const target = info ? await resolveFramedUploadTarget(s, e.input, info) : null;
-      if (!target) { gap("the file input could not be named uniquely"); return; }
+      if (!target || positional(target)) { gap("the file input could not be named uniquely"); return; }
       // Stored under the name with `{{uid}}` in place of this run's code: each replay uploads under
       // a fresh name, so its check can only be met by its own upload (generator.ts, upload).
       let stored: TestAsset;
@@ -930,35 +943,46 @@ export function resumePdfTrial(s: Session, choose?: Choose): Promise<void> {
     }
     if (!s.pdfRun || !s.trial || !["ready", "waiting", "needs_pdf", "paused"].includes(s.trial.status)) return;
     if (s.trial.status === "paused") s.trial.handedBack = true;
-    // A person signed in by hand while the run waited. Those clicks and keys are deliberately not
-    // recorded (rule 5), so the saved steps start on a signed-in page a replay will not have.
-    if (s.trial.status === "waiting") {
+    // What the person typed or clicked while the run waited or was paused is saved as steps (handleInput),
+    // a password as ${env:TEST_PASSWORD}. The box still being typed in is written now, before the agent's own steps.
+    if (s.pdfRun) await flushTyping(s, true);
+    // A sign-in that produced no step (a session the person already had, a page the screen could not click) cannot be repeated by a replay.
+    if (s.trial.status === "waiting" && !s.personRecorded) {
       const why = "sign-in was done by hand, so a replay needs its own way to sign in";
       if (!s.trial.replayGaps.includes(why)) s.trial.replayGaps.push(why);
     }
+    s.personRecorded = false;
     startTrialRun(s, choose);
   });
 }
 
-const PERSON_CHANGED = "a person changed the page during the run";
+const PERSON_LOST = "something you did by hand could not be saved as a step, so a replay would not repeat it";
+
+/** True when the click lands on blank page (the body itself): nothing to name, and a replay needs nothing. */
+const blankAt = (s: Session, ev: { x: number; y: number }) =>
+  s.page.evaluate(`(() => { var e = document.elementFromPoint(${clamp(ev.x * VIEWPORT.width, VIEWPORT.width)}, ${clamp(ev.y * VIEWPORT.height, VIEWPORT.height)}); return !e || e === document.body || e === document.documentElement; })()`).catch(() => false) as Promise<boolean>;
 
 export function handleInput(s: Session, events: RecorderInput[]): Promise<void> {
   return serial(s, async () => {
+    // An agent run that waits for a sign-in or is paused takes the person's input like the Record tab does:
+    // each click and keystroke becomes a replayable step (a password only as a reference).
+    const person = !!s.pdfRun && !!s.trial && (s.trial.status === "waiting" || s.trial.status === "paused");
     if (s.pdfRun || s.trial) {
       const status = s.trial?.status;
       if (status !== "waiting" && status !== "paused") return;
-      // What the person does here is not saved as steps, so a replay would not do it.
-      if (status === "paused" && events.some((ev) => ev.type === "click" || ev.type === "text" || ev.type === "key")
-        && !s.trial!.replayGaps.includes(PERSON_CHANGED)) s.trial!.replayGaps.push(PERSON_CHANGED);
-      for (const ev of events) {
-        if (ev.type === "click") await s.page.mouse.click(ev.x * VIEWPORT.width, ev.y * VIEWPORT.height);
-        if (ev.type === "text") await s.page.keyboard.insertText(ev.text);
-        if (ev.type === "key") await s.page.keyboard.press(ev.key);
-        if (ev.type === "scroll") await s.page.mouse.wheel(ev.dx ?? 0, ev.dy);
+      if (!s.pdfRun) {
+        // The demo store run: nothing is saved from it.
+        for (const ev of events) {
+          if (ev.type === "click") await s.page.mouse.click(ev.x * VIEWPORT.width, ev.y * VIEWPORT.height);
+          if (ev.type === "text") await s.page.keyboard.insertText(ev.text);
+          if (ev.type === "key") await s.page.keyboard.press(ev.key);
+          if (ev.type === "scroll") await s.page.mouse.wheel(ev.dx ?? 0, ev.dy);
+        }
+        return;
       }
-      return;
     }
     for (const ev of events) {
+      const before = person ? { steps: s.steps, blank: ev.type === "click" ? await blankAt(s, ev) : false } : null;
       switch (ev.type) {
         case "click":
           await onClick(s, ev.x, ev.y);
@@ -1015,8 +1039,32 @@ export function handleInput(s: Session, events: RecorderInput[]): Promise<void> 
           break;
         }
       }
+      if (before) { await afterPersonInput(s, ev, before); if (s.steps !== before.steps) s.personRecorded = true; }
     }
   });
+}
+
+/**
+ * After one input event of a person on an agent run: anything that did not become a step is named as a replay gap,
+ * decided from what the session now holds (steps, typing state, a pending chooser), never from the text of a notice.
+ */
+async function afterPersonInput(s: Session, ev: RecorderInput, before: { steps: Step[]; blank: boolean }): Promise<void> {
+  const trial = s.trial!;
+  const gap = (why: string) => { if (!trial.replayGaps.includes(why)) trial.replayGaps.push(why); };
+  // The agent screen has no chooser for a native dropdown or a file: drop it, and say it was not saved.
+  if (s.pendingSelect || s.pendingUpload) {
+    await s.pendingSelect?.handle.dispose().catch(() => {});
+    await s.pendingUpload?.handle.dispose().catch(() => {});
+    s.pendingSelect = null;
+    s.pendingUpload = null;
+    gap("a dropdown or file control was used by hand, which a saved test cannot repeat");
+    return;
+  }
+  const lost = ev.type === "click" ? !before.blank && s.steps === before.steps
+    : ev.type === "text" ? !s.typing
+    : ev.type === "key" ? !RECORDED_KEYS.has(ev.key) && ev.key !== "Tab" && ev.key !== "Shift+Tab" && !s.typing
+    : false;
+  if (lost) gap(PERSON_LOST);
 }
 
 /** Attach a server-managed asset to the file input the person clicked and record one upload step. */

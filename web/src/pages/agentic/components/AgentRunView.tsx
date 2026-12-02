@@ -167,8 +167,8 @@ export function AgentRunView(p: Props) {
             void act(async () => { await supplyPdf(id, f); return continueTrial(id); }).finally(() => setUploading(false));
           }} />
         </div>}
-        {trial.status === "waiting" && <p className="rx-ag-note" role="status"><b>Sign in yourself in the live screen, then hand back.</b> Your actions are not saved in the test.</p>}
-        {trial.status === "paused" && <p className="rx-ag-note" role="status"><b>You are in control.</b> Your actions are not saved in the test.</p>}
+        {trial.status === "waiting" && <p className="rx-ag-note" role="status"><b>Needs you: sign in in the live screen, then hand back.</b> Your clicks and typing are saved as test steps; a password is saved only as a reference, never the typed value.</p>}
+        {trial.status === "paused" && <p className="rx-ag-note" role="status"><b>You are in control.</b> Your clicks and typing are saved as test steps; a password is saved only as a reference.</p>}
         {/* The live screen stays inert unless the person is in control (sign-in wait or pause). */}
         <div className={inControl ? "rx-ag-live rx-ag-control" : "rx-ag-live"} ref={node => { if (node) node.inert = !inControl; }}><LiveScreen id={id} checkMode={false} onState={p.take} /></div>
         {p.error && <ErrorNote error={p.error} />}

@@ -39,6 +39,8 @@ export const actionSchemas = [
   z.object({ action: z.literal("upload_input"), id: z.string().regex(/^file-\d+$/) }),
   z.object({ action: z.literal("reopen") }),
   // General skill: go to another page of the start site, and say the goal is finished (code then runs the success checks).
+  // General skill: a dropdown that is plain elements with no role (customDropdown.ts). The label is its visible label or placeholder; code picks the option.
+  z.object({ action: z.literal("pick"), label: z.string().trim().min(1).max(120) }),
   z.object({ action: z.literal("navigate"), url: z.string().trim().min(1).max(500) }),
   z.object({ action: z.literal("done") }),
   // Allowed for every skill: the loop owns it. The question and options are shown to a person; page text never fills them.
@@ -67,6 +69,7 @@ export const actionHelp: Record<ActionKind, string> = {
   upload: "upload (role, name)",
   upload_input: "upload_input (id)",
   reopen: "reopen",
+  pick: "pick (label: the visible label or placeholder text of a dropdown that has no role)",
   navigate: "navigate (url on the same site)",
   done: "done (the goal is finished)",
   ask: "ask (question, optional options of up to 4 short choices)",

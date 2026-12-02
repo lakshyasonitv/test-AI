@@ -4,6 +4,7 @@ import { chooseOption, errorWords, fillFormHandler, keyOf, newFormState, signalT
 import { playbookRules, skillFor } from "../skills.js";
 import { checkEvents, describeCheck, echoed, evaluateCheck, waitForChecks, type CheckResult, type SuccessCheck } from "../checks.js";
 import { unsafeNamed } from "../guards.js";
+import { pickFromCustomDropdown } from "../customDropdown.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 import { hasRunToken, resolveRunTokens } from "../../text.js";
 
@@ -113,6 +114,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
   const finishDone = async (ctx: Ctx) => {
     const f = form();
     const results = await track(ctx, await waitForChecks(page, checks(), f.tokens), false);
+    // A sign-in wall is never a failed check: the run needs a person, and keeps what it did so far.
+    if (!results.every(r => r.met) && await ctx.signedOut()) { ctx.needSignIn(); return; }
     const error = await siteError();
     if (error) return fail(ctx, results, error);
     if (results.every(r => r.met)) {
@@ -240,6 +243,18 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
         try { await page.goto(dest.href, { waitUntil: "domcontentloaded", timeout: 15_000 }); } catch { ctx.didNotResolve("The page " + dest.pathname + " did not open."); return "continue"; }
         await ctx.emit({ kind: "reopen", url: dest.href });
         ctx.state.actions.push("Went to " + dest.pathname + ".");
+        return "continue";
+      }
+
+      if (action.action === "pick") {
+        const done = "pick|" + action.label;
+        if (f.filled.includes(done)) { ctx.note('"' + action.label + '" is already chosen.'); return "continue"; }
+        const result = await pickFromCustomDropdown(page, action.label, ctx.task.goal);
+        if (!result.ok) { ctx.didNotResolve(result.why); return "continue"; }
+        f.filled.push(done);
+        await ctx.emit({ kind: "pick", control: result.control, option: result.option, controlCss: result.controlCss, optionCss: result.optionCss, shownCss: result.shownCss });
+        ctx.state.actions.push("Chose " + result.option + " in " + result.control + ".");
+        ctx.feedback = "Continue with the next planned field or step.";
         return "continue";
       }
 
