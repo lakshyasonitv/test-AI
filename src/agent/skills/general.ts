@@ -4,6 +4,7 @@ import { answersIn, askWhichOption, chooseOption, errorWords, fillFormHandler, k
 import { playbookRules, skillFor } from "../skills.js";
 import { checkEvents, describeCheck, echoed, evaluateCheck, waitForChecks, type CheckResult, type SuccessCheck } from "../checks.js";
 import { unsafeNamed } from "../guards.js";
+import { completesOrder, isSandboxUrl, purchaseNamed } from "../purchaseGuard.js";
 import { pickFromCustomDropdown, rolelessControls } from "../customDropdown.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 import { hasRunToken, resolveRunTokens } from "../../text.js";
@@ -260,6 +261,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
         let dest: URL | undefined;
         try { dest = new URL(action.url, page.url()); } catch { /* reported below */ }
         if (!dest || dest.origin !== origin) { ctx.didNotResolve("That address is not on " + origin + ". Stay on the site."); return "continue"; }
+        // Opening an address that completes an order is a real order too, however the model got there.
+        if (!isSandboxUrl(page.url()) && completesOrder(dest.href)) { ctx.purchase("Open " + dest.pathname); return "return"; }
         let words = dest.pathname + dest.search;
         try { words = decodeURIComponent(words); } catch { /* keep it raw */ }
         if (unsafeNamed(words.replace(/[-_/.=&?+]+/g, " "))) { ctx.note("Skipped " + dest.pathname + " because it looks like it signs out or changes data. Reach pages by clicking."); return "continue"; }
@@ -277,7 +280,9 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       if (action.action === "pick") {
         const done = "pick|" + action.label;
         if (f.filled.includes(done)) { ctx.note('"' + action.label + '" is already chosen.'); return "continue"; }
+        if (!isSandboxUrl(page.url()) && purchaseNamed(action.label)) { ctx.purchase(action.label); return "return"; }
         const result = await pickFromCustomDropdown(page, action.label, opts => chooseOption(opts, ctx.task.goal, answersIn(ctx), action.label));
+        if (!result.ok && result.purchase) { ctx.purchase(result.purchase); return "return"; }
         if (!result.ok && result.ask) { askWhichOption(ctx, action.label, result.ask); return "return"; }
         if (!result.ok) { ctx.didNotResolve(result.why); return "continue"; }
         f.filled.push(done, "pick|" + result.option, "pick|" + result.control);

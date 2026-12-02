@@ -43,6 +43,7 @@ export type RecorderInput =
 
 interface Typing { handle: ElementHandle; target: Target; secret: boolean; otp: boolean; pw: string; value: string | null }
 
+import { PURCHASE_STOP_REASON } from "../agent/purchaseGuard.js";
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
 import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
@@ -930,7 +931,7 @@ function startTrialRun(s: Session, choose?: Choose): void {
   clearTimeout(s.stuckTimer);
   // A stuck run, an unanswered "is this the result you expected?" or checks nobody approved wait for a person, but not forever.
   // Nobody answering ends the run Inconclusive, never Failed: the run did not reach its end.
-  const waiting = () => !s.closed && trial.status === "needs_input" && (trial.question?.kind === "stuck" || trial.question?.kind === "confirm" || !!trial.proposedChecks);
+  const waiting = () => !s.closed && trial.status === "needs_input" && (trial.question?.kind === "stuck" || trial.question?.kind === "purchase" || trial.question?.kind === "confirm" || !!trial.proposedChecks);
   void runPdfTrial(s.page, s.startUrl, trial, s.pdfRun!, choose, (e) => recordTrialEvent(s, e)).then(() => {
     if (!waiting()) return;
     s.stuckTimer = setTimeout(() => void serial(s, async () => {
@@ -943,7 +944,8 @@ function startTrialRun(s: Session, choose?: Choose): void {
         trial.status = "inconclusive";
         return;
       }
-      trial.stopRun = "Nobody answered in " + minutes + " minutes, so the run stopped. " + (trial.question!.kind === "confirm" ? "The result was never confirmed." : trial.stuckReason);
+      trial.stopRun = trial.question!.kind === "purchase" ? PURCHASE_STOP_REASON
+        : "Nobody answered in " + minutes + " minutes, so the run stopped. " + (trial.question!.kind === "confirm" ? "The result was never confirmed." : trial.stuckReason);
       startTrialRun(s, choose);
     }), stuckWaitMs());
     s.stuckTimer.unref();
@@ -980,7 +982,7 @@ export function pauseTrial(s: Session): Promise<void> {
     const t = s.trial;
     if (!t) throw new AccessError(409, "This run cannot be paused.");
     if (t.status === "running") t.pauseRequested = true;
-    else if (t.status === "needs_input" && t.question?.kind === "stuck") {
+    else if (t.status === "needs_input" && (t.question?.kind === "stuck" || t.question?.kind === "purchase")) {
       clearTimeout(s.stuckTimer);
       t.status = "paused";
       t.question = undefined;
@@ -997,7 +999,13 @@ export function answerTrial(s: Session, answer: string, remember = false, choose
     if (!s.pdfRun || !t || t.status !== "needs_input" || !q) throw new AccessError(409, "This run is not waiting for an answer.");
     const text = answer.trim().slice(0, 500);
     if (!text) throw new AccessError(400, "Type or choose an answer.");
-    if (q.kind === "stuck" && text === STOP_RUN) {
+    if (q.kind === "purchase" && text !== STOP_RUN) {
+      // Only "Stop the run" or Take control (pauseTrial) answer this: the agent never goes on to place the order itself.
+      throw new AccessError(400, 'Choose "Take control" to do it yourself, or "Stop the run".');
+    }
+    if (q.kind === "purchase") {
+      t.stopRun = PURCHASE_STOP_REASON;
+    } else if (q.kind === "stuck" && text === STOP_RUN) {
       t.stopRun = "Stopped by the person after the run got stuck. " + t.stuckReason;
     } else {
       t.answers.push({ question: q.text, answer: text });

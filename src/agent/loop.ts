@@ -1,6 +1,7 @@
 import type { ElementHandle, Locator, Page } from "playwright";
 import { agentAction, controlRoles, describeActions, targetKinds, type AgentAction } from "./actions.js";
 import { assertLinkInOrigin, StuckError, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm } from "./guards.js";
+import { PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion } from "./purchaseGuard.js";
 import type { Skill } from "./skills.js";
 import { stableIdentity } from "./identity.js";
 import { installSecretWatch, markSecrets, redactDeep, redactSecrets, secretValuesOf } from "./secrets.js";
@@ -82,6 +83,8 @@ export type Ctx = {
   signInWall(): Promise<boolean>;
   /** Pause the run as "Needs you: sign in, then hand back" (never a verdict). */
   needSignIn(): void;
+  /** Pause the run as "this would place a real order" (needs_input, kind "purchase", never a verdict). The caller then returns. */
+  purchase(name: string): void;
   /** Tell the model why its proposal was skipped, without counting a failure. */
   note(reason: string): void;
   /** Like `note`, and ends the run when the same proposal fails twice on an unchanged screen. */
@@ -212,6 +215,15 @@ export async function runAgentTask(
   let needPlan = skill.tools.includes("plan") && task.turns === 0 && handler.planRequired !== false;
   const ctx: Ctx = {
     page, task, state, origin, feedback: "", signedOut, signInWall, needSignIn: waitForPerson,
+    purchase(name) {
+      state.question = { kind: "purchase", text: purchaseQuestion(name), options: PURCHASE_OPTIONS };
+      // Kept while the person decides; "Stop the run" ends the run with PURCHASE_STOP_REASON (recorderSessions.ts answerTrial).
+      state.stuckReason = "A real order or payment was about to be placed: " + name.slice(0, 120) + ".";
+      state.actions.push("Stopped before: " + name.slice(0, 100));
+      state.status = "needs_input";
+      state.detail = "";
+      task.turns++;
+    },
     note(reason) { ctx.feedback = reason; state.detail = reason; },
     didNotResolve: reason => ctx.note(reason),
     // Saving the path is best-effort and never changes the verdict: a failure here is noted, not thrown.
@@ -363,6 +375,13 @@ export async function runAgentTask(
         if (!await isInteractable(target, page)) {
           ctx.didNotResolve('The ' + control.role + ' named "' + control.name + '" is not interactable on screen. Choose a different control.');
           continue;
+        }
+
+        // Never a real order or payment by itself, whatever the model called the control (purchaseGuard.ts). Before every other check on the click.
+        const enters = control.action === "search" && control.submit;
+        if (control.action === "click" || control.action === "submit" || control.action === "upload" || enters) {
+          const orders = await purchaseGuard(page.url(), target, control.name, enters);
+          if (orders) { ctx.purchase(orders); return; }
         }
 
         // A replay sees every exact role+name match, visible or not: more than one means it needs an address of its own.

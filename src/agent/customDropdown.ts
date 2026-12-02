@@ -1,6 +1,7 @@
 import type { ElementHandle, Page } from "playwright";
 import { actionTimeout } from "./loop.js";
 import { unsafeNamed } from "./guards.js";
+import { purchaseGuard } from "./purchaseGuard.js";
 import { stableTextIdentity } from "./identity.js";
 import type { OptionPick } from "./skills/fillForm.js";
 
@@ -21,7 +22,7 @@ import type { OptionPick } from "./skills/fillForm.js";
 
 export type PickOutcome =
   | { ok: true; control: string; option: string; controlCss: string | null; optionCss: string | null; shownCss: string | null }
-  | { ok: false; why: string; ask?: string[] };
+  | { ok: false; why: string; ask?: string[]; /** The control or option that would place a real order: the run asks a person (purchaseGuard.ts). */ purchase?: string };
 
 // Strings, not TS functions: tsx's `__name` helper does not exist inside the page (TECH_DEBT.md TD-40).
 const PRE = `
@@ -150,6 +151,8 @@ export async function pickFromCustomDropdown(page: Page, label: string, choose: 
   const control = controls[0];
   const handles: ElementHandle[] = [control];
   try {
+    const orders = await purchaseGuard(page.url(), control, label);
+    if (orders) return { ok: false, why: 'Skipped "' + orders + '" because it would place a real order.', purchase: orders };
     // A control that another choice enables (City after State) may take a moment: wait for it, a few seconds at most.
     let facts = await control.evaluate(CONTROL_FACTS);
     for (let i = 0; i < 20 && facts.disabled; i++) { await page.waitForTimeout(150); facts = await control.evaluate(CONTROL_FACTS); }
@@ -185,6 +188,8 @@ export async function pickFromCustomDropdown(page: Page, label: string, choose: 
     // Several options with one text cannot be told apart by it: refuse rather than take the first.
     if (safe.filter(i => i.text === picked.label).length !== 1) return { ok: false, why: 'The option "' + picked.label + '" appears more than once in the list.' };
     const option = safe.find(i => i.text === picked.label)!.el;
+    const optionOrders = await purchaseGuard(page.url(), option, picked.label);
+    if (optionOrders) return { ok: false, why: 'Skipped "' + optionOrders + '" because it would place a real order.', purchase: optionOrders };
     const optionCss = await stableTextIdentity(page, option, picked.label);
     await option.click({ timeout: actionTimeout });
     let shown = await shownText(control);

@@ -3,6 +3,7 @@ import path from "node:path";
 import { generateSpec } from "./generator.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, detectSignInBlocked, type BlockedInfo } from "./executor.js";
 import { SIGN_IN_BLOCKED, signsInThroughConnection } from "./salesforceFrontdoor.js";
+import { REPLAY_BLOCKED_REASON, replayPurchaseStep } from "../agent/purchaseGuard.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { regroundEditedIr } from "./caseEdit.js";
 import { buildSuiteSummary, computeCaseStatus, type CaseRunResult } from "./suiteRunner.js";
@@ -240,6 +241,22 @@ export async function runReplay(
         }, null, 2));
         results.push({
           caseId, title: c.title, status: "blocked", blockedBy: signInBlocked, needsAttention: true,
+          irPath, resultPath: path.join(caseDir, "05-result.json"), expected: c.ir.meta.title,
+        });
+        emit("suite", "completed", { caseId, title: c.title, status: "blocked" });
+        continue;
+      }
+
+      // A saved test never places a real order by itself: on a site that is not a sandbox it stops here, before any browser starts.
+      const orderStep = replayPurchaseStep(c.ir, overridden ? c.scriptOverride : undefined);
+      if (orderStep) {
+        const irPath = path.join(caseDir, "04-ir.json");
+        writeFileSync(irPath, JSON.stringify(c.ir, null, 2));
+        writeFileSync(path.join(caseDir, "05-result.json"), JSON.stringify({
+          passed: false, exitCode: null, artifactsDir: "", resultsJsonPath: "", raw: null,
+        }, null, 2));
+        results.push({
+          caseId, title: c.title, status: "blocked", blockedBy: REPLAY_BLOCKED_REASON + ": '" + orderStep.slice(0, 80) + "'", needsAttention: true,
           irPath, resultPath: path.join(caseDir, "05-result.json"), expected: c.ir.meta.title,
         });
         emit("suite", "completed", { caseId, title: c.title, status: "blocked" });
