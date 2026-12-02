@@ -101,11 +101,10 @@ export function chooseOption(options: Opt[], goal: string, answers: string[], la
   return usable[0] ? { option: usable[0] } : { ask: [] };
 }
 
-const digitLabel = /\bpin\b|pin ?code|pincode|post ?code/i;
+const digitLabel = /\bpin\b|pin ?code|pincode|post ?code|postal/i;
 const digitsOnly = (v: string) => /^(?:\d|\{\{phone\}\})+$/.test(v);
-const typedLen = (v: string) => v.replace(/\{\{phone\}\}/g, "0000000000").length;
 
-type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string };
+type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string };
 
 /**
  * The text for one typeable field, decided in code, never by the model: the value the goal quotes right after the field's label,
@@ -119,7 +118,15 @@ export function fieldValue(goal: string, answers: { question: string; answer: st
   const given = label ? [...answers].reverse().find(a => a.question.toLowerCase().includes(label)) : undefined;
   if (given) return given.answer;
   const digits = digitLabel.test(f.label + " " + f.purpose) || f.inputMode === "numeric" || /^\^?(?:\\d|\[0-9\]|\d)/.test(f.pattern ?? "");
-  const fits = (v: string) => digitsOnly(v) && (!f.maxLength || typedLen(v) <= f.maxLength);
+  // Strict: all digits, inside minlength..maxlength, the whole of the pattern (anchored as the browser does), and exactly maxlength long when there is a length but no pattern.
+  const fits = (v: string) => {
+    if (!digitsOnly(v)) return false;
+    const typed = v.replace(/\{\{phone\}\}/g, "0000000000");
+    if (f.maxLength && typed.length > f.maxLength) return false;
+    if (f.minLength && typed.length < f.minLength) return false;
+    if (f.pattern) { try { return new RegExp("^(?:" + f.pattern + ")$", "u").test(typed); } catch { return true; } }
+    return !f.maxLength || typed.length === f.maxLength;
+  };
   if (digits) {
     const num = /^(?:e\.?g\.?\s*)?(\d+)$/i.exec((f.placeholder ?? "").trim())?.[1];
     if (num && fits(num)) return num;
@@ -199,7 +206,7 @@ const describeField = (el: Element) => {
   const type = tag === "textarea" || tag === "select" ? tag : (el.getAttribute("type") || (tag === "input" ? "text" : "other")).toLowerCase();
   return {
     type, required: input.required === true || el.getAttribute("aria-required") === "true",
-    maxLength: input.maxLength > 0 ? input.maxLength : undefined, min: input.min || undefined, max: input.max || undefined,
+    maxLength: input.maxLength > 0 ? input.maxLength : undefined, minLength: input.minLength > 0 ? input.minLength : undefined, min: input.min || undefined, max: input.max || undefined,
     locked: input.disabled === true || input.readOnly === true,
     group: input.name || el.closest("[role=radiogroup]")?.id || "",
     placeholder: el.getAttribute("placeholder") || undefined, inputMode: el.getAttribute("inputmode") || undefined, pattern: el.getAttribute("pattern") || undefined,
@@ -326,7 +333,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           const info = await control.evaluate(describeField);
           if (info.type === "file") { fileFields.push(field.name); continue; }
           if (info.type === "password" || info.locked) { missing.push(field.name); continue; }
-          const facts: FieldFacts = { type: info.type, label: field.name, purpose: field.purpose, maxLength: info.maxLength, min: info.min, max: info.max, placeholder: info.placeholder, inputMode: info.inputMode, pattern: info.pattern };
+          const facts: FieldFacts = { type: info.type, label: field.name, purpose: field.purpose, maxLength: info.maxLength, minLength: info.minLength, min: info.min, max: info.max, placeholder: info.placeholder, inputMode: info.inputMode, pattern: info.pattern };
           const planned: FormPlanned = {
             role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group, facts,
             token: typeable.has(info.type) ? fieldValue(run.task.goal, state.answers, facts) ?? "" : "",
