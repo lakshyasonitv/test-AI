@@ -3,6 +3,7 @@ import { agentAction, controlRoles, describeActions, targetKinds, type AgentActi
 import { assertLinkInOrigin, StuckError, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm } from "./guards.js";
 import type { Skill } from "./skills.js";
 import { stableIdentity } from "./identity.js";
+import { markSecrets, redactSecrets } from "./secrets.js";
 import { waitForNetworkSettle, waitForScreenSettle } from "../stages/networkSettle.js";
 import type { PdfTrialReport } from "../schema/pdfTrialReport.js";
 import type { TrialState } from "../stages/liveStoreTrial.js";
@@ -77,6 +78,8 @@ export type Ctx = {
   feedback: string;
   /** True when the page left the origin or shows a password or one-time-code box: the run waits for a person. */
   signedOut(): Promise<boolean>;
+  /** True when a password box or an in-form one-time-code box is on the screen (not merely another site). */
+  signInWall(): Promise<boolean>;
   /** Pause the run as "Needs you: sign in, then hand back" (never a verdict). */
   needSignIn(): void;
   /** Tell the model why its proposal was skipped, without counting a failure. */
@@ -113,6 +116,8 @@ export interface SkillHandler<Observed = unknown> {
   begin(): void;
   /** A plain click on a submit button of a skill that has `submit`: the refusal for the model, or "" to let it go ahead. */
   guardClick?(ctx: Ctx, target: Locator): Promise<string>;
+  /** The page is on another site and shows no sign-in wall: finish the run (true) when its checks are unmet, else leave it to the person. */
+  offSite?(ctx: Ctx): Promise<boolean>;
   /** Waits the skill needs before the snapshot; "waiting" pauses the run for a person. */
   prepare(ctx: Ctx): Promise<"waiting" | void>;
   /** After the snapshot: finish the run when the evidence is already there. True means finished. */
@@ -153,6 +158,21 @@ export async function settlePage(page: Page, skipMain = false): Promise<void> {
   }
 }
 
+/** In the page (a string: tsx's __name helper does not exist there): a visible one-time-code box inside a dialog, the focused form, or the only form. */
+const OTP_WALL = new Function(`
+  var shown = function (e) { var r = e.getBoundingClientRect(); var st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
+  var boxes = document.querySelectorAll('input[autocomplete~="one-time-code"]');
+  var forms = document.querySelectorAll("form").length;
+  for (var i = 0; i < boxes.length; i++) {
+    var b = boxes[i];
+    if (!shown(b)) continue;
+    if (b.closest('dialog, [role="dialog"], [aria-modal="true"]')) return true;
+    var f = b.closest("form");
+    if (f && (f.contains(document.activeElement) || forms === 1)) return true;
+  }
+  return false;
+`) as () => boolean;
+
 export async function runAgentTask(
   page: Page,
   task: AgentTask,
@@ -164,8 +184,11 @@ export async function runAgentTask(
   const handler = skill.handler;
   const origin = new URL(task.startUrl).origin;
   // A password box, or a box the page itself marks as taking a one-time code: structure, not wording.
-  const password = page.locator('input[type="password"]:visible, input[autocomplete~="one-time-code"]:visible');
-  const signedOut = async () => new URL(page.url()).origin !== origin || await password.count() > 0;
+  const password = page.locator('input[type="password"]:visible');
+  // A one-time-code box stops the run only when it is in the active form or an open dialog, never one elsewhere on the page.
+  const codeBox = async () => await page.evaluate(OTP_WALL).catch(() => false);
+  const signInWall = async () => await password.count() > 0 || await codeBox();
+  const signedOut = async () => new URL(page.url()).origin !== origin || await signInWall();
   const waitForPerson = () => {
     state.status = "waiting";
     state.detail = "Needs you: sign in in the live screen, then hand back.";
@@ -187,7 +210,7 @@ export async function runAgentTask(
   // A form run opens with a plan (code-enforced); a resumed run (turns > 0) already has one.
   let needPlan = skill.tools.includes("plan") && task.turns === 0 && handler.planRequired !== false;
   const ctx: Ctx = {
-    page, task, state, origin, feedback: "", signedOut, needSignIn: waitForPerson,
+    page, task, state, origin, feedback: "", signedOut, signInWall, needSignIn: waitForPerson,
     note(reason) { ctx.feedback = reason; state.detail = reason; },
     didNotResolve: reason => ctx.note(reason),
     // Saving the path is best-effort and never changes the verdict: a failure here is noted, not thrown.
@@ -218,11 +241,16 @@ export async function runAgentTask(
       if (pausedNow()) return;
       handler.begin();
       ctx.identity = undefined;
-      if (await signedOut()) { waitForPerson(); return; }
+      if (await signedOut()) {
+        if (await handler.offSite?.(ctx)) return;
+        waitForPerson();
+        return;
+      }
       if (await handler.prepare(ctx) === "waiting") { waitForPerson(); return; }
 
       await settlePage(page, hadControls && page.url() === settledUrl);
-      const snapshot = (await page.locator("body").ariaSnapshot({ timeout: actionTimeout })).slice(0, 16000);
+      const hidden = await markSecrets(page);
+      const snapshot = redactSecrets((await page.locator("body").ariaSnapshot({ timeout: actionTimeout })).slice(0, 16000), hidden);
       hadControls = /^\s*- (?:button|textbox|combobox|checkbox|radio|link|searchbox|spinbutton)\b/m.test(snapshot);
       settledUrl = page.url();
       if (snapshot.trim()) state.screens.push(snapshot);

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  answerTrial, approveChecks, closeRecording, finalSteps, getRecording, handleInput, recordingState, resumePdfTrial, startRecording, supplyTrialPdf, trialSaveRefusal, VIEWPORT,
+  answerTrial, approveChecks, closeRecording, finalSteps, getRecording, handleInput, personFillsOf, recordingState, resumePdfTrial, startRecording, supplyTrialPdf, trialSaveRefusal, VIEWPORT,
 } from "../src/server/recorderSessions.js";
 import { recordingIr } from "../src/stages/recorder.js";
 import { parseIrSteps } from "../src/stages/stepText.js";
@@ -430,7 +430,7 @@ describe("fixture (c): login, cart, checkout", () => {
       expect(s.trial!.checkResults).toHaveLength(3);
       expect(s.trial!.checkResults.every((r) => r.met && r.evidence)).toBe(true);
       expect(s.trial!.replayGaps.join(" ")).not.toMatch(/by hand/);
-      expect(recordingIr(await finalSteps(s), base + "/shop").steps.filter((x) => x.action === "fill").slice(0, 2).map((x) => x.value)).toEqual(["${env:TEST_USERNAME}", "${env:TEST_PASSWORD}"]);
+      expect(recordingIr(await finalSteps(s), base + "/shop", undefined, personFillsOf(s)).steps.filter((x) => x.action === "fill").slice(0, 2).map((x) => x.value)).toEqual(["${env:TEST_USERNAME}", "${env:TEST_PASSWORD}"]);
     } finally { await closeRecording(s); }
   }, 240_000);
 
@@ -534,7 +534,7 @@ describe("a pass has to be earned: the model cannot make a check true or hide an
   it("asks about plain new text with no heading, shows it, and a Yes passes with that text saved", async () => {
     const calls: string[] = [];
     const chooser = withProposal([], pickSteps, calls);
-    const s = await run(chooser, base + "/pick", "Choose a language and send it", [wording]);
+    const s = await run(chooser, base + "/pick", "Choose Python as the language and send it", [wording]);
     try {
       expect(s.trial!.status, s.trial!.report?.observed).toBe("needs_input");
       expect(s.trial!.question).toMatchObject({ kind: "confirm", text: 'The site now shows: "You selected". Is this the result you expected?' });
@@ -546,7 +546,7 @@ describe("a pass has to be earned: the model cannot make a check true or hide an
   }, 120_000);
 
   it("fails with no question when the new text is an error message", async () => {
-    const s = await run(withProposal([], pickSteps), base + "/pick?twin=err", "Choose a language and send it", [wording]);
+    const s = await run(withProposal([], pickSteps), base + "/pick?twin=err", "Choose Python as the language and send it", [wording]);
     try {
       expect(s.trial!.status, s.trial!.report?.observed).toBe("failed");
       expect(s.trial!.question).toBeUndefined();

@@ -44,10 +44,40 @@ export function uniqueFormName(name: string, uid: string) {
   return { filename: base + "-" + uid + ext, replayName: base + "-{{uid}}" + ext };
 }
 
-/** The first option a person would pick: not disabled, not empty, not a "Select..." placeholder; one the goal names wins. */
-export function chooseOption(options: { value: string; label: string; disabled: boolean }[], goal: string) {
+const normText = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** The values the goal or the person named: each text whole, and every run of one to four words in it. */
+export function namedValues(texts: string[]): Set<string> {
+  const out = new Set<string>();
+  for (const text of texts) {
+    out.add(normText(text));
+    const words = text.split(/\s+/).map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean);
+    for (let i = 0; i < words.length; i++) for (let n = 1; n <= 4 && i + n <= words.length; n++) out.add(normText(words.slice(i, i + n).join(" ")));
+  }
+  return out;
+}
+
+/**
+ * The option whose text EQUALS a value the goal or the person named (trimmed, case-insensitive). Never a substring and never
+ * "the first one": with no exact match the caller asks the person, showing the visible options.
+ */
+export function chooseOption(options: { value: string; label: string; disabled: boolean }[], named: ReadonlySet<string>) {
   const usable = options.filter(o => !o.disabled && o.value !== "" && !/^\s*(?:-+\s*)?(?:select|choose|please|pick)\b/i.test(o.label));
-  return usable.find(o => o.label.trim().length >= 3 && goal.toLowerCase().includes(o.label.trim().toLowerCase())) ?? usable[0];
+  const hits = usable.filter(o => named.has(normText(o.label)));
+  const longest = Math.max(0, ...hits.map(o => normText(o.label).length));
+  const best = hits.filter(o => normText(o.label).length === longest);
+  return best.length === 1 ? best[0] : undefined;
+}
+
+/** What the run was told to use: the goal and the person's answers, as exact values. */
+export const namedBy = (ctx: Ctx) => namedValues([ctx.task.goal, ...ctx.state.answers.map(a => a.answer)]);
+
+/** Ask the person which option to use, showing what the page offers; the run waits for the answer. */
+export function askWhichOption(ctx: Ctx, name: string, labels: string[]) {
+  const shown = labels.map(l => l.replace(/\s+/g, " ").trim()).filter(l => l && !/^(?:-+ *)?(?:select|choose|please|pick)\b/i.test(l));
+  ctx.state.question = { kind: "ask", text: 'Which option should I choose for "' + name + '"? The list shows: ' + shown.slice(0, 12).join(", ") + (shown.length > 12 ? ", ..." : "") + ".", options: shown.slice(0, 8) };
+  ctx.state.status = "needs_input";
+  ctx.state.detail = "";
 }
 
 export type FormPlanned = { role: string; name: string; purpose: string; kind: string; token: string; required: boolean; group?: string };
@@ -295,7 +325,8 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         } else if (control.action === "select") {
           const options = planned.kind === "select" ? await target!.evaluate((el: HTMLSelectElement) =>
             Array.from(el.options, o => ({ value: o.value, label: o.label || o.textContent || "", disabled: o.disabled }))) : [];
-          const option = chooseOption(options, run.task.goal);
+          const option = chooseOption(options, namedBy(ctx));
+          if (!option && options.length) { askWhichOption(ctx, control.name, options.map(o => o.label)); return "return"; }
           if (!option) { ctx.note('"' + control.name + '" is not a list with options. Use click for a custom list.'); return "continue"; }
           await target!.selectOption({ value: option.value }, { timeout: actionTimeout });
           await ctx.emit({ kind: "select", role: control.role, name: control.name, option: option.label.trim() });

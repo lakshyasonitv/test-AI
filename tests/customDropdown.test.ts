@@ -10,7 +10,7 @@ vi.mock("../src/llm/client.js", async (original) => ({
   llm: async () => { llmCalls.n++; throw new Error("a replay must not call a model"); },
 }));
 
-import { closeRecording, finalSteps, getRecording, recordingState, resumePdfTrial, startRecording, trialSaveRefusal } from "../src/server/recorderSessions.js";
+import { answerTrial, closeRecording, finalSteps, getRecording, recordingState, resumePdfTrial, startRecording, trialSaveRefusal } from "../src/server/recorderSessions.js";
 import { recordingIr } from "../src/stages/recorder.js";
 import { parseIrSteps } from "../src/stages/stepText.js";
 import { runReplay } from "../src/stages/replay.js";
@@ -86,8 +86,8 @@ const steps = (prompt: string) => {
   return snapshotOf(prompt).includes("Registration saved") ? { action: "done" } : { action: "done" };
 };
 const settled = async (s: ReturnType<typeof getRecording>) => { for (let i = 0; i < 600 && s.trial!.status === "running"; i++) await new Promise((r) => setTimeout(r, 100)); };
-async function run(url: string, choose: (prompt: string) => unknown) {
-  const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url, pdfTask: { goal: "Register a student with a state and a city", record: "", kind: "general", checks } });
+async function run(url: string, choose: (prompt: string) => unknown, goal = "Register a student in NCR, Delhi") {
+  const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url, pdfTask: { goal, record: "", kind: "general", checks } });
   const s = getRecording(id, "u1", "o1");
   await resumePdfTrial(s, async (prompt) => choose(prompt));
   await settled(s);
@@ -120,6 +120,22 @@ describe("a dropdown with no ARIA roles", () => {
     }
     expect(llmCalls.n).toBe(0);
   }, 300_000);
+
+  it("asks the person, showing the visible options, when the goal names no exact option, and uses the answer", async () => {
+    const s = await run(base + "/", steps, "Register a student with a state and a city");
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("needs_input");
+      expect(s.trial!.question?.kind).toBe("ask");
+      expect(s.trial!.question?.options).toContain("NCR");
+      expect(s.trial!.actions.join("|")).not.toMatch(/Chose/);
+      await answerTrial(s, "NCR", false, async (prompt) => steps(prompt));
+      for (let i = 0; i < 300 && !(s.trial!.question?.text ?? "").includes("Select City"); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(s.trial!.actions.join("|")).toMatch(/Chose NCR in Select State/);
+      expect(s.trial!.actions.join("|")).not.toMatch(/Chose [^|]* in Select City/);
+      expect(s.trial!.status).toBe("needs_input");
+      expect(s.trial!.question?.text).toMatch(/Select City/);
+    } finally { await closeRecording(s); }
+  }, 120_000);
 
   it("never passes when the control does not show the choice", async () => {
     const s = await run(base + "/?twin=stuck", steps);

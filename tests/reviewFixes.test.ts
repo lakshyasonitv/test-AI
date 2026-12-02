@@ -1,0 +1,339 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { chromium, type Browser, type Page } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  answerTrial, closeRecording, finalSteps, getRecording, handleInput, personFillsOf, resumePdfTrial, startRecording, VIEWPORT,
+} from "../src/server/recorderSessions.js";
+import { PASSWORD_REF, recordingIr, withCredentialRefs } from "../src/stages/recorder.js";
+import { resolveLive } from "../src/stages/targetResolver.js";
+import { stableIdentity } from "../src/agent/identity.js";
+import { chooseOption, namedValues } from "../src/agent/skills/fillForm.js";
+import type { SuccessCheck } from "../src/agent/checks.js";
+import type { Step } from "../src/schema/ir.js";
+
+/**
+ * The Opus review of Sprint 2b: each test here fails without its fix. Pages are served from 127.0.0.1;
+ * a scripted chooser stands in for the model; the person's input goes through handleInput, the live screen's path.
+ */
+const PW = "hunter2pass";
+
+const LOGIN_EYE = `<!doctype html><html lang="en"><head><title>Sign in</title></head><body><main>
+<h1>Sign in</h1><form id="f"><label for="u">Username</label><input id="u"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
+<button type="button" id="eye" aria-label="Show password">Show</button><button type="submit" id="go">Log in</button></form></main>
+<script>document.getElementById("eye").onclick = function () { var p = document.getElementById("pw"); p.type = p.type === "password" ? "text" : "password"; };
+document.getElementById("f").onsubmit = function (e) { e.preventDefault(); };</script></body></html>`;
+
+const OTP = `<!doctype html><html lang="en"><head><title>Verify</title></head><body><main><h1>Verify it is you</h1>
+<form id="f"><label for="code">Verification code</label><input id="code" autocomplete="one-time-code" inputmode="numeric"><button type="submit" id="go">Verify</button></form></main>
+<script>document.getElementById("f").onsubmit = function (e) { e.preventDefault(); };</script></body></html>`;
+
+const CHANGE = `<!doctype html><html lang="en"><head><title>Change</title></head><body><main><h1>Change password</h1>
+<form id="f"><label for="np">New password</label><input id="np" type="password" autocomplete="new-password"><label for="cp">Confirm password</label><input id="cp" type="password" autocomplete="new-password"><button type="submit">Save</button></form></main>
+<script>document.getElementById("f").onsubmit = function (e) { e.preventDefault(); };</script></body></html>`;
+
+/** Two forms: the page's own contact form, and a one-time-code box in another form nobody is using. */
+const OTP_ELSEWHERE = `<!doctype html><html lang="en"><head><title>Home</title></head><body><main><h1>Home</h1>
+<form id="a"><label for="m">Message</label><input id="m"><button type="submit">Send message</button></form>
+<form id="b"><label for="c2">Phone code</label><input id="c2" autocomplete="one-time-code"><button type="submit">Check</button></form></main></body></html>`;
+
+const store = (twin: string) => `<!doctype html><html lang="en"><head><title>Store</title></head><body><main id="app"></main>
+<script>
+var app = document.getElementById("app");
+app.innerHTML = '<h1>Store login</h1><form id="lf"><label for="u">Username</label><input id="u"><label for="pw">Password</label><input id="pw" type="password"><button type="submit" id="go">Log in</button></form>';
+document.getElementById("lf").onsubmit = function (e) {
+  e.preventDefault();
+  app.innerHTML = ${JSON.stringify(
+    twin === "same"
+      ? '<h1>Products</h1><div><button>Add to cart</button></div><div><button>Add to cart</button></div>'
+      : '<h1>Products</h1><ul>' + ["Backpack", "Bike light", "Onesie"].map((n, i) => '<li id="row-' + (i + 1) + '" class="card Card_root__x7Ab9"><h3>' + n + '</h3><span class="badge">Sale</span><button>Add to cart</button></li>').join("") + "</ul>",
+  )};
+};
+</script></body></html>`;
+
+const LANG = `<!doctype html><html lang="en"><head><title>Pick</title></head><body><main><h1>Pick a language</h1>
+<form id="f" novalidate><label for="l">Language</label><select id="l"><option value="">Select</option><option>Python</option><option>Ruby</option></select><button type="submit">Send</button></form></main></body></html>`;
+
+const GO = (to: string) => `<!doctype html><html lang="en"><head><title>Home</title></head><body><main><h1>Home</h1><button type="button" onclick="location.href='${to}'">Go</button></main></body></html>`;
+
+let server: Server;
+let other: Server;
+let base = "";
+let otherBase = "";
+let browser: Browser;
+const saved = process.env.RECORDER_ALLOW_PRIVATE_NETWORK;
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    const url = req.url ?? "";
+    res.setHeader("content-type", "text/html");
+    res.end(url.startsWith("/eye") ? LOGIN_EYE : url.startsWith("/otpelsewhere") ? OTP_ELSEWHERE : url.startsWith("/otp") ? OTP : url.startsWith("/change") ? CHANGE
+      : url.startsWith("/store") ? store(url.includes("same") ? "same" : "") : url.startsWith("/lang") ? LANG : url.startsWith("/go") ? GO(otherBase + "/away") : "<h1>x</h1>");
+  });
+  other = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end('<!doctype html><html><head><title>Away</title></head><body><main><h1>Somewhere else</h1></main></body></html>'); });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  await new Promise<void>((r) => other.listen(0, "127.0.0.1", () => r()));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  otherBase = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+  process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+  browser = await chromium.launch();
+});
+afterAll(async () => {
+  if (saved === undefined) delete process.env.RECORDER_ALLOW_PRIVATE_NETWORK; else process.env.RECORDER_ALLOW_PRIVATE_NETWORK = saved;
+  await browser?.close();
+  await new Promise<void>((r) => server.close(() => r()));
+  await new Promise<void>((r) => other.close(() => r()));
+});
+
+type Sess = ReturnType<typeof getRecording>;
+const checks: SuccessCheck[] = [{ type: "text_visible", text: "Welcome back" }];
+async function start(url: string, goal: string, withChecks: SuccessCheck[] = checks) {
+  const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url, pdfTask: { goal, record: "", kind: "general", checks: withChecks } });
+  return getRecording(id, "u1", "o1");
+}
+const settled = async (s: Sess, until: (st: string) => boolean = (st) => st !== "running") => {
+  for (let i = 0; i < 600 && !until(s.trial!.status); i++) await new Promise((r) => setTimeout(r, 100));
+};
+const at = async (s: Sess, sel: string) => {
+  const b = (await s.page.locator(sel).first().boundingBox())!;
+  return { type: "click" as const, x: (b.x + b.width / 2) / VIEWPORT.width, y: (b.y + b.height / 2) / VIEWPORT.height };
+};
+const stop = async () => ({ action: "done" });
+
+describe("HIGH 1: a password stays secret after the show-password toggle", () => {
+  it("never saves, shows the model, or reports the password, even while the box is type=text", async () => {
+    const s = await start(base + "/eye", "Sign in");
+    try {
+      await resumePdfTrial(s, stop);
+      await settled(s);
+      expect(s.trial!.status).toBe("waiting");
+      // Type the password, press the eye (the box becomes type=text), click back into it, press Backspace.
+      await handleInput(s, [await at(s, "#pw"), { type: "text", text: PW }, await at(s, "#eye"), await at(s, "#pw"), { type: "key", key: "Backspace" }]);
+      expect(await s.page.inputValue("#pw")).toBe(PW.slice(0, -1));
+      expect(await s.page.getAttribute("#pw", "type")).toBe("text");
+      const steps = await finalSteps(s);
+      expect(JSON.stringify(steps)).not.toContain(PW.slice(0, 5));
+      const fills = steps.filter((x) => x.action === "fill").map((x) => x.value);
+      expect(fills.length).toBeGreaterThan(0);
+      expect(fills.every((v) => v === PASSWORD_REF)).toBe(true);
+      // The run continues with the box showing text: no snapshot, prompt, screen or report may carry it.
+      const prompts: string[] = [];
+      await resumePdfTrial(s, async (p) => { prompts.push(p); return { action: "done" }; });
+      await settled(s);
+      expect(prompts.length).toBeGreaterThan(0);
+      const everything = JSON.stringify({ prompts, screens: s.trial!.screens, turns: s.trial!.modelTurns, report: s.trial!.report, actions: s.trial!.actions, steps: await finalSteps(s) });
+      expect(everything).not.toContain(PW.slice(0, 5));
+      expect(prompts.join("\n")).toContain("[hidden]");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("HIGH 2: the person's click is named like the agent's, never by position", () => {
+  const signIn = async (s: Sess) => {
+    await resumePdfTrial(s, stop);
+    await settled(s);
+    expect(s.trial!.status).toBe("waiting");
+    await handleInput(s, [await at(s, "#u"), { type: "text", text: "demo" }, await at(s, "#pw"), { type: "text", text: PW }, await at(s, "#go")]);
+  };
+
+  it("saves a unique address that names the card (not a position, not a badge), and keeps the sign-in steps", async () => {
+    const s = await start(base + "/store", "Order the Bike light");
+    try {
+      await signIn(s);
+      await handleInput(s, [await at(s, "li:nth-child(2) button")]);
+      const steps = await finalSteps(s);
+      const add = steps.filter((x) => x.action === "click" && x.target?.name === "Add to cart");
+      expect(add).toHaveLength(1);
+      expect(add[0].target?.nth).toBeUndefined();
+      expect(add[0].target?.css).toMatch(/Bike light/);
+      expect(add[0].target?.css).not.toMatch(/Sale|row-|x7Ab9/);
+      expect(s.trial!.replayGaps.join(" ")).not.toMatch(/position/);
+      // The saved address finds exactly that card's button again, with the cards in another order.
+      await s.page.evaluate("var u = document.querySelector('ul'); u.insertBefore(u.lastElementChild, u.firstElementChild)");
+      expect(await (await resolveLive(s.page, add[0].target!, "click")).count()).toBe(1);
+      expect(await (await resolveLive(s.page, add[0].target!, "click")).evaluate((b) => b.closest("li")!.querySelector("h3")!.textContent)).toBe("Bike light");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("records a gap, not an nth step, when the control has no unique address", async () => {
+    const s = await start(base + "/store?same", "Add one");
+    try {
+      await signIn(s);
+      await handleInput(s, [await at(s, "div:nth-of-type(2) button")]);
+      expect((await finalSteps(s)).some((x) => x.target?.nth !== undefined)).toBe(false);
+      expect(s.trial!.replayGaps.join(" ")).toMatch(/position/);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("clears only the sign-in gap, and only when the sign-in steps were saved: a hand-back with no sign-in keeps it, and other gaps stay", async () => {
+    const s = await start(base + "/store?same", "Add one");
+    try {
+      await resumePdfTrial(s, stop);
+      await settled(s);
+      expect(s.trial!.status).toBe("waiting");
+      // The person only clicks somewhere harmless (no password typed), then hands back.
+      await handleInput(s, [await at(s, "h1")]);
+      s.trial!.replayGaps.push("some other gap");
+      await resumePdfTrial(s, stop);
+      expect(s.trial!.replayGaps).toContain("some other gap");
+      expect(s.trial!.replayGaps.join(" ")).toMatch(/sign-in was done by hand/);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("MED 3: a typed one-time code is a gap, never a literal", () => {
+  it("does not save the code and says why", async () => {
+    const s = await start(base + "/otp", "Verify");
+    try {
+      await resumePdfTrial(s, stop);
+      await settled(s);
+      expect(s.trial!.status).toBe("waiting");
+      await handleInput(s, [await at(s, "#code"), { type: "text", text: "482913" }]);
+      expect(JSON.stringify(await finalSteps(s))).not.toContain("482913");
+      expect(s.trial!.replayGaps.join(" ")).toMatch(/one-time code typed by hand: replay cannot reuse it/);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("MED 4: the username reference", () => {
+  const fill = (id: string, name: string, value: string): Step => ({ id, action: "fill", target: { label: name }, value } as Step);
+  it("rewrites only a fill the person typed, never a value the agent typed", () => {
+    const steps = [fill("s1", "Nickname", "bob"), fill("s2", "Email", "qa@example.com"), fill("s3", "Password", PASSWORD_REF)];
+    const out = withCredentialRefs(steps, new Set(["s2", "s3"]));
+    expect(out.map((x) => x.value)).toEqual(["bob", "${env:TEST_USERNAME}", PASSWORD_REF]);
+    // The agent's own fill directly before the password is left alone too.
+    expect(withCredentialRefs(steps, new Set(["s3"])).map((x) => x.value)).toEqual(["bob", "qa@example.com", PASSWORD_REF]);
+    // A hand recording (no list) keeps rewriting the box before the password.
+    expect(withCredentialRefs(steps).map((x) => x.value)).toEqual(["bob", "${env:TEST_USERNAME}", PASSWORD_REF]);
+  });
+
+  it("records a gap when two password boxes are filled (a change-password form)", async () => {
+    const s = await start(base + "/change", "Change the password");
+    try {
+      await resumePdfTrial(s, stop);
+      await settled(s);
+      expect(s.trial!.status).toBe("waiting");
+      await handleInput(s, [await at(s, "#np"), { type: "text", text: PW }, await at(s, "#cp"), { type: "text", text: PW }]);
+      await handleInput(s, [await at(s, "h1")]);
+      expect(s.trial!.replayGaps.join(" ")).toMatch(/more than one password box/);
+      expect(JSON.stringify(recordingIr(await finalSteps(s), base, "x", personFillsOf(s)))).not.toContain(PW);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("MED 5: an identity address is exact, unique and stable", () => {
+  const page = async () => (await browser.newPage()) as Page;
+  const list = (items: string[], li = (n: string, i: number) => `<li id="row-${i + 1}" class="card Card_root__x7Ab9"><h3>${n}</h3><span class="badge">Sale</span><button>Add</button></li>`) =>
+    `<main><ul>${items.map(li).join("")}</ul></main>`;
+
+  it("uses the item's name, never a badge, a list-position id or a hashed class", async () => {
+    const p = await page();
+    try {
+      await p.setContent(list(["Backpack", "Bike light", "Onesie"]));
+      const css = await stableIdentity(p, p.locator("li").nth(1).getByRole("button", { name: "Add" }), "button", "Add");
+      expect(css).toMatch(/Bike light/);
+      expect(css).not.toMatch(/Sale|row-|x7Ab9/);
+      expect(css).toMatch(/:text-is\(/);
+      expect(css).not.toMatch(/has-text/);
+    } finally { await p.close(); }
+  });
+
+  it("does not resolve on a lookalike: 'Backpack' is not 'Backpack Pro'", async () => {
+    const p = await page();
+    try {
+      await p.setContent(list(["Backpack", "Bike light"]));
+      const css = (await stableIdentity(p, p.locator("li").first().getByRole("button", { name: "Add" }), "button", "Add"))!;
+      expect(await p.locator(css).count()).toBe(1);
+      await p.setContent(list(["Backpack Pro", "Bike light"]));
+      expect(await p.locator(css).count()).toBe(0);
+    } finally { await p.close(); }
+  });
+
+  it("finds no address, rather than a position, when the only anchors are positional ids and hashed classes", async () => {
+    const p = await page();
+    try {
+      await p.setContent(`<main><ul><li id="row-1" class="Card_root__x7Ab9"><button>Add</button></li><li id="row-2" class="Card_root__x7Ab9"><button>Add</button></li></ul></main>`);
+      // `li`, `ul` and `main` alone are not unique either: only the position could tell them apart.
+      expect(await stableIdentity(p, p.locator("li").nth(1).getByRole("button", { name: "Add" }), "button", "Add")).toBeNull();
+    } finally { await p.close(); }
+  });
+
+  it("a saved address matches one visible element or the step fails: it never takes the first", async () => {
+    const p = await page();
+    try {
+      await p.setContent(`<main><button>Add</button><button>Add</button></main>`);
+      const target = { css: 'internal:role=button[name="Add"s] >> visible=true' };
+      expect(await (await resolveLive(p, target, "click")).count()).toBe(2);
+      await expect((await resolveLive(p, target, "click")).click({ timeout: 1500 })).rejects.toThrow(/strict mode/);
+      await p.setContent(`<main><button style="display:none">Add</button></main>`);
+      expect(await (await resolveLive(p, target, "click")).count()).toBe(0);
+    } finally { await p.close(); }
+  });
+});
+
+describe("MED 7: the option is chosen by exact text, or the person is asked", () => {
+  const opts = ["Select", "Delhi", "New Delhi", "Delhi NCR"].map((label, i) => ({ value: i ? label : "", label, disabled: false }));
+  it("matches the whole text, case-insensitively, and never a substring or the first option", () => {
+    expect(chooseOption(opts, namedValues(["Choose delhi please"]))?.label).toBe("Delhi");
+    expect(chooseOption(opts, namedValues(["Pick New Delhi"]))?.label).toBe("New Delhi");
+    // "Delhi NCR" is the longest exact value named; "Delhi" inside it does not make Delhi the pick.
+    expect(chooseOption(opts, namedValues(["Use Delhi NCR"]))?.label).toBe("Delhi NCR");
+    expect(chooseOption(opts, namedValues(["Choose a city"]))).toBeUndefined();
+    expect(chooseOption(opts, namedValues(["Delh"]))).toBeUndefined();
+    expect(chooseOption(opts.slice(0, 2), namedValues([""]))).toBeUndefined();
+  });
+
+  it("asks the person with the visible options, and uses the answer", async () => {
+    const s = await start(base + "/lang", "Pick the best language and send it", [{ type: "text_visible", text: "You selected" }]);
+    const chooser = async (prompt: string) => {
+      if (prompt.includes("Write the success checks")) return { checks: [] };
+      const p = JSON.parse(/^Progress: (.*)$/m.exec(prompt)![1]) as { planned: string[]; filled: string[] };
+      if (!p.planned.length) return { action: "plan", fields: [{ role: "combobox", name: "Language", purpose: "language" }] };
+      if (!p.filled.length) return { action: "select", role: "combobox", name: "Language" };
+      return { action: "done" };
+    };
+    try {
+      await resumePdfTrial(s, chooser);
+      await settled(s, (st) => st === "needs_input" || st === "waiting" || ["passed", "failed", "inconclusive"].includes(st));
+      if (s.trial!.status === "waiting") { await settled(s, (st) => st !== "waiting"); }
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("needs_input");
+      expect(s.trial!.question).toMatchObject({ kind: "ask", options: ["Python", "Ruby"] });
+      expect(s.trial!.question!.text).toMatch(/Python, Ruby/);
+      expect(await s.page.inputValue("#l")).toBe("");
+      await answerTrial(s, "Ruby", false, chooser);
+      await settled(s, (st) => st !== "running" && st !== "needs_input");
+      expect(await s.page.inputValue("#l")).toBe("Ruby");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("LOW: walls and redirects", () => {
+  it("a one-time-code box in some other form does not stop the run", async () => {
+    const s = await start(base + "/otpelsewhere", "Send a message", [{ type: "text_visible", text: "Sent" }]);
+    try {
+      await resumePdfTrial(s, stop);
+      await settled(s);
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("failed");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("a one-time-code box in the page's only form still stops the run for a person", async () => {
+    const s = await start(base + "/otp", "Verify");
+    try {
+      await resumePdfTrial(s, stop);
+      await settled(s);
+      expect(s.trial!.status).toBe("waiting");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("an off-site redirect with unmet checks ends Failed with the evidence", async () => {
+    const s = await start(base + "/go", "Go and see the welcome", [{ type: "text_visible", text: "Welcome back" }]);
+    let n = 0;
+    try {
+      await resumePdfTrial(s, async () => (n++ === 0 ? { action: "click", role: "button", name: "Go" } : { action: "done" }));
+      await settled(s);
+      expect(s.trial!.status, s.trial!.detail).toBe("failed");
+      expect(s.trial!.report!.observed).toMatch(/sent the browser to .*away, which is not on/);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});

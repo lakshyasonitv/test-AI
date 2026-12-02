@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { actionTimeout, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
-import { chooseOption, errorWords, fillFormHandler, keyOf, newFormState, signalTexts } from "./fillForm.js";
+import { askWhichOption, chooseOption, namedBy, errorWords, fillFormHandler, keyOf, newFormState, signalTexts } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
 import { checkEvents, describeCheck, echoed, evaluateCheck, waitForChecks, type CheckResult, type SuccessCheck } from "../checks.js";
 import { unsafeNamed } from "../guards.js";
@@ -123,6 +123,16 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     return error ? "The site showed an error: " + clip(error, 300) : undefined;
   };
 
+  /** The browser was sent to another site with no sign-in wall in sight: that is a failure with evidence, unless the checks hold. */
+  const offSite = async (ctx: Ctx) => {
+    if (ctx.state.handedBack || !checks().length || new URL(page.url()).origin === origin || await ctx.signInWall()) return false;
+    const results = await track(ctx, await waitForChecks(page, checks(), form().tokens), false);
+    if (results.every(r => r.met)) return false;
+    const at = new URL(page.url());
+    await fail(ctx, results, "The site sent the browser to " + at.origin + at.pathname + ", which is not on " + origin + ". Not met: " + unmetText(results));
+    return true;
+  };
+
   /** The agent said it is done: every check gets a bounded wait, then code decides. Errors come first. */
   const finishDone = async (ctx: Ctx) => {
     const f = form();
@@ -189,7 +199,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     if (unsafeNamed(name)) { ctx.note('Skipped "' + name + '" because its name suggests it changes data. Choose a different control.'); return false; }
     await target.click({ timeout: actionTimeout });
     const labels = (await page.locator('[role="option"]:visible').allInnerTexts()).map(t => clip(t, 100)).filter(l => l && !unsafeNamed(l));
-    const option = chooseOption(labels.map(label => ({ value: label, label, disabled: false })), ctx.task.goal);
+    const option = chooseOption(labels.map(label => ({ value: label, label, disabled: false })), namedBy(ctx));
+    if (!option && labels.length) { askWhichOption(ctx, name, labels); return "asked" as const; }
     if (!option) { ctx.didNotResolve('Opening "' + name + '" showed no safe options. Choose a different control.'); return false; }
     const item = page.getByRole("option", { name: option.label, exact: true });
     if (await item.count() !== 1) { ctx.didNotResolve('The option "' + option.label + '" is not unique in the list.'); return false; }
@@ -205,6 +216,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
   return {
     ...base,
     async guardClick(ctx, target) { return await base.guardClick!(ctx, target) || dropdownsLeft(); },
+    offSite,
     async observe(ctx) { roleless = await rolelessControls(page); return base.observe(ctx); },
     planRequired: false,
     stopMeansDone: () => form().submits > 0,
@@ -264,7 +276,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       if (action.action === "pick") {
         const done = "pick|" + action.label;
         if (f.filled.includes(done)) { ctx.note('"' + action.label + '" is already chosen.'); return "continue"; }
-        const result = await pickFromCustomDropdown(page, action.label, ctx.task.goal);
+        const result = await pickFromCustomDropdown(page, action.label, namedBy(ctx));
+        if (!result.ok && result.ask) { askWhichOption(ctx, action.label, result.ask); return "return"; }
         if (!result.ok) { ctx.didNotResolve(result.why); return "continue"; }
         f.filled.push(done, "pick|" + result.option, "pick|" + result.control);
         await ctx.emit({ kind: "pick", control: result.control, option: result.option, controlCss: result.controlCss, optionCss: result.optionCss, shownCss: result.shownCss });
@@ -288,7 +301,9 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       }
 
       if (action.action === "select" && planned && planned.kind !== "select" && !f.filled.includes(key)) {
-        if (!await pickCustom(ctx, control.role, control.name, target!)) return "continue";
+        const picked = await pickCustom(ctx, control.role, control.name, target!);
+        if (picked === "asked") return "return";
+        if (!picked) return "continue";
         f.filled.push(key);
         ctx.state.actions.push("Chose an option in " + control.name + ".");
         ctx.feedback = "Continue with the next planned field or step.";

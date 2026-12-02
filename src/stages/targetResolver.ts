@@ -427,6 +427,9 @@ export const OPTION_ERROR_JS = `(wanted, available) => {
 export const optionErrorMessage = new Function(`return (${OPTION_ERROR_JS});`)() as
   (wanted: string, available: string[]) => string;
 
+/** An address the agent saved (identity.ts): it ends in a Playwright chain and must match exactly one visible element, never "the first". */
+export const isStrictCss = (css: string): boolean => / >> (internal:|visible=)/.test(css);
+
 /**
  * Locator expression as source code (for the generator). role+name targets call the
  * `locate()` helper generator.ts injects once per spec — its LOCATE_HELPER constant mirrors
@@ -443,6 +446,7 @@ export function resolveCode(t: Target, action?: string): string {
   // name discovery derived (e.g. "shopping cart link"), which getByRole cannot match.
   if (t.css) {
     const base = `${root}.locator(${q(t.css)})`;
+    if (isStrictCss(t.css)) return base; // a saved identity address must match exactly one element: strict mode fails the step otherwise
     return t.nth !== undefined && t.nth !== null ? `${base}.nth(${t.nth})` : `${base}.first()`;
   }
   // A recorder can prove that the field it used is the Nth exact role+name match. Sending that
@@ -594,6 +598,7 @@ export async function resolveLive(page: Page, t: Target, action?: string): Promi
   const root = frameRoot(page, t);
   if (t.css) {
     const base = root.locator(t.css);
+    if (isStrictCss(t.css)) return base;
     return t.nth !== undefined && t.nth !== null ? base.nth(t.nth) : base.first();
   }
   if (isFieldAction(action) && t.nth !== undefined && t.nth !== null && t.role && t.name) {

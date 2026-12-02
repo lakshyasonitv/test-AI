@@ -21,7 +21,7 @@ import { chooseOption } from "./skills/fillForm.js";
 
 export type PickOutcome =
   | { ok: true; control: string; option: string; controlCss: string | null; optionCss: string | null; shownCss: string | null }
-  | { ok: false; why: string };
+  | { ok: false; why: string; ask?: string[] };
 
 // Strings, not TS functions: tsx's `__name` helper does not exist inside the page (TECH_DEBT.md TD-40).
 const PRE = `
@@ -138,7 +138,7 @@ export const rolelessControls = (page: Page): Promise<string[]> => page.evaluate
 
 const shownText = (control: ElementHandle) => control.evaluate((el: Element) => (el.isConnected ? (el as HTMLElement).innerText.replace(/\s+/g, " ").trim() : null)).catch(() => null);
 
-export async function pickFromCustomDropdown(page: Page, label: string, goal: string): Promise<PickOutcome> {
+export async function pickFromCustomDropdown(page: Page, label: string, named: ReadonlySet<string>): Promise<PickOutcome> {
   if (unsafeNamed(label)) return { ok: false, why: 'Skipped "' + label + '" because its name suggests it changes data. Choose a different control.' };
   const found = await page.evaluateHandle(FIND_CONTROLS, label);
   const controls = [...(await found.getProperties()).values()].map(h => h.asElement()).filter((e): e is ElementHandle => !!e);
@@ -173,7 +173,13 @@ export async function pickFromCustomDropdown(page: Page, label: string, goal: st
     if (list.length < 2) return { ok: false, why: 'Opening "' + label + '" showed no list of options.' };
     const items = await Promise.all(list.map(async el => ({ el, ...(await el.evaluate(OPTION_FACTS)) })));
     const safe = items.filter(i => i.text && !unsafeNamed(i.text));
-    const picked = chooseOption(safe.map(i => ({ value: i.text, label: i.text, disabled: i.disabled })), goal);
+    const picked = chooseOption(safe.map(i => ({ value: i.text, label: i.text, disabled: i.disabled })), named);
+    if (!picked && safe.length) {
+      // The person is asked next: leave the list closed so the next attempt opens it afresh.
+      await page.keyboard.press("Escape").catch(() => {});
+      if (await list[0].isVisible().catch(() => false)) await control.click({ timeout: actionTimeout }).catch(() => {});
+    }
+    if (!picked && safe.length) return { ok: false, why: 'No option of "' + label + '" matches a value you were given exactly.', ask: safe.map(i => i.text) };
     if (!picked) return { ok: false, why: 'Opening "' + label + '" showed no safe options. Choose a different control.' };
     // Several options with one text cannot be told apart by it: refuse rather than take the first.
     if (safe.filter(i => i.text === picked.label).length !== 1) return { ok: false, why: 'The option "' + picked.label + '" appears more than once in the list.' };

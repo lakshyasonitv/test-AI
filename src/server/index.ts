@@ -146,7 +146,7 @@ import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
 import {
   closeRecording, currentSteps, finalSteps, getRecording, handleInput, handleUpload, latestFrame, recordingStartUrl,
-  answerTrial, approveChecks, pauseTrial, recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
+  answerTrial, personFillsOf, approveChecks, pauseTrial, recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
 } from "./recorderSessions.js";
 import { chooseTaskKind, isFormKind, isPdf, maxPdfBytes, pdfTask } from "../stages/salesforcePdfTrial.js";
 import { supportedFileType } from "../agent/skills/fillForm.js";
@@ -2903,7 +2903,7 @@ app.post("/api/recordings/:id/save", requireRole("tester"), async (req, res) => 
         error: "Add a result check before saving: turn on Capture result and click the success message, heading or control.",
       });
     }
-    const ir = recordingIr(steps, recordingStartUrl(s), typeof title === "string" ? title : undefined);
+    const ir = recordingIr(steps, recordingStartUrl(s), typeof title === "string" ? title : undefined, personFillsOf(s));
     const userId = req.user?.id ?? LOCAL_USER_ID;
     const role = await assertOrgAccess(userId, req.organisationId!, "tester");
     const saved = await saveCaseFromIr(userId, req.organisationId!, role, s.projectId, ir, {
@@ -2925,7 +2925,7 @@ app.get("/api/recordings/:id/script", requireRole("tester"), async (req, res) =>
   if (!s) return;
   try {
     const ir = IRSchema.parse(recordingIr(await currentSteps(s), recordingStartUrl(s),
-      typeof req.query.title === "string" ? req.query.title : undefined));
+      typeof req.query.title === "string" ? req.query.title : undefined, personFillsOf(s)));
     res.json({ spec: generateSpec(ir, "artifacts") });
   } catch (err) {
     res.status(500).json({ error: `could not build the script: ${(err as Error)?.message?.split("\n")[0]}` });
