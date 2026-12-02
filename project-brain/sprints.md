@@ -27,7 +27,7 @@ guided by a person when it is unsure, save the tests, and replay them with no AI
 | 1 | Interactive agent + new run layout | Screen in the middle, steps and questions on the right; you pause, take control, hand back, answer | done |
 | 2 | One goal box, any task, definite verdicts | Any goal runs; every run ends Passed or Failed with evidence; 3 public sites pass | done |
 | 2b | Replay without AI, fileeater, custom dropdowns | Saved saucedemo and qa-practice tests replay green with no AI; fileeater goal reaches a verdict; role-less dropdowns work | in progress |
-| 3 | Agent scorecard | A results page with pass rate, false passes, AI calls | planned |
+| 3 | Agent scorecard | A results page with pass rate, false passes, AI calls | in progress |
 | 4 | Smarter with less | Scorecard shows fewer AI calls and turns for the same passes | planned |
 | 5 | Salesforce records | "Create a Case ... owner is TB Escalations" passes on the dev org | planned |
 | 6 | Salesforce flows and lookups | Discount screen flow, close-date error, lookup pass | planned |
@@ -252,3 +252,4 @@ regression replay with no AI, and the scorecard.
 - **2026-12-02:** Diagnosed run 1d67c749 (sabjimitra.com, New test page): the site needs a phone OTP before prices and cart; the AI first used English button names on a Hindi site (correctly rejected 3 times); then one malformed check (text in the wrong field) crashed the whole run with a technical error. Three pipeline fixes added to Sprint 2 and started on fix/pipeline-otp-crash (worktree tb-pipeline-fix).
 - **2026-12-02:** Sprint 2 merged (40ffae1) with the pipeline fixes (5b8c53c) after three Opus review rounds. Reviews closed false passes: navigating straight to the result page, passing while an error showed, checks already true before submit, weaker saved assertions; OTP detection narrowed to one sign-in form and to steps after the sign-in step. Live: saucedemo and qa-practice select page Passed (after the person confirmed the result); fileeater stopped at its sign-in page. Full suite 3618 passed; 2 load timeouts passed when re-run alone. Status: demo ready, waiting for the user to test.
 - **2026-12-02:** User tested Sprint 2: working. Pushed; Sprint 2 done. Sprint 2b started on agent/sprint2b (worktree tb-sprint2b): replay without AI, fileeater verdict, role-less custom dropdowns.
+- **2026-12-02:** Sprint 2b review held the merge (password leak through the show-password toggle; the person's clicks saved by position); fixes in progress. User decision: fileeater uses the sign-in hand-off in the demo (no test login). User asked to keep going sprint after sprint; Sprint 3 started in parallel on agent/sprint3-scorecard (worktree tb-sprint3).
