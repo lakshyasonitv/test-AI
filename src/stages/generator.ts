@@ -48,6 +48,12 @@ function comparisonValue(step: Step): string {
   return step.value ?? "";
 }
 
+/** An assertion with nothing to compare. Typed so the pipeline can say so in plain words (otpLogin.ts)
+ *  instead of failing the run with this technical message. */
+export class VacuousAssertionError extends Error {
+  override name = "VacuousAssertionError";
+}
+
 function emitAssert(step: Step): string {
   const t = step.target!;
 
@@ -59,7 +65,7 @@ function emitAssert(step: Step): string {
       step.assertion === "text_equals" || step.assertion === "title_contains" ||
       step.assertion === "title_equals" || step.assertion === "opens_url_contains") {
     if (!comparisonValue(step).trim()) {
-      throw new Error(
+      throw new VacuousAssertionError(
         `Step ${step.id}: "${step.assertion}" has no comparison value, which would assert ` +
         `nothing at all (it matches any page). Refusing to emit a vacuous assertion.`
       );

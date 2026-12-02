@@ -328,6 +328,13 @@ export const AuthOutcome = z.object({
    * every other run, so their AppModel and every key built from it are unchanged.
    */
   frontdoor: z.boolean().optional(),
+  /**
+   * True when the site signs in with a one-time code sent by SMS: a login form whose only entry
+   * is a phone number, with an OTP/verification-code button and no password box anywhere (see
+   * `detectOtpLogin`, otpLogin.ts). A person has to type the code, so the run cannot pass that
+   * login. ABSENT on every other run, so their AppModel and every cache key are unchanged.
+   */
+  otpLogin: z.boolean().optional(),
 });
 export type AuthOutcome = z.infer<typeof AuthOutcome>;
 

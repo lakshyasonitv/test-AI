@@ -2766,3 +2766,7 @@ checks the target origin, `formaction` included). `tests/livePdfTrial.test.ts` s
 
 **Cost.** `staleCheck` re-opens every approved verdict-affecting fact on any org change, even ones it did not touch. Stored `data` is names only, so a renamed field is a new entry beside a stale one until someone deletes the old.
 
+
+## D-90. One case that cannot run never ends the run
+
+A case whose spec the generator refuses (a vacuous assertion), or that needs a sign-in only a person can complete (SMS code, `auth.otpLogin`), is reported `blocked` with a plain-language reason in the existing `blockedBy` field, and the run, its other cases and its report continue. No new status value; `generateSpec` still refuses vacuous assertions. `normalizeIR` additionally folds a value-less `{ text }`-only target on `text_contains`/`text_equals` into `value` (the targetless form of D-86), because that is what the model meant. Rejected: a prompt rule telling the model to always give a value (a preference, not a check).

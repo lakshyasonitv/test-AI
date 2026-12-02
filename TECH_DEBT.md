@@ -6735,3 +6735,6 @@ as "needs sign-in" (`runPdfTrial`); a start address on the org's `my.salesforce.
 its `lightning.force.com` host still waits for a person, and resuming adds the "by hand" gap even though nobody signed
 in. Start a bound trial on the Lightning host. (3) Binding a connection does not check it still works (doing so would
 fire a refresh grant outside a run, D-63); the first replay finds out.
+
+### TD-215. SMS-code sign-in blocks cases by a coarse structural test — Low / Strategic — **Open**
+A site whose login is a phone number plus a code sent by SMS cannot be signed in by a run. Discovery marks `auth.otpLogin` (`otpLogin.ts`, from the discovered form: one lone phone box, an OTP/code button, no password box anywhere) and cases that need the sign-in are reported `blocked` ("A person has to enter it. Use the Agentic testing tab…") before IR. "Needs the sign-in" is judged from the case's quoted controls: one discovery never saw, or a control named after the one that sends the code. A case that names no control, or one that hides behind markup discovery did see (the demo site's hidden checkout), still goes to grounding as before. A case whose spec cannot be built is likewise `blocked` ("one check had no value to compare") instead of ending the run at stage "generate".

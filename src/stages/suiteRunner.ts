@@ -4,6 +4,7 @@ import { toIR } from "./ir.js";
 import { withCaseUsage, type LlmBudget } from "../llm/llmBudget.js";
 import { Semaphore } from "../server/concurrency.js";
 import { generateSpec } from "./generator.js";
+import { caseNeedsOtpSignIn, OTP_BLOCKED_MESSAGE, unbuildableReason } from "./otpLogin.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, extractFailureDetail } from "./executor.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { analyzeFailure } from "./failureAnalysis.js";
@@ -31,6 +32,9 @@ export interface PrimaryCaseResult {
   deterministicHeal?: boolean;
   /** The orchestrator's diagnosis of the primary case (flow note included), filed as case-0's. */
   diagnosis?: unknown;
+  /** Plain-language reason the primary case was never run (its sign-in needs a person, or its test
+   *  could not be built). Set => `ir`/`result`/`specCode` are placeholders and the case is `blocked`. */
+  notRun?: string;
 }
 
 /**
@@ -387,6 +391,18 @@ export async function runSuite(
 
   emit(runId, "suite", "started", { total: cases.length }, undefined, onEvent);
 
+  /** A case that was never run: `blocked`, with the reason in plain words on the card. */
+  const notRunCase = (caseId: string, caseDir: string, tc: TestCase, reason: string): CaseRunResult => {
+    const resultPath = path.join(caseDir, "05-result.json");
+    writeFileSync(resultPath, JSON.stringify({
+      passed: false, status: "blocked", blockedBy: reason, intent: tc.intent, expected: tc.expected,
+    }, null, 2));
+    return {
+      caseId, title: tc.title, status: "blocked", blockedBy: reason, irPath: "", resultPath,
+      whyItMatters: tc.whyItMatters, intent: tc.intent, expected: tc.expected,
+    };
+  };
+
   const runCase = async (i: number): Promise<void> => {
     const tc = cases[i];
     const caseId = `case-${i}`;
@@ -404,6 +420,11 @@ export async function runSuite(
       // Reuse the already-executed result — copy artifacts into the suite's expected location
       // so downstream consumers see a uniform cases/case-N/ structure.
       try {
+        if (primaryResult.notRun) {
+          results[i] = notRunCase(caseId, caseDir, tc, primaryResult.notRun);
+          emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked", reused: true }, undefined, onEvent);
+          return;
+        }
         const irPath = path.join(caseDir, "04-ir.json");
         writeFileSync(irPath, JSON.stringify(primaryResult.ir, null, 2));
 
@@ -468,6 +489,12 @@ export async function runSuite(
         console.log("================================");
         console.log("Running:", tc.title);
 
+        // A sign-in that needs a person's SMS code cannot be passed: say so before spending a model call.
+        if (caseNeedsOtpSignIn(tc, appModel)) {
+          results[i] = notRunCase(caseId, caseDir, tc, OTP_BLOCKED_MESSAGE);
+          emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked" }, undefined, onEvent);
+          return;
+        }
         console.log("Generating IR...");
         // Counted inside this case's own async chain (withCaseUsage), not as a before/after difference
         // of the run's shared budget: with cases running at once that difference would also hold
@@ -488,7 +515,15 @@ export async function runSuite(
 
         console.log("Generating spec...");
         // Per-case screenshot dir, so cases in one suite don't overwrite each other.
-        let spec = generateSpec(ir, path.join(caseDir, "artifacts"));
+        let spec: string;
+        try {
+          spec = generateSpec(ir, path.join(caseDir, "artifacts"));
+        } catch (genErr) {
+          // One case whose test cannot be built never takes the run down: it is reported, the rest run.
+          results[i] = { ...notRunCase(caseId, caseDir, tc, unbuildableReason(genErr)), irPath, ...(llmCalls !== undefined ? { llmCalls, llmTokens } : {}) };
+          emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked" }, undefined, onEvent);
+          return;
+        }
         console.log("Spec generated");
         insight("spec", () => ({ case: caseId, ...specInsights(spec) }));
         const specPath = path.join(caseDir, "generated.spec.ts");

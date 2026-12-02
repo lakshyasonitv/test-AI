@@ -132,6 +132,22 @@ export function normalizeIR(raw: any): any {
       }
       delete step.target;
     }
+
+    // text_contains / text_equals with a value-less `{ text }` target: the model put the text it
+    // wants checked where the comparison value belongs (seen truncating an IR to
+    // `{ assertion: "text_contains", target: { text: "..." } }`, which the generator then refuses
+    // as vacuous and the whole run died). The generator's targetless form (D-86) is "this text is
+    // visible on the page", which is exactly what that target meant. Only a target carrying NOTHING
+    // but `text` qualifies — any role/name/css/testId/label/placeholder/field says the model chose
+    // an element, and moving the text would silently widen it to the whole page.
+    if (step.action === "assert" && (step.assertion === "text_contains" || step.assertion === "text_equals")
+      && !step.value && step.target && typeof step.target === "object") {
+      const keys = Object.keys(step.target).filter(k => step.target[k] !== undefined && step.target[k] !== "");
+      if (keys.length === 1 && keys[0] === "text" && typeof step.target.text === "string" && step.target.text.trim()) {
+        step.value = step.target.text;
+        delete step.target;
+      }
+    }
   }
   return raw;
 }
