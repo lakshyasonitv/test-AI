@@ -133,18 +133,18 @@ function writeRun(root: string, runId: string, opts: { status?: string; shot?: s
 
 describe("the sign-in asks for write only while the flag is on", () => {
   const cfg = { clientId: "cid", clientSecret: "s", redirectUrl: "http://localhost:3000/api/jira/callback" };
-  it("flag off: exactly the read-only scope, as before", () => {
+  it("flag off: read-only, plus offline_access for the refresh token (D-88)", () => {
     delete process.env.JIRA_BUGS_ENABLED;
-    expect(jiraScopes()).toEqual(["read:jira-work"]);
-    expect(new URL(authorizeUrl(cfg, "st")).searchParams.get("scope")).toBe("read:jira-work");
+    expect(jiraScopes()).toEqual(["read:jira-work", "offline_access"]);
+    expect(new URL(authorizeUrl(cfg, "st")).searchParams.get("scope")).toBe("read:jira-work offline_access");
   });
-  it("flag on: read plus write:jira-work, still no offline_access", () => {
-    expect(jiraScopes()).toEqual(["read:jira-work", "write:jira-work"]);
-    expect(new URL(authorizeUrl(cfg, "st")).searchParams.get("scope")).toBe("read:jira-work write:jira-work");
+  it("flag on: read plus write:jira-work (and offline_access, D-88)", () => {
+    expect(jiraScopes()).toEqual(["read:jira-work", "write:jira-work", "offline_access"]);
+    expect(new URL(authorizeUrl(cfg, "st")).searchParams.get("scope")).toBe("read:jira-work write:jira-work offline_access");
   });
   it("JIRA_BUGS_ENABLED alone does nothing without JIRA_ENABLED", () => {
     delete process.env.JIRA_ENABLED;
-    expect(jiraScopes()).toEqual(["read:jira-work"]);
+    expect(jiraScopes()).toEqual(["read:jira-work", "offline_access"]);
   });
 });
 
@@ -265,7 +265,7 @@ describe("the prefilled draft", () => {
 describe("routes, flag on", () => {
   it("status says the site can write; projects, issue types and fields come from Jira", async () => {
     const start = await connect();
-    expect(new URL(start.body.authorizeUrl).searchParams.get("scope")).toBe("read:jira-work write:jira-work");
+    expect(new URL(start.body.authorizeUrl).searchParams.get("scope")).toBe("read:jira-work write:jira-work offline_access");
     const status = await request(app).get("/api/jira/status");
     expect(status.body.sites).toEqual([{ id: CLOUD, name: "thinkvibes", url: "https://thinkvibes.atlassian.net", canWrite: true }]);
     expect((await request(app).get("/api/health")).body.jiraBugs).toBe(true);

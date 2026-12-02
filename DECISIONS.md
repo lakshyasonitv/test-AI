@@ -2725,3 +2725,33 @@ the ticket* — that would change what the AI sees. *Ticket counts per project* 
 **Not verified yet.** Never run against a real Atlassian site; the browser check used a simulated Jira and answered
 "start a run" with fake run ids (no AI, no cost). A run that needs a login still asks for it on its own run screen;
 the batch list then says "Running" until it is answered.
+
+## D-88. The Jira sign-in renews itself with a refresh token, in memory only, for every user (no setting)
+
+**Context.** A Jira sign-in ended after about an hour (D-71 asked for no `offline_access`, so there was no refresh
+token). The user chose the smallest fix: keep the refresh token in memory only (so a server restart still means
+"Connect Jira" again), and explicitly asked for **no setting and no new control** — it works for every user. That is a
+deliberate exception to the platform rule that new behaviour ships behind an off-by-default flag (CLAUDE.md rule 2),
+recorded here so nobody "fixes" it back. Atlassian facts read from its OAuth 2.0 (3LO) page on 2026-12-02: "add
+`offline_access` to the scope parameter of the authorization URL" (nothing to set in the developer console); refresh is
+`POST auth.atlassian.com/oauth/token` with `grant_type: refresh_token`, `client_id`, `client_secret`, `refresh_token`;
+"Every new refresh token returned invalidates the refresh token used"; a rotating refresh token expires after 90 days
+unused; the page states no access-token lifetime and no absolute maximum.
+
+**Decision.**
+- The sign-in link adds `offline_access`; the callback keeps the refresh token beside the access token, in the same
+  in-memory map (`session.ts`). Never on disk, in the database, in a log, or sent to the browser.
+- `liveConnection` (`src/jira/refresh.ts`) is how every Jira route reads a connection: when the hour is up and a
+  refresh token exists, it renews, keeps the NEW refresh token, and carries on. One renewal at a time per user —
+  concurrent requests share it, because a second renewal would send a token Atlassian has just disabled.
+- Atlassian refusing the refresh token (400/401/403) forgets the connection: "Connect Jira" again. Jira unreachable
+  (5xx, timeout) keeps it, and the request says to try again — an outage is not a sign-out.
+- **No change if Atlassian sends no refresh token:** the connection then ends with its hour, exactly as before.
+- Everyone signed in before this connects once more (the scope list changed).
+
+**Rejected.** *Storing the refresh token encrypted in the database* (would also survive restarts, via the Salesforce
+code's `secretStore.ts`) — the user chose memory only for now; it remains the next step if restarts become the
+annoyance. *A setting to turn it off* — the user asked for none.
+
+**Not verified yet.** Never run against a real Atlassian site; Atlassian was faked in `tests/jiraRefresh.test.ts`
+(renewal body, rotation, one shared renewal, refusal, outage, no token, disconnect, nothing in logs).

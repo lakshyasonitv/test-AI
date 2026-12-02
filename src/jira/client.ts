@@ -37,9 +37,16 @@ export function jiraBugsEnabled(): boolean {
   return jiraEnabled() && process.env.JIRA_BUGS_ENABLED === "true";
 }
 
-/** The scopes the sign-in asks for: read-only, plus write only while "Create Jira bug" is on. */
+/**
+ * D-88: asks Atlassian for a refresh token, so a connection renews itself when its hour is up instead
+ * of ending. Atlassian: "add `offline_access` to the scope parameter of the authorization URL" — it is
+ * not a permission chosen in the developer console. Not a Jira data scope: it reads and writes nothing.
+ */
+export const JIRA_REFRESH_SCOPE = "offline_access";
+
+/** The scopes the sign-in asks for: read-only, write only while "Create Jira bug" is on, and refresh. */
 export function jiraScopes(): string[] {
-  return jiraBugsEnabled() ? [...JIRA_SCOPES, JIRA_WRITE_SCOPE] : [...JIRA_SCOPES];
+  return [...JIRA_SCOPES, ...(jiraBugsEnabled() ? [JIRA_WRITE_SCOPE] : []), JIRA_REFRESH_SCOPE];
 }
 
 export interface JiraConfig {
@@ -121,18 +128,59 @@ export async function connect(config: JiraConfig, code: string, now = Date.now()
       502,
     );
   }
-  const body = (await res.json().catch(() => ({}))) as { access_token?: unknown; expires_in?: unknown };
+  const body = (await res.json().catch(() => ({}))) as { access_token?: unknown; expires_in?: unknown; refresh_token?: unknown };
   if (typeof body.access_token !== "string" || !body.access_token) {
     throw new JiraError("Jira's sign-in reply had no access token.", 502);
   }
-  const expiresIn = Number(body.expires_in);
-  const expiresAt = now + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn * 1000 : 3600_000) - EXPIRY_MARGIN_MS;
-
   const sites = await readableSites(body.access_token);
   if (!sites.length) {
     throw new JiraError("This Atlassian account has no Jira site that Testbench is allowed to read.", 403);
   }
-  return { accessToken: body.access_token, expiresAt, sites };
+  return { accessToken: body.access_token, expiresAt: expiryOf(body.expires_in, now), sites, ...refreshOf(body.refresh_token) };
+}
+
+function expiryOf(expiresInSeconds: unknown, now: number): number {
+  const expiresIn = Number(expiresInSeconds);
+  return now + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn * 1000 : 3600_000) - EXPIRY_MARGIN_MS;
+}
+
+function refreshOf(token: unknown): { refreshToken?: string } {
+  return typeof token === "string" && token ? { refreshToken: token } : {};
+}
+
+/**
+ * D-88: trade the refresh token for a new access token (Atlassian's documented body: grant_type
+ * refresh_token, client_id, client_secret, refresh_token). Atlassian rotates: the reply carries a NEW
+ * refresh token and the one sent is disabled, so the caller must keep the new one. The sites are the
+ * sign-in's own; renewing does not change what the user granted.
+ *
+ * A refusal (401/403, e.g. 90 days unused or access removed in Atlassian) means "Connect Jira" again:
+ * `signedOut`. Anything else (Jira down, a timeout) is not a sign-out — the refresh token may still be
+ * good, so the caller keeps it and the user is told to try again.
+ */
+export async function refreshConnection(config: JiraConfig, conn: JiraConnection, now = Date.now()): Promise<JiraConnection> {
+  if (!conn.refreshToken) throw new JiraError("Your Jira sign-in has expired. Click \"Connect Jira\" again.", 401, true);
+  const res = await call(JIRA_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      grant_type: "refresh_token",
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      refresh_token: conn.refreshToken,
+    }),
+  });
+  if (res.status === 400 || res.status === 401 || res.status === 403) {
+    // The body is not echoed: it can carry the token we just sent.
+    throw new JiraError("Your Jira sign-in has ended. Click \"Connect Jira\" again.", 401, true);
+  }
+  if (!res.ok) throw new JiraError(`Couldn't renew the Jira sign-in (${res.status}). Try again in a moment.`, 502);
+  const body = (await res.json().catch(() => ({}))) as { access_token?: unknown; expires_in?: unknown; refresh_token?: unknown };
+  if (typeof body.access_token !== "string" || !body.access_token) {
+    throw new JiraError("Couldn't renew the Jira sign-in. Try again in a moment.", 502);
+  }
+  // A reply without a new refresh token keeps nothing to renew with next time: the hour then ends it.
+  return { accessToken: body.access_token, expiresAt: expiryOf(body.expires_in, now), sites: conn.sites, ...refreshOf(body.refresh_token) };
 }
 
 /**

@@ -138,7 +138,8 @@ import { authorizeUrl, connect as connectJira, fetchStory, jiraBugsEnabled, jira
 import { attachFile, buildIssueFields, createIssue, getCreateFields, JiraBugError, linkRelates, listCreatableProjects, listIssueTypes } from "../jira/bugs.js";
 import { bugScreenshotFile, buildBugDraft, filedBugs, recordFiledBug } from "./jiraBugDraft.js";
 import { buildTicketJql, jiraBrowseEnabled, listBrowseProjects, MAX_BATCH_TICKETS, PROJECT_KEY, searchTickets } from "../jira/browse.js";
-import { beginSignIn, dropConnection, finishSignIn, getConnection, saveConnection } from "../jira/session.js";
+import { beginSignIn, dropConnection, finishSignIn, saveConnection } from "../jira/session.js";
+import { liveConnection } from "../jira/refresh.js";
 import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
 
@@ -1187,10 +1188,12 @@ function sendJiraError(res: express.Response, err: unknown): void {
 }
 
 /** Is Jira set up on this server, and is this user connected? Sites only — never the token. */
-app.get("/api/jira/status", requireRole("tester"), (req, res) => {
+app.get("/api/jira/status", requireRole("tester"), async (req, res) => {
   if (!jiraEnabled()) return res.status(404).json(JIRA_OFF);
   const cfg = jiraConfig();
-  const conn = getConnection(req.user!.id);
+  // D-88: renews an expired sign-in with its refresh token; Jira briefly unreachable reads as connected
+  // = false for this one answer, never as a lost sign-in.
+  const conn = await liveConnection(req.user!.id).catch(() => null);
   res.json({
     configured: "config" in cfg,
     ...("missing" in cfg ? { missing: cfg.missing } : {}),
@@ -1252,11 +1255,11 @@ app.get("/api/jira/issue/:issueKey", requireRole("tester"), async (req, res) => 
   if (!jiraEnabled()) return res.status(404).json(JIRA_OFF);
   const key = parseIssueKey(req.params.issueKey);
   if (!key) return res.status(400).json({ error: "That isn't a Jira story key. Use the form TBS-1." });
-  const conn = getConnection(req.user!.id);
-  if (!conn) return res.status(401).json({ error: "Jira isn't connected. Click \"Connect Jira\" first.", signedOut: true });
-  const site = typeof req.query.site === "string" ? conn.sites.find((s) => s.id === req.query.site) : conn.sites[0];
-  if (!site) return res.status(400).json({ error: "That Jira site isn't one this sign-in can read." });
   try {
+    const conn = await liveConnection(req.user!.id); // D-88: renewed if its hour is up
+    if (!conn) return res.status(401).json({ error: "Jira isn't connected. Click \"Connect Jira\" first.", signedOut: true });
+    const site = typeof req.query.site === "string" ? conn.sites.find((s) => s.id === req.query.site) : conn.sites[0];
+    if (!site) return res.status(400).json({ error: "That Jira site isn't one this sign-in can read." });
     res.json(await fetchStory(conn, site, key));
   } catch (err) {
     // Jira rejected the token: forget it, so the screen shows "Connect Jira" again.
@@ -1284,8 +1287,14 @@ const JIRA_BUGS_OFF = { error: "Creating Jira issues is not enabled on this serv
 const JIRA_NUMERIC_ID = /^\d{1,18}$/;
 
 /** This user's Jira connection and the site they picked, or the reply that says why not. */
-function jiraSiteFor(req: express.Request, res: express.Response, siteParam: unknown, needWrite = false) {
-  const conn = getConnection(req.user!.id);
+async function jiraSiteFor(req: express.Request, res: express.Response, siteParam: unknown, needWrite = false) {
+  let conn;
+  try {
+    conn = await liveConnection(req.user!.id); // D-88: renewed if its hour is up
+  } catch (err) {
+    sendJiraError(res, err); // Jira unreachable while renewing: try again, still connected
+    return null;
+  }
   if (!conn) {
     res.status(401).json({ error: "Jira isn't connected. Click \"Connect Jira\" first.", signedOut: true });
     return null;
@@ -1314,7 +1323,7 @@ function sendJiraBugError(req: express.Request, res: express.Response, err: unkn
 /** Projects this user may create issues in. `?site&query&startAt`. */
 app.get("/api/jira/bug/projects", requireRole("tester"), async (req, res) => {
   if (!jiraBugsEnabled()) return res.status(404).json(JIRA_BUGS_OFF);
-  const ctx = jiraSiteFor(req, res, req.query.site);
+  const ctx = await jiraSiteFor(req, res, req.query.site);
   if (!ctx) return;
   try {
     res.json(await listCreatableProjects(ctx.conn, ctx.site, {
@@ -1328,7 +1337,7 @@ app.get("/api/jira/bug/projects", requireRole("tester"), async (req, res) => {
 app.get("/api/jira/bug/projects/:jiraProjectId/issuetypes", requireRole("tester"), async (req, res) => {
   if (!jiraBugsEnabled()) return res.status(404).json(JIRA_BUGS_OFF);
   if (!JIRA_NUMERIC_ID.test(req.params.jiraProjectId)) return res.status(400).json({ error: "invalid Jira project id" });
-  const ctx = jiraSiteFor(req, res, req.query.site);
+  const ctx = await jiraSiteFor(req, res, req.query.site);
   if (!ctx) return;
   try {
     res.json({ issueTypes: await listIssueTypes(ctx.conn, ctx.site, req.params.jiraProjectId) });
@@ -1341,7 +1350,7 @@ app.get("/api/jira/bug/projects/:jiraProjectId/issuetypes/:issueTypeId/fields", 
   if (!JIRA_NUMERIC_ID.test(req.params.jiraProjectId) || !JIRA_NUMERIC_ID.test(req.params.issueTypeId)) {
     return res.status(400).json({ error: "invalid Jira project or issue type id" });
   }
-  const ctx = jiraSiteFor(req, res, req.query.site);
+  const ctx = await jiraSiteFor(req, res, req.query.site);
   if (!ctx) return;
   try {
     res.json({ fields: await getCreateFields(ctx.conn, ctx.site, req.params.jiraProjectId, req.params.issueTypeId) });
@@ -1376,7 +1385,7 @@ app.post("/api/runs/:runId/cases/:caseId/jira-bug", requireRunRole("tester"), as
   if (!draft) return res.status(404).json({ error: "This run has no result for that test." });
   if (draft === "passed") return res.status(409).json({ error: "This test passed, so there is nothing to report." });
 
-  const ctx = jiraSiteFor(req, res, siteParam, true);
+  const ctx = await jiraSiteFor(req, res, siteParam, true);
   if (!ctx) return;
   try {
     // The field list is read again HERE, from Jira, never taken from the browser.
@@ -1417,7 +1426,7 @@ const JIRA_BROWSE_OFF = { error: "Browsing Jira is not enabled on this server (J
 /** Jira projects this user can see, each with its issue type names. `?site&query&startAt`. */
 app.get("/api/jira/browse/projects", requireRole("tester"), async (req, res) => {
   if (!jiraBrowseEnabled()) return res.status(404).json(JIRA_BROWSE_OFF);
-  const ctx = jiraSiteFor(req, res, req.query.site);
+  const ctx = await jiraSiteFor(req, res, req.query.site);
   if (!ctx) return;
   try {
     res.json(await listBrowseProjects(ctx.conn, ctx.site, {
@@ -1433,7 +1442,7 @@ app.get("/api/jira/browse/projects/:projectKey/tickets", requireRole("tester"), 
   const str = (v: unknown) => (typeof v === "string" ? v : undefined);
   const jql = buildTicketJql({ projectKey: req.params.projectKey, type: str(req.query.type), status: str(req.query.status), text: str(req.query.text) });
   if (!jql) return res.status(400).json({ error: "invalid Jira project key" });
-  const ctx = jiraSiteFor(req, res, req.query.site);
+  const ctx = await jiraSiteFor(req, res, req.query.site);
   if (!ctx) return;
   try {
     res.json(await searchTickets(ctx.conn, ctx.site, jql, str(req.query.pageToken)));
