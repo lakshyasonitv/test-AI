@@ -13,7 +13,7 @@ vi.mock("../src/stages/liveExtend.js", () => ({
   groundTerminalTextAssertion: vi.fn(async (ir: any) => ({ ir, grounded: false, corrected: false })),
   isPureTextAssertion: () => false,
 }));
-const { toIR, normalizeIR, vacuousAssertion } = await import("../src/stages/ir.js");
+const { toIR, normalizeIR, vacuousAssertion, NothingGroundedError } = await import("../src/stages/ir.js");
 const { generateSpec } = await import("../src/stages/generator.js");
 
 const appModel: any = {
@@ -46,5 +46,37 @@ describe("a value-less text assertion with a text-only target", () => {
     expect(ir.meta.truncated).toBe(true);
     expect(ir.steps.map((s) => s.id)).not.toContain("s3");
     expect(() => generateSpec(ir)).not.toThrow();
+  }, 60_000);
+
+  it("when the dropped check was the last step and an earlier assertion remains, nothing is left to count as passed", async () => {
+    const ir = rawIr();
+    ir.steps = [
+      ir.steps[0], ir.steps[1],
+      { id: "s3", action: "assert", target: { role: "button", name: "Go" }, assertion: "visible" } as any,
+      { id: "s4", action: "assert", target: { text: "टमाटर" }, assertion: "text_contains" } as any,
+      ir.steps[3],
+    ];
+    geminiMock.mockImplementation(async () => ({ content: JSON.stringify(ir), usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } }));
+    const { ir: out } = await toIR(testCase, appModel, `prompt-${Date.now()}-tail`, `${HOST}/`);
+    expect(out.meta.truncated).toBe(true);
+    expect(out.steps.map((s) => s.id)).toEqual(["s1", "s2"]);
+    expect(out.meta.hasTerminalAssertion).toBe(false);
+  }, 60_000);
+});
+
+describe("toIR's final failure is typed only when nothing could be grounded", () => {
+  const groundless = () => ({
+    meta: { feature: "f", title: "t", priority: "high", sourcePrompt: "p", baseUrl: HOST },
+    steps: [{ id: "s1", action: "click", target: { role: "button", name: "Not on the page" } }],
+  });
+  it("every step ungrounded: NothingGroundedError", async () => {
+    geminiMock.mockImplementation(async () => ({ content: JSON.stringify(groundless()), usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } }));
+    await expect(toIR(testCase, appModel, `prompt-${Date.now()}-ng`, `${HOST}/`)).rejects.toBeInstanceOf(NothingGroundedError);
+  }, 60_000);
+  it("unparseable output: a plain Error, not the sign-in wall", async () => {
+    geminiMock.mockImplementation(async () => ({ content: "not json at all", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } }));
+    const err: any = await toIR(testCase, appModel, `prompt-${Date.now()}-pj`, `${HOST}/`).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(NothingGroundedError);
   }, 60_000);
 });

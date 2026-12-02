@@ -721,7 +721,7 @@ export function toMicroModel(
       elements: capped.map(({ role, name, concept, compressed: c, count }) =>
         ({ role, name, concept, ...(c ? { compressed: c, count } : {}) })),
       ...(targetPage.forms && targetPage.forms.length > 0 ? {
-        forms: targetPage.forms.slice(0, 2).map(f => ({
+        forms: targetPage.forms.slice(0, 2).map(({ buttons: _buttons, ...f }) => ({
           ...f, fields: promptFormFields(f, 20) as typeof f.fields,
         })),
       } : {}),

@@ -1,4 +1,4 @@
-import type { AppModel, PageModel } from "../schema/appModel.js";
+import type { AppModel, DomForm, FormField, PageModel } from "../schema/appModel.js";
 import type { IR } from "../schema/ir.js";
 import { VacuousAssertionError } from "./vacuousAssertionError.js";
 
@@ -23,26 +23,33 @@ const PHONE_HINT = /(?<![\p{L}\p{N}])(?:phone|mobile|mob|मोबाइल|फ�
 const ENTRY_TYPES = new Set(["text", "email", "tel", "number", "search", "url", "password", "textarea"]);
 
 /**
- * The page carrying an SMS-code sign-in, or undefined. Pure: reads the discovered AppModel only.
+ * The sign-in form of an SMS-code site (and its page), or undefined. Pure: reads the discovered AppModel only.
  *
  * Structural, per FORM: its only text-entry control is a phone number (type=tel, or a text box named
  * like one), it has no password box, and a button INSIDE that same form asks for the code. A password
  * box on any page also rules it out (an ordinary login, which a supplied credential can pass). A
  * newsletter "SMS alerts" box, a pincode checker and a "One-time purchase" button each miss at least one.
  */
-export function findOtpLoginPage(appModel: AppModel): PageModel | undefined {
+export function findOtpLoginForm(appModel: AppModel): { page: PageModel; form: DomForm; phone: FormField } | undefined {
   const hasPassword = appModel.pages.some((p) => (p.forms ?? []).some((f) =>
     (f.fields ?? []).some((fld) => fld.inputType === "password")));
   if (hasPassword) return undefined;
-  return appModel.pages.find((p) => (p.forms ?? []).some((f) => {
-    if (!(f.buttons ?? []).some((b) => OTP_TERM.test(b))) return false;
-    const entries = (f.fields ?? []).filter((fld) => ENTRY_TYPES.has(fld.tag === "textarea" ? "textarea" : fld.inputType));
-    if (entries.length !== 1) return false; // registration / call-back forms ask for more than the number
-    const only = entries[0];
-    return only.inputType === "tel"
-      || (only.inputType === "text" && PHONE_HINT.test(`${only.name} ${only.label} ${only.placeholder} ${only.id}`));
-  }));
+  for (const page of appModel.pages) {
+    for (const form of page.forms ?? []) {
+      if (!(form.buttons ?? []).some((b) => OTP_TERM.test(b))) continue;
+      const entries = (form.fields ?? []).filter((fld) => ENTRY_TYPES.has(fld.tag === "textarea" ? "textarea" : fld.inputType));
+      if (entries.length !== 1) continue; // registration / call-back forms ask for more than the number
+      const only = entries[0];
+      if (only.inputType === "tel"
+        || (only.inputType === "text" && PHONE_HINT.test(`${only.name} ${only.label} ${only.placeholder} ${only.id}`))) {
+        return { page, form, phone: only };
+      }
+    }
+  }
+  return undefined;
 }
+
+export const findOtpLoginPage = (appModel: AppModel): PageModel | undefined => findOtpLoginForm(appModel)?.page;
 
 export const detectOtpLogin = (appModel: AppModel): boolean => !!findOtpLoginPage(appModel);
 
@@ -52,21 +59,52 @@ export function withOtpLogin(appModel: AppModel): AppModel {
   return { ...appModel, auth: { ...(appModel.auth ?? { status: "no-gate" as const }), otpLogin: true } };
 }
 
-/** Truncation kinds that are about a check, not about reaching a control. */
-const NOT_ABOUT_REACHING = new Set(["vacuous-assertion", "error-assertion"]);
+/** Truncation kinds that mean "a control was never found" (what grounding writes). Not coverage doubts,
+ *  contradictions, error screens or vacuous checks. */
+const GROUNDING_KINDS = new Set(["role-name", "screen-uncaptured", "disabled-target", "navigate-url", "text-target"]);
+
+const norm = (x: string | undefined) => (x ?? "").toLowerCase().replace(/\s+/g, " ").trim();
 
 /**
- * Is this case's outcome the sign-in wall? Decided from the OUTCOME plus the model's flag, never from
- * the case's text: the case could not ground (its IR was cut short at a control that was never found),
- * or it ran and failed because a control was missing (the failure analysis category). On a site that
- * signs in by SMS code, such a control is what only appears after the sign-in.
+ * Index of the first IR step that fills the sign-in form's phone box or clicks one of its recorded
+ * buttons, or -1. Read off the step's grounded target (its css id, or its name) against what discovery
+ * recorded for that form, never off the case's text.
+ */
+export function otpGateStepIndex(appModel: AppModel, ir: Pick<IR, "steps">): number {
+  const found = findOtpLoginForm(appModel);
+  if (!found) return -1;
+  const { form, phone } = found;
+  const phoneNames = new Set([phone.label, phone.placeholder, phone.ariaLabel, phone.name].map(norm).filter(Boolean));
+  const buttons = new Set((form.buttons ?? []).map(norm));
+  return ir.steps.findIndex((st) => {
+    const t = st.target;
+    if (!t) return false;
+    if (st.action === "fill") return (!!phone.id && t.css === `#${phone.id}`) || phoneNames.has(norm(t.name));
+    if (st.action === "click") return buttons.has(norm(t.name));
+    return false;
+  });
+}
+
+/**
+ * Is this case's outcome the sign-in wall? Decided from the OUTCOME, the model's flag, and WHERE in the
+ * flow it happened, never from the case's text: only a missing control AFTER the step that fills the
+ * phone box or clicks the send-code button counts. A public control that went missing before that is an
+ * ordinary failure (and still heals), however the site signs in.
+ *  - truncation: the IR was cut short at a control that never grounded (a grounding kind), after the gate;
+ *  - run: it ran and the failure analysis says a control was missing, at a step after the gate.
  */
 export function otpWallOutcome(
   appModel: AppModel,
-  o: { ir?: IR; failed?: boolean; category?: string | null },
+  o: { ir?: IR; failed?: boolean; category?: string | null; failingStepId?: string | null },
 ): boolean {
-  if (!appModel.auth?.otpLogin) return false;
-  const kind = o.ir?.meta.truncationKind;
-  if (o.ir?.meta.truncated && !(kind && NOT_ABOUT_REACHING.has(kind))) return true;
-  return !!o.failed && o.category === "element_missing";
+  if (!appModel.auth?.otpLogin || !o.ir) return false;
+  const gate = otpGateStepIndex(appModel, o.ir);
+  if (gate < 0) return false;
+  const kind = o.ir.meta.truncationKind;
+  if (o.ir.meta.truncated && kind && GROUNDING_KINDS.has(kind)) return gate < o.ir.steps.length;
+  if (o.failed && o.category === "element_missing" && o.failingStepId) {
+    const at = o.ir.steps.findIndex((st) => st.id === o.failingStepId);
+    return at > gate;
+  }
+  return false;
 }

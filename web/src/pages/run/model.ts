@@ -113,7 +113,8 @@ function summarize(stage: string, data: any): string {
         const extra = data.reactive ? ` (${data.reactive} reactive)` : "";
         return `Generated ${count} test scenarios${extra}`;
       }
-      case "ir": return (data?.ir?.meta?.title ?? data?.meta?.title) ? `Worked out the exact steps: ${data?.ir?.meta?.title ?? data.meta.title}` : "";
+      case "ir": if (data?.skipped && data.reason) return data.reason;
+      return (data?.ir?.meta?.title ?? data?.meta?.title) ? `Worked out the exact steps: ${data?.ir?.meta?.title ?? data.meta.title}` : "";
       case "generate": return data?.skipped ? "No test script was built for this case, so nothing was run" : "Test script ready";
       case "execute": return data.passed ? "The test ran and everything it checked was correct" : "The test ran and something didn’t match what was expected";
       case "heal": return data.healed

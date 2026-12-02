@@ -5,6 +5,7 @@ import { withCaseUsage, type LlmBudget } from "../llm/llmBudget.js";
 import { Semaphore } from "../server/concurrency.js";
 import { generateSpec } from "./generator.js";
 import { VacuousAssertionError } from "./vacuousAssertionError.js";
+import { NothingGroundedError } from "./ir.js";
 import { OTP_BLOCKED_MESSAGE, otpWallOutcome, unbuildableReason } from "./otpLogin.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, extractFailureDetail } from "./executor.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
@@ -498,8 +499,8 @@ export async function runSuite(
         // every other case's calls.
         const compiled = await withCaseUsage(() => toIR(tc, appModel, tc.rowPrompt ?? sourcePrompt, entryUrl, llmBudget, runCreds)).catch((e) => {
           // Nothing grounded at all on a site that signs in by SMS code: the wall, not a broken case.
-          // (A provider/infrastructure error is still an error.)
-          if (appModel.auth?.otpLogin && !(e as { isInfrastructureError?: boolean })?.isInfrastructureError) return null;
+          // Only that typed error: a provider error, a timeout, a parse failure or a bug is still an error.
+          if (e instanceof NothingGroundedError && appModel.auth?.otpLogin) return null;
           throw e;
         });
         if (!compiled) {
@@ -577,6 +578,7 @@ export async function runSuite(
         // The primary case was never affected — it runs through orchestrator.ts, not this loop.
         let deterministicHeal = false;
         let diagnosisCategory: string | undefined;
+        let diagnosisFailingStep: string | null | undefined;
         if (!result.passed) {
           const callsBeforeDiagnosis = llmBudget?.snapshot().calls ?? 0;
           const diagnosis = withFlowNote(await analyzeFailure(ir, result, appModel.auth?.loginUrl), ir, appModel.salesforceOrg);
@@ -588,13 +590,14 @@ export async function runSuite(
           diagnosisPath = path.join(caseDir, "06-diagnosis.json");
           writeFileSync(diagnosisPath, JSON.stringify(diagnosis, null, 2));
           diagnosisCategory = diagnosis?.category;
+          diagnosisFailingStep = diagnosis?.failingStepId;
 
           // Same bounded, one-shot heal orchestrator.ts already runs for the primary case —
           // suite cases never got it at all until now, even though this category is exactly
           // what heal was built for. Recompute status/blocked against the HEALED ir/result, not
           // the original, or a healed-and-passing case would still get reported truncated/failed.
           const failure = extractFailureDetail(result.raw);
-          if (selfHeal && !otpWallOutcome(appModel, { failed: true, category: diagnosisCategory }) && healsUsed < MAX_SUITE_HEALS && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
+          if (selfHeal && !otpWallOutcome(appModel, { ir, failed: true, category: diagnosisCategory, failingStepId: diagnosisFailingStep }) && healsUsed < MAX_SUITE_HEALS && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
             healsUsed++;
             // Say that it is happening, BEFORE it happens.
             //
@@ -656,7 +659,7 @@ export async function runSuite(
         // It ran and a control was missing, on a site that signs in by SMS code: that control is what
         // only appears after the sign-in. Blocked, not failed.
         let blockedReason = blocked?.reason;
-        if (!healed && status === "failed" && otpWallOutcome(appModel, { failed: true, category: diagnosisCategory })) {
+        if (!healed && status === "failed" && otpWallOutcome(appModel, { ir, failed: true, category: diagnosisCategory, failingStepId: diagnosisFailingStep })) {
           status = "blocked";
           blockedReason = OTP_BLOCKED_MESSAGE;
         }

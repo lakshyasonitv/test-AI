@@ -2,11 +2,10 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { extractCrawlResponse } from "../src/stages/domExtract.js";
 import { crawlResponseToAppModel } from "../src/stages/domDiscovery.js";
-import { detectOtpLogin, withOtpLogin, otpWallOutcome, OTP_BLOCKED_MESSAGE } from "../src/stages/otpLogin.js";
+import { detectOtpLogin, withOtpLogin, otpWallOutcome, otpGateStepIndex, OTP_BLOCKED_MESSAGE } from "../src/stages/otpLogin.js";
 
 const model = (file: string) =>
   crawlResponseToAppModel(extractCrawlResponse(readFileSync(`tests/fixtures/otpLogin/${file}`, "utf8"), "https://shop.example/", 200));
-const ir = (meta: object = {}) => ({ meta: { ...meta }, steps: [] }) as any;
 
 describe("SMS-code sign-in detection (structure: one form, a lone phone box, a code button in it, no password)", () => {
   it("finds the Hindi phone-number + OTP login, and marks auth.otpLogin", () => {
@@ -40,25 +39,47 @@ describe("SMS-code sign-in detection (structure: one form, a lone phone box, a c
   });
 });
 
-describe("what blocks a case on an SMS-code site is the outcome, not the case's words", () => {
+describe("what blocks a case on an SMS-code site is the outcome AFTER the sign-in step, not the case's words", () => {
   const otp = withOtpLogin(model("hindi.html"));
-  it("a case cut short because a control never grounded is blocked", () => {
-    expect(otpWallOutcome(otp, { ir: ir({ truncated: true, truncationKind: "role-name" }) })).toBe(true);
-    expect(otpWallOutcome(otp, { ir: ir({ truncated: true }) })).toBe(true);
+  const step = (id: string, action: string, target?: object) => ({ id, action, target, ...(action === "fill" ? { value: "9" } : {}) });
+  const PUBLIC = step("s2", "click", { role: "button", name: "Add to cart" });
+  const FILL = step("s3", "fill", { role: "textbox", name: "मोबाइल नंबर", css: "#phone" });
+  const SEND = step("s4", "click", { role: "button", name: "OTP भेजें और लॉगिन करें" });
+  const AFTER = step("s5", "click", { role: "link", name: "कार्ट" });
+  const flow = (steps: any[], meta: object = {}) => ({ meta, steps: [step("s1", "navigate", { url: "/" }), ...steps] }) as any;
+
+  it("finds the gate by the step that fills the phone box or clicks the send-code button", () => {
+    expect(otpGateStepIndex(otp, flow([PUBLIC, FILL, SEND]))).toBe(2);
+    expect(otpGateStepIndex(otp, flow([PUBLIC, SEND]))).toBe(2);
+    expect(otpGateStepIndex(otp, flow([PUBLIC]))).toBe(-1);
   });
-  it("a case that ran and failed on a missing control is blocked; other failures are not", () => {
-    expect(otpWallOutcome(otp, { failed: true, category: "element_missing" })).toBe(true);
-    expect(otpWallOutcome(otp, { failed: true, category: "assertion_failed" })).toBe(false);
+  it("a grounding truncation AFTER the gate is the wall; before it, it is an ordinary failure", () => {
+    expect(otpWallOutcome(otp, { ir: flow([FILL, SEND], { truncated: true, truncationKind: "role-name" }) })).toBe(true);
+    expect(otpWallOutcome(otp, { ir: flow([PUBLIC], { truncated: true, truncationKind: "role-name" }) })).toBe(false);
   });
-  it("a truncation about a check (not about reaching a control) is not the wall", () => {
-    expect(otpWallOutcome(otp, { ir: ir({ truncated: true, truncationKind: "vacuous-assertion" }) })).toBe(false);
-    expect(otpWallOutcome(otp, { ir: ir({ truncated: true, truncationKind: "error-assertion" }) })).toBe(false);
+  it("only grounding kinds count: coverage doubts, contradictions and check removals are not the wall", () => {
+    for (const kind of ["incomplete-coverage", "error-assertion", "vacuous-assertion", undefined]) {
+      expect(otpWallOutcome(otp, { ir: flow([FILL, SEND], { truncated: true, truncationKind: kind }) })).toBe(false);
+    }
   });
-  it("a clean case is untouched, and a site without the flag is never affected", () => {
-    expect(otpWallOutcome(otp, { ir: ir() })).toBe(false);
-    expect(otpWallOutcome(model("password.html"), { ir: ir({ truncated: true }), failed: true, category: "element_missing" })).toBe(false);
+  it("a run that failed on a missing control is the wall only when that step comes after the gate", () => {
+    const ir2 = flow([PUBLIC, FILL, SEND, AFTER]);
+    expect(otpWallOutcome(otp, { ir: ir2, failed: true, category: "element_missing", failingStepId: "s5" })).toBe(true);
+    expect(otpWallOutcome(otp, { ir: ir2, failed: true, category: "element_missing", failingStepId: "s2" })).toBe(false);
+    expect(otpWallOutcome(otp, { ir: ir2, failed: true, category: "element_missing" })).toBe(false);
+    expect(otpWallOutcome(otp, { ir: ir2, failed: true, category: "assertion_failed", failingStepId: "s5" })).toBe(false);
+  });
+  it("a case that never touches the sign-in form, and a site without the flag, are never blocked", () => {
+    expect(otpWallOutcome(otp, { ir: flow([PUBLIC, AFTER], { truncated: true, truncationKind: "role-name" }) })).toBe(false);
+    expect(otpWallOutcome(model("password.html"), { ir: flow([FILL, SEND], { truncated: true, truncationKind: "role-name" }) })).toBe(false);
   });
   it("the message points at the Agentic testing tab", () => {
     expect(OTP_BLOCKED_MESSAGE).toMatch(/one-time code sent by SMS.*Agentic testing tab/);
+  });
+  it("form buttons never reach the IR prompt model (toMicroModel strips them)", async () => {
+    const { toMicroModel } = await import("../src/schema/appModel.js");
+    const micro = toMicroModel(model("hindi.html"));
+    expect(micro.pages[0].forms?.length).toBeGreaterThan(0);
+    expect(JSON.stringify(micro)).not.toContain('"buttons"');
   });
 });

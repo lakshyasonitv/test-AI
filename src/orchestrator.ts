@@ -34,6 +34,7 @@ import {
 } from "./stages/credentials.js";
 import { withOtpLogin, otpWallOutcome, OTP_BLOCKED_MESSAGE, unbuildableReason } from "./stages/otpLogin.js";
 import { VacuousAssertionError } from "./stages/vacuousAssertionError.js";
+import { NothingGroundedError } from "./stages/ir.js";
 import type { IR } from "./schema/ir.js";
 import type { AppModel } from "./schema/appModel.js";
 import { generateSpec } from "./stages/generator.js";
@@ -562,11 +563,22 @@ export async function runPipeline(
     let spec = "";
     console.log("Generating IR for primary case:", primary.title);
     let compiledOk = true;
-    try {
-      ({ ir, updatedAppModel } = await step("ir", "04-ir.json", () => toIR(primary, appModel, prompt, resolvedUrls[0], llmBudget, runCreds)));
-    } catch (irErr) {
-      // Nothing grounded at all on a site that signs in by SMS code: the wall, not a broken run.
-      if (!appModel.auth?.otpLogin || (irErr as { isInfrastructureError?: boolean })?.isInfrastructureError) throw irErr;
+    // `step("ir")` would report a technical "ir failed" for the one case that is really the sign-in wall,
+    // so the callback hands back a marker for it and the event carries the plain reason instead.
+    const compiled = await step("ir", null, async () => {
+      try {
+        return await toIR(primary, appModel, prompt, resolvedUrls[0], llmBudget, runCreds);
+      } catch (irErr) {
+        // ONLY "no step could be grounded", and only on a site that signs in by SMS code. A provider error,
+        // a timeout, a parse failure or a bug keeps the old path (the run fails at this stage).
+        if (irErr instanceof NothingGroundedError && appModel.auth?.otpLogin) return null;
+        throw irErr;
+      }
+    }, (r) => r ?? { skipped: true, reason: OTP_BLOCKED_MESSAGE });
+    if (compiled) {
+      ({ ir, updatedAppModel } = compiled);
+      save("04-ir.json", compiled);
+    } else {
       compiledOk = false;
       notRun = OTP_BLOCKED_MESSAGE;
     }
@@ -586,7 +598,7 @@ export async function runPipeline(
       emit("generate", "started");
       try {
         spec = generateSpec(ir, stepShots);
-        emit("generate", "completed");
+        emit("generate", "completed", spec);
         console.log("Spec generated");
         insight("spec", () => ({ case: "primary", ...specInsights(spec) }));
         writeFileSync(path.join(runDir, "generated.spec.ts"), spec);
@@ -659,7 +671,7 @@ export async function runPipeline(
       // isHealable is the same gate attemptHeal applies internally — checked here too only so
       // "heal started" isn't emitted for a category that was never going to attempt anything.
       // It ran and a control was missing, on a site that signs in by SMS code: blocked by that sign-in.
-      if (otpWallOutcome(appModel, { failed: true, category: diagnosis?.category })) notRun = OTP_BLOCKED_MESSAGE;
+      if (otpWallOutcome(appModel, { ir, failed: true, category: diagnosis?.category, failingStepId: diagnosis?.failingStepId })) notRun = OTP_BLOCKED_MESSAGE;
       const failure = extractFailureDetail(result.raw);
       if (!notRun && selfHealEnabled && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
         try {
