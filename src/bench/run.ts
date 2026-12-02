@@ -1,0 +1,153 @@
+import { execSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { answerTrial, closeRecording, getRecording, resumePdfTrial, startRecording, supplyTrialPdf } from "../server/recorderSessions.js";
+import { llm, cacheModelDimension } from "../llm/client.js";
+import { loadCassette, replayer, saveCassette, type Recorded } from "./cassette.js";
+import { serveFixtures } from "./pages.js";
+import { scoreTask, totals, type Outcome, type Repeat } from "./score.js";
+import { tasks as allTasks, type Task } from "./tasks.js";
+import { saveResult, type BenchResult, type TaskRow } from "./results.js";
+
+/**
+ * The scorecard runner. For each task it runs the real general agent in a real Chromium, with the
+ * model's part supplied by `choose`: recorded answers offline (never a model call), the real model
+ * live. Everything else (checks, guards, verdicts) is the production code path. Sequential on purpose:
+ * each run is a browser.
+ */
+export type BenchOptions = {
+  mode: "offline" | "live";
+  repeats?: number;
+  /** Live only: write each fixture task's first repeat to its cassette. */
+  record?: boolean;
+  only?: string[];
+  log?: (line: string) => void;
+  /** Where the results file goes (a test points this at a temp folder). */
+  dir?: string;
+};
+
+const pdf = { name: "proof.pdf", bytes: Buffer.from("%PDF-1.4\n%%EOF") };
+const repeatLimitMs = 240_000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const short = (s: string, n = 160) => s.replace(/\s+/g, " ").trim().slice(0, n);
+
+function git(args: string): string { try { return execSync("git " + args, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return ""; } }
+
+type Chooser = { choose: (prompt: string) => Promise<unknown>; state: { calls: number; tokens: number; missing: boolean } };
+
+/** The real model, counted, and (when recording) written down. Same call the product's default chooser makes. */
+function liveChooser(record?: Recorded[]): Chooser {
+  const state = { calls: 0, tokens: 0, missing: false };
+  const choose = async (prompt: string): Promise<unknown> => {
+    const r = await llm(prompt, { role: "main", stage: "live-pdf", json: true });
+    state.calls++;
+    state.tokens += r.usage.totalTokens;
+    record?.push({ content: r.content, tokens: r.usage.totalTokens });
+    try { return JSON.parse(r.content); } catch { return null; }
+  };
+  return { choose, state };
+}
+
+const startUrl = (task: Task, base: string) => !task.where ? "" : "url" in task.where ? task.where.url : base + "/" + task.where.page + (task.where.query ?? "");
+
+/** One repeat: start, answer scripted questions, hand over at a sign-in only when the task says so, read the verdict. */
+async function runOnce(task: Task, base: string, chooser: Chooser): Promise<Repeat> {
+  const began = Date.now();
+  let questions = 0;
+  let outcome: Outcome = "error";
+  let note = "";
+  const id = await startRecording({ userId: "bench", orgId: "bench", projectId: "bench", url: startUrl(task, base),
+    pdfTask: { goal: task.goal, record: "", kind: "general", ...(task.checks ? { checks: task.checks } : {}) } });
+  const s = getRecording(id, "bench", "bench");
+  let turns = 0;
+  try {
+    if (task.file) await supplyTrialPdf(s, pdf);
+    await resumePdfTrial(s, chooser.choose);
+    let signedIn = false;
+    for (;;) {
+      while (s.trial!.status === "running" && Date.now() - began < repeatLimitMs) await sleep(100);
+      const trial = s.trial!;
+      turns = s.pdfRun?.turns ?? 0;
+      if (chooser.state.missing) { outcome = "no_recording"; note = "The recording ran out or is missing."; break; }
+      if (trial.status === "running") { outcome = "error"; note = "Timed out."; break; }
+      if (trial.status === "needs_input") {
+        questions++;
+        const q = trial.question;
+        const answer = q ? task.answers?.[q.kind] : undefined;
+        if (!q || !answer) { outcome = "asked_unscripted"; note = q ? "Asked (" + q.kind + "): " + short(q.text) : "Waited for the success checks."; break; }
+        await answerTrial(s, answer, false, chooser.choose);
+        continue;
+      }
+      if (trial.status === "waiting") {
+        const si = task.signIn;
+        const here = new URL(s.page.url());
+        const allowed = !!si && !!si.user && !!si.pass && !signedIn && (si.host ? here.hostname === si.host : here.hostname === "127.0.0.1");
+        if (!allowed) { outcome = "waiting"; note = "Waiting for a person to sign in."; break; }
+        signedIn = true;
+        await s.page.fill(si!.fields.user, si!.user);
+        await s.page.fill(si!.fields.pass, si!.pass);
+        await s.page.click(si!.fields.submit);
+        await resumePdfTrial(s, chooser.choose);
+        continue;
+      }
+      outcome = (["passed", "failed", "inconclusive"] as const).find((o) => o === trial.status) ?? "error";
+      note = short(trial.report?.observed ?? trial.detail ?? "");
+      break;
+    }
+  } catch (err) {
+    outcome = chooser.state.missing ? "no_recording" : "error";
+    note = short(err instanceof Error ? err.message : String(err));
+  } finally { await closeRecording(s); }
+  return { outcome, calls: chooser.state.calls, tokens: chooser.state.tokens, turns, questions, ms: Date.now() - began, ...(note ? { note } : {}) };
+}
+
+const row = (t: Task): TaskRow => ({ id: t.id, group: t.group, title: t.title, expected: t.expected, ...(t.twinOf ? { twinOf: t.twinOf, twinKind: t.twinKind } : {}), ran: false, repeats: [] });
+
+export async function runBench(opts: BenchOptions): Promise<{ result: BenchResult; file: string }> {
+  const log = opts.log ?? (() => {});
+  const repeats = opts.repeats ?? (opts.record ? 1 : 3);
+  const live = opts.mode === "live";
+  const startedAt = new Date().toISOString();
+  const picked = allTasks.filter((t) => !opts.only?.length || opts.only.includes(t.id));
+  const saved = { allow: process.env.RECORDER_ALLOW_PRIVATE_NETWORK, upload: process.env.TEST_ASSET_UPLOAD_ENABLED, dir: process.env.TESTBENCH_ASSET_DIR };
+  const assets = mkdtempSync(path.join(tmpdir(), "tb-bench-assets-"));
+  process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+  process.env.TEST_ASSET_UPLOAD_ENABLED = "true";
+  process.env.TESTBENCH_ASSET_DIR = assets;
+  const fixtures = await serveFixtures();
+  const models = new Set<string>();
+  const rows: TaskRow[] = [];
+  try {
+    for (const task of picked) {
+      const r = row(task);
+      rows.push(r);
+      // Salesforce and LMS never run here. A public site needs the real model and the network.
+      if (task.mode === "never" || (task.mode === "live" && !live)) { r.skip = task.skip; continue; }
+      const cassette = live ? null : loadCassette(task);
+      if (cassette) models.add(cassette.model);
+      r.ran = true;
+      for (let i = 0; i < repeats; i++) {
+        const recorded: Recorded[] = [];
+        const chooser = live ? liveChooser(opts.record && i === 0 && task.mode === "offline" ? recorded : undefined) : replayer(cassette);
+        const rep = await runOnce(task, fixtures.base, chooser);
+        r.repeats.push(rep);
+        log(`${task.id} #${i + 1}: ${rep.outcome} (expected ${task.expected}), ${rep.calls} calls, ${rep.tokens} tokens`);
+        if (opts.record && i === 0 && live && task.mode === "offline") saveCassette(task, cacheModelDimension("main"), recorded);
+      }
+      r.score = scoreTask(task.expected, r.repeats);
+    }
+  } finally {
+    await fixtures.close();
+    for (const [k, v] of Object.entries({ RECORDER_ALLOW_PRIVATE_NETWORK: saved.allow, TEST_ASSET_UPLOAD_ENABLED: saved.upload, TESTBENCH_ASSET_DIR: saved.dir })) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+    rmSync(assets, { recursive: true, force: true });
+  }
+  if (live) models.add(cacheModelDimension("main"));
+  const result: BenchResult = {
+    version: 1, mode: opts.mode, startedAt, finishedAt: new Date().toISOString(), commit: git("rev-parse --short HEAD"), dirty: git("status --porcelain").length > 0,
+    repeats, model: [...models].join(", "), totals: totals(rows), tasks: rows,
+  };
+  return { result, file: saveResult(result, opts.dir) };
+}

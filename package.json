@@ -13,6 +13,7 @@
     "test:rls": "node --env-file-if-exists=.env.rls --import tsx node_modules/vitest/vitest.mjs run tests/rlsPolicies.integration.test.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
+    "bench": "node --env-file-if-exists=.env --import tsx src/bench/cli.ts",
     "postinstall": "playwright install",
     "web:build": "vite build web",
     "web:dev": "vite web",
