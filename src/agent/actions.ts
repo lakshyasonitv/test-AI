@@ -23,7 +23,10 @@ export const actionSchemas = [
   // The model only says WHICH field gets WHICH purpose; code makes every value (src/agent/skills/fillForm.ts).
   z.object({
     action: z.literal("plan"),
-    fields: z.array(z.object({ ...field, purpose: z.string().trim().max(120).default("") })).min(1).max(30),
+    // The loop refuses a plan with neither fields nor steps (a union cannot hold a refine).
+    fields: z.array(z.object({ ...field, purpose: z.string().trim().max(120).default("") })).max(30).default([]),
+    /** Goal steps, named once in the first plan; code ticks them, no verdict reads them. */
+    steps: z.array(z.string().trim().min(1).max(60)).max(8).optional(),
     // Only the older form task reads it; a reply that sends anything but text here is not worth refusing.
     expect: z.string().trim().max(300).catch(""),
   }),

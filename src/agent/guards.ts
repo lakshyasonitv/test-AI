@@ -1,4 +1,4 @@
-import type { Locator, Page } from "playwright";
+import type { ElementHandle, Locator, Page } from "playwright";
 
 /**
  * The deterministic checks the loop runs before it acts on a model proposal (D-88 agent loop). They
@@ -132,6 +132,9 @@ export class NoProgress {
   private seen = new Set<string>();
   private last = "";
   private streak = 0;
+  private known = new Map<string, string>();
+  private since = 0;
+  private replanned = false;
   private stop(errors: string[]): never {
     throw new StuckError(errors.length ? formShows(errors) + " The page stopped changing, so the run stopped."
       : "The screen did not change after the same action was repeated, so the run stopped.");
@@ -141,6 +144,24 @@ export class NoProgress {
     if (fingerprint !== this.last) this.streak = 0;
     else if (!afterScroll && ++this.streak >= 3) this.stop(errors);
     this.last = fingerprint;
+  }
+  /** True when this screen key was reached before. */
+  has(key: string): boolean { return this.known.has(key); }
+  /** A screen the run is on: remembered, so coming back to it is not new. */
+  visit(key: string, label: string): void { if (!this.known.has(key)) this.known.set(key, label); }
+  /** Labels of the screens reached so far, in order. */
+  visited(): string[] { return [...this.known.values()]; }
+  /**
+   * After an own click, submit or search, with the screen it reached. A screen not seen before resets the
+   * count; six such turns with no new screen return "replan" once, and six more stop the run.
+   */
+  acted(key: string, label: string): "" | "replan" {
+    if (!this.known.has(key)) { this.visit(key, label); this.since = 0; this.replanned = false; return ""; }
+    if (++this.since < 6) return "";
+    if (this.replanned) throw new StuckError("Six more actions reached no new screen, so the run stopped.");
+    this.replanned = true;
+    this.since = 0;
+    return "replan";
   }
   /** When the model has proposed an action (not a scroll). */
   proposed(fingerprint: string, action: unknown, errors: string[]): void {
@@ -168,3 +189,128 @@ export const submitsForm = (el: Element) => {
   const control = el as HTMLButtonElement;
   return !!control.form && (control.tagName === "BUTTON" ? control.type === "submit" : control.tagName === "INPUT" && (["submit", "image"] as string[]).includes(control.type));
 };
+
+/**
+ * Page-side code below is a string: no named inner functions (tsx wraps them in a `__name` call the page lacks).
+ * While quiet (the model is thinking), text that changes marks its element data-tb-volatile: a carousel or a timer.
+ */
+const quietCode = (on: boolean) => new Function(`
+  var q = window.__tbQuiet;
+  if (!q) {
+    q = window.__tbQuiet = { on: false };
+    new MutationObserver(function (list) {
+      if (!q.on) return;
+      for (var i = 0; i < list.length; i++) {
+        var n = list[i].target, el = n.nodeType === 1 ? n : n.parentElement;
+        if (el) el.setAttribute("data-tb-volatile", "1");
+      }
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  }
+  q.on = ${on};
+`) as () => void;
+export const startQuiet = async (page: Page): Promise<void> => { await page.evaluate(quietCode(true)).catch(() => {}); };
+export const endQuiet = async (page: Page): Promise<void> => { await page.evaluate(quietCode(false)).catch(() => {}); };
+
+/** The open modal dialog, or null. */
+export async function modalScope(page: Page): Promise<Locator | null> {
+  const found = page.locator('dialog:modal, [aria-modal="true"]:visible').first();
+  return await found.count().catch(() => 0) ? found : null;
+}
+
+const SCREEN_KEY = new Function(`
+  var shown = function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
+  var text = function (e) { return (e.textContent || "").replace(/\\s+/g, " ").trim(); };
+  var quiet = '[aria-live],[role="marquee"],[role="timer"],[role="status"],[aria-roledescription="carousel"],[data-tb-volatile]';
+  var at = (location.pathname + location.hash).replace(/\\d+/g, "#");
+  var modal = document.querySelector('dialog:modal, [aria-modal="true"]');
+  var head = modal && shown(modal) ? modal.querySelector("h1,h2,h3,[role=heading]") : null;
+  var fields = Array.prototype.filter.call(document.querySelectorAll("input:not([type=hidden]),select,textarea"), shown).map(function (e) {
+    return e.getAttribute("aria-label") || (e.labels && e.labels[0] ? text(e.labels[0]) : "") || e.name || e.placeholder || "";
+  });
+  var heads = Array.prototype.filter.call(document.querySelectorAll("h1,h2"), function (e) { return shown(e) && !e.closest(quiet); }).map(text);
+  var main = document.querySelector("h1");
+  return { key: JSON.stringify([location.origin + at, head ? text(head) : "", fields, heads]), label: at + (main ? " " + text(main) : "") };
+`) as () => { key: string; label: string };
+
+/** What screen this is: its address (digits as "#"), an open dialog's heading, its field names and its h1/h2 outside anything that changes by itself. */
+export async function screenKey(page: Page): Promise<{ key: string; label: string }> {
+  try { return await page.evaluate(SCREEN_KEY); } catch { return { key: page.url(), label: page.url() }; }
+}
+
+/** A control's name with amounts and digits turned to "#", so "Add 2 items" and "Add 3 items" are one control. */
+export const targetKey = (role: string, name: string): string =>
+  role + "|" + name.replace(/(?:₹|\$|€|£|Rs\.?)\s*[\d.,]+/gi, "#").replace(/\d+/g, "#");
+
+const CONTAINER = new Function("el", 'return el.closest("article, li, [role=row], dialog");') as (el: Element) => Element | null;
+const DIGEST = new Function("box", `
+  var text = function (e) { return (e.textContent || "").replace(/\\s+/g, " ").trim(); };
+  var open = Array.prototype.filter.call(document.querySelectorAll('dialog[open], [role="dialog"], [aria-modal="true"]'), function (d) { return d.offsetParent !== null || getComputedStyle(d).position === "fixed"; }).length;
+  var live = Array.prototype.map.call(document.querySelectorAll("[aria-live]"), text).join("|");
+  var nums = Array.prototype.map.call(document.querySelectorAll("header a, header button, nav a, nav button"), function (e) {
+    return (((e.getAttribute("aria-label") || "") + " " + text(e)).match(/\\d+/g) || []).join(",");
+  }).join("|");
+  return JSON.stringify([location.href, open, box ? text(box) : "", live, nums]);
+`) as (box: Node | null) => string;
+
+/** What a click could change, read before it: the address, open dialogs, the target's own card or row, live regions and counts in the header. */
+export async function clickEffect(page: Page, target: Locator): Promise<{ digest: string; container: ElementHandle | null }> {
+  try {
+    const container = (await (await target.elementHandle({ timeout: 1000 }))!.evaluateHandle(CONTAINER)).asElement();
+    return { digest: await page.evaluate(DIGEST, container), container };
+  } catch { return { digest: "", container: null }; }
+}
+
+/** The same digest after the settle. A container that left the page counts as changed. */
+export async function effectNow(page: Page, container: ElementHandle | null): Promise<string> {
+  try {
+    if (container && !await container.evaluate(new Function("e", "return e.isConnected;") as (e: Element) => boolean)) return "detached";
+    return await page.evaluate(DIGEST, container);
+  } catch { return "unreadable"; }
+}
+
+const nameOf = (key: string) => key.slice(key.indexOf("|") + 1);
+
+/** Repeated clicks on one control. Two that changed nothing, then a third try: stop. A control that worked is allowed 15 times. */
+export class ClickRepeats {
+  private idle = new Map<string, number>();
+  private worked = new Map<string, number>();
+  before(key: string): void {
+    if ((this.idle.get(key) ?? 0) >= 2) throw new StuckError("Clicking " + nameOf(key) + " changed nothing twice, so the run stopped.");
+    if ((this.worked.get(key) ?? 0) >= 15) throw new StuckError("Clicking " + nameOf(key) + " 15 times did not finish the goal, so the run stopped.");
+  }
+  /** After a click: the feedback for the model at the second click that changed nothing, else "". */
+  after(key: string, effective: boolean, blocked = ""): string {
+    if (effective) { this.idle.set(key, 0); this.worked.set(key, (this.worked.get(key) ?? 0) + 1); return ""; }
+    const n = (this.idle.get(key) ?? 0) + 1;
+    this.idle.set(key, n);
+    return n === 2 ? 'Clicking "' + nameOf(key) + '" changed nothing. ' + (blocked ? blocked + " " : "") + "Choose a different control or ask." : "";
+  }
+}
+
+const BLOCKERS = new Function("scope", `
+  var text = function (e) { return (e.innerText || e.textContent || "").replace(/\\s+/g, " ").trim(); };
+  var out = [];
+  var buttons = scope.querySelectorAll('button:disabled, [aria-disabled="true"]');
+  for (var i = 0; i < buttons.length && out.length < 2; i++) {
+    var b = buttons[i], r = b.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) continue;
+    var name = b.getAttribute("aria-label") || text(b), line = "";
+    for (var a = b.parentElement; a && !line; a = a.parentElement) {
+      var lines = (a.innerText || "").split("\\n").map(function (l) { return l.trim(); }).filter(function (l) { return l && l !== name; });
+      if (lines.length) line = lines[0].slice(0, 160);
+      if (a === scope) break;
+    }
+    out.push('The button "' + name + '" is disabled.' + (line ? ' The page says "' + line + '".' : ""));
+  }
+  return out;
+`) as (scope: Node) => string[];
+
+/** Disabled buttons near the last control used (its section, form or main), each with the nearest text that may say why. At most 2. */
+export async function blockers(page: Page, near?: Locator): Promise<string[]> {
+  try {
+    const at = near ? await near.elementHandle({ timeout: 1000 }).catch(() => null) : null;
+    const own = at ? await at.evaluateHandle(new Function("el", 'return el.closest("section, form, main");') as (el: Element) => Element | null) : null;
+    const scope: ElementHandle<Node> | null = own?.asElement() ?? await page.locator("main, [role=main], body").first().elementHandle();
+    return scope ? await scope.evaluate(BLOCKERS) : [];
+  } catch { return []; }
+}

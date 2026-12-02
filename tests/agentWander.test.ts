@@ -1,0 +1,207 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { closeRecording, getRecording, resumePdfTrial, startRecording } from "../src/server/recorderSessions.js";
+import { ClickRepeats, NoProgress, targetKey } from "../src/agent/guards.js";
+import type { SuccessCheck } from "../src/agent/checks.js";
+
+/**
+ * Sprint 3a slice 2: the guards stop a run that wanders (a carousel, a timer, a dialog in the way, a dead button),
+ * the stuck question says what code knows, and goal steps are ticked by code. Real pages on 127.0.0.1, and a
+ * scripted chooser that waits 600 ms a turn to stand in for the model's think time.
+ */
+const WANDER = (carousel: boolean) => `<h1>Shop</h1>${carousel ? '<h2 id="rot">Deal 0</h2>' : ""}
+<article><h3>Mango</h3><button id="pic" type="button">Mango picture</button></article>
+<dialog id="d"><h2>Mango details</h2><button type="button">Add to cart</button><button type="button" id="x">Close</button></dialog>
+<script>var n=0;document.getElementById("pic").onclick=function(){document.getElementById("d").showModal();};
+document.getElementById("x").onclick=function(){document.getElementById("d").close();};
+${carousel ? 'setInterval(function(){document.getElementById("rot").textContent="Deal "+(++n);},500);' : ""}</script>`;
+const STEPPER = `<h1>Basket</h1><article><span id="c">0</span> items <button id="p" type="button">+</button></article>
+<script>var k=0;document.getElementById("p").onclick=function(){document.getElementById("c").textContent=++k;};</script>`;
+const DEAD = `<h1>Basket</h1><article><span>0 items</span> <button type="button">+</button></article>`;
+// A hash app: cart <-> menu, a disabled Continue with its nudge.
+const CART = `<main id="app"></main><script>
+function show(){var h=location.hash;document.getElementById("app").innerHTML=h==="#/menu"
+ ?'<h1>Menu</h1><button id="b" type="button">Back to cart</button>'
+ :'<h1>Cart</h1><section><div>₹136 more, minimum ₹150 order</div><button type="button" id="m">Add more</button><button type="button" disabled>Continue</button></section>';
+ var b=document.getElementById("b"),m=document.getElementById("m");
+ if(b)b.onclick=function(){location.hash="#/cart";};if(m)m.onclick=function(){location.hash="#/menu";};}
+if(!location.hash)history.replaceState(null,"","#/cart");addEventListener("hashchange",show);show();</script>`;
+// Four screens, one button each, and a cart with a no-op button.
+const FLOW = `<main id="app"></main><script>
+var next={"":["Open menu","#/menu"],"#/menu":["Open cart","#/cart"],"#/cart":["Open address","#/address"],"#/address":["Open payment","#/payment"]};
+function show(){var h=location.hash,n=next[h],t=h.slice(2)||"home";
+ document.getElementById("app").innerHTML="<h1>Screen "+t+"</h1>"+(n?'<button type="button" id="g">'+n[0]+"</button>":"")+'<button type="button">Refresh total</button>';
+ var g=document.getElementById("g");if(g)g.onclick=function(){location.hash=n[1];};}
+addEventListener("hashchange",show);show();</script>`;
+const BIG = `<h1>Long list</h1><ul>${Array.from({ length: 700 }, (_, i) => `<li><a href="#i${i}">Product number ${i} with a long descriptive name</a></li>`).join("")}</ul><button type="button">Next page</button>`;
+const FORM = `<h1>Applicant details</h1><form novalidate><label for="n">Full name</label><input id="n"><button type="submit">Next</button></form>`;
+
+const PAGES: Record<string, string> = {
+  "/wander": WANDER(true), "/twin": WANDER(false), "/stepper": STEPPER, "/dead": DEAD, "/cart": CART, "/flow": FLOW, "/big": BIG, "/form": FORM,
+};
+let server: Server;
+let base = "";
+const saved = process.env.RECORDER_ALLOW_PRIVATE_NETWORK;
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    res.setHeader("content-type", "text/html");
+    res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shop</title></head><body>${PAGES[(req.url ?? "/").split("?")[0]] ?? ""}</body></html>`);
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+});
+afterAll(async () => {
+  if (saved === undefined) delete process.env.RECORDER_ALLOW_PRIVATE_NETWORK; else process.env.RECORDER_ALLOW_PRIVATE_NETWORK = saved;
+  await new Promise<void>((r) => server.close(() => r()));
+});
+
+const checks: SuccessCheck[] = [{ type: "text_visible", text: "Order placed" }];
+const click = (name: string) => ({ action: "click", role: "button", name });
+type Replies = (turn: number, prompt: string) => unknown;
+/** Runs the goal with the chooser's replies by turn number; every prompt is kept. */
+async function run(path: string, kind: "general" | "fill_form", replies: Replies) {
+  const prompts: string[] = [];
+  const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: base + path, pdfTask: { goal: "Order a mango", record: "", kind, checks: kind === "general" ? checks : undefined } });
+  const s = getRecording(id, "u1", "o1");
+  await resumePdfTrial(s, async (prompt) => {
+    prompts.push(prompt);
+    await new Promise((r) => setTimeout(r, 600));
+    return replies(prompts.length, prompt);
+  });
+  for (let i = 0; i < 1200 && s.trial!.status === "running"; i++) await new Promise((r) => setTimeout(r, 100));
+  return { s, prompts };
+}
+const stuck = (s: ReturnType<typeof getRecording>) => {
+  expect(s.trial!.status, s.trial!.report?.observed).toBe("needs_input");
+  expect(s.trial!.question?.kind).toBe("stuck");
+  return s.trial!.question!.text;
+};
+
+describe("guards units", () => {
+  it("targetKey turns amounts and digits into #", () => {
+    expect(targetKey("button", "Add 2 items for Rs. 120.50")).toBe("button|Add # items for #");
+    expect(targetKey("button", "Pay ₹ 1,299")).toBe("button|Pay #");
+  });
+  it("ClickRepeats: a third try after two idle clicks stops; the 16th effective click stops", () => {
+    const r = new ClickRepeats();
+    const key = targetKey("button", "+");
+    r.before(key);
+    expect(r.after(key, false)).toBe("");
+    expect(r.after(key, false, "The button \"Continue\" is disabled.")).toBe('Clicking "+" changed nothing. The button "Continue" is disabled. Choose a different control or ask.');
+    expect(() => r.before(key)).toThrow("Clicking + changed nothing twice, so the run stopped.");
+    const w = new ClickRepeats();
+    for (let i = 0; i < 15; i++) { w.before("button|Up"); w.after("button|Up", true); }
+    expect(() => w.before("button|Up")).toThrow(/Up/);
+  });
+  it("NoProgress.acted: a new key resets; six repeats re-plan once, six more stop", () => {
+    const g = new NoProgress();
+    g.visit("a", "A");
+    expect(g.acted("b", "B")).toBe("");
+    const seq = Array.from({ length: 6 }, (_, i) => g.acted(i % 2 ? "b" : "a", ""));
+    expect(seq).toEqual(["", "", "", "", "", "replan"]);
+    expect(g.visited()).toEqual(["A", "B"]);
+    for (let i = 0; i < 5; i++) g.acted("a", "");
+    expect(() => g.acted("a", "")).toThrow(/no new screen/);
+  });
+});
+
+describe("a run that wanders stops", () => {
+  for (const [name, path] of [["with a rotating heading", "/wander"], ["without the carousel", "/twin"]] as const) {
+    it(name + ": the dialog comes first, the click behind it is refused, and the run asks within 3 turns", async () => {
+      const { s, prompts } = await run(path, "general", () => click("Mango picture"));
+      try {
+        const text = stuck(s);
+        const dialogTurn = prompts.findIndex((p) => p.includes("Current accessibility tree:\nA dialog is open; close it to reach the page"));
+        expect(dialogTurn).toBeGreaterThan(0);
+        expect(prompts[dialogTurn + 1]).toContain("A dialog is open; close it to reach the page.");
+        expect(prompts.length - 1 - dialogTurn).toBeLessThanOrEqual(3);
+        expect(text).toMatch(/^I'm stuck\. /);
+        expect(text).not.toContain("no error messages");
+      } finally { await closeRecording(s); }
+    }, 120_000);
+  }
+});
+
+describe("clicks that work or change nothing", () => {
+  it("a stepper raised 11 times is not stopped", async () => {
+    const { s } = await run("/stepper", "general", (turn) => (turn <= 11 ? click("+") : { action: "stop" }));
+    try {
+      expect(s.trial!.question).toBeUndefined();
+      expect(s.trial!.actions.filter((a) => a === "Clicked +")).toHaveLength(11);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  for (let n = 1; n <= 3; n++) {
+    it("a dead + button names itself in the feedback, then stops, never Passed (run " + n + ")", async () => {
+      const { s, prompts } = await run("/dead", "general", () => click("+"));
+      try {
+        stuck(s);
+        expect(prompts.some((p) => p.includes('Clicking "+" changed nothing.'))).toBe(true);
+        expect(s.trial!.stuckReason).toContain("Clicking + changed nothing twice");
+        expect(s.trial!.report?.verdict).not.toBe("passed");
+      } finally { await closeRecording(s); }
+    }, 120_000);
+  }
+
+  for (let n = 1; n <= 3; n++) {
+    it("a disabled Continue is named in the stuck question, never Passed (run " + n + ")", async () => {
+      const { s } = await run("/cart", "general", (turn) => click(turn % 2 ? "Add more" : "Back to cart"));
+      try {
+        const text = stuck(s);
+        expect(text).toContain('The button "Continue" is disabled.');
+        expect(text).toContain("minimum ₹150 order");
+        expect(text).toContain("Last actions:");
+        expect(text).not.toContain("no error messages");
+        expect(s.trial!.report?.verdict).not.toBe("passed");
+      } finally { await closeRecording(s); }
+    }, 180_000);
+  }
+
+  it("six turns between two known screens re-plan once, naming the screens and the next step; six more stop", async () => {
+    const { s, prompts } = await run("/cart", "general", (turn) => (turn === 1 ? { action: "plan", steps: ["Pick items", "Check out"] } : click(turn % 2 ? "Back to cart" : "Add more")));
+    try {
+      stuck(s);
+      const replans = prompts.filter((p) => p.includes("You have visited: "));
+      expect(replans).toHaveLength(1);
+      expect(replans[0]).toContain("Cart");
+      expect(replans[0]).toContain("Menu");
+      expect(replans[0]).toMatch(/The next goal step is "(Pick items|Check out)"/);
+      expect(replans[0]).toContain("Choose an action that reaches a new screen.");
+    } finally { await closeRecording(s); }
+  }, 180_000);
+});
+
+describe("goal steps", () => {
+  const names = ["Menu", "Cart", "Address", "Payment"];
+  const path = ["Open menu", "Open cart", "Open address", "Open payment"];
+  it("four own clicks to new screens tick four steps in order", async () => {
+    const { s } = await run("/flow", "general", (turn) => (turn === 1 ? { action: "plan", steps: names } : turn <= 5 ? click(path[turn - 2]) : { action: "stop" }));
+    try {
+      expect(s.trial!.goalSteps).toEqual(names.map((name) => ({ name, done: true })));
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("steps sent again, and a no-op click, tick nothing", async () => {
+    const { s } = await run("/flow", "general", (turn) => (turn === 1 ? { action: "plan", steps: names } : turn <= 3 ? { action: "plan", steps: ["Done", "Done too"] } : turn <= 5 ? click("Refresh total") : { action: "stop" }));
+    try {
+      expect(s.trial!.goalSteps).toEqual(names.map((name) => ({ name, done: false })));
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("a fill-form run with an empty plan gets feedback and must still plan fields", async () => {
+    const { s, prompts } = await run("/form", "fill_form", (turn) => (turn === 1 ? { action: "plan", fields: [] } : { action: "stop" }));
+    try {
+      expect(prompts[1]).toContain("A plan needs fields or steps.");
+      expect(prompts[2]).toContain("Start with a plan of the form fields.");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("a long page", () => {
+  it("says the page continues when the snapshot was cut", async () => {
+    const { s, prompts } = await run("/big", "general", () => ({ action: "stop" }));
+    try { expect(prompts[0]).toContain("(page continues; scroll to see more)"); } finally { await closeRecording(s); }
+  }, 120_000);
+});

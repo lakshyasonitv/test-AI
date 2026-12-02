@@ -1,6 +1,6 @@
 import type { ElementHandle, Locator, Page } from "playwright";
 import { agentAction, controlRoles, describeActions, targetKinds, type AgentAction } from "./actions.js";
-import { assertLinkInOrigin, StuckError, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm } from "./guards.js";
+import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey } from "./guards.js";
 import { holdSubmit, PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion, type PurchaseHit } from "./purchaseGuard.js";
 import type { Skill } from "./skills.js";
 import { stableIdentity } from "./identity.js";
@@ -208,6 +208,17 @@ export async function runAgentTask(
   const failures = new FailureTracker();
   const invalid = new InvalidReplies();
   const noProgress = new NoProgress();
+  const repeats = new ClickRepeats();
+  // The last own click, read again after the next settle to tell whether it changed anything.
+  let pending: { key: string; digest: string; container: Awaited<ReturnType<typeof clickEffect>>["container"] } | null = null;
+  let lastTarget: Locator | undefined;
+  let lastBlockers: string[] = [];
+  // Disabled buttons near the last control, read where it was; the page may have moved on by the time the run is stuck.
+  const nearBlockers = async () => { const now = await blockers(page, lastTarget); return now.length ? now : lastBlockers; };
+  // Feedback written when the model's turn is over (a re-plan): shown on the next prompt.
+  let carry = "";
+  let seenActions = 0;
+  const nextStep = () => state.goalSteps?.find(step => !step.done)?.name;
   let scrolled = false;
   let settledUrl = "";
   let hadControls = false;
@@ -262,8 +273,19 @@ export async function runAgentTask(
       if (await handler.prepare(ctx) === "waiting") { waitForPerson(); return; }
 
       await settlePage(page, hadControls && page.url() === settledUrl);
+      await startQuiet(page);
+      if (pending) {
+        const effective = await effectNow(page, pending.container) !== pending.digest;
+        const note = repeats.after(pending.key, effective, effective ? "" : (await nearBlockers()).join(" "));
+        if (note) carry = note;
+        pending = null;
+      }
       const hidden = await markSecrets(page);
-      const snapshot = redactSecrets((await page.locator("body").ariaSnapshot({ timeout: actionTimeout })).slice(0, 16000), hidden);
+      const whole = await page.locator("body").ariaSnapshot({ timeout: actionTimeout });
+      const snapshot = redactSecrets(whole.slice(0, 16000) + (whole.length > 16000 ? "\n(page continues; scroll to see more)" : ""), hidden);
+      // An open modal dialog is shown first and alone: the model cannot choose a control behind it.
+      const modal = await modalScope(page);
+      const tree = modal ? redactSecrets("A dialog is open; close it to reach the page\n" + await modal.ariaSnapshot({ timeout: actionTimeout }), hidden) : snapshot;
       hadControls = /^\s*- (?:button|textbox|combobox|checkbox|radio|link|searchbox|spinbutton)\b/m.test(snapshot);
       settledUrl = page.url();
       if (snapshot.trim()) state.screens.push(snapshot);
@@ -273,9 +295,6 @@ export async function runAgentTask(
       const observed = await handler.observe(ctx);
       const parts = handler.prompt(ctx, observed);
       const signals = await screenSignals(page);
-      const fingerprint = JSON.stringify([page.url(), signals.headings, signals.errors, parts.progress]);
-      noProgress.turn(fingerprint, signals.errors, scrolled);
-      scrolled = false;
       // The model sees the validation messages the last action left on the screen.
       if (signals.errors.length) ctx.feedback = (ctx.feedback ? ctx.feedback + " " : "") + formShows(signals.errors);
       const prompt = redactSecrets([
@@ -290,15 +309,35 @@ export async function runAgentTask(
         "Progress: " + JSON.stringify({ actions: state.actions.slice(-8), ...parts.progress }),
         ...state.answers.slice(-5).map(a => "The person answered: " + a.answer + " (your question: " + a.question + ")"),
         state.handedBack ? "A person took control and changed the page. Continue from the current screen." : "",
-        ctx.feedback ? "Result of the last proposed action: " + ctx.feedback : "",
+        carry || ctx.feedback ? "Result of the last proposed action: " + [carry, ctx.feedback].filter(Boolean).join(" ") : "",
         // Skip links are a keyboard shortcut, not a control for the task: the model never sees them.
-        "Current accessibility tree:\n" + snapshot.split("\n").filter(line => !/^\s*- (?:link|button) "Skip to\b/i.test(line)).join("\n"),
+        "Current accessibility tree:\n" + tree.split("\n").filter(line => !/^\s*- (?:link|button) "Skip to\b/i.test(line)).join("\n"),
       ].join("\n"), hidden);
       const modelTurn: { prompt: string; response?: unknown } = { prompt };
       state.modelTurns.push(modelTurn);
       state.handedBack = false;
+      carry = "";
       modelTurn.response = await choose(prompt);
       if (pausedNow()) return;
+      // The model's think time was the quiet window: what changed by itself is marked, so the screen key ignores it.
+      const screen = await screenKey(page);
+      await endQuiet(page);
+      const fingerprint = JSON.stringify([screen.key, signals.errors, parts.progress]);
+      const actedLast = state.actions.length > seenActions && /^(Clicked|Submitted|Searched) /.test(state.actions.at(-1) ?? "");
+      seenActions = state.actions.length;
+      // A click is judged by ClickRepeats, so the turn after one is not counted as a repeated screen.
+      noProgress.turn(fingerprint, signals.errors, scrolled || actedLast);
+      scrolled = false;
+      if (actedLast) {
+        const fresh = !noProgress.has(screen.key);
+        if (noProgress.acted(screen.key, screen.label) === "replan") {
+          carry = "You have visited: " + noProgress.visited().join(", ") + ". " + (await nearBlockers()).join(" ")
+            + (nextStep() ? ' The next goal step is "' + nextStep() + '".' : "") + " Choose an action that reaches a new screen.";
+        }
+        // Only an own click, submit or search that reached a screen not seen before ticks a goal step; no verdict reads it.
+        const step = state.goalSteps?.find(item => !item.done);
+        if (fresh && step) step.done = true;
+      } else noProgress.visit(screen.key, screen.label);
       const proposed = agentAction.safeParse(modelTurn.response);
       // A kind the skill does not list is refused like any other invalid reply.
       const unlisted = proposed.success && proposed.data.action !== "ask" && !skill.tools.includes(proposed.data.action);
@@ -320,18 +359,27 @@ export async function runAgentTask(
         task.turns++;
         return;
       }
+      if (next.action === "plan" && !next.fields.length && !next.steps?.length) {
+        ctx.feedback = "A plan needs fields or steps.";
+        invalid.bad(ctx.feedback);
+        continue;
+      }
       if (needPlan && next.action !== "plan") {
         ctx.feedback = "Start with a plan of the form fields.";
         invalid.bad(ctx.feedback);
         continue;
       }
-      needPlan = false;
+      if (next.action === "plan" && next.fields.length) needPlan = false;
       invalid.ok();
       ctx.feedback = "";
-      if (next.action !== "scroll") noProgress.proposed(fingerprint, next, signals.errors);
+      if (next.action === "plan") {
+        if (next.steps?.length && !state.goalSteps) state.goalSteps = next.steps.map(name => ({ name, done: false }));
+        if (!next.fields.length) { ctx.note("The goal steps are saved. Continue with the first step."); continue; }
+      }
+      if (next.action !== "scroll" && next.action !== "click") noProgress.proposed(fingerprint, next, signals.errors);
       ctx.didNotResolve = reason => {
         ctx.note(reason);
-        failures.failed(page.url(), snapshot, next);
+        failures.failed(page.url(), screen.key, next);
       };
 
       if (next.action === "stop" && handler.stopMeansDone?.()) { await handler.act(ctx, { action: "done" }, undefined, undefined); return; }
@@ -372,6 +420,12 @@ export async function runAgentTask(
           ctx.didNotResolve('"' + control.name + '" is a skip link, not part of the task. Choose a control in the form.');
           continue;
         }
+        // A control behind an open dialog is refused at once, with no wait for it to time out.
+        const open = await modalScope(page);
+        if (open && !await target.evaluate(new Function("el", "m", "return m.contains(el);") as (el: Element, m: Element | null) => boolean, await open.elementHandle(), { timeout: 1000 })) {
+          ctx.didNotResolve("A dialog is open; close it to reach the page.");
+          continue;
+        }
         if (!await isInteractable(target, page)) {
           ctx.didNotResolve('The ' + control.role + ' named "' + control.name + '" is not interactable on screen. Choose a different control.');
           continue;
@@ -387,6 +441,8 @@ export async function runAgentTask(
 
         // A replay sees every exact role+name match, visible or not: more than one means it needs an address of its own.
         ctx.identity = total > 1 ? { role: control.role, name: control.name, css: await stableIdentity(page, target, control.role, control.name) } : undefined;
+        lastTarget = target;
+        lastBlockers = await blockers(page, target);
         if (control.action === "search") {
           assertSearchControl(control.role, control.name);
           await target.fill(control.query, { timeout: actionTimeout });
@@ -405,7 +461,11 @@ export async function runAgentTask(
               : 'Skipped "' + control.name + '" because it submits a form, which this task does not do. Choose a different control.';
             if (refusal) { ctx.note(refusal); continue; }
           }
+          const clickKey = targetKey(control.role, control.name);
+          repeats.before(clickKey);
+          const effect = await clickEffect(page, target);
           await target.click({ timeout: actionTimeout });
+          pending = { key: clickKey, digest: effect.digest, container: effect.container };
           await ctx.emit({ kind: "click", role: control.role, name: control.name });
         } else {
           // A change handler can submit the form by itself: where that would place an order, the submit is held and the run asks.
@@ -433,8 +493,13 @@ export async function runAgentTask(
   } catch (err) {
     if (err instanceof StuckError) {
       // No progress or the same failure again: ask the person before giving up.
-      const shown = (await screenSignals(page)).errors.map(e => e.replace(/[.!?]+$/, "")).join("; ") || "no error messages";
-      state.question = { kind: "stuck", text: "I'm stuck. The page shows: " + shown + ". What should I do?", options: ["Take control", "Stop the run"] };
+      const shown = (await screenSignals(page)).errors.map(e => e.replace(/[.!?]+$/, "")).join("; ");
+      const text = ["I'm stuck.", err.message, ...await nearBlockers()];
+      if (shown) text.push("The page shows: " + shown + ".");
+      if (state.actions.length) text.push("Last actions: " + state.actions.slice(-3).join("; ") + ".");
+      if (nextStep()) text.push('The next goal step is "' + nextStep() + '".');
+      text.push("What should I do?");
+      state.question = { kind: "stuck", text: text.join(" "), options: ["Take control", "Stop the run"] };
       state.stuckReason = err.message;
       state.status = "needs_input";
       state.detail = "";
