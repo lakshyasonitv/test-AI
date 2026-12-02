@@ -295,7 +295,7 @@ describe("fixture (a): form, upload, confirmation in other words", () => {
       const trial = s.trial!;
       expect(calls.length).toBe(before); // decided in code: no model call after the answer
       expect(trial.status, trial.report?.observed).toBe("passed");
-      expect(trial.confirmedText).toBe('Heading "Thanks, we have your application"'); // the ticked label, not the bare text (reported to the Product Lead)
+      expect(trial.confirmedText).toBe("Thanks, we have your application");
       expect(trial.report!.observed).toContain("You confirmed this result");
       expect(trial.report!.observed).not.toContain("All ");
       expect(trial.report!.observed).toContain("Checks that did not hold");

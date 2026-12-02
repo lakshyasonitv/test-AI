@@ -201,7 +201,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       return ctx.finish("inconclusive", "unverified", "runner", "You ticked " + (bad >= 0 ? ticked[bad].label : "only text") + ", but it " + why + ", so it cannot prove the goal. The page may have changed after the offer.");
     }
     const labels = ticked.map(x => x.label).join("; ");
-    ctx.state.confirmedText = labels;
+    ctx.state.confirmedText = ticked.map(x => "value" in x.check ? x.check.value : "name" in x.check ? x.check.name : "text" in x.check ? x.check.text : "").join("; ");
     ctx.state.approvedChecks = [...ctx.state.approvedChecks, ...ticked.map(x => x.check)];
     const unmet = unmetText(results);
     await pass(ctx, results, ticked.map(x => x.check), "You confirmed this result: " + labels + "." + (unmet ? " Checks that did not hold: " + unmet : ""), [...results, ...read]);

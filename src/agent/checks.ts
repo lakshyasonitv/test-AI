@@ -257,7 +257,7 @@ export function resultCandidates(before: Shot, now: Shot, first: Shot, uid: stri
   for (const h of fresh) found.push({ kind: "heading", label: 'Heading "' + keep(h) + '"', check: { type: "element_visible", role: "heading", name: keep(h) } });
   const evidence: string[] = [];
   const lines = newLines(now.body, before.body, first.body);
-  for (const l of lines) for (const w of l.match(idLike) ?? []) if (/[A-Za-z]/.test(w) && w.replace(/\D/g, "").length >= 3 && !evidence.includes('"' + w + '" shown')) evidence.push('"' + w + '" shown');
+  for (const l of lines) for (const w of l.match(idLike) ?? []) if (/[A-Za-z]/.test(w) && !w.includes(uid) && w.replace(/\D/g, "").length >= 3 && !evidence.includes('"' + w + '" shown')) evidence.push('"' + w + '" shown');
   for (const l of lines.filter(l => !fresh.includes(l)).slice(0, 3)) found.push({ kind: "text", label: 'Text "' + keep(l) + '"', check: { type: "text_visible", text: keep(l) } });
   const candidates = found
     .filter(c => !digits(JSON.stringify(c.check).split("{{uid}}").join("")))
