@@ -36,7 +36,10 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
   const unmetText = (results: CheckResult[]) => results.filter(r => !r.met).map(r => r.check + ": " + r.evidence).join(" ");
   const showing = async () => {
     const seen = (await signalTexts(page)).slice(0, 5).map(t => clip(t, 120)).join(" | ");
-    return "The page showed: " + (seen || "no headings, alerts or status messages") + " at " + page.url() + ".";
+    const f = form();
+    // Text that is new since the last submit, so a person can see what the site did say even if no check matched it.
+    const fresh = f.submits ? (await page.locator("body").innerText().catch(() => "")).split("\n").map(l => clip(l, 100)).filter(l => l && !f.beforeBody.includes(l)).slice(0, 6).join(" | ") : "";
+    return "The page showed: " + (seen || "no headings, alerts or status messages") + " at " + page.url() + "." + (fresh ? " New text after the submit: " + fresh + "." : "");
   };
   const fail = async (ctx: Ctx, results: CheckResult[], lead: string) => {
     ctx.state.checkResults = results;
