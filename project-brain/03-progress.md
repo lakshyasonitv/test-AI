@@ -1,5 +1,8 @@
 # Progress — where we are
 
+*Last updated: 2026-12-02. Branch `prototype/recorder-browser-worker`. Pushed: Sprint 2 (d9831d4). LOCAL on top: Sprint 2b merge 69e7c4e (replay without AI: the person's sign-in captured with `${env:TEST_PASSWORD}`; unique element addresses instead of nth; role-less dropdown `pick`; sign-in walls end "waiting") and board commit 0444848. Full suite after the merge: 3658 passed, 1 load timeout (lookupLive). In flight: **purchase guard** (fix/purchase-guard, worktree tb-purchase-guard; urgent, after the agent clicked "Confirm order · ₹336" on the real store sabjimitra.com) and **Sprint 3 scorecard** (agent/sprint3-scorecard, worktree tb-sprint3, reviewed; waits for the guard merge, then rebase + one re-record ~137k tokens). Start here: when the guard reports, Opus review, merge, check no run is active, restart 3001, then Sprint 3. See sprints.md and journal/2026-12-02.md.*
+
+
 *Last updated: 2026-12-01, later. Branch `prototype/recorder-browser-worker`; `6186c5c` (the D-86 work below) is
 pushed. On top of it, LOCAL commits (not pushed): **Salesforce sign-in first (D-87).** A project can be bound to one
 of the organisation's Salesforce org connections (`project_signin`; migration

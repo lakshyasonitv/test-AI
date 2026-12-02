@@ -171,3 +171,10 @@ still holds /home's search box.
 
 ## 2026-12-02 — Verdicts are definite (user + lead)
 - A run that reaches its end is Passed or Failed, decided by code from success checks the person approved before the run. When checks fail but the page clearly changed after submit, the person is asked whether the shown result is the expected one; their answer decides and becomes the saved check. Inconclusive is reserved for runs that could not finish (stopped, limits, blocked sign-in, crash), with the reason stated. Rejected: guessing confirmation wording, which produced Unconfirmed and confused results.
+
+
+## 2026-12-02 — Agent never buys; fileeater; pace (user + lead)
+- The agent never performs a real-money or irreversible commercial action (place/confirm order, pay, buy, subscribe, donate) on any non-sandbox host; it stops and asks the person to take control or stop. Allowlist: localhost, *.test, the demo store, saucedemo, in-process fixtures; Salesforce non-production per D-88. A per-project "test shop" switch is later. Why: a live run clicked "Confirm order · ₹336" on sabjimitra.com, a real store. Rejected: relying on the generic submit guard (it only knew submit-like names).
+- fileeater is shown with the sign-in hand-off in the demo (no test login exists). User's choice.
+- Sprints continue back to back; each is shown when merged. Restarting the app requires checking that no run is active first.
+- Offline scorecard cassettes carry an agent fingerprint; any change to agent prompts/skills/actions makes them "stale" (never a pass) until re-recorded. Rejected: hashing only the task and page, which kept old answers green after Sprint 2b.

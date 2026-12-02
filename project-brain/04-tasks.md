@@ -1,5 +1,15 @@
 # Open tasks
 
+## Agentic sprints (2026-12-02, see sprints.md)
+- [ ] NOW: purchase guard (never place a real order or payment; ask the person) — review, merge
+- [ ] Sprint 3 scorecard: rebase on the guard, re-record cassettes, merge, show
+- [ ] User to confirm whether a real ₹336 sabjimitra order was placed
+- [ ] Push Sprint 2b after the user tests it
+- [ ] Known gap: show-password toggle that moves the box to a new parent with no name/id, clicked before typing
+- [ ] Decisions waiting: apply project_signin + project_map migrations (show SQL first); "blocked not failed" for all replays
+- [x] Sprint 2 done and pushed (d9831d4), 2026-12-02
+- [x] Sprint 2b merged locally (69e7c4e), 2026-12-02
+
 ## Live trial -> saved test (2026-12-01, `prototype/recorder-browser-worker`, D-86)
 
 - [x] Trial reports its actions; session saves them as recorder steps; `{{uid}}` upload names; replayGaps.
