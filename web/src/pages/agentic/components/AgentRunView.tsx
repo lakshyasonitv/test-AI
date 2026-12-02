@@ -34,10 +34,11 @@ function QuestionCard({ id, question, act }: { id: string; question: Question; a
     if (!matchMedia("(min-width: 1200px)").matches) card.current?.scrollIntoView({ block: "nearest" });
     card.current?.focus({ preventScroll: true });
   }, []);
-  const stuck = question.kind === "stuck";
+  const purchase = question.kind === "purchase";
+  const stuck = question.kind === "stuck" || purchase;
   const confirm = question.kind === "confirm";
   const send = (answer: string) => void act(() => answerTrial(id, answer, remember));
-  return <section ref={card} tabIndex={-1} role="status" className="rx-ag-question" aria-label={stuck ? "The agent is stuck" : confirm ? "Confirm the result" : "The agent has a question"}>
+  return <section ref={card} tabIndex={-1} role="status" className="rx-ag-question" aria-label={purchase ? "A real order needs you" : stuck ? "The agent is stuck" : confirm ? "Confirm the result" : "The agent has a question"}>
     <p className="rx-ag-ask">{question.text}</p>
     <div className="rx-ag-btns">
       {stuck && <>
@@ -46,7 +47,7 @@ function QuestionCard({ id, question, act }: { id: string; question: Question; a
       </>}
       {question.options.filter(o => !stuck || (o !== "Take control" && o !== "Stop the run")).map(o => <button key={o} type="button" className="dl-btn-inline" onClick={() => send(o)}>{o}</button>)}
     </div>
-    {!confirm && <>
+    {!confirm && !purchase && <>
       <label className="field" style={{ display: "block" }}>
         <span className="field-label">{stuck ? "Or tell the agent what to do" : "Or type your answer"}</span>
         <textarea value={text} maxLength={500} onChange={e => setText(e.target.value)} />

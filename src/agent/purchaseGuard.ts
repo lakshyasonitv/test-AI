@@ -12,7 +12,7 @@
  *  (d) a click that would submit a form on a page whose URL path says checkout, payment or pay.
  *
  * Exempt: the sandbox allowlist below (and Salesforce scratch / sandbox / Developer Edition orgs, which keep their own D-88 rules).
- * A per-project "this site is a test shop" switch is a later item (TECH_DEBT TD-purchase-switch); nothing else is exempt.
+ * A per-project "this site is a test shop" switch is a later item (TECH_DEBT TD-216); nothing else is exempt.
  */
 
 /** The question the person sees. The options are the same ones a stuck run offers. */
