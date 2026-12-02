@@ -3,7 +3,7 @@ project: testbench-agentic
 type: sprint-plan
 finish_line: Director-ready agent demo on the live Azure site
 sprint_length: 1 day
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # Agentic testing sprints
@@ -25,7 +25,7 @@ guided by a person when it is unsure, save the tests, and replay them with no AI
 |---|---|---|---|
 | 0 | Agent reads the page before acting | fileeater: the agent sees the form, plans, fills | done |
 | 1 | Interactive agent + new run layout | Screen in the middle, steps and questions on the right; you pause, take control, hand back, answer | done |
-| 2 | One goal box, any task, definite verdicts | Any goal runs; every run ends Passed or Failed with evidence; 3 public sites pass | in progress |
+| 2 | One goal box, any task, definite verdicts | Any goal runs; every run ends Passed or Failed with evidence; 3 public sites pass | demo ready |
 | 3 | Agent scorecard | A results page with pass rate, false passes, AI calls | planned |
 | 4 | Smarter with less | Scorecard shows fewer AI calls and turns for the same passes | planned |
 | 5 | Salesforce records | "Create a Case ... owner is TB Escalations" passes on the dev org | planned |
@@ -102,9 +102,14 @@ end, each saved and replayed green twice with no AI:
 - [x] Code picks a specialist skill (form, upload, Salesforce record) automatically when the goal fits; the person never picks a type
 - [x] Values by code, never the model (names, unique emails, phones, dates)
 - [x] Saved checks become the replay's assertions; replay uses no AI
-- [ ] A broken twin for each site task must not pass
-- [ ] New test pipeline fixes (from run 2026-12-01T13-31-26-329Z-1d67c749 on sabjimitra.com): auto-correct an assert whose text sits in the target instead of the value; a failing case is reported in plain words and never crashes the whole run; OTP/SMS logins detected early ("This site sends a one-time code. A person has to enter it.")
-- [ ] Definite verdicts: every run that reaches the end is Passed or Failed with evidence per check. If no check matches but the page clearly changed after submit, the agent asks you "Is this the confirmation you expected?" and your answer decides and becomes the saved check. Inconclusive only when the run could not reach the end.
+- [x] A broken twin for each site task must not pass (fixtures: missing confirmation, error, wrong value)
+- [x] New test pipeline fixes (from run 2026-12-01T13-31-26-329Z-1d67c749 on sabjimitra.com): auto-correct an assert whose text sits in the target instead of the value; a failing case is reported in plain words and never crashes the whole run; OTP/SMS logins detected early ("This site sends a one-time code. A person has to enter it.")
+- [x] Definite verdicts: every run that reaches the end is Passed or Failed with evidence per check. If no check matches but the page clearly changed after submit, the agent asks you "Is this the confirmation you expected?" and your answer decides and becomes the saved check. Inconclusive only when the run could not reach the end.
+
+**Still open (carried to the next sprint unless you say otherwise):**
+- [ ] Saved tests replay green with no AI: blocked today by sign-in done by hand and same-named controls picked by position (marked not replayable)
+- [ ] fileeater served its sign-in page, so its goal has not reached a verdict yet
+- [ ] Custom dropdowns with no ARIA roles (qa-practice State/City) cannot be targeted
 
 **Done when:** all three goals show Passed in the tab with their checks, and their saved tests replay
 Passed twice.
@@ -244,3 +249,4 @@ regression replay with no AI, and the scorecard.
 - **2026-12-01:** Sprint 1 merged (f7b789a) with Take control on every run incl. the demo store (bf5b553). Full suite 3556 passed, 0 failed. App restarted; waiting for the user's live check.
 - **2026-12-01:** User tested Sprints 0 and 1: working. Pushed f7f955b. Issue seen: one run ended Unconfirmed and another got confused after the form and file were submitted, because the pass check depended on guessing the confirmation wording. Sprint 2 now also delivers definite verdicts. Sprint 2 started on agent/sprint2-any-goal (worktree tb-sprint2).
 - **2026-12-02:** Diagnosed run 1d67c749 (sabjimitra.com, New test page): the site needs a phone OTP before prices and cart; the AI first used English button names on a Hindi site (correctly rejected 3 times); then one malformed check (text in the wrong field) crashed the whole run with a technical error. Three pipeline fixes added to Sprint 2 and started on fix/pipeline-otp-crash (worktree tb-pipeline-fix).
+- **2026-12-02:** Sprint 2 merged (40ffae1) with the pipeline fixes (5b8c53c) after three Opus review rounds. Reviews closed false passes: navigating straight to the result page, passing while an error showed, checks already true before submit, weaker saved assertions; OTP detection narrowed to one sign-in form and to steps after the sign-in step. Live: saucedemo and qa-practice select page Passed (after the person confirmed the result); fileeater stopped at its sign-in page. Full suite 3618 passed; 2 load timeouts passed when re-run alone. Status: demo ready, waiting for the user to test.
