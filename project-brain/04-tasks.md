@@ -2,6 +2,7 @@
 
 ## Agentic sprints (2026-12-02, see sprints.md)
 - [ ] NOW: purchase guard (never place a real order or payment; ask the person) — review, merge
+- [ ] Sprint 3a via lsfactory: PRD → user yes → architect → slices → gates G1–G5 → merge → show
 - [ ] Sprint 3 scorecard: rebase on the guard, re-record cassettes, merge, show
 - [ ] User to confirm whether a real ₹336 sabjimitra order was placed
 - [ ] Push Sprint 2b after the user tests it

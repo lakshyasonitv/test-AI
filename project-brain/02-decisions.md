@@ -178,3 +178,7 @@ still holds /home's search box.
 - fileeater is shown with the sign-in hand-off in the demo (no test login exists). User's choice.
 - Sprints continue back to back; each is shown when merged. Restarting the app requires checking that no run is active first.
 - Offline scorecard cassettes carry an agent fingerprint; any change to agent prompts/skills/actions makes them "stale" (never a pass) until re-recorded. Rejected: hashing only the task and page, which kept old answers green after Sprint 2b.
+
+## 2026-12-02 (later) — Test site switch stores its host; sprints via lsfactory
+- The Test site switch saves the exact host chosen by an org admin; runs and replays are exempt from the purchase guard only on that host and its subdomains. Rejected: exempting whatever start URL a run used (a tester could start on any shop).
+- From Sprint 3a on, sprints run through the lsfactory pipeline (Opus Product Lead/Architect/Tech Lead/Security, Sonnet Designer/Developers/Tester), with one user check-in after the PRD. User's request.
