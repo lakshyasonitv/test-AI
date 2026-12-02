@@ -345,7 +345,7 @@ export async function runAgentTask(
           await ctx.emit({ kind: "search", role: control.role, name: control.name, query: control.query, submit: control.submit });
         } else if (control.action === "click") {
           if (clickRefused(control.role, control.name)) {
-            ctx.note(clickRefusal(control.name, task.scope));
+            ctx.note(clickRefusal(control.name, task.scope) + (control.role === "button" && skill.tools.includes("submit") ? " To send a form, use submit with this button." : ""));
             continue;
           }
           const href = control.role === "link" ? await target.getAttribute("href") : null;

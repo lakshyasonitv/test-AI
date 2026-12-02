@@ -4,7 +4,7 @@ import { chooseOption, errorWords, fillFormHandler, keyOf, newFormState, signalT
 import { playbookRules, skillFor } from "../skills.js";
 import { checkEvents, describeCheck, echoed, evaluateCheck, waitForChecks, type CheckResult, type SuccessCheck } from "../checks.js";
 import { unsafeNamed } from "../guards.js";
-import { pickFromCustomDropdown } from "../customDropdown.js";
+import { pickFromCustomDropdown, rolelessControls } from "../customDropdown.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 import { hasRunToken, resolveRunTokens } from "../../text.js";
 
@@ -26,6 +26,19 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
   const base = fillFormHandler(page, run, startUrl);
   const origin = new URL(startUrl).origin;
   const form = () => run.form ??= newFormState();
+  /** Seen on the screen this turn: clickable text no role names (customDropdown.ts). */
+  let roleless: string[] = [];
+  /**
+   * A form is not sent while a dropdown with no role is still untouched: code saw it on the screen, so the model is told to choose in
+   * it first. Asked at most twice, so clickable text that is not a dropdown can never block a submit for good.
+   */
+  const dropdownsLeft = () => {
+    const f = form();
+    const left = roleless.filter(t => !f.filled.includes("pick|" + t));
+    if (!left.length || f.filled.filter(k => k.startsWith("pickask|")).length >= 2) return "";
+    f.filled.push("pickask|" + left.join(","));
+    return "Before sending the form, choose a value in " + left.map(t => '"' + t + '"').join(", ") + " with pick.";
+  };
   const checks = (): readonly SuccessCheck[] => run.checks ?? [];
   // The submit's own answer can arrive after the click returns: keep listening for the run, once per page.
   // Only the submit's page load, or a request to the submitted form's own address, counts. Background calls do not.
@@ -191,6 +204,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
 
   return {
     ...base,
+    async guardClick(ctx, target) { return await base.guardClick!(ctx, target) || dropdownsLeft(); },
+    async observe(ctx) { roleless = await rolelessControls(page); return base.observe(ctx); },
     planRequired: false,
     stopMeansDone: () => form().submits > 0,
     limitMessage: "The run reached its turn limit before it could finish, so the success checks were not run.",
@@ -220,7 +235,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       return {
         ...parts,
         locate: playbookRules(playbook, "Locate"), navigate: playbookRules(playbook, "Navigate"), act: playbookRules(playbook, "Act"),
-        observed: [...parts.observed, "Success checks that code will run when you say done: " + JSON.stringify(checks().map(describeCheck))],
+        observed: [...parts.observed, ...(roleless.length ? ["Clickable text with no role, probably dropdowns (open one with pick and its exact text): " + JSON.stringify(roleless)] : []), "Success checks that code will run when you say done: " + JSON.stringify(checks().map(describeCheck))],
       };
     },
 
@@ -251,7 +266,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
         if (f.filled.includes(done)) { ctx.note('"' + action.label + '" is already chosen.'); return "continue"; }
         const result = await pickFromCustomDropdown(page, action.label, ctx.task.goal);
         if (!result.ok) { ctx.didNotResolve(result.why); return "continue"; }
-        f.filled.push(done);
+        f.filled.push(done, "pick|" + result.option, "pick|" + result.control);
         await ctx.emit({ kind: "pick", control: result.control, option: result.option, controlCss: result.controlCss, optionCss: result.optionCss, shownCss: result.shownCss });
         ctx.state.actions.push("Chose " + result.option + " in " + result.control + ".");
         ctx.feedback = "Continue with the next planned field or step.";
@@ -280,9 +295,16 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
         return "continue";
       }
 
+      if (action.action === "submit") {
+        const left = dropdownsLeft();
+        if (left) { ctx.note(left); return "continue"; }
+      }
       if (action.action === "submit" && run.track) run.track.submittedAt = Date.now();
       const submitsBefore = f.submits;
       const outcome = await base.act(ctx, action, target, files);
+      // The form-fill hint says "everything is filled, submit" but cannot see the dropdowns no role names: say so, or the model replans in circles.
+      const left = roleless.filter(t => !f.filled.includes("pick|" + t));
+      if (left.length && ctx.feedback.includes("Every planned field is filled")) ctx.feedback = "Every planned field is filled. These dropdowns still need a choice: use pick with the exact text " + JSON.stringify(left) + ".";
       // The model does not see the verdict, so it must be told a submit went through, or it submits again.
       if (action.action === "submit" && f.submits > submitsBefore) ctx.feedback = "The form was submitted. If the goal is finished, choose done now and code will run the success checks. Do not submit again.";
       // One radio chosen answers its whole group.

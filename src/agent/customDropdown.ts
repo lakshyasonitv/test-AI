@@ -119,6 +119,23 @@ const LEAF_WITH = new Function("el", "text", PRE + `
   return best || (norm(el.textContent) === text ? el : null);
 `) as (el: Element, text: string) => Element | null;
 
+/** Short text on clickable-looking elements that no role names (the cursor says clickable; no link, button, label or role holds them): candidates for pick. */
+const ROLELESS = new Function(PRE + `
+  var out = [];
+  var all = document.querySelectorAll("main *, form *, [role=main] *");
+  for (var i = 0; i < all.length && out.length < 6; i++) {
+    var e = all[i];
+    if (skip.test(e.tagName) || e.children.length || !vis(e)) continue;
+    var t = norm(e.textContent);
+    if (t.length < 2 || t.length > 40 || getComputedStyle(e).cursor !== "pointer") continue;
+    if (e.closest("a,button,label,summary,input,select,textarea,[role],[onclick],[tabindex]") ) continue;
+    if (out.indexOf(t) < 0) out.push(t);
+  }
+  return out;
+`) as () => string[];
+
+export const rolelessControls = (page: Page): Promise<string[]> => page.evaluate(ROLELESS).catch(() => []);
+
 const shownText = (control: ElementHandle) => control.evaluate((el: Element) => (el.isConnected ? (el as HTMLElement).innerText.replace(/\s+/g, " ").trim() : null)).catch(() => null);
 
 export async function pickFromCustomDropdown(page: Page, label: string, goal: string): Promise<PickOutcome> {
@@ -133,7 +150,9 @@ export async function pickFromCustomDropdown(page: Page, label: string, goal: st
   const control = controls[0];
   const handles: ElementHandle[] = [control];
   try {
-    const facts = await control.evaluate(CONTROL_FACTS);
+    // A control that another choice enables (City after State) may take a moment: wait for it, a few seconds at most.
+    let facts = await control.evaluate(CONTROL_FACTS);
+    for (let i = 0; i < 20 && facts.disabled; i++) { await page.waitForTimeout(150); facts = await control.evaluate(CONTROL_FACTS); }
     if (facts.disabled) return { ok: false, why: '"' + label + '" is disabled right now. Fill the field that enables it first.' };
     const controlText = facts.text;
     const controlLeaf = controlText ? (await control.evaluateHandle(LEAF_WITH, controlText)).asElement() : null;
