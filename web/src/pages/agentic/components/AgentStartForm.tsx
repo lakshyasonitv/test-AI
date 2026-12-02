@@ -2,11 +2,9 @@ import { useEffect, useId, useState } from "react";
 import { api } from "../../../lib/api";
 
 export type Verification = "record" | "acceptance" | "round_trip";
-export type TaskKind = "fill_form" | "upload_file";
-const TASKS: { value: TaskKind; title: string; hint: string }[] = [
-  { value: "fill_form", title: "Fill and submit a form", hint: "Works on any site. The agent fills in the form, attaches a file if it asks for one, submits it and checks the site confirms." },
-  { value: "upload_file", title: "Attach a file to a record", hint: "Finds a record or an upload form and checks the file was saved." },
-];
+/** The page's own reading of what code will choose (src/stages/salesforcePdfTrial.ts chooseTaskKind): a Salesforce address and a goal that attaches a file to a record. */
+export const attachesToRecord = (startUrl: string, goal: string) =>
+  /(?:salesforce|force)\.com/i.test(startUrl) && /\b(?:attach|upload)/i.test(goal) && /\b(?:record|case|account|opportunit(?:y|ies)|contact|lead)s?\b/i.test(goal);
 const MAX_PDF = 10 * 1024 * 1024;
 const OPTIONS: { value: Verification; title: string; hint: string }[] = [
   { value: "record", title: "Saved on the record", hint: "The file appears on the record after it is reopened." },
@@ -45,7 +43,6 @@ export function FileDrop({ file, onFile, busy, label = "PDF file", any = false }
 interface Props {
   projectId: string; startUrl: string; busy: boolean;
   goal: string; setGoal: (v: string) => void; record: string; setRecord: (v: string) => void;
-  task: TaskKind; setTask: (v: TaskKind) => void;
   verification: Verification; setVerification: (v: Verification) => void;
   pdf: File | null; setPdf: (f: File | null) => void; salesforceEnabled: boolean;
   onStart: () => void; onDemo?: () => void;
@@ -54,7 +51,7 @@ interface Props {
 export function AgentStartForm(p: Props) {
   const [signIn, setSignIn] = useState<boolean | null>(null);
   const ids = useId();
-  const form = p.task === "fill_form";
+  const form = !attachesToRecord(p.startUrl, p.goal);
   useEffect(() => {
     setSignIn(null);
     if (!p.projectId) return;
@@ -74,17 +71,9 @@ export function AgentStartForm(p: Props) {
       <div className="rx-ag-group">
         <label className="field-label" htmlFor="rxAgentGoal">Goal</label>
         <textarea id="rxAgentGoal" className="project-form-input" value={p.goal} onChange={e => p.setGoal(e.target.value)}
-          placeholder={form ? "Fill in the applicant form with a name, email and phone number, go to the next step, attach a PDF, submit it and check the site confirms."
-            : "Open the case named Refund request 1042, attach a PDF to it and check the file is saved."} />
+          placeholder="Fill in the applicant form, attach a PDF, submit it and check the site confirms." />
+        <p className="rx-ag-hint">Any goal on the site. The agent then writes success checks for you to approve before it runs.</p>
       </div>
-      <fieldset className="rx-ag-group rx-ag-opts">
-        <legend className="field-label" style={{ padding: 0, marginBottom: 6 }}>What should the agent do?</legend>
-        {TASKS.map(o => <label key={o.value} className="rx-ag-opt">
-          <input type="radio" name="rxTask" checked={p.task === o.value} onChange={() => p.setTask(o.value)}
-            aria-labelledby={`${ids}-t-${o.value}`} aria-describedby={`${ids}-td-${o.value}`} />
-          <div><b id={`${ids}-t-${o.value}`}>{o.title}</b><span id={`${ids}-td-${o.value}`}>{o.hint}</span></div>
-        </label>)}
-      </fieldset>
       {!form && <fieldset className="rx-ag-group rx-ag-opts">
         <legend className="field-label" style={{ padding: 0, marginBottom: 6 }}>How should it prove it worked?</legend>
         {OPTIONS.map(o => <label key={o.value} className="rx-ag-opt">

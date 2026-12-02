@@ -15,6 +15,7 @@ import { hasRunToken } from "../../text.js";
  */
 export const NO_ANSWER = "No answer was given in time.";
 const quickMs = 2500;
+const wired = new WeakSet<Page>();
 const clip = (s: string, n = 200) => s.replace(/\s+/g, " ").trim().slice(0, n);
 
 export function generalHandler(page: Page, run: PdfRun, startUrl: string): SkillHandler<any> {
@@ -22,6 +23,14 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
   const origin = new URL(startUrl).origin;
   const form = () => run.form ??= newFormState();
   const checks = (): readonly SuccessCheck[] => run.checks ?? [];
+  // The submit's answer can arrive after the click returns: keep listening for the run, once per page.
+  if (!wired.has(page)) {
+    wired.add(page);
+    page.on("response", r => {
+      const f = run.form;
+      if (f?.submits && r.request().method() !== "GET" && new URL(r.url()).origin === origin) f.httpStatus = Math.max(f.httpStatus, r.status());
+    });
+  }
 
   const submitNote = () => form().httpStatus ? " The submit answered HTTP " + form().httpStatus + "." : "";
   const unmetText = (results: CheckResult[]) => results.filter(r => !r.met).map(r => r.check + ": " + r.evidence).join(" ");
@@ -33,8 +42,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     ctx.state.checkResults = results;
     ctx.finish("failed", "no", "application", lead + " " + await showing() + submitNote());
   };
-  const pass = async (ctx: Ctx, results: CheckResult[], extra: SuccessCheck[] = [], note = "") => {
-    ctx.state.checkResults = results;
+  const pass = async (ctx: Ctx, results: CheckResult[], extra: SuccessCheck[] = [], note = "", shown = results) => {
+    ctx.state.checkResults = shown;
     const f = form();
     checks().forEach((c, i) => { if (results[i]?.met) extra.push(c); });
     for (const c of extra) for (const e of checkEvents(c)) await ctx.emit(e);
@@ -60,8 +69,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     const stillThere = f.submitForm ? await f.submitForm.evaluate(el => el.isConnected).catch(() => false) : true;
     const changed = f.submits > 0 && (page.url() !== f.submitUrl || !stillThere);
     const shown = (await signalTexts(page)).find(t => !f.before.includes(t));
-    // A check that holds a run value (the typed name, the unique code) and does not match is a contradiction: no question.
-    const contradicted = results.some((r, i) => !r.met && hasRunToken(JSON.stringify(checks()[i])));
+    // A check that names a run value, or an element that is there but shows something else, is contradicted: no question.
+    const contradicted = results.some((r, i) => !r.met && (r.present || hasRunToken(JSON.stringify(checks()[i]))));
     if (changed && shown && !contradicted) {
       const question = 'The site now shows: "' + clip(shown) + '". Is this the result you expected?';
       run.confirm = { text: clip(shown), question };
@@ -89,7 +98,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       const confirmed: SuccessCheck = { type: "text_visible", text: c.text.split(form().tokens.uid).join("{{uid}}") };
       ctx.state.confirmedText = c.text;
       const shown: CheckResult = { check: describeCheck(confirmed), met: true, evidence: 'You confirmed the site showed "' + c.text + '".' };
-      await pass(ctx, [...results.filter(r => r.met), shown], [confirmed], "The site showed \"" + c.text + "\" and you confirmed it was the expected result.");
+      await pass(ctx, results, [confirmed], "The site showed \"" + c.text + "\" and you confirmed it was the expected result.", [...results.filter(r => r.met), shown]);
       return;
     }
     await fail(ctx, results, answer === NO_ANSWER ? "Nobody confirmed the result in time. Not met: " + unmetText(results)

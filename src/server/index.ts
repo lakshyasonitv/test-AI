@@ -146,9 +146,9 @@ import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
 import {
   closeRecording, currentSteps, finalSteps, getRecording, handleInput, handleUpload, latestFrame, recordingStartUrl,
-  answerTrial, pauseTrial, recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
+  answerTrial, approveChecks, pauseTrial, recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
 } from "./recorderSessions.js";
-import { isPdf, maxPdfBytes, pdfTask } from "../stages/salesforcePdfTrial.js";
+import { chooseTaskKind, isFormKind, isPdf, maxPdfBytes, pdfTask } from "../stages/salesforcePdfTrial.js";
 import { supportedFileType } from "../agent/skills/fillForm.js";
 import { storeUrl } from "../stages/liveStoreTrial.js";
 import { normaliseStartUrl, recordingIr } from "../stages/recorder.js";
@@ -2697,7 +2697,12 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
   const wantsPdf = req.body?.pdfTask !== undefined;
   if (wantsPdf && !livePdfEnabled()) return res.status(404).json({error:"Live PDF trial is disabled"});
   const task = wantsPdf ? pdfTask.safeParse(req.body.pdfTask) : undefined;
-  if (task && (!task.success || (task.data.kind !== "fill_form" && (task.data.verification ?? "record") === "record" && !task.data.record))) {
+  // One goal box: kind "auto" is chosen here, in code, from the goal and the address.
+  if (task?.success && task.data.kind === "auto") {
+    const host = (() => { try { return new URL(normaliseStartUrl(url) ?? "").hostname; } catch { return ""; } })();
+    task.data.kind = chooseTaskKind(task.data.goal, isSalesforceHost(host));
+  }
+  if (task && (!task.success || (!isFormKind(task.data.kind) && (task.data.verification ?? "record") === "record" && !task.data.record))) {
     return res.status(400).json({error:"Enter a goal and a visible record identifier for record tests."});
   }
   const start = demo ? storeUrl : normaliseStartUrl(url);
@@ -2719,7 +2724,7 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     let signInNotice: string | undefined;
     // Only a record test on a Salesforce address signs in this way (acceptance and round-trip tests do not).
     const startHost = (() => { try { return new URL(start).hostname; } catch { return ""; } })();
-    if (task?.success && task.data.kind !== "fill_form" && (task.data.verification ?? "record") === "record" && isSalesforceHost(startHost) && salesforceOAuthEnabled()) {
+    if (task?.success && !isFormKind(task.data.kind) && (task.data.verification ?? "record") === "record" && isSalesforceHost(startHost) && salesforceOAuthEnabled()) {
       const bound = await boundProjectSignIn(req.organisationId!, projectId);
       if (bound) {
         const conn = await restoreConnection(bound.salesforceConnectionId, req.organisationId ?? null);
@@ -2773,7 +2778,7 @@ app.post("/api/recordings/:id/pdf", requireRole("tester"), express.raw({type:["a
   if (!s.pdfRun) return res.status(404).json({error:"No PDF trial in this session."});
   const filename = req.query.name;
   // A form trial takes any file its form may ask for; every other trial takes a PDF only.
-  const form = s.pdfRun.task.kind === "fill_form";
+  const form = isFormKind(s.pdfRun.task.kind);
   if (typeof filename !== "string" || !/^[\p{L}\p{N} _.-]{1,100}\.[a-z]{3,4}$/iu.test(filename) || !Buffer.isBuffer(req.body)
       || !(form ? supportedFileType(filename, req.body) : /\.pdf$/i.test(filename) && isPdf(req.body))) {
     return res.status(400).json({error: form ? "Choose a PDF, DOC, DOCX, PNG or JPG file (up to 10 MB) with a simple filename." : "Choose a PDF (up to 10 MB) with a simple filename."});
@@ -2806,6 +2811,13 @@ app.post("/api/recordings/:id/handback", requireRole("tester"), async (req,res) 
   if (!s.trial) return res.status(404).json({error:"No agent run in this session."});
   await resumePdfTrial(s);
   res.json(await recordingState(s));
+});
+
+/** The person approved (and maybe edited) the success checks the agent proposed. 400 names a bad check; 409 when none are pending. */
+app.post("/api/recordings/:id/checks", requireRole("tester"), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  try { await approveChecks(s, req.body?.checks); res.json(await recordingState(s)); } catch (err) { sendAccessError(res, err); }
 });
 
 /** The person's answer to the agent's question. `remember` stores it as a proposed fact for the site. */

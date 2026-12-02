@@ -1,0 +1,79 @@
+
+ RUN  v4.1.10 C:/Users/Lakshya Soni/Documents/testbench/tb-sprint2
+
+ ❯ tests/generalAgent.test.ts (18 tests | 3 failed) 320231ms
+     × evaluates each kind with the replay's own matchers, with evidence 828ms
+     × waits at turn 0, refuses a bad or already-true check, freezes the approved list, then runs to a pass and saves it 11402ms
+     × asks 'Is this the result you expected?', Yes passes, the confirmed text is saved, and the replay passes with no model 28806ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/generalAgent.test.ts > success check validation and evaluation > evaluates each kind with the replay's own matchers, with evidence
+AssertionError: expected { …(4) } to match object { met: true }
+(3 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "met": true,
++   "met": false,
+  }
+
+ ❯ tests/generalAgent.test.ts:195:102
+    193|       expect(await evaluateCheck(s.page, { type: "element_text", role:…
+    194|       expect(await evaluateCheck(s.page, { type: "element_text", role:…
+    195|       expect(await evaluateCheck(s.page, { type: "count", role: "listi…
+       |                                                                                                      ^
+    196|       expect(await evaluateCheck(s.page, { type: "count", role: "listi…
+    197|       expect(await evaluateCheck(s.page, { type: "url_contains", value…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/generalAgent.test.ts > checks are proposed first and approved by a person > waits at turn 0, refuses a bad or already-true check, freezes the approved list, then runs to a pass and saves it
+AssertionError: expected 'All 1 checks passed.' to match /All 1 checks passed\. The submit answ…/
+
+- Expected:
+/All 1 checks passed\. The submit answered HTTP 200\./
+
++ Received:
+"All 1 checks passed."
+
+ ❯ tests/generalAgent.test.ts:227:38
+    225|       expect(trial.approvedChecks).toEqual([right]);
+    226|       expect(trial.checkResults).toEqual([expect.objectContaining({ me…
+    227|       expect(trial.report!.observed).toMatch(/All 1 checks passed\. Th…
+       |                                      ^
+    228|       expect(Object.isFrozen(s.pdfRun!.checks)).toBe(true);
+    229|       expect(trialSaveRefusal(s)).toBeNull();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/generalAgent.test.ts > fixture (a): form, upload, confirmation in other words > asks 'Is this the result you expected?', Yes passes, the confirmed text is saved, and the replay passes with no model
+AssertionError: expected [ …(2) ] to deeply equal [ 'Thanks, we have your application' ]
+
+- Expected
++ Received
+
+  [
+    "Thanks, we have your application",
++   "Application received",
+  ]
+
+ ❯ tests/generalAgent.test.ts:254:78
+    252|       const steps = await finalSteps(s);
+    253|       // The guess that never matched is not saved; the confirmed text…
+    254|       expect(steps.filter((x) => x.action === "assert").map((x) => x.v…
+       |                                                                              ^
+    255|       expect(trialSaveRefusal(s)).toBeNull();
+    256|       const ir = IRSchema.parse(recordingIr(steps, base + "/", "Genera…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 15 passed (18)
+   Start at  09:52:55
+   Duration  324.09s (transform 740ms, setup 0ms, import 3.46s, tests 320.23s, environment 0ms)
+
+done

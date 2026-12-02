@@ -46,6 +46,9 @@ import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from 
 
 import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
 import { proposeFact } from "../kb/projectMap.js";
+import { describeCheck, evaluateCheck, validateChecks } from "../agent/checks.js";
+import { NO_ANSWER } from "../agent/skills/general.js";
+import { newRunTokenContext } from "../text.js";
 import { FRONTDOOR_REF, openFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
 
 interface Session {
@@ -758,7 +761,13 @@ async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
       record(s, { kind: "select", target: { role: e.role, name: e.name }, value: e.option });
       return;
     case "check":
-      record(s, { kind: "check", target: { role: e.role, name: e.name }, checked: true });
+      record(s, { kind: "check", target: { role: e.role, name: e.name }, checked: e.checked !== false });
+      return;
+    case "verified_visible":
+      record(s, { kind: "assert_visible", target: { role: e.role, name: e.name } });
+      return;
+    case "verified_url":
+      record(s, { kind: "assert_url", value: e.value });
       return;
     case "reopen":
       record(s, { kind: "navigate", url: e.url });
@@ -820,14 +829,41 @@ function startTrialRun(s: Session, choose?: Choose): void {
   trial.question = undefined;
   trial.pauseRequested = false;
   clearTimeout(s.stuckTimer);
+  // A stuck run, or an unanswered "is this the result you expected?", waits for a person, but not forever.
+  const waiting = () => !s.closed && trial.status === "needs_input" && (trial.question?.kind === "stuck" || trial.question?.kind === "confirm");
   void runPdfTrial(s.page, s.startUrl, trial, s.pdfRun!, choose, (e) => recordTrialEvent(s, e)).then(() => {
-    if (s.closed || trial.status !== "needs_input" || trial.question?.kind !== "stuck") return;
+    if (!waiting()) return;
     s.stuckTimer = setTimeout(() => void serial(s, async () => {
-      if (s.closed || trial.status !== "needs_input" || trial.question?.kind !== "stuck") return;
-      trial.stopRun = "Nobody answered in " + Math.round(stuckWaitMs() / 60_000) + " minutes, so the run stopped. " + trial.stuckReason;
+      if (!waiting()) return;
+      if (trial.question!.kind === "confirm") trial.answers.push({ question: trial.question!.text, answer: NO_ANSWER });
+      else trial.stopRun = "Nobody answered in " + Math.round(stuckWaitMs() / 60_000) + " minutes, so the run stopped. " + trial.stuckReason;
       startTrialRun(s, choose);
     }), stuckWaitMs());
     s.stuckTimer.unref();
+  });
+}
+
+/**
+ * The person approved (and maybe edited) the success checks of a general run. The shape is checked
+ * here, a check that already holds on the first screen is refused (it would prove nothing), and the
+ * list is frozen: nothing changes it after this. Only once, and only while the run waits for it.
+ */
+export function approveChecks(s: Session, raw: unknown, choose?: Choose): Promise<void> {
+  return serial(s, async () => {
+    const t = s.trial;
+    if (!s.pdfRun || !t || s.pdfRun.task.kind !== "general" || s.pdfRun.checks || !t.proposedChecks || t.status !== "needs_input") {
+      throw new AccessError(409, "This run is not waiting for its success checks.");
+    }
+    const valid = validateChecks(raw);
+    if (!valid.ok) throw new AccessError(400, valid.error);
+    const tokens = newRunTokenContext();
+    for (const c of valid.checks) {
+      if ((await evaluateCheck(s.page, c, tokens)).met) throw new AccessError(400, describeCheck(c) + ", but it is already true before the test starts, so it proves nothing. Change or remove it.");
+    }
+    s.pdfRun.checks = Object.freeze(valid.checks.map(c => Object.freeze({ ...c })));
+    t.approvedChecks = [...s.pdfRun.checks];
+    t.proposedChecks = undefined;
+    startTrialRun(s, choose);
   });
 }
 
@@ -1027,6 +1063,7 @@ export async function recordingState(s: Session) {
     viewport: VIEWPORT,
     frameSeq: s.frameSeq,
     ...(s.trial ? {trial:s.trial} : {}),
+    ...(s.pdfRun ? {taskKind: s.pdfRun.task.kind ?? "upload_file"} : {}),
     checkMode: s.checkMode,
     steps: stepsAsText(s.steps),
     pendingSelect: s.pendingSelect ? { options: s.pendingSelect.options } : null,

@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorNote } from "../../../components/ui";
 import { LiveScreen } from "../../record/components/LiveScreen";
 import { FileDrop } from "./AgentStartForm";
+import { ChecksCard } from "./ChecksCard";
 import { answerTrial, continueTrial, handBack, pauseTrial, supplyPdf, type RecState } from "../../record/recorderApi";
 import type { Suite } from "../../../lib/api";
 
 const CHIPS: Record<string, [string, string]> = {
-  running: ["Running", "run"], paused: ["You are in control", "warn"], needs_input: ["Needs your answer", "warn"], waiting: ["Waiting for you to sign in", "warn"], ready: ["Ready to continue", "warn"],
+  running: ["Running", "run"], paused: ["You are in control", "warn"], needs_input: ["Needs your answer", "warn"], approve: ["Approve the checks", "warn"], waiting: ["Waiting for you to sign in", "warn"], ready: ["Ready to continue", "warn"],
   needs_pdf: ["Needs a file", "warn"], passed: ["Passed", "ok"], failed: ["Failed", "bad"],
   inconclusive: ["Inconclusive", "warn"], blocked: ["Blocked", "bad"],
 };
@@ -34,8 +35,9 @@ function QuestionCard({ id, question, act }: { id: string; question: Question; a
     card.current?.focus({ preventScroll: true });
   }, []);
   const stuck = question.kind === "stuck";
+  const confirm = question.kind === "confirm";
   const send = (answer: string) => void act(() => answerTrial(id, answer, remember));
-  return <section ref={card} tabIndex={-1} role="status" className="rx-ag-question" aria-label={stuck ? "The agent is stuck" : "The agent has a question"}>
+  return <section ref={card} tabIndex={-1} role="status" className="rx-ag-question" aria-label={stuck ? "The agent is stuck" : confirm ? "Confirm the result" : "The agent has a question"}>
     <p className="rx-ag-ask">{question.text}</p>
     <div className="rx-ag-btns">
       {stuck && <>
@@ -44,15 +46,17 @@ function QuestionCard({ id, question, act }: { id: string; question: Question; a
       </>}
       {question.options.filter(o => !stuck || (o !== "Take control" && o !== "Stop the run")).map(o => <button key={o} type="button" className="dl-btn-inline" onClick={() => send(o)}>{o}</button>)}
     </div>
-    <label className="field" style={{ display: "block" }}>
-      <span className="field-label">{stuck ? "Or tell the agent what to do" : "Or type your answer"}</span>
-      <textarea value={text} maxLength={500} onChange={e => setText(e.target.value)} />
-    </label>
-    <div className="rx-ag-btns">
-      <button type="button" className="run-btn rx-ag-cta" disabled={!text.trim()} onClick={() => send(text)}>Send answer</button>
-      <label className="rx-ag-check"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Remember for this site</label>
-    </div>
-    {remember && <p className="rx-ag-hint">Saved as a proposed fact. It is used only after someone approves it.</p>}
+    {!confirm && <>
+      <label className="field" style={{ display: "block" }}>
+        <span className="field-label">{stuck ? "Or tell the agent what to do" : "Or type your answer"}</span>
+        <textarea value={text} maxLength={500} onChange={e => setText(e.target.value)} />
+      </label>
+      <div className="rx-ag-btns">
+        <button type="button" className="run-btn rx-ag-cta" disabled={!text.trim()} onClick={() => send(text)}>Send answer</button>
+        <label className="rx-ag-check"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Remember for this site</label>
+      </div>
+      {remember && <p className="rx-ag-hint">Saved as a proposed fact. It is used only after someone approves it.</p>}
+    </>}
   </section>;
 }
 
@@ -61,7 +65,8 @@ export function AgentRunView(p: Props) {
   const trial = state.trial!;
   const report = trial.report;
   const [uploading, setUploading] = useState(false);
-  const [chip, tone] = CHIPS[trial.status] ?? [trial.status, "run"];
+  const general = state.taskKind === "general";
+  const [chip, tone] = CHIPS[general && trial.proposedChecks && trial.status === "needs_input" ? "approve" : trial.status] ?? [trial.status, "run"];
   const { fillForm } = p;
   const stageLabels = fillForm ? {
     locate_record_or_upload: "Fill in the form", submit_file: "Attach the file", confirm_upload: "Check the site confirms the submission",
@@ -72,7 +77,7 @@ export function AgentRunView(p: Props) {
     confirm_upload: "Confirm the upload",
     verify_saved_file: report?.verification === "round_trip" ? "Compare the downloaded PDF with the original" : "Verify the file on the reopened record",
   };
-  const verdict = !report ? "" : fillForm ? (report.verdict === "passed" ? "Passed. The site confirmed the submission." : report.verdict === "failed" ? "Failed. The site showed an error after the submit." : "Inconclusive. The outcome could not be verified.") : report.verdict === "passed"
+  const verdict = !report ? "" : general ? (report.verdict === "passed" ? "Passed. Every success check held." : report.verdict === "failed" ? "Failed. A success check did not hold." : "Inconclusive. The run did not reach its end.") : fillForm ? (report.verdict === "passed" ? "Passed. The site confirmed the submission." : report.verdict === "failed" ? "Failed. The site showed an error after the submit." : "Inconclusive. The outcome could not be verified.") : report.verdict === "passed"
     ? report.verification === "acceptance" ? "Passed. The form accepted the PDF." : report.verification === "round_trip" ? "Passed. The download matched the PDF." : "Passed. The PDF was saved."
     : report.verdict === "failed" ? (report.saved === "no" ? "Failed. The PDF was rejected." : "Failed. The upload check did not pass.") : "Inconclusive. The outcome could not be verified.";
   const row = (label: string, value?: ReactNode) => value ? <><dt>{label}</dt><dd>{value}</dd></> : null;
@@ -112,7 +117,8 @@ export function AgentRunView(p: Props) {
               <br /><button type="button" className="rx-ag-link" disabled title="The goal cannot change during a run">Edit</button></dd></>}
           </dl>
         </section>
-        {salesforceTrial && <section className="panel rx-ag-section" aria-label="Success checks">
+        {general && <ChecksCard id={id} trial={trial} act={act} error={p.error} />}
+        {salesforceTrial && !general && <section className="panel rx-ag-section" aria-label="Success checks">
           <h2>Success checks</h2>
           <p className="rx-ag-hint">{fillForm ? "The site confirms the submission." : PROOF[p.verification] ?? p.verification}</p>
         </section>}

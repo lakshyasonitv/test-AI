@@ -69,7 +69,8 @@ export const proposalPrompt = (goal: string, snapshot: string) => [
   "Current accessibility tree:\n" + snapshot,
 ].join("\n");
 
-export type CheckResult = { check: string; met: boolean; evidence: string };
+/** `present`: what the check names is on the page but shows something else (a wrong value), so a person cannot call it a wording difference. */
+export type CheckResult = { check: string; met: boolean; evidence: string; present?: boolean };
 
 const tidy = (s: string, n = 160) => s.replace(/\s+/g, " ").trim().slice(0, n);
 const resolve = (check: SuccessCheck, tokens: RunTokenContext): SuccessCheck => {
@@ -109,11 +110,12 @@ export async function evaluateCheck(page: Page, raw: SuccessCheck, tokens: RunTo
         const hit = byRole(page, check).and(page.locator(":visible")).first();
         if (!await hit.isVisible()) return { check: label, met: false, evidence: "The " + check.role + " is not on the page." };
         const shown = tidy(await hit.innerText(), 300);
-        return { check: label, met: shown.includes(check.text), evidence: 'The ' + check.role + ' shows "' + shown + '".' };
+        const met = shown.includes(check.text);
+        return { check: label, met, present: !met, evidence: 'The ' + check.role + ' shows "' + shown + '".' };
       }
       case "count": {
         const found = await byRole(page, check).and(page.locator(":visible")).count();
-        return { check: label, met: found === check.n, evidence: "Found " + found + "." };
+        return { check: label, met: found === check.n, present: found > 0 && found !== check.n, evidence: "Found " + found + "." };
       }
     }
   } catch (err) {
