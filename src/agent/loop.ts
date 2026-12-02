@@ -493,14 +493,16 @@ export async function runAgentTask(
   } catch (err) {
     if (err instanceof StuckError) {
       // No progress or the same failure again: ask the person before giving up.
-      const shown = (await screenSignals(page)).errors.map(e => e.replace(/[.!?]+$/, "")).join("; ");
-      const text = ["I'm stuck.", err.message, ...await nearBlockers()];
-      if (shown) text.push("The page shows: " + shown + ".");
-      if (state.actions.length) text.push("Last actions: " + state.actions.slice(-3).join("; ") + ".");
+      const errors = (await screenSignals(page)).errors;
+      const shown = errors.map(e => e.replace(/[.!?]+$/, "")).join("; ");
+      // With field errors on screen the question keeps its old opening; the rest only adds detail after it.
+      const text = shown ? ["I'm stuck. The page shows: " + shown + "."] : ["I'm stuck.", err.message];
+      text.push(...await nearBlockers());
+      if (!shown && state.actions.length) text.push("Last actions: " + state.actions.slice(-3).join("; ") + ".");
       if (nextStep()) text.push('The next goal step is "' + nextStep() + '".');
       text.push("What should I do?");
       state.question = { kind: "stuck", text: text.join(" "), options: ["Take control", "Stop the run"] };
-      state.stuckReason = err.message;
+      state.stuckReason = errors.length && !err.message.startsWith("The form shows") ? formShows(errors) + " " + err.message : err.message;
       state.status = "needs_input";
       state.detail = "";
       return;
