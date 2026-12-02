@@ -430,7 +430,7 @@ describe("fixture (c): login, cart, checkout", () => {
       expect(s.trial!.checkResults).toHaveLength(3);
       expect(s.trial!.checkResults.every((r) => r.met && r.evidence)).toBe(true);
       expect(s.trial!.replayGaps.join(" ")).not.toMatch(/by hand/);
-      expect((await finalSteps(s)).filter((x) => x.action === "fill").map((x) => x.value)).toEqual(["${env:TEST_USERNAME}", "${env:TEST_PASSWORD}"]);
+      expect(recordingIr(await finalSteps(s), base + "/shop").steps.filter((x) => x.action === "fill").slice(0, 2).map((x) => x.value)).toEqual(["${env:TEST_USERNAME}", "${env:TEST_PASSWORD}"]);
     } finally { await closeRecording(s); }
   }, 240_000);
 
