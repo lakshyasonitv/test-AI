@@ -4,8 +4,9 @@ import { isIP } from "node:net";
 import { chromium, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Frame, type Locator, type Page } from "playwright";
 import { browserContextOptions, chromiumLaunchOptions } from "../browserLaunch.js";
 import type { Step, Target } from "../schema/ir.js";
-import { appendAction, isAllowedScheme, isBlockedAddress, stepsAsText, type RecordedAction } from "../stages/recorder.js";
+import { appendAction, isAllowedScheme, isBlockedAddress, PASSWORD_REF, stepsAsText, type RecordedAction } from "../stages/recorder.js";
 import { resolveLive } from "../stages/targetResolver.js";
+import { stableIdentityOf, stableTextIdentity } from "../agent/identity.js";
 import { AccessError } from "./authz.js";
 import { readTestAsset, saveTestAsset, testAssetEnabled, type TestAsset } from "../testAssetStore.js";
 
@@ -40,7 +41,7 @@ export type RecorderInput =
   | { type: "back" }
   | { type: "select"; value: string };
 
-interface Typing { handle: ElementHandle; target: Target; secret: boolean; value: string | null }
+interface Typing { handle: ElementHandle; target: Target; secret: boolean; otp: boolean; pw: string; value: string | null }
 
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
@@ -49,6 +50,7 @@ import { proposeFact } from "../kb/projectMap.js";
 import { describeCheck, evaluateCheck, validateChecks } from "../agent/checks.js";
 import { newRunTokenContext } from "../text.js";
 import { FRONTDOOR_REF, openFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
+import { IS_SECRET_JS, markSecrets, matchesSecret, rememberSecret } from "../agent/secrets.js";
 
 interface Session {
   pdfRun?: PdfRun;
@@ -75,6 +77,14 @@ interface Session {
   lastActive: number;
   busy: Promise<unknown>;
   closed: boolean;
+  /** Where the steps stood when the run last resumed: a sign-in by hand is looked for after this. */
+  personFrom?: number;
+  /** Ids of fill steps the PERSON typed during a wait or pause (the agent's own fills are never rewritten as the username). */
+  personFills?: Set<string>;
+  /** The latest value in each password box filled by hand (target as text); memory only. Two boxes with different values: a change-password form. */
+  secretByBox?: Map<string, string>;
+  /** The kinds of password box filled so far ("current", "new"): both in one session means a change-password form. */
+  secretKinds?: Set<string>;
   /** Ends a stuck run nobody answers (STUCK_WAIT_MINUTES). */
   stuckTimer?: NodeJS.Timeout;
 }
@@ -351,7 +361,13 @@ const DESCRIBE = new Function("el", `
     if (cur === document.body) break;
     cur = parent;
   }
+  var secret = ${IS_SECRET_JS};
+  if (secret) el.__tbSecret = true;
+  var otp = /one-time-code/i.test((el.getAttribute && el.getAttribute("autocomplete")) || "");
+  var ac = (el.getAttribute && el.getAttribute("autocomplete")) || "";
+  var pw = /current-password/i.test(ac) ? "current" : /new-password/i.test(ac) ? "new" : "";
   return {
+    secret: secret, otp: otp, pw: pw,
     tag: tag, type: type, testId: testId || "", label: label.replace(/\\s+/g, " ").slice(0, 120),
     placeholder: (el.getAttribute && el.getAttribute("placeholder")) || "",
     text: text.length <= 80 ? text : "",
@@ -373,6 +389,8 @@ interface ElementInfo {
   options: { value: string; label: string }[]; checked: boolean; id: string; nameAttr: string;
   hint: string; structuralCss: string;
   isFrame: boolean; editable: boolean; accept: string; multiple: boolean;
+  /** Seen as a password at any time this session (see secrets.ts). */
+  secret: boolean; otp: boolean; pw: string;
 }
 
 /** An id that looks generated per render (React useId ":r1:", long digit runs) is not kept. */
@@ -535,6 +553,31 @@ async function resolveFramedUploadTarget(s: Session, handle: ElementHandle, info
 
 function record(s: Session, action: RecordedAction): void { s.steps = appendAction(s.steps, action); }
 
+/** Names a reason the agent's path cannot be replayed (the save is refused while one stands). */
+function trialGap(s: Session, why: string): void {
+  if (s.trial && !s.trial.replayGaps.includes(why)) s.trial.replayGaps.push(why);
+}
+
+/** Whether the person is driving an agent run that is waiting for them or paused. */
+const personDriving = (s: Session) => !!s.pdfRun && !!s.trial && (s.trial.status === "waiting" || s.trial.status === "paused");
+
+/**
+ * The person's click goes through the same address-finding as the agent's (identity.ts). A target
+ * that is only a position (nth) is replaced by a unique stable address, or the click is not saved and
+ * the path gets a gap: a replay must never press "the third Add to cart".
+ */
+async function personTarget(s: Session, handle: ElementHandle, info: ElementInfo, target: Target | null): Promise<Target | null> {
+  if (!target) return null;
+  const positional = (target.nth !== undefined && target.nth !== null) || (!!target.css && /:nth-(of-type|child)\(/.test(target.css));
+  if (!positional) return target;
+  const ax = await axRoleName(s, handle);
+  let css = ax ? await stableIdentityOf(s.page, handle, ax.role, ax.name) : null;
+  if (!css && info.text) css = await stableTextIdentity(s.page, handle, info.text);
+  if (css) return { css, ...(ax ? { role: ax.role, name: ax.name } : {}) } as Target;
+  trialGap(s, "a click by hand could only be named by its position among similar controls, which a replay cannot rely on");
+  return null;
+}
+
 /**
  * Write the box's current value into the steps. Called straight after EVERY keystroke batch, not
  * only when the person moves on: a framework that re-renders the box (a React modal does) detaches
@@ -542,16 +585,43 @@ function record(s: Session, action: RecordedAction): void { s.steps = appendActi
  * after the next click. Consecutive fills of one box merge (appendAction), so this costs no steps.
  * When the handle is gone, the box that has focus now is read instead.
  */
+/** A box the page has removed still answers with its OLD value, so a detached one reads as null. */
+const readValue = (h: ElementHandle) => h.evaluate((el) => {
+  const e = el as HTMLInputElement;
+  if (!e.isConnected) return null;
+  return typeof e.value === "string" ? e.value : (e.textContent ?? "");
+});
+
+/** A box that already holds a secret typed earlier (a toggle swapped in a fresh input) is secret too: it inherits the mark. */
+async function inheritSecret(s: Session, handle: ElementHandle, info: ElementInfo): Promise<void> {
+  if (info.secret || !info.editable) return;
+  if (!matchesSecret(s.page, await readValue(handle).catch(() => null))) return;
+  info.secret = true;
+  await handle.evaluate((el) => { (el as unknown as { __tbSecret: boolean }).__tbSecret = true; }).catch(() => {});
+}
+
 async function captureTyped(s: Session): Promise<void> {
   const t = s.typing;
   if (!t) return;
-  if (t.secret) { record(s, { kind: "fill", target: t.target, value: "", secret: true }); return; }
-  // A box the page has removed still answers with its OLD value, so a detached one reads as null.
-  const read = (h: ElementHandle) => h.evaluate((el) => {
-    const e = el as HTMLInputElement;
-    if (!e.isConnected) return null;
-    return typeof e.value === "string" ? e.value : (e.textContent ?? "");
-  });
+  if (t.otp && s.trial) {
+    // A one-time code is for this sign-in only: never saved as a literal, and a replay cannot reuse it.
+    trialGap(s, "one-time code typed by hand: replay cannot reuse it");
+    return;
+  }
+  if (t.secret) {
+    record(s, { kind: "fill", target: t.target, value: "", secret: true });
+    // What was typed is kept in memory for this session only, so a copy of it in another box is recognised.
+    const typed = await readValue(t.handle).catch(() => null);
+    rememberSecret(s.page, typed);
+    if (s.trial && typed) (s.secretByBox ??= new Map()).set(JSON.stringify(t.target), typed);
+    if (s.trial) {
+      (s.secretKinds ??= new Set()).add(t.pw);
+      // A change-password form has the current and a new password: one reference cannot stand for both. A sign-up password and its confirmation are one value.
+      if (s.secretKinds.has("current") && s.secretKinds.has("new")) trialGap(s, "a form with the current and a new password was filled: replay cannot tell which password goes where");
+    }
+    return;
+  }
+  const read = readValue;
   let value = await read(t.handle).catch(() => null);
   if (value === null) {
     const active = (await s.page.evaluateHandle(ACTIVE_EXPR).catch(() => null))?.asElement() as ElementHandle | null;
@@ -572,6 +642,14 @@ async function captureTyped(s: Session): Promise<void> {
       t.handle = current;
     }
   }
+  // The same secret in a box that was not marked (the page swapped in a new input): it is a password too.
+  if (value !== null && matchesSecret(s.page, value)) {
+    t.secret = true;
+    await t.handle.evaluate((el) => { (el as unknown as { __tbSecret: boolean }).__tbSecret = true; }).catch(() => {});
+    rememberSecret(s.page, value);
+    record(s, { kind: "fill", target: t.target, value: "", secret: true });
+    return;
+  }
   if (value !== null) t.value = value;
   if (t.value !== null) record(s, { kind: "fill", target: t.target, value: t.value, secret: false });
 }
@@ -581,6 +659,8 @@ async function flushTyping(s: Session, end: boolean): Promise<void> {
   const t = s.typing;
   if (!t) return;
   await captureTyped(s);
+  // The person has moved on: two password boxes holding different values are a change-password form, even with no autocomplete hint.
+  if (end && t.secret && s.trial && new Set(s.secretByBox?.values()).size > 1) trialGap(s, "two password boxes were filled with different values (a change-password form): replay cannot tell which password goes where");
   if (end) { await t.handle.dispose().catch(() => {}); s.typing = null; }
 }
 
@@ -604,13 +684,16 @@ async function beginTyping(s: Session): Promise<boolean> {
   await flushTyping(s, true);
   const info = await active.evaluate(DESCRIBE).catch(() => null);
   if (!info?.editable) { await active.dispose().catch(() => {}); return false; }
-  const target = await resolveTarget(s, active, info);
+  await inheritSecret(s, active, info);
+  const resolved = await resolveTarget(s, active, info);
+  // Reached by Tab or a click: named like the agent names a control, never by position.
+  const target = personDriving(s) ? await personTarget(s, active, info, resolved) : resolved;
   if (!target) {
     s.notices.push("Typing into a box that could not be named — it was not recorded.");
     await active.dispose().catch(() => {});
     return false;
   }
-  s.typing = { handle: active, target, secret: info.type === "password", value: null };
+  s.typing = { handle: active, target, secret: info.secret, otp: info.otp, pw: info.pw, value: null };
   return true;
 }
 
@@ -618,12 +701,14 @@ const clamp = (v: number, max: number) => Math.max(0, Math.min(max - 1, Math.rou
 
 async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   await flushTyping(s, true);
+  if (s.trial) await markSecrets(s.page); // a password box shown as text by an eye icon stays secret
   const x = clamp(xf * VIEWPORT.width, VIEWPORT.width);
   const y = clamp(yf * VIEWPORT.height, VIEWPORT.height);
   const handle = (await s.page.evaluateHandle(elementAtExpr(x, y)).catch(() => null))?.asElement() as ElementHandle | null;
   const info = handle ? await handle.evaluate(DESCRIBE).catch(() => null) : null;
 
   if (!handle || !info) { await s.page.mouse.click(x, y); return; }
+  if (s.trial) await inheritSecret(s, handle, info);
   if (info.isFrame) {
     const chooserPromise = testAssetEnabled()
       ? s.page.waitForEvent("filechooser", { timeout: 900 }).catch(() => null)
@@ -646,7 +731,8 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
     return;
   }
 
-  const target = await resolveTarget(s, handle, info);
+  const resolved = await resolveTarget(s, handle, info);
+  const target = personDriving(s) ? await personTarget(s, handle, info, resolved) : resolved;
 
   if (s.uploadMode) {
     s.uploadMode = false;
@@ -716,7 +802,7 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   } else {
     // Remember the exact field at click time. Waiting until the first text batch to discover the
     // active element loses React-controlled inputs that remount or blur themselves on focus.
-    s.typing = { handle, target, secret: info.type === "password", value: null };
+    s.typing = { handle, target, secret: info.secret, otp: info.otp, pw: info.pw, value: null };
     record(s, { kind: "click", target }); // dropped again if typing into this box follows
     return; // the typing state owns this handle
   }
@@ -745,22 +831,26 @@ async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
   const trial = s.trial;
   if (!trial) return;
   const gap = (why: string) => { if (!trial.replayGaps.includes(why)) trial.replayGaps.push(why); };
+  // `css` is a unique, stable address the loop found for a control that shares its name with others (agent/identity.ts).
+  const named = (x: { role: string; name: string; css?: string }): Target => ({ role: x.role, name: x.name, ...(x.css ? { css: x.css } : {}) });
+  // A button or input shared with others by name: a position among them is not a stable address, so it is a gap, never a silent index.
+  const positional = (t: Target | null) => t?.nth !== undefined && t.nth !== null;
   switch (e.kind) {
     case "click":
-      record(s, { kind: "click", target: { role: e.role, name: e.name } });
+      record(s, { kind: "click", target: named(e) });
       return;
     case "search":
-      record(s, { kind: "fill", target: { role: e.role, name: e.name }, value: e.query, secret: false });
+      record(s, { kind: "fill", target: named(e), value: e.query, secret: false });
       if (e.submit) record(s, { kind: "press", key: "Enter" });
       return;
     case "fill":
-      record(s, { kind: "fill", target: { role: e.role, name: e.name }, value: e.value, secret: false });
+      record(s, { kind: "fill", target: named(e), value: e.value, secret: false });
       return;
     case "select":
-      record(s, { kind: "select", target: { role: e.role, name: e.name }, value: e.option });
+      record(s, { kind: "select", target: named(e), value: e.option });
       return;
     case "check":
-      record(s, { kind: "check", target: { role: e.role, name: e.name }, checked: e.checked !== false });
+      record(s, { kind: "check", target: named(e), checked: e.checked !== false });
       return;
     case "verified_visible":
       record(s, { kind: "assert_visible", target: { role: e.role, name: e.name } });
@@ -777,13 +867,20 @@ async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
     case "verified_count":
       record(s, { kind: "assert_count", target: { role: e.role, name: e.name }, n: e.n });
       return;
+    case "pick":
+      if (!e.controlCss || !e.optionCss) { gap('the dropdown "' + e.control + '" has no role and no unique stable address for its control or options, so a saved test cannot choose in it'); return; }
+      record(s, { kind: "click", target: { css: e.controlCss, text: e.control } });
+      record(s, { kind: "click", target: { css: e.optionCss, text: e.option } });
+      if (e.shownCss) record(s, { kind: "assert_visible", target: { css: e.shownCss, text: e.option } });
+      return;
     case "unrecorded":
       gap(e.what);
       return;
     case "submit": {
       const info = await e.button.evaluate(DESCRIBE).catch(() => null);
       const target = info ? await resolveTarget(s, e.button, info) : null;
-      if (target) record(s, { kind: "click", target });
+      if (positional(target)) gap("the form's submit button shares its name with others and could only be told apart by position");
+      else if (target) record(s, { kind: "click", target });
       else gap("the form's submit button could not be named uniquely");
       return;
     }
@@ -791,7 +888,7 @@ async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
       if (!testAssetEnabled()) { gap("saving uploaded files is turned off on this server (TEST_ASSET_UPLOAD_ENABLED)"); return; }
       const info = await e.input.evaluate(DESCRIBE).catch(() => null);
       const target = info ? await resolveFramedUploadTarget(s, e.input, info) : null;
-      if (!target) { gap("the file input could not be named uniquely"); return; }
+      if (!target || positional(target)) { gap("the file input could not be named uniquely"); return; }
       // Stored under the name with `{{uid}}` in place of this run's code: each replay uploads under
       // a fresh name, so its check can only be met by its own upload (generator.ts, upload).
       let stored: TestAsset;
@@ -930,35 +1027,56 @@ export function resumePdfTrial(s: Session, choose?: Choose): Promise<void> {
     }
     if (!s.pdfRun || !s.trial || !["ready", "waiting", "needs_pdf", "paused"].includes(s.trial.status)) return;
     if (s.trial.status === "paused") s.trial.handedBack = true;
-    // A person signed in by hand while the run waited. Those clicks and keys are deliberately not
-    // recorded (rule 5), so the saved steps start on a signed-in page a replay will not have.
-    if (s.trial.status === "waiting") {
+    // What the person typed or clicked while the run waited or was paused is saved as steps (handleInput),
+    // a password as ${env:TEST_PASSWORD}. The box still being typed in is written now, before the agent's own steps.
+    if (s.pdfRun) await flushTyping(s, true);
+    // A sign-in that produced no step (a session the person already had, a page the screen could not click) cannot be repeated by a replay.
+    if (s.trial.status === "waiting" && !signInCaptured(s)) {
       const why = "sign-in was done by hand, so a replay needs its own way to sign in";
       if (!s.trial.replayGaps.includes(why)) s.trial.replayGaps.push(why);
     }
+    s.personFrom = s.steps.length;
     startTrialRun(s, choose);
   });
 }
 
-const PERSON_CHANGED = "a person changed the page during the run";
+/** The fills the person typed on an agent run (none for a hand recording, which rewrites as before). */
+export const personFillsOf = (s: Session): ReadonlySet<string> | undefined => (s.pdfRun && s.trial ? (s.personFills ?? new Set<string>()) : undefined);
+
+/** The person's sign-in was saved as steps: a password reference typed during the wait, then a click or key after it. */
+function signInCaptured(s: Session): boolean {
+  const mine = s.steps.slice(s.personFrom ?? 0);
+  const at = mine.findIndex((x) => x.action === "fill" && x.value === PASSWORD_REF);
+  return at >= 0 && mine.slice(at + 1).some((x) => x.action === "click" || x.action === "press");
+}
+
+const PERSON_LOST = "something you did by hand could not be saved as a step, so a replay would not repeat it";
+
+/** True when the click lands on blank page (the body itself): nothing to name, and a replay needs nothing. */
+const blankAt = (s: Session, ev: { x: number; y: number }) =>
+  s.page.evaluate(`(() => { var e = document.elementFromPoint(${clamp(ev.x * VIEWPORT.width, VIEWPORT.width)}, ${clamp(ev.y * VIEWPORT.height, VIEWPORT.height)}); return !e || e === document.body || e === document.documentElement; })()`).catch(() => false) as Promise<boolean>;
 
 export function handleInput(s: Session, events: RecorderInput[]): Promise<void> {
   return serial(s, async () => {
+    // An agent run that waits for a sign-in or is paused takes the person's input like the Record tab does:
+    // each click and keystroke becomes a replayable step (a password only as a reference).
+    const person = !!s.pdfRun && !!s.trial && (s.trial.status === "waiting" || s.trial.status === "paused");
     if (s.pdfRun || s.trial) {
       const status = s.trial?.status;
       if (status !== "waiting" && status !== "paused") return;
-      // What the person does here is not saved as steps, so a replay would not do it.
-      if (status === "paused" && events.some((ev) => ev.type === "click" || ev.type === "text" || ev.type === "key")
-        && !s.trial!.replayGaps.includes(PERSON_CHANGED)) s.trial!.replayGaps.push(PERSON_CHANGED);
-      for (const ev of events) {
-        if (ev.type === "click") await s.page.mouse.click(ev.x * VIEWPORT.width, ev.y * VIEWPORT.height);
-        if (ev.type === "text") await s.page.keyboard.insertText(ev.text);
-        if (ev.type === "key") await s.page.keyboard.press(ev.key);
-        if (ev.type === "scroll") await s.page.mouse.wheel(ev.dx ?? 0, ev.dy);
+      if (!s.pdfRun) {
+        // The demo store run: nothing is saved from it.
+        for (const ev of events) {
+          if (ev.type === "click") await s.page.mouse.click(ev.x * VIEWPORT.width, ev.y * VIEWPORT.height);
+          if (ev.type === "text") await s.page.keyboard.insertText(ev.text);
+          if (ev.type === "key") await s.page.keyboard.press(ev.key);
+          if (ev.type === "scroll") await s.page.mouse.wheel(ev.dx ?? 0, ev.dy);
+        }
+        return;
       }
-      return;
     }
     for (const ev of events) {
+      const before = person ? { steps: s.steps, blank: ev.type === "click" ? await blankAt(s, ev) : false } : null;
       switch (ev.type) {
         case "click":
           await onClick(s, ev.x, ev.y);
@@ -1015,8 +1133,36 @@ export function handleInput(s: Session, events: RecorderInput[]): Promise<void> 
           break;
         }
       }
+      if (before) {
+        await afterPersonInput(s, ev, before);
+        const known = new Set<Step>(before.steps); // by object: a fill replaces the click before it under the same id
+        for (const x of s.steps) if (x.action === "fill" && !known.has(x)) (s.personFills ??= new Set()).add(x.id);
+      }
     }
   });
+}
+
+/**
+ * After one input event of a person on an agent run: anything that did not become a step is named as a replay gap,
+ * decided from what the session now holds (steps, typing state, a pending chooser), never from the text of a notice.
+ */
+async function afterPersonInput(s: Session, ev: RecorderInput, before: { steps: Step[]; blank: boolean }): Promise<void> {
+  const trial = s.trial!;
+  const gap = (why: string) => { if (!trial.replayGaps.includes(why)) trial.replayGaps.push(why); };
+  // The agent screen has no chooser for a native dropdown or a file: drop it, and say it was not saved.
+  if (s.pendingSelect || s.pendingUpload) {
+    await s.pendingSelect?.handle.dispose().catch(() => {});
+    await s.pendingUpload?.handle.dispose().catch(() => {});
+    s.pendingSelect = null;
+    s.pendingUpload = null;
+    gap("a dropdown or file control was used by hand, which a saved test cannot repeat");
+    return;
+  }
+  const lost = ev.type === "click" ? !before.blank && s.steps === before.steps
+    : ev.type === "text" ? !s.typing
+    : ev.type === "key" ? !RECORDED_KEYS.has(ev.key) && ev.key !== "Tab" && ev.key !== "Shift+Tab" && !s.typing
+    : false;
+  if (lost) gap(PERSON_LOST);
 }
 
 /** Attach a server-managed asset to the file input the person clicked and record one upload step. */

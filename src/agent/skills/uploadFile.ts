@@ -1,3 +1,4 @@
+import { markSecrets, redactSecrets } from "../secrets.js";
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "playwright";
 import { actionTimeout, type AgentSkill, type AgentTask, type SkillHandler } from "../loop.js";
@@ -166,7 +167,7 @@ export function uploadFileHandler(page: Page, run: PdfRun, startUrl: string): Sk
         if (new URL(page.url()).origin !== origin) throw Error("The upload result was outside the authorized origin.");
         const uploadResult = page.locator("body");
         const text = await uploadResult.innerText();
-        state.screens.push((await uploadResult.ariaSnapshot({ timeout: actionTimeout })).slice(0, 16000));
+        state.screens.push(redactSecrets((await uploadResult.ariaSnapshot({ timeout: actionTimeout })).slice(0, 16000), await markSecrets(page)));
         const resultLine = text.split("\n").map(line => line.trim());
         const { namesFile, rejection: rejected, accepted, confirmation } = nativeFormReceipt(resultLine, filename);
         if (rejected.matched) {

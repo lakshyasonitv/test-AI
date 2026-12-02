@@ -147,19 +147,19 @@ describe("pause and hand back", () => {
       expect(await s.page.inputValue("#n")).not.toBe("");
       expect(await s.page.inputValue("#e")).toBe("");
 
-      // The person types into a field the agent did not plan. Their input is not saved as steps.
+      // The person types into a field the agent did not plan. Their input is saved as a step, like the Record tab, so it needs no gap.
       await personClicks(s, "#d");
       await handleInput(s, [{ type: "text", text: "from me" }]);
       expect(await s.page.inputValue("#d")).toBe("from me");
-      expect((await recordingState(s)).steps.some((x) => x.text.includes("from me"))).toBe(false);
-      expect(s.trial!.replayGaps).toContain("a person changed the page during the run");
+      expect((await recordingState(s)).steps.some((x) => x.text.includes("from me"))).toBe(true);
+      expect(s.trial!.replayGaps).toEqual([]);
 
       const before = prompts.length;
       await resumePdfTrial(s, flow(prompts));
       expect(await until(s, ["passed", "failed", "inconclusive"]), s.trial!.report?.observed).toBe("passed");
       expect(prompts[before]).toContain("A person took control and changed the page. Continue from the current screen.");
       expect(prompts.slice(before + 1).some((p) => p.includes("A person took control"))).toBe(false);
-      expect(trialSaveRefusal(s)).toMatch(/a person changed the page during the run/);
+      expect(trialSaveRefusal(s)).toBeNull();
     } finally { await closeRecording(s); }
   }, 120_000);
 

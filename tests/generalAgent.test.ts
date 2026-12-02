@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  answerTrial, approveChecks, closeRecording, finalSteps, getRecording, recordingState, resumePdfTrial, startRecording, supplyTrialPdf, trialSaveRefusal,
+  answerTrial, approveChecks, closeRecording, finalSteps, getRecording, handleInput, personFillsOf, recordingState, resumePdfTrial, startRecording, supplyTrialPdf, trialSaveRefusal, VIEWPORT,
 } from "../src/server/recorderSessions.js";
 import { recordingIr } from "../src/stages/recorder.js";
 import { parseIrSteps } from "../src/stages/stepText.js";
@@ -415,21 +415,22 @@ describe("fixture (c): login, cart, checkout", () => {
     await settled(s, (st) => st !== "running");
     // The login has a password: the run waits, a person signs in, then hands back.
     expect(s.trial!.status).toBe("waiting");
-    await s.page.fill("#u", "demo_user");
-    await s.page.fill("#pw", "demo_pass");
-    await s.page.click("#go");
+    // The person signs in on the live screen: clicks and typing come through handleInput and are saved as steps.
+    const at = async (sel: string) => { const b = (await s.page.locator(sel).boundingBox())!; return { type: "click" as const, x: (b.x + b.width / 2) / VIEWPORT.width, y: (b.y + b.height / 2) / VIEWPORT.height }; };
+    await handleInput(s, [await at("#u"), { type: "text", text: "demo_user" }, await at("#pw"), { type: "text", text: "demo_pass" }, await at("#go")]);
     await resumePdfTrial(s, withProposal([], steps));
     await settled(s);
     return s;
   };
 
-  it("passes with every check and its evidence, and records that sign-in was by hand", async () => {
+  it("passes with every check and its evidence, and saves the hand sign-in as steps (no gap)", async () => {
     const s = await go("");
     try {
       expect(s.trial!.status, s.trial!.report?.observed + s.trial!.actions.join("|")).toBe("passed");
       expect(s.trial!.checkResults).toHaveLength(3);
       expect(s.trial!.checkResults.every((r) => r.met && r.evidence)).toBe(true);
-      expect(s.trial!.replayGaps.join(" ")).toMatch(/sign-in was done by hand/);
+      expect(s.trial!.replayGaps.join(" ")).not.toMatch(/by hand/);
+      expect(recordingIr(await finalSteps(s), base + "/shop", undefined, personFillsOf(s)).steps.filter((x) => x.action === "fill").slice(0, 2).map((x) => x.value)).toEqual(["${env:TEST_USERNAME}", "${env:TEST_PASSWORD}"]);
     } finally { await closeRecording(s); }
   }, 240_000);
 

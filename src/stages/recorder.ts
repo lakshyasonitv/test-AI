@@ -100,15 +100,17 @@ export function appendAction(steps: Step[], action: RecordedAction): Step[] {
 /**
  * Before saving: the box typed into straight before a password (the username or email) becomes
  * `${env:TEST_USERNAME}`, so neither half of a login is stored as a literal (rule 5). Only a fill
- * immediately before the password fill, with nothing but clicks between them, counts.
+ * immediately before the password fill, with nothing but clicks between them, counts. For an agent run
+ * `personFills` lists the fills the person typed: no other fill is rewritten.
  */
-export function withCredentialRefs(steps: Step[]): Step[] {
+export function withCredentialRefs(steps: Step[], personFills?: ReadonlySet<string>): Step[] {
   const out = steps.map((s) => ({ ...s }));
   for (let i = 0; i < out.length; i++) {
     if (out[i].action !== "fill" || out[i].value !== PASSWORD_REF) continue;
     for (let j = i - 1; j >= 0; j--) {
       if (out[j].action === "click") continue;
-      if (out[j].action === "fill" && out[j].value !== PASSWORD_REF) out[j].value = USERNAME_REF;
+      // On an agent run only a fill the PERSON typed is the username; a value the agent chose is never rewritten.
+      if (out[j].action === "fill" && out[j].value !== PASSWORD_REF && (!personFills || personFills.has(out[j].id))) out[j].value = USERNAME_REF;
       break;
     }
   }
@@ -124,8 +126,8 @@ export function stepsAsText(steps: Step[]): { id: string; text: string }[] {
  * The IR a recording saves as (and previews its script from): the steps with the login turned into
  * `${env:...}` references, a meta block, and the base URL taken from the first page.
  */
-export function recordingIr(steps: Step[], startUrl: string, title?: string) {
-  const withRefs = withCredentialRefs(steps);
+export function recordingIr(steps: Step[], startUrl: string, title?: string, personFills?: ReadonlySet<string>) {
+  const withRefs = withCredentialRefs(steps, personFills);
   // D-87: a trial signed in through the org connection starts with a navigate to FRONTDOOR_REF; the
   // page it records is the one after it. A hand recording never has that step.
   const first = withRefs.find((x) => x.action === "navigate" && !isFrontdoorRef(x.target?.url))?.target?.url ?? startUrl;
