@@ -1,10 +1,10 @@
 # Containerization phase — see docs/phases/PHASE_CONTAINERIZATION_REPORT.md.
 #
-# Base: the official Playwright image pinned to the same 1.49.0 the lockfile resolves
-# (package-lock.json: node_modules/playwright@1.49.0). Browsers are pre-installed at
+# Base: the official Playwright image pinned to the same 1.51.1 the lockfile resolves
+# (package-lock.json: node_modules/playwright@1.51.1). Browsers are pre-installed at
 # /ms-playwright; PLAYWRIGHT_BROWSERS_PATH is already set there. Tag verified against
-# the MCR registry on 2026-09-15 (v1.49.0-noble exists; no -jammy fallback needed).
-FROM mcr.microsoft.com/playwright:v1.49.0-noble
+# the MCR registry on 2026-12-02 (v1.51.1-noble exists).
+FROM mcr.microsoft.com/playwright:v1.51.1-noble
 
 WORKDIR /app
 
