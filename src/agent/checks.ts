@@ -73,7 +73,7 @@ export const proposalPrompt = (goal: string, snapshot: string) => [
 ].join("\n");
 
 /** `present`: what the check names is on the page but shows something else (a wrong value), so a person cannot call it a wording difference. */
-export type CheckResult = { check: string; met: boolean; evidence: string; present?: boolean };
+export type CheckResult = { check: string; met: boolean; evidence: string; present?: boolean; matched?: string };
 
 const tidy = (s: string, n = 160) => s.replace(/\s+/g, " ").trim().slice(0, n);
 const resolve = (check: SuccessCheck, tokens: RunTokenContext): SuccessCheck => {
@@ -87,6 +87,9 @@ const resolve = (check: SuccessCheck, tokens: RunTokenContext): SuccessCheck => 
   }
 };
 const byRole = (page: Page, c: { role: (typeof roles)[number]; name: string }) => page.getByRole(c.role, { name: c.name, exact: true });
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The whole name in any case ("Unsuccessful" is not "Successful"). */
+const byWholeName = (page: Page, c: { role: (typeof roles)[number]; name: string }) => page.getByRole(c.role, { name: new RegExp("^" + escapeRe(c.name.trim()) + "$", "i") });
 
 /**
  * Whether one check holds on the page right now. The matchers are the ones a replay uses (generator.ts:
@@ -102,8 +105,11 @@ export async function evaluateCheck(page: Page, raw: SuccessCheck, tokens: RunTo
         return await hit.isVisible() ? { check: label, met: true, evidence: 'The page shows "' + tidy(await hit.innerText()) + '".' } : { check: label, met: false, evidence: "Not on the page." };
       }
       case "element_visible": {
-        const hit = byRole(page, check).and(page.locator(":visible")).first();
-        return await hit.isVisible() ? { check: label, met: true, evidence: "Found the " + check.role + ' "' + check.name + '".' } : { check: label, met: false, evidence: "Not on the page." };
+        const hit = byWholeName(page, check).and(page.locator(":visible")).first();
+        if (!await hit.isVisible()) return { check: label, met: false, evidence: "Not on the page." };
+        // The name as the page spells it, so the saved test matches it exactly.
+        const matched = (await hit.ariaSnapshot().catch(() => "")).match(/"((?:[^"\\]|\\.)*)"/)?.[1];
+        return { check: label, met: true, matched, evidence: "Found the " + check.role + ' "' + (matched ?? check.name) + '".' };
       }
       case "url_contains": {
         const url = page.url();
@@ -131,7 +137,7 @@ export async function evaluateCheck(page: Page, raw: SuccessCheck, tokens: RunTo
  * or in a field's value. That is the page echoing the input, not the site answering, so it proves nothing.
  */
 export async function echoed(page: Page, check: SuccessCheck, tokens: RunTokenContext): Promise<boolean> {
-  if (check.type !== "text_visible") return false;
+  if (check.type !== "text_visible" && check.type !== "element_text") return false;
   const text = resolveRunTokens(check.text, tokens).toLowerCase();
   let url = page.url();
   try { url = decodeURIComponent(url); } catch { /* keep it raw */ }
@@ -161,10 +167,10 @@ export type CheckEvent =
   | { kind: "verified_visible"; role: string; name: string }
   | { kind: "verified_url"; value: string }
   | { kind: "unrecorded"; what: string };
-export function checkEvents(c: SuccessCheck): CheckEvent[] {
+export function checkEvents(c: SuccessCheck, matched?: string): CheckEvent[] {
   switch (c.type) {
     case "text_visible": return [{ kind: "verified", text: c.text }];
-    case "element_visible": return [{ kind: "verified_visible", role: c.role, name: c.name }];
+    case "element_visible": return [{ kind: "verified_visible", role: c.role, name: matched ?? c.name }];
     case "url_contains": return [{ kind: "verified_url", value: c.value }];
     // One saved check on that element's own text, and an exact count of visible matches.
     case "element_text": return [{ kind: "verified", text: c.text, role: c.role, name: c.name }];

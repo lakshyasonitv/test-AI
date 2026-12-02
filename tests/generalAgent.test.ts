@@ -71,6 +71,13 @@ document.getElementById("f").onsubmit = function (e) {
 };
 </script></body></html>`;
 
+const LATE = `<!doctype html><html lang="en"><head><title>Late</title></head><body><main id="app"><h1>Start</h1><button type="button">Go</button></main>
+<script>
+var path = location.pathname;
+if (path === "/confirm") { document.getElementById("app").innerHTML = ""; setTimeout(function () { document.getElementById("app").innerHTML = "<h1>Order complete</h1>"; }, 600); }
+if (path === "/confirm2") document.getElementById("app").innerHTML = "<h1>Done thanks</h1>";
+</script></body></html>`;
+
 const BOOKING = `<!doctype html><html lang="en"><head><title>Booking</title></head><body><main id="app">
 <h1>Book a stay</h1><form id="f" novalidate>
 <label for="d">Start date</label><input id="d" type="date">
@@ -126,7 +133,7 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     if (req.method === "POST") { req.resume(); res.statusCode = /fail=1|analytics/.test(req.url ?? "") ? 500 : 200; res.end("ok"); return; }
     res.setHeader("content-type", "text/html");
-    res.end(req.url?.startsWith("/booking") ? BOOKING : req.url?.startsWith("/shop") ? SHOP : req.url?.startsWith("/search") ? SEARCH : req.url?.startsWith("/pick") ? PICK : INTAKE);
+    res.end(req.url?.startsWith("/booking") ? BOOKING : req.url?.startsWith("/shop") ? SHOP : req.url?.startsWith("/search") ? SEARCH : req.url?.startsWith("/late") || req.url?.startsWith("/confirm") ? LATE : req.url?.startsWith("/pick") ? PICK : INTAKE);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -217,7 +224,7 @@ describe("success check validation and evaluation", () => {
   it("evaluates each kind with the replay's own matchers, with evidence", async () => {
     const s = await start(base + "/shop", "x", [{ type: "url_contains", value: "/never" }]);
     try {
-      const { evaluateCheck, waitForChecks } = await import("../src/agent/checks.js");
+      const { evaluateCheck, waitForChecks, echoed, checkEvents } = await import("../src/agent/checks.js");
       const t = { uid: "abc123", phone: "4155550123" };
       await s.page.setContent('<h1>Order done</h1><p role="status" aria-label="Total">Total: $5</p><button>One</button>');
       expect(await evaluateCheck(s.page, { type: "text_visible", text: "order done" }, t)).toMatchObject({ met: true, evidence: 'The page shows "Order done".' });
@@ -228,6 +235,14 @@ describe("success check validation and evaluation", () => {
       expect(await evaluateCheck(s.page, { type: "count", role: "button", name: "One", n: 1 }, t)).toMatchObject({ met: true });
       expect(await evaluateCheck(s.page, { type: "count", role: "button", name: "One", n: 2 }, t)).toMatchObject({ met: false, evidence: "Found 1." });
       expect(await evaluateCheck(s.page, { type: "url_contains", value: "/shop" }, t)).toMatchObject({ met: true });
+      // The whole accessible name, any case, never a substring; an element text that only echoes a field is not proof.
+      await s.page.setContent("<h1>Unsuccessful</h1><input value='zebra'>");
+      expect(await evaluateCheck(s.page, { type: "element_visible", role: "heading", name: "Successful" }, t)).toMatchObject({ met: false });
+      await s.page.setContent("<h1>SUCCESSFUL order</h1>");
+      expect(await evaluateCheck(s.page, { type: "element_visible", role: "heading", name: "successful ORDER" }, t)).toMatchObject({ met: true, matched: "SUCCESSFUL order" });
+      expect(checkEvents({ type: "element_visible", role: "heading", name: "successful ORDER" }, "SUCCESSFUL order")).toEqual([{ kind: "verified_visible", role: "heading", name: "SUCCESSFUL order" }]);
+      await s.page.setContent("<input value='zebra'>");
+      expect(await echoed(s.page, { type: "element_text", role: "status", name: "x", text: "Zebra" }, t)).toBe(true);
       const waited = Date.now();
       const results = await waitForChecks(s.page, [{ type: "text_visible", text: "Never shown" }], t, 600, 100);
       expect(results[0].met).toBe(false);
@@ -535,6 +550,28 @@ describe("a pass has to be earned: the model cannot make a check true or hide an
       expect(s.trial!.status, s.trial!.report?.observed).toBe("failed");
       expect(s.trial!.question).toBeUndefined();
       expect(s.trial!.report!.observed).toContain("Something went wrong");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  const goThenNavigate = (to: string) => {
+    let n = 0;
+    return (_prompt: string) => (++n === 1 ? { action: "click", role: "button", name: "Go" } : n === 2 ? { action: "navigate", url: to } : { action: "done" });
+  };
+
+  it("does not pass a late-rendering page the agent opened itself after an earlier click", async () => {
+    const s = await run(withProposal([], goThenNavigate("/confirm")), base + "/late", "Click Go and see the order complete", [{ type: "text_visible", text: "Order complete" }]);
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("failed");
+      expect(s.trial!.report!.observed).toMatch(/nothing was proven/);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("ends Inconclusive, asking nothing, when the page was opened by navigate after the last click", async () => {
+    const s = await run(withProposal([], goThenNavigate("/confirm2")), base + "/late", "Click Go and see the order complete", [{ type: "text_visible", text: "Order complete" }]);
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("inconclusive");
+      expect(s.trial!.question).toBeUndefined();
+      expect(s.trial!.report!.observed).toMatch(/opened this page directly after its last click/);
     } finally { await closeRecording(s); }
   }, 120_000);
 });

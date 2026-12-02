@@ -48,7 +48,7 @@ export type PdfRun = {
   /** A general run that asked "is this the result you expected?" and waits for the answer. */
   confirm?: { text: string; question: string };
   /** A general run's proof so far: per check, whether the agent's own click or submit made it true (general.ts). */
-  track?: { prev: boolean[]; proof: boolean[]; count: number; body: string; url: string; signals: string[]; submittedAt?: number; status?: { submit: number; code: number }; act?: { body: string; url: string; signals: string[] } };
+  track?: { prev: boolean[]; proof: boolean[]; count: number; body: string; url: string; signals: string[]; navigated?: boolean; submittedAt?: number; status?: { submit: number; code: number }; act?: { body: string; url: string; signals: string[] } };
   turns: number;
 };
 

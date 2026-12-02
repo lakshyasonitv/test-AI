@@ -67,8 +67,9 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
   };
   const pass = async (ctx: Ctx, results: CheckResult[], extra: SuccessCheck[] = [], note = "", shown = results) => {
     ctx.state.checkResults = shown;
-    checks().forEach((c, i) => { if (results[i]?.met) extra.push(c); });
-    for (const c of extra) for (const e of checkEvents(c)) await ctx.emit(e);
+    const heldNames = new Map<SuccessCheck, string | undefined>();
+    checks().forEach((c, i) => { if (results[i]?.met) { extra.push(c); heldNames.set(c, results[i].matched); } });
+    for (const c of extra) for (const e of checkEvents(c, heldNames.get(c))) await ctx.emit(e);
     ctx.state.actions.push("Checked the result.");
     ctx.finish("passed", "unverified", "application", (note || "All " + results.length + " checks passed.") + submitNote());
   };
@@ -87,7 +88,9 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     if (advance) t.count = actions.length;
     const acted = newAction && /^(Clicked|Submitted|Searched) /.test(last);
     const navigated = newAction && /^Went to /.test(last);
-    if (acted && advance) t.act = { body: t.body, url: t.url, signals: t.signals };
+    if (acted && advance) { t.act = { body: t.body, url: t.url, signals: t.signals }; t.navigated = false; }
+    // A page the agent opened itself is not the result of its earlier click: that click no longer counts.
+    if (navigated) { t.act = undefined; t.navigated = true; }
     for (let i = 0; i < now.length; i++) {
       if (!now[i].met || navigated) t.proof[i] = false;
       else if (!t.prev[i] && (acted || (!advance && !!t.act)) && !await echoed(page, checks()[i], form().tokens)) t.proof[i] = true;
@@ -117,6 +120,11 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       return fail(ctx, results, "The checks hold, but none of them became true after a click or submit the agent made (it opened the page directly, or they were already true), so nothing was proven.");
     }
     const t = run.track;
+    // The agent opened this page itself after its last click, so neither code nor a person can call it that click's result.
+    if (t?.navigated) {
+      ctx.state.checkResults = results;
+      return ctx.finish("inconclusive", "unverified", "runner", "The agent opened this page directly after its last click, so the result of its actions cannot be checked. Not met: " + unmetText(results));
+    }
     const lines = await fresh();
     // Any new error text, even in a plain paragraph, is a failure and is never put to the person as a result.
     const bad = lines.find(l => errorWords.test(l));
