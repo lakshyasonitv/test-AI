@@ -6,7 +6,7 @@ import { priceFreeIdentity } from "../src/agent/identity.js";
 /** Sprint 3a slice 3 edge cases: PIN-like fields, and price-free names that must stay unique. */
 describe("fieldValue edges", () => {
   it("an Indian PIN field never gets a US zip (pattern, digits purpose, maxlength 6)", () => {
-    expect(fieldValue("x", [], { label: "Postcode", purpose: "postal code", type: "text", maxLength: 6, pattern: "\d{6}" })).toBeUndefined();
+    expect(fieldValue("x", [], { label: "Postcode", purpose: "postal code", type: "text", maxLength: 6, pattern: String.raw`\d{6}` })).toBeUndefined();
     expect(fieldValue("x", [], { label: "Pincode", purpose: "postal code", type: "text", maxLength: 6 })).toBeUndefined();
   });
   it("a postal-code field with maxlength 6 and no pattern keeps a value that is not a 5-digit US zip", () => {
