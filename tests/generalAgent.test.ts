@@ -8,6 +8,7 @@ import {
   answerTrial, approveChecks, closeRecording, finalSteps, getRecording, recordingState, resumePdfTrial, startRecording, supplyTrialPdf, trialSaveRefusal,
 } from "../src/server/recorderSessions.js";
 import { recordingIr } from "../src/stages/recorder.js";
+import { parseIrSteps } from "../src/stages/stepText.js";
 import { generateSpec } from "../src/stages/generator.js";
 import { runSpec } from "../src/stages/executor.js";
 import { IR as IRSchema } from "../src/schema/ir.js";
@@ -34,14 +35,40 @@ function step2() {
   document.getElementById("f2").onsubmit = function (ev) {
     ev.preventDefault();
     var file = document.getElementById("f").files[0];
-    fetch("/api/submit", { method: "POST", body: file.name }).then(function () {
+    fetch("/api/submit" + (twin === "http500" ? "?fail=1" : ""), { method: "POST", body: file.name }).then(function () {
       if (twin === "missing") return;
       if (twin === "error") { app.insertAdjacentHTML("beforeend", '<p role="alert">Submission failed. Please try again.</p>'); return; }
       app.innerHTML = '<h1>Thanks, we have your application</h1><p>Email ' + (twin === "wrong" ? "qa+someone-else@example.com" : data.e) + '</p>';
+      if (twin === "both") app.insertAdjacentHTML("beforeend", '<p role="alert">Payment failed. Try again.</p>');
+      if (twin === "beacon") fetch("/api/analytics", { method: "POST", body: "x" });
     });
   };
 }
 step1();
+</script></body></html>`;
+
+const SEARCH = `<!doctype html><html lang="en"><head><title>Search</title></head><body><main id="app">
+<h1>Search</h1><form id="f"><label for="q">Search query</label><input id="q" type="search"><button type="submit">Search</button></form><div id="out"></div></main>
+<script>
+document.getElementById("f").onsubmit = function (e) {
+  e.preventDefault();
+  var q = document.getElementById("q").value;
+  history.replaceState({}, "", "/search?q=" + encodeURIComponent(q));
+  document.getElementById("out").innerHTML = "<h2>Results for " + q + "</h2>";
+};
+</script></body></html>`;
+
+const PICK = `<!doctype html><html lang="en"><head><title>Pick</title></head><body><main id="app">
+<h1>Pick a language</h1><form id="f" novalidate><label for="l">Language</label><select id="l" required><option value="">Select</option><option>Python</option><option>Ruby</option></select>
+<button type="submit">Send</button></form></main>
+<script>
+document.getElementById("f").onsubmit = function (e) {
+  e.preventDefault();
+  var twin = new URLSearchParams(location.search).get("twin");
+  var out = document.createElement("div");
+  out.innerHTML = twin === "err" ? "<p>Something went wrong with your selection</p>" : "<p>You selected</p><p>" + document.getElementById("l").value + "</p>";
+  document.getElementById("app").appendChild(out);
+};
 </script></body></html>`;
 
 const BOOKING = `<!doctype html><html lang="en"><head><title>Booking</title></head><body><main id="app">
@@ -74,8 +101,8 @@ function login() {
   app.innerHTML = '<h1>Shop login</h1><form id="lf"><label for="u">Username</label><input id="u"><label for="pw">Password</label><input id="pw" type="password"><button type="submit" id="go">Log in</button></form>';
   document.getElementById("lf").onsubmit = function (e) { e.preventDefault(); products(); };
 }
-function products() { history.pushState({}, "", "/inventory"); app.innerHTML = '<h1>Products</h1><p>Backpack $29.99</p><button class="add">Add to cart</button><p>Bike light $9.99</p><button class="add">Add to cart</button> <a href="#" id="cart">Cart</a>';
-  document.querySelectorAll(".add")[0].onclick = function () { document.getElementById("cart").textContent = "Cart 1"; document.getElementById("cart").setAttribute("aria-label", "Cart 1"); };
+function products() { history.pushState({}, "", "/inventory"); app.innerHTML = '<h1>Products</h1><p>Backpack $29.99</p><button class="add" hidden>Add to cart</button><button class="add">Add to cart</button><p>Bike light $9.99</p><button class="add">Add to cart</button> <a href="#" id="cart">Cart</a>';
+  document.querySelectorAll(".add")[1].onclick = function () { document.getElementById("cart").textContent = "Cart 1"; document.getElementById("cart").setAttribute("aria-label", "Cart 1"); };
   document.getElementById("cart").onclick = function (e) { e.preventDefault(); cart(); }; }
 function cart() { history.pushState({}, "", "/cart"); app.innerHTML = '<h1>Your cart</h1><p>Backpack $29.99</p><button id="co">Checkout</button>'; document.getElementById("co").onclick = info; }
 function info() { history.pushState({}, "", "/checkout-step-one"); app.innerHTML = '<h1>Your information</h1><form id="inf" novalidate><label for="fn">First name</label><input id="fn" required><label for="ln">Last name</label><input id="ln" required><label for="zp">Zip code</label><input id="zp" required><button type="submit">Continue</button></form>';
@@ -97,9 +124,9 @@ const restore = (key: string, value: string | undefined) => { if (value === unde
 
 beforeAll(async () => {
   server = createServer((req, res) => {
-    if (req.method === "POST") { req.resume(); res.end("ok"); return; }
+    if (req.method === "POST") { req.resume(); res.statusCode = /fail=1|analytics/.test(req.url ?? "") ? 500 : 200; res.end("ok"); return; }
     res.setHeader("content-type", "text/html");
-    res.end(req.url?.startsWith("/booking") ? BOOKING : req.url?.startsWith("/shop") ? SHOP : INTAKE);
+    res.end(req.url?.startsWith("/booking") ? BOOKING : req.url?.startsWith("/shop") ? SHOP : req.url?.startsWith("/search") ? SEARCH : req.url?.startsWith("/pick") ? PICK : INTAKE);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -254,7 +281,10 @@ describe("fixture (a): form, upload, confirmation in other words", () => {
       expect(calls.length).toBe(before); // decided in code: no model call after the answer
       expect(trial.status, trial.report?.observed).toBe("passed");
       expect(trial.confirmedText).toBe("Thanks, we have your application");
-      expect(trial.report!.observed).toContain("you confirmed");
+      expect(trial.report!.observed).toContain("You confirmed this result");
+      expect(trial.report!.observed).not.toContain("All ");
+      expect(trial.report!.observed).toContain("Checks that did not hold");
+      expect(trial.checkResults.map((r) => r.met)).toEqual([false, true]);
       const steps = await finalSteps(s);
       // The guess that never matched is not saved; the confirmed text is.
       expect(steps.filter((x) => x.action === "assert").map((x) => x.value)).toEqual(["Thanks, we have your application"]);
@@ -278,15 +308,15 @@ describe("fixture (a): form, upload, confirmation in other words", () => {
     } finally { await closeRecording(s); }
   }, 120_000);
 
-  it("fails, with the evidence, when nobody answers within the wait", async () => {
+  it("ends Inconclusive, never Failed, when nobody answers within the wait", async () => {
     process.env.STUCK_WAIT_MINUTES = "0.002";
     const choose = withProposal([guess], intakeSteps);
     const s = await run(choose, base + "/", "Fill in the application, attach a file, submit it", [guess], pdf);
     try {
       expect(s.trial!.status).toBe("needs_input");
       await settled(s, (st) => st === "failed");
-      expect(s.trial!.status).toBe("failed");
-      expect(s.trial!.report!.observed).toMatch(/Nobody confirmed the result in time/);
+      expect(s.trial!.status).toBe("inconclusive");
+      expect(s.trial!.report!.observed).toMatch(/Nobody answered in .* The result was never confirmed/);
     } finally { delete process.env.STUCK_WAIT_MINUTES; await closeRecording(s); }
   }, 120_000);
 
@@ -305,7 +335,8 @@ describe("fixture (a): form, upload, confirmation in other words", () => {
 });
 
 describe("fixture (b): custom dropdown, radio group, date", () => {
-  const checks: SuccessCheck[] = [{ type: "text_visible", text: "Booking saved" }, { type: "element_text", role: "status", name: "Summary", text: "Country: Canada Plan: Basic" }];
+  const checks: SuccessCheck[] = [{ type: "text_visible", text: "Booking saved" }, { type: "element_text", role: "status", name: "Summary", text: "Country: Canada Plan: Basic" },
+    { type: "count", role: "radio", name: "Basic", n: 0 }];
   const fields = [{ role: "textbox", name: "Start date", purpose: "start date" }, { role: "combobox", name: "Country", purpose: "country" },
     { role: "radio", name: "Basic", purpose: "plan" }, { role: "radio", name: "Premium", purpose: "plan" }];
   const steps = (goal: string) => (prompt: string) => {
@@ -324,6 +355,12 @@ describe("fixture (b): custom dropdown, radio group, date", () => {
       const steps2 = await finalSteps(s);
       expect(steps2.some((x) => x.action === "click" && x.target?.role === "option" && x.target?.name === "Canada")).toBe(true);
       expect(steps2.filter((x) => x.action === "fill")[0].value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      const saved2 = steps2.filter((x) => x.action === "assert");
+      expect(saved2.find((x) => x.assertion === "text_contains" && x.target?.role === "status")).toMatchObject({ value: "Country: Canada Plan: Basic", target: { name: "Summary" } });
+      expect(saved2.find((x) => x.assertion === "count_equals")).toMatchObject({ value: "0", target: { role: "radio", name: "Basic" } });
+      const state2 = await recordingState(s);
+      const reparsed = parseIrSteps(state2.steps.map((x) => x.text), steps2);
+      expect(reparsed.ok && reparsed.result.steps.filter((x) => x.action === "assert").map((x) => [x.assertion, x.value, x.target?.name])).toEqual(saved2.map((x) => [x.assertion, x.value, x.target?.name]));
       const ir = IRSchema.parse(recordingIr(steps2, base + "/booking", "Booking"));
       const result = await runSpec(generateSpec(ir, "artifacts"), runDir, {});
       expect(result.passed, JSON.stringify(result.raw?.errors ?? "")).toBe(true);
@@ -391,4 +428,113 @@ describe("fixture (c): login, cart, checkout", () => {
       } finally { await closeRecording(s); }
     }, 240_000);
   }
+});
+
+describe("a pass has to be earned: the model cannot make a check true or hide an error", () => {
+  const choose = (script: (prompt: string) => unknown) => withProposal([], script);
+
+  it("refuses a navigate to the address a check wants, and to a sign-out path, and then fails the unproven goal", async () => {
+    const calls: string[] = [];
+    const s = await run(choose((prompt) => {
+      calls.push(prompt);
+      const n = calls.length;
+      if (n === 1) return { action: "navigate", url: "/thank-you" };
+      if (n === 2) return { action: "navigate", url: "/logout" };
+      return { action: "done" };
+    }), base + "/", "Open the thank you page", [{ type: "url_contains", value: "/thank-you" }]);
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("failed");
+      expect(calls.some((p) => p.includes("what a success check looks for"))).toBe(true);
+      expect(calls.some((p) => p.includes("signs out or changes data"))).toBe(true);
+      expect(s.page.url()).not.toContain("thank-you");
+      expect(s.trial!.report!.observed).toContain("Not met");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("does not pass on text that only echoes the search the agent typed", async () => {
+    const s = await run(choose((prompt) => {
+      const p = progressOf(prompt);
+      return p.submits || prompt.includes("Searched using") || prompt.includes("Results for") ? { action: "done" } : { action: "search", role: "searchbox", name: "Search query", query: "zebra", submit: true };
+    }), base + "/search", "Search for zebra", [{ type: "text_visible", text: "zebra" }]);
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("failed");
+      expect(s.trial!.report!.observed).toMatch(/nothing was proven/);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("fails when an error appears beside the confirmation, instead of passing on the confirmation", async () => {
+    const s = await run(choose(intakeSteps), base + "/?twin=both", "Fill in the application, attach a file, submit it", [right], pdf);
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("failed");
+      expect(s.trial!.report!.observed).toContain("Payment failed");
+      expect(s.trial!.question).toBeUndefined();
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("fails when the submit itself answers with an error status, even though the confirmation shows", async () => {
+    const s = await run(choose(intakeSteps), base + "/?twin=http500", "Fill in the application, attach a file, submit it", [right], pdf);
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("failed");
+      expect(s.trial!.report!.observed).toContain("HTTP 500");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("ignores a failing background call: only the submit's own request counts", async () => {
+    const s = await run(choose(intakeSteps), base + "/?twin=beacon", "Fill in the application, attach a file, submit it", [right], pdf);
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("passed");
+      expect(s.trial!.report!.observed).toContain("HTTP 200");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("refuses checks sent with the request when one is already true on the first screen", async () => {
+    const s = await run(choose(intakeSteps), base + "/", "Fill in the application", [{ type: "url_contains", value: "127.0.0.1" }]);
+    try {
+      expect(s.trial!.status).toBe("inconclusive");
+      expect(s.trial!.report!.observed).toMatch(/already true before the test starts/);
+      expect(s.trial!.actions).toEqual([]);
+    } finally { await closeRecording(s); }
+  }, 60_000);
+
+  it("ends Inconclusive when nobody approves the checks in time", async () => {
+    process.env.STUCK_WAIT_MINUTES = "0.002";
+    const s = await start(base + "/", "Fill in the application", undefined, pdf);
+    try {
+      await resumePdfTrial(s, withProposal([right], intakeSteps));
+      await settled(s, (st) => st === "inconclusive");
+      expect(s.trial!.status).toBe("inconclusive");
+      expect(s.trial!.report!.observed).toMatch(/Nobody approved the success checks/);
+    } finally { delete process.env.STUCK_WAIT_MINUTES; await closeRecording(s); }
+  }, 60_000);
+
+  const pickSteps = (prompt: string) => {
+    const p = progressOf(prompt);
+    if (!p.planned.length) return { action: "plan", fields: [{ role: "combobox", name: "Language", purpose: "language" }] };
+    if (!p.filled.length) return { action: "select", role: "combobox", name: "Language" };
+    return p.submits ? { action: "done" } : { action: "submit", role: "button", name: "Send" };
+  };
+  const wording: SuccessCheck = { type: "text_visible", text: "You selected:" };
+
+  it("asks about plain new text with no heading, shows it, and a Yes passes with that text saved", async () => {
+    const calls: string[] = [];
+    const chooser = withProposal([], pickSteps, calls);
+    const s = await run(chooser, base + "/pick", "Choose a language and send it", [wording]);
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("needs_input");
+      expect(s.trial!.question).toMatchObject({ kind: "confirm", text: 'The site now shows: "You selected". Is this the result you expected?' });
+      await answerTrial(s, "Yes", false, chooser);
+      await settled(s);
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("passed");
+      expect((await finalSteps(s)).filter((x) => x.action === "assert").map((x) => x.value)).toEqual(["You selected"]);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("fails with no question when the new text is an error message", async () => {
+    const s = await run(withProposal([], pickSteps), base + "/pick?twin=err", "Choose a language and send it", [wording]);
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("failed");
+      expect(s.trial!.question).toBeUndefined();
+      expect(s.trial!.report!.observed).toContain("Something went wrong");
+    } finally { await closeRecording(s); }
+  }, 120_000);
 });

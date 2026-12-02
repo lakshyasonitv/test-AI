@@ -31,19 +31,24 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
   if (!wired.has(page)) {
     wired.add(page);
     page.on("response", async r => {
-      const f = run.form;
-      if (!f?.submits || new URL(r.url()).origin !== origin) return;
+      const f = run.form, t = run.track;
+      if (!f?.submits || !t || new URL(r.url()).origin !== origin) return;
       const req = r.request();
+      const path = new URL(r.url()).pathname;
       let own = req.isNavigationRequest() && r.frame() === page.mainFrame();
-      if (!own && req.method() !== "GET" && f.submitForm) {
-        const action = await f.submitForm.evaluate(el => (el as HTMLFormElement).action || (el as HTMLButtonElement).form?.action || "").catch(() => "");
-        own = !!action && new URL(action).pathname === new URL(r.url()).pathname;
+      if (!own && req.method() !== "GET") {
+        const action = await f.submitForm?.evaluate(el => (el as HTMLFormElement).action || (el as HTMLButtonElement).form?.action || "").catch(() => "") ?? "";
+        // The form's own address, or a script's request right after the click that is not a tracking call.
+        own = (!!action && new URL(action).pathname === path)
+          || (["xhr", "fetch"].includes(req.resourceType()) && Date.now() - (t.submittedAt ?? 0) < 5000 && !/analytics|track|telemetry|beacon|metric|collect|pixel|gtag|log/i.test(path));
       }
-      if (own) f.httpStatus = Math.max(f.httpStatus, r.status());
+      if (own) t.status = { submit: f.submits, code: Math.max(t.status?.submit === f.submits ? t.status.code : 0, r.status()) };
     });
   }
 
-  const submitNote = () => form().httpStatus ? " The submit answered HTTP " + form().httpStatus + "." : "";
+  /** The HTTP status of the submit's own request (not background calls), or 0 when none was seen. */
+  const submitStatus = () => run.track?.status?.submit === form().submits ? run.track.status.code : 0;
+  const submitNote = () => submitStatus() ? " The submit answered HTTP " + submitStatus() + "." : "";
   const unmetText = (results: CheckResult[]) => results.filter(r => !r.met).map(r => r.check + ": " + r.evidence).join(" ");
   const snap = async () => ({ body: await page.locator("body").innerText().catch(() => ""), url: page.url(), signals: await signalTexts(page).catch(() => [] as string[]) });
   /** Text that is new since the agent's last click or submit. */
@@ -95,7 +100,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
   /** An error the site showed after the agent's last click or submit: a failing status of the submit itself or a new alert with error words. */
   const siteError = async () => {
     const f = form();
-    if (f.httpStatus >= 400) return "The site answered the submit with HTTP " + f.httpStatus + ".";
+    if (submitStatus() >= 400) return "The site answered the submit with HTTP " + submitStatus() + ".";
     const before = run.track?.act?.signals ?? f.before;
     const error = (await signalTexts(page)).filter(t => !before.includes(t)).find(t => errorWords.test(t));
     return error ? "The site showed an error: " + clip(error, 300) : undefined;
@@ -252,6 +257,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
         return "continue";
       }
 
+      if (action.action === "submit" && run.track) run.track.submittedAt = Date.now();
       const outcome = await base.act(ctx, action, target, files);
       // One radio chosen answers its whole group.
       if (action.action === "check" && planned?.kind === "radio" && planned.group && f.filled.includes(key)) {
