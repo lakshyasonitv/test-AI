@@ -57,7 +57,7 @@ function emitAssert(step: Step): string {
   // the user has no reason to doubt. Fail loudly instead of lying quietly.
   if (step.assertion === "url_contains" || step.assertion === "text_contains" ||
       step.assertion === "text_equals" || step.assertion === "title_contains" ||
-      step.assertion === "title_equals" || step.assertion === "opens_url_contains") {
+      step.assertion === "title_equals" || step.assertion === "opens_url_contains" || step.assertion === "count_equals") {
     if (!comparisonValue(step).trim()) {
       throw new Error(
         `Step ${step.id}: "${step.assertion}" has no comparison value, which would assert ` +
@@ -95,6 +95,9 @@ function emitAssert(step: Step): string {
   }
 
   switch (step.assertion) {
+    // An exact number of visible elements with this role and name (an agent run's count check).
+    case "count_equals":
+      return `  await expect(page.getByRole(${q(t.role ?? "")} as any, { name: ${q(t.name ?? "")}, exact: true }).and(page.locator(':visible'))).toHaveCount(${Number(step.value) || 0}, { timeout: ${ASSERT_TIMEOUT_MS} });`;
     case "visible": {
       // .and(page.locator(':visible')) narrows to elements Playwright considers visible RIGHT
       // NOW, evaluated at query time, before toBeVisible()'s own poll starts. Without it, a
@@ -1470,6 +1473,7 @@ function stepLabel(step: Step, index: number, baseUrl: string): string {
       if (assertion === "title_contains") return `Assert page title contains${val}`;
       if (assertion === "title_equals") return `Assert page title is${val}`;
       if (assertion === "opens_url_contains") return `Assert${name} opens an address containing${val}`;
+      if (assertion === "count_equals") return `Assert${name} count is${val}`;
       return `Assert${name} is ${assertion}`;
     }
     default: return `Step ${index + 1}: ${step.action}`;

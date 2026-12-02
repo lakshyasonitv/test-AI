@@ -36,11 +36,14 @@ export type TrialEvent =
   | { kind: "search"; role: string; name: string; query: string; submit: boolean }
   | { kind: "fill"; role: string; name: string; value: string }
   | { kind: "select"; role: string; name: string; option: string }
-  | { kind: "check"; role: string; name: string }
+  | { kind: "check"; role: string; name: string; checked?: boolean }
   | { kind: "upload"; input: ElementHandle; fileName: string; replayName: string; bytes: Buffer; mimeType?: string }
   | { kind: "submit"; button: ElementHandle }
   | { kind: "reopen"; url: string }
-  | { kind: "verified"; text: string }
+  | { kind: "verified"; text: string; role?: string; name?: string }
+  | { kind: "verified_count"; role: string; name: string; n: number }
+  | { kind: "verified_visible"; role: string; name: string }
+  | { kind: "verified_url"; value: string }
   | { kind: "unrecorded"; what: string };
 
 /** What a task is, to the loop. `turns` is shared with the caller, which reads it after the run. */
@@ -93,6 +96,10 @@ export type ActOutcome = "return" | "continue" | "next";
 export interface SkillHandler<Observed = unknown> {
   /** Shown when the turn budget runs out. */
   limitMessage: string;
+  /** False: the run need not open with a plan of form fields (a general goal may start on a page with none). */
+  planRequired?: boolean;
+  /** True: a "stop" from the model counts as "done" (the general skill, once the form was submitted). */
+  stopMeansDone?(): boolean;
   /** Called first each turn: set the report's stage. */
   begin(): void;
   /** A plain click on a submit button of a skill that has `submit`: the refusal for the model, or "" to let it go ahead. */
@@ -168,7 +175,7 @@ export async function runAgentTask(
   let settledUrl = "";
   let hadControls = false;
   // A form run opens with a plan (code-enforced); a resumed run (turns > 0) already has one.
-  let needPlan = skill.tools.includes("plan") && task.turns === 0;
+  let needPlan = skill.tools.includes("plan") && task.turns === 0 && handler.planRequired !== false;
   const ctx: Ctx = {
     page, task, state, origin, feedback: "", signedOut,
     note(reason) { ctx.feedback = reason; state.detail = reason; },
@@ -267,6 +274,7 @@ export async function runAgentTask(
         failures.failed(page.url(), snapshot, next);
       };
 
+      if (next.action === "stop" && handler.stopMeansDone?.()) { await handler.act(ctx, { action: "done" }, undefined, undefined); return; }
       if (next.action === "stop") throw Error("The model could not identify the next safe action.");
       if (next.action === "scroll") {
         const heading = next.name && page.getByRole("heading", { name: next.name, exact: true });
@@ -289,11 +297,18 @@ export async function runAgentTask(
 
       const control = next as Extract<AgentAction, { role: string }>;
       try {
-                const target = page.getByRole(control.role, { name: control.name, exact: true });
-        if (!await isUniqueVisible(target)) {
-          ctx.didNotResolve(noUniqueTarget(control.role, control.name));
+        const named = page.getByRole(control.role, { name: control.name, exact: true });
+        // Several controls with one name: the model may say which, counting the VISIBLE ones from 1. Never a guess by code.
+        const total = await named.count();
+        const shown = total > 1 ? named.and(page.locator(":visible")) : named;
+        const count = total > 1 ? await shown.count() : total;
+        const pick = !!control.nth && count > 1;
+        const target = pick ? shown.nth(control.nth! - 1) : count === 1 && total > 1 ? shown : named;
+        if (pick ? control.nth! > count : !await isUniqueVisible(target)) {
+          ctx.didNotResolve(count > 1 ? count + " controls are named \"" + control.name + "\". Repeat the action with nth, a number from 1 to " + count + " counting from the top of the page." : noUniqueTarget(control.role, control.name));
           continue;
         }
+        if (control.nth && count > 1 && control.nth > 1) await ctx.emit({ kind: "unrecorded", what: "a control chosen by its position among several with the same name (a saved test cannot repeat that yet)" });
         if (isSkipLink(control.role, control.name)) {
           ctx.didNotResolve('"' + control.name + '" is a skip link, not part of the task. Choose a control in the form.');
           continue;

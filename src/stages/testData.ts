@@ -69,7 +69,7 @@ export function formFieldValue(f: { type?: string; label: string; purpose?: stri
   const first = pick(FIRST, "first"), last = pick(LAST, "last");
   let v: string;
   if (type === "email" || /e-?mail/.test(words)) v = "qa+" + UNIQUE_TOKEN + "@example.com";
-  else if (type === "tel" || /phone|mobile|telephone/.test(words)) v = "+1" + PHONE_TOKEN;
+  else if (type === "tel" || /phone|mobile|telephone/.test(words)) v = (f.maxLength && f.maxLength < 12) || /\b10\s*digits?\b/.test(words) ? PHONE_TOKEN : "+1" + PHONE_TOKEN;
   else if (type === "url") v = "https://example.com";
   else if (type === "date") v = "2030-06-15";
   else if (type === "time") v = "10:30";

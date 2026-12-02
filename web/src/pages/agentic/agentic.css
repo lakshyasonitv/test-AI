@@ -106,3 +106,14 @@
 .rx-ag-question { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid rgba(var(--accent-rgb), .4); border-radius: 12px; background: rgba(var(--accent-rgb), .05); }
 .rx-ag-ask { margin: 0; font-size: .9rem; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .rx-ag-left .rx-ag-more pre { max-width: 100%; }
+
+/* Success checks card */
+.rx-ag-chks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: .78rem; line-height: 1.45; }
+.rx-ag-chks li { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.rx-ag-chk { padding: 10px 12px; border: 1px solid rgba(18, 20, 24, .14); border-radius: 8px; }
+.rx-ag-chk-field { display: block; }
+.rx-ag-chk .project-form-input { width: 100%; box-sizing: border-box; }
+.rx-ag-chk .rx-ag-link { align-self: flex-start; }
+.rx-ag-met { color: var(--done); font-weight: 600; }
+.rx-ag-unmet { color: var(--failed); font-weight: 600; }
+.rx-ag-chks small { display: block; }

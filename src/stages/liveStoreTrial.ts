@@ -2,6 +2,7 @@ import type { Page } from "playwright";
 import { z } from "zod";
 import { llm } from "../llm/client.js";
 import type { PdfTrialReport } from "../schema/pdfTrialReport.js";
+import type { CheckResult, SuccessCheck } from "../agent/checks.js";
 
 export const storeUrl = "https://testbench-store.invalid/";
 export const storeHtml = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Testbench store</title>
@@ -26,7 +27,7 @@ export function trialState() {
     // Why the path this run took cannot be saved as a replayable test yet (empty = it can).
     replayGaps: [] as string[],
     // A question for the person (status "needs_input"): the agent's own, or "I'm stuck" (kind "stuck").
-    question: undefined as { kind: "ask" | "stuck"; text: string; options: string[] } | undefined,
+    question: undefined as { kind: "ask" | "stuck" | "confirm"; text: string; options: string[] } | undefined,
     // The person pressed Take control: the loop stops between actions and sets status "paused".
     pauseRequested: false,
     // The person handed control back: the next prompt says so, once.
@@ -37,6 +38,12 @@ export function trialState() {
     stopRun: "",
     // Why a stuck run stopped, kept while the person decides (shown nowhere until the run ends).
     stuckReason: "",
+    // A general run: the checks the agent proposed (waiting for a person to approve them), the approved list (frozen),
+    // what code found for each after the run, and the page text a person confirmed as the expected result.
+    proposedChecks: undefined as SuccessCheck[] | undefined,
+    approvedChecks: [] as SuccessCheck[],
+    checkResults: [] as CheckResult[],
+    confirmedText: "",
     // What happened to an answer marked "Remember for this site".
     memoryNote: "" };
 }

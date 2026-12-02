@@ -85,6 +85,8 @@ export const Step = z.object({
     // A link or button that opens a page: clicks it and checks the address it opens (a new tab or
     // this one) contains `value`. Salesforce custom links (SALESFORCE_CUSTOM_LINKS_ENABLED).
     "opens_url_contains",
+    // The number of VISIBLE elements with this role and exact name equals `value` (an agent run's count check).
+    "count_equals",
   ]).optional(),
   preAction: z.object({
     action: z.enum(["hover", "click"]),

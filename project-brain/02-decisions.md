@@ -167,3 +167,7 @@ still holds /home's search box.
 - Agent settings are admin-only; map edits and fact approvals stay with any tester.
 - Intelligence with small models comes from fewer decisions (code-owned values, plans, checks and widget routines), not more prompt advice; every gain is measured on a fixed suite with broken twins (zero false passes) before adoption.
 - Lesson: never present a capability as working end to end before it has run end to end on a real target; say what is not built yet before a live run.
+
+
+## 2026-12-02 — Verdicts are definite (user + lead)
+- A run that reaches its end is Passed or Failed, decided by code from success checks the person approved before the run. When checks fail but the page clearly changed after submit, the person is asked whether the shown result is the expected one; their answer decides and becomes the saved check. Inconclusive is reserved for runs that could not finish (stopped, limits, blocked sign-in, crash), with the reason stated. Rejected: guessing confirmation wording, which produced Unconfirmed and confused results.

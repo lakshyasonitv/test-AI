@@ -11,22 +11,26 @@ export const controlRoles = ["button", "link", "tab", "menuitem", "option", "tex
 const control = {
   role: z.enum(controlRoles),
   name: z.string().min(1).max(250),
+  /** Only when several visible controls share the exact name (six "Add to cart" buttons): which one, counting from 1 at the top. */
+  nth: z.number().int().min(1).max(30).optional(),
 };
 
 /** Fields the fill-form skill types into, picks from or ticks. Kept apart from controlRoles, which the prompt prints. */
 export const fieldRoles = ["textbox", "combobox", "searchbox", "spinbutton", "checkbox", "radio"] as const;
-const field = { role: z.enum(fieldRoles), name: z.string().min(1).max(250) };
+const field = { role: z.enum(fieldRoles), name: z.string().min(1).max(250), nth: z.number().int().min(1).max(30).optional() };
 
 export const actionSchemas = [
   // The model only says WHICH field gets WHICH purpose; code makes every value (src/agent/skills/fillForm.ts).
   z.object({
     action: z.literal("plan"),
     fields: z.array(z.object({ ...field, purpose: z.string().trim().max(120).default("") })).min(1).max(30),
-    expect: z.string().trim().max(300).default(""),
+    // Only the older form task reads it; a reply that sends anything but text here is not worth refusing.
+    expect: z.string().trim().max(300).catch(""),
   }),
   z.object({ action: z.literal("fill"), ...field }),
   z.object({ action: z.literal("select"), ...field }),
   z.object({ action: z.literal("check"), ...field }),
+  z.object({ action: z.literal("uncheck"), ...field }),
   z.object({ action: z.literal("submit"), ...control }),
   z.object({ action: z.literal("click"), ...control }),
   z.object({ action: z.literal("search"), ...control, query: z.string().trim().min(1).max(150), submit: z.boolean().default(false) }),
@@ -34,6 +38,9 @@ export const actionSchemas = [
   z.object({ action: z.literal("upload"), ...control }),
   z.object({ action: z.literal("upload_input"), id: z.string().regex(/^file-\d+$/) }),
   z.object({ action: z.literal("reopen") }),
+  // General skill: go to another page of the start site, and say the goal is finished (code then runs the success checks).
+  z.object({ action: z.literal("navigate"), url: z.string().trim().min(1).max(500) }),
+  z.object({ action: z.literal("done") }),
   // Allowed for every skill: the loop owns it. The question and options are shown to a person; page text never fills them.
   z.object({ action: z.literal("ask"), question: z.string().trim().min(1).max(300), options: z.array(z.string().trim().min(1).max(80)).max(4).default([]) }),
   z.object({ action: z.literal("stop") }),
@@ -52,6 +59,7 @@ export const actionHelp: Record<ActionKind, string> = {
   fill: "fill (role, name)",
   select: "select (role, name)",
   check: "check (role, name)",
+  uncheck: "uncheck (role, name)",
   submit: "submit (role, name)",
   click: "click (role, name)",
   search: "search (role, name, query, optional submit boolean)",
@@ -59,12 +67,14 @@ export const actionHelp: Record<ActionKind, string> = {
   upload: "upload (role, name)",
   upload_input: "upload_input (id)",
   reopen: "reopen",
+  navigate: "navigate (url on the same site)",
+  done: "done (the goal is finished)",
   ask: "ask (question, optional options of up to 4 short choices)",
   stop: "stop",
 };
 
 /** Kinds the loop resolves to one element on the page (role + exact name) before acting. */
-export const targetKinds: ReadonlySet<ActionKind> = new Set<ActionKind>(["click", "search", "upload", "fill", "select", "check", "submit"]);
+export const targetKinds: ReadonlySet<ActionKind> = new Set<ActionKind>(["click", "search", "upload", "fill", "select", "check", "uncheck", "submit"]);
 
 export const isActionKind = (value: string): value is ActionKind => (actionKinds as string[]).includes(value);
 

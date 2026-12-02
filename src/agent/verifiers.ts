@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 import { attachment } from "./skills/uploadFile.js";
 import { judgeSubmission } from "./skills/fillForm.js";
+import { waitForChecks } from "./checks.js";
 import { compareDownloadedPdf, uploadRejection } from "../stages/nativePdfForm.js";
 
 /**
@@ -24,6 +25,8 @@ export function nativeFormReceipt(lines: string[], filename: string) {
 export const verifiers = {
   /** After a form submit: the planned confirmation or a submitted message repeating this run's code passes; a new error message fails. */
   formConfirmation: judgeSubmission,
+  /** A general run: every approved success check holds within a bounded wait. */
+  successChecks: waitForChecks,
   /** The run-unique file title is listed on the reopened record. Returns the visible titles. */
   attachmentOnReopenedRecord: (page: Page, filename: string) => attachment(page, filename).allTextContents(),
   /** The HTTPS form's response names the exact filename and says it accepted it. */

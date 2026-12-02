@@ -22,7 +22,8 @@ export type RecordedAction =
   | { kind: "upload"; target: Target; assets: TestAsset[]; mode?: "input" | "drop" }
   | { kind: "press"; key: string }
   | { kind: "assert_visible"; target: Target }
-  | { kind: "assert_text"; text: string }
+  | { kind: "assert_text"; text: string; target?: Target }
+  | { kind: "assert_count"; target: Target; n: number }
   | { kind: "assert_url"; value: string };
 
 /** The `${env:...}` references a saved case uses for a login (CLAUDE.md rule 5). */
@@ -85,7 +86,10 @@ export function appendAction(steps: Step[], action: RecordedAction): Step[] {
       out.push({ id, action: "assert", assertion: "visible", target: action.target });
       return out;
     case "assert_text":
-      out.push({ id, action: "assert", assertion: "text_contains", value: action.text });
+      out.push({ id, action: "assert", assertion: "text_contains", value: action.text, ...(action.target ? { target: action.target } : {}) });
+      return out;
+    case "assert_count":
+      out.push({ id, action: "assert", assertion: "count_equals", target: action.target, value: String(action.n) });
       return out;
     case "assert_url":
       out.push({ id, action: "assert", assertion: "url_contains", value: action.value });

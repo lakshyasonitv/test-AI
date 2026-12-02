@@ -9,14 +9,24 @@ export interface RecState {
   title: string;
   viewport: { width: number; height: number };
   frameSeq: number;
-  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"; text:string; options:string[]}; pauseRequested?:boolean; memoryNote?:string; answers?:{question:string; answer:string}[]};
+  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"|"confirm"; text:string; options:string[]}; proposedChecks?:SuccessCheck[]; approvedChecks?:SuccessCheck[]; checkResults?:{check:string; met:boolean; evidence:string}[]; confirmedText?:string; pauseRequested?:boolean; memoryNote?:string; answers?:{question:string; answer:string}[]};
   checkMode: boolean;
   uploadMode: boolean;
   steps: { id: string; text: string }[];
   pendingSelect: { options: { value: string; label: string }[] } | null;
   pendingUpload: { accept: string; multiple: boolean; mode: "input" | "drop" } | null;
   notices: string[];
+  /** What code chose for an agent run: "general" or "upload_file" (the page never asks). */
+  taskKind?: string;
 }
+
+/** The fixed vocabulary of success checks (src/agent/checks.ts). */
+export type SuccessCheck =
+  | { type: "text_visible"; text: string }
+  | { type: "element_visible"; role: string; name: string }
+  | { type: "url_contains"; value: string }
+  | { type: "element_text"; role: string; name: string; text: string }
+  | { type: "count"; role: string; name: string; n: number };
 
 export type RecInput =
   | { type: "click"; x: number; y: number }
@@ -29,7 +39,7 @@ export type RecInput =
 
 const base = (id: string) => `/api/recordings/${encodeURIComponent(id)}`;
 
-export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']; kind?:"fill_form"|"upload_file"}) =>
+export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']; kind?:"fill_form"|"upload_file"|"general"|"auto"}) =>
   acctJson<{ recordingId: string }>("/api/recordings", jsonBody("POST", { projectId, url, demo, pdfTask }));
 export const supplyPdf = (id: string, file: File) => acctJson<RecState>(
   `${base(id)}/pdf?name=${encodeURIComponent(file.name)}`,
@@ -39,6 +49,7 @@ export const continueTrial = (id: string) => acctJson<RecState>(`${base(id)}/con
 export const pauseTrial = (id: string) => acctJson<RecState>(`${base(id)}/pause`, jsonBody("POST", {}));
 export const handBack = (id: string) => acctJson<RecState>(`${base(id)}/handback`, jsonBody("POST", {}));
 export const answerTrial = (id: string, answer: string, remember = false) => acctJson<RecState>(`${base(id)}/answer`, jsonBody("POST", { answer, remember }));
+export const approveChecks = (id: string, checks: SuccessCheck[]) => acctJson<RecState>(`${base(id)}/checks`, jsonBody("POST", { checks }));
 export const getState = (id: string) => acctJson<RecState>(base(id));
 export const sendInput = (id: string, events: RecInput[]) => acctJson<RecState>(`${base(id)}/input`, jsonBody("POST", { events }));
 export async function uploadRecordingFiles(id: string, files: File[]): Promise<RecState> {
