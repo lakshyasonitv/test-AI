@@ -119,13 +119,14 @@ export function fieldValue(goal: string, answers: { question: string; answer: st
   if (given) return given.answer;
   const digits = digitLabel.test(f.label + " " + f.purpose) || f.inputMode === "numeric" || /^\^?(?:\\d|\[0-9\]|\d)/.test(f.pattern ?? "");
   // Strict: all digits, inside minlength..maxlength, the whole of the pattern (anchored as the browser does), and exactly maxlength long when there is a length but no pattern.
+  const phone = f.type === "tel" || /phone|mobile|\btel\b/i.test(f.label + " " + f.purpose); // a phone keeps today's "+1{{phone}}" unless a pattern or length rejects it
   const fits = (v: string) => {
-    if (!digitsOnly(v)) return false;
+    if (!digitsOnly(phone ? v.replace(/^\+/, "") : v)) return false;
     const typed = v.replace(/\{\{phone\}\}/g, "0000000000");
     if (f.maxLength && typed.length > f.maxLength) return false;
     if (f.minLength && typed.length < f.minLength) return false;
     if (f.pattern) { try { return new RegExp("^(?:" + f.pattern + ")$", "u").test(typed); } catch { return true; } }
-    return !f.maxLength || typed.length === f.maxLength;
+    return phone || !f.maxLength || typed.length === f.maxLength;
   };
   if (digits) {
     const num = /^(?:e\.?g\.?\s*)?(\d+)$/i.exec((f.placeholder ?? "").trim())?.[1];
