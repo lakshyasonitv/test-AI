@@ -194,7 +194,7 @@ describe("success check validation and evaluation", () => {
       expect(await evaluateCheck(s.page, { type: "element_text", role: "status", name: "Total", text: "$6" }, t)).toMatchObject({ met: false, present: true });
       expect(await evaluateCheck(s.page, { type: "count", role: "button", name: "One", n: 1 }, t)).toMatchObject({ met: true });
       expect(await evaluateCheck(s.page, { type: "count", role: "button", name: "One", n: 2 }, t)).toMatchObject({ met: false, evidence: "Found 1." });
-      expect(await evaluateCheck(s.page, { type: "url_contains", value: "about:blank" }, t)).toMatchObject({ met: true });
+      expect(await evaluateCheck(s.page, { type: "url_contains", value: "/shop" }, t)).toMatchObject({ met: true });
       const waited = Date.now();
       const results = await waitForChecks(s.page, [{ type: "text_visible", text: "Never shown" }], t, 600, 100);
       expect(results[0].met).toBe(false);
