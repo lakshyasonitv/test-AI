@@ -26,8 +26,9 @@ guided by a person when it is unsure, save the tests, and replay them with no AI
 | 0 | Agent reads the page before acting | fileeater: the agent sees the form, plans, fills | done |
 | 1 | Interactive agent + new run layout | Screen in the middle, steps and questions on the right; you pause, take control, hand back, answer | done |
 | 2 | One goal box, any task, definite verdicts | Any goal runs; every run ends Passed or Failed with evidence; 3 public sites pass | done |
-| 2b | Replay without AI, fileeater, custom dropdowns | Saved saucedemo and qa-practice tests replay green with no AI; fileeater goal reaches a verdict; role-less dropdowns work | in progress |
+| 2b | Replay without AI, fileeater, custom dropdowns | Saved saucedemo and qa-practice tests replay green with no AI; fileeater goal reaches a verdict; role-less dropdowns work | demo ready |
 | 3 | Agent scorecard | A results page with pass rate, false passes, AI calls | in progress |
+| 3a | End result works | Your real goals reach the right result: checks taken from the real result page you confirm once; no wandering; sabjimitra checkout (test-site switch on) and two public sites pass end to end | in progress |
 | 4 | Smarter with less | Scorecard shows fewer AI calls and turns for the same passes | planned |
 | 5 | Salesforce records | "Create a Case ... owner is TB Escalations" passes on the dev org | planned |
 | 6 | Salesforce flows and lookups | Discount screen flow, close-date error, lookup pass | planned |
@@ -130,6 +131,27 @@ last scorecard.
 - [ ] Results saved per run; page reads them
 
 **Done when:** the scorecard shows today's numbers, and zero false passes on the broken twins.
+
+---
+
+## Sprint 3a: End result works
+
+**Why:** the user's live runs do not reach a correct end result. On sabjimitra.com the agent guessed its success
+checks ("/checkout/complete", a Hindi thank-you heading) before ever seeing the result page, clicked the same
+product five times, and said "I'm stuck" with no error on the page. Strict checks (rightly) refuse to fake a pass,
+so guessed checks make good runs fail.
+
+**Visible outcome:** in the Agentic testing tab, these goals end with the right result, and their saved tests replay green:
+- sabjimitra.com: pick a vegetable, add to cart, check out and place the order (project switch "Test site" on)
+- saucedemo checkout; qa-practice practice form
+
+**Tasks**
+- [ ] Design (Opus): diagnose the sabjimitra run and the general causes; propose the smallest changes
+- [ ] Checks from the real result page: the first run goes to the end, shows the final page, the person confirms once; that becomes the exact saved check
+- [ ] No wandering: code detects repeated actions and no progress toward the goal, then re-plans once or asks
+- [ ] The three goals added to the scorecard as live tasks
+
+**Done when:** the three goals pass end to end in the tab, and replay green with no AI.
 
 ---
 
@@ -253,3 +275,5 @@ regression replay with no AI, and the scorecard.
 - **2026-12-02:** Sprint 2 merged (40ffae1) with the pipeline fixes (5b8c53c) after three Opus review rounds. Reviews closed false passes: navigating straight to the result page, passing while an error showed, checks already true before submit, weaker saved assertions; OTP detection narrowed to one sign-in form and to steps after the sign-in step. Live: saucedemo and qa-practice select page Passed (after the person confirmed the result); fileeater stopped at its sign-in page. Full suite 3618 passed; 2 load timeouts passed when re-run alone. Status: demo ready, waiting for the user to test.
 - **2026-12-02:** User tested Sprint 2: working. Pushed; Sprint 2 done. Sprint 2b started on agent/sprint2b (worktree tb-sprint2b): replay without AI, fileeater verdict, role-less custom dropdowns.
 - **2026-12-02:** Sprint 2b review held the merge (password leak through the show-password toggle; the person's clicks saved by position); fixes in progress. User decision: fileeater uses the sign-in hand-off in the demo (no test login). User asked to keep going sprint after sprint; Sprint 3 started in parallel on agent/sprint3-scorecard (worktree tb-sprint3).
+- **2026-12-02:** Sprint 2b merged (69e7c4e) after four review rounds (password leaks through show-password toggles closed; the person's clicks and Tab typing get unique addresses; exact option matching). Known gap: a show-password toggle that moves the box to a new parent with no name or id, clicked before typing, can still leak. Full suite 3658 passed, 1 known load timeout (lookupLive). INCIDENT: restarting the app killed the user's live run on sabjimitra.com right after it clicked "Confirm order · ₹336" on a real store; the submit guard did not cover order/pay buttons. Urgent purchase guard started on fix/purchase-guard (worktree tb-purchase-guard). Sprint 3 scorecard reviewed; re-record waits for the purchase guard merge.
+- **2026-12-02:** User: sabjimitra.com is their own development site (no real money); full E2E incl. orders wanted. The purchase guard gets a per-project admin switch "Test site: orders and payments here are not real". User reported the agent does not reach a good end result; Sprint 3a "End result works" added before Sprint 4 and started with an Opus design pass.
