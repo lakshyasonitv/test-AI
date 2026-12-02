@@ -5,6 +5,8 @@ create table if not exists public.project_test_site (
   project_id uuid primary key references public.projects(id) on delete cascade,
   organisation_id uuid not null references public.organisations(id) on delete cascade,
   enabled boolean not null default false,
+  -- The exact host (lowercase, no port, no www) the admin saved. The guard matches against it, never against a run's start address.
+  host text not null default '',
   enabled_by uuid,
   enabled_at timestamptz,
   updated_at timestamptz not null default now()

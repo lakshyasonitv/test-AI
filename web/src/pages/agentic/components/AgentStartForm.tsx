@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { api } from "../../../lib/api";
+import { canDelete, useMe } from "../../../lib/useMe";
 import { getTestSite, setTestSite, type TestSite } from "../../record/recorderApi";
 
 export type Verification = "record" | "acceptance" | "round_trip";
@@ -55,6 +56,9 @@ interface Props {
 export function AgentStartForm(p: Props) {
   const [signIn, setSignIn] = useState<boolean | null>(null);
   const ids = useId();
+  const me = useMe();
+  const isAdmin = canDelete(me);
+  const startHost = (() => { try { return new URL(/^https?:/i.test(p.startUrl.trim()) ? p.startUrl.trim() : "https://" + p.startUrl.trim()).hostname.replace(/^www\./i, ""); } catch { return ""; } })();
   const [testSite, setSite] = useState<TestSite | null>(null);
   const [siteErr, setSiteErr] = useState("");
   useEffect(() => {
@@ -66,7 +70,7 @@ export function AgentStartForm(p: Props) {
   }, [p.projectId]);
   const flipTestSite = (enabled: boolean) => {
     setSiteErr("");
-    setTestSite(p.projectId, enabled).then(d => setSite(d.testSite)).catch(() => setSiteErr("Only a project admin can change this."));
+    setTestSite(p.projectId, enabled, startHost).then(d => setSite(d.testSite)).catch(() => setSiteErr("Only an organisation admin can change this."));
   };
   const form = !attachesToRecord(p.startUrl, p.goal);
   useEffect(() => {
@@ -113,8 +117,10 @@ export function AgentStartForm(p: Props) {
       </p>}
     </>}
     {p.projectId && testSite && <div className="rx-ag-group">
-      <label className="rx-ag-check"><input type="checkbox" checked={testSite.enabled} onChange={e => flipTestSite(e.target.checked)} /> Test site: orders and payments here are not real</label>
-      <p className="rx-ag-hint">{testSite.enabled ? "The agent may click order and pay buttons on this project's start address and its subdomains. Card fields still stop it." : "Off: the agent stops and asks before it places any order."}</p>
+      <label className="rx-ag-check"><input type="checkbox" checked={testSite.enabled} disabled={!isAdmin || (!testSite.enabled && !startHost)} onChange={e => flipTestSite(e.target.checked)} /> Test site: orders and payments here are not real</label>
+      <p className="rx-ag-hint">{!isAdmin ? "Only an organisation admin can change this. " : ""}{testSite.enabled
+        ? "The agent may click order and pay buttons on " + testSite.host + " and its subdomains, and nowhere else. Card fields still stop it."
+        : isAdmin && startHost ? "Off: the agent stops and asks before it places any order. Turning it on applies to " + startHost + " only." : "Off: the agent stops and asks before it places any order."}</p>
       {siteErr && <p role="alert" className="team-error">{siteErr}</p>}
     </div>}
     <div className="rx-ag-actions">

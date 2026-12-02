@@ -1,4 +1,5 @@
 import type { Express, RequestHandler, Request, Response } from "express";
+import { normaliseHost } from "../agent/purchaseGuard.js";
 import { isDbEnabled } from "../db.js";
 import {
   agentSettings, testSiteSetting, setTestSite, decideFact, deleteMapEntry, listFacts, listMapEntries, setAgentSettings, updateMapEntry,
@@ -182,10 +183,13 @@ export function registerMapRoutes(app: Express, deps: MapRouteDeps = {}): void {
   });
   app.put("/api/projects/:projectId/test-site", need("admin"), async (req, res) => {
     try {
-      const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
-      if (typeof enabled !== "boolean") throw new AccessError(400, "enabled must be true or false");
+      const body = (req.body ?? {}) as { enabled?: unknown; host?: unknown };
+      if (typeof body.enabled !== "boolean") throw new AccessError(400, "enabled must be true or false");
+      // The admin saves the exact host when turning it on: the guard matches against it, never against a run's start address.
+      const host = body.enabled ? normaliseHost(typeof body.host === "string" ? body.host : "") : "";
+      if (body.enabled && !host) throw new AccessError(400, "send the site's host, for example shop.example.com");
       const s = await scope(req);
-      res.json({ testSite: await setTestSite(s.orgId, s.projectId, enabled, s.userId) });
+      res.json({ testSite: await setTestSite(s.orgId, s.projectId, body.enabled, host, s.userId) });
     } catch (err) { sendError(res, err); }
   });
 }

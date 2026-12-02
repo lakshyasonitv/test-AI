@@ -42,9 +42,9 @@ const base = (id: string) => `/api/recordings/${encodeURIComponent(id)}`;
 export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']; kind?:"fill_form"|"upload_file"|"general"|"auto"}) =>
   acctJson<{ recordingId: string }>("/api/recordings", jsonBody("POST", { projectId, url, demo, pdfTask }));
 /** "Test site: orders and payments here are not real" (src/agent/purchaseGuard.ts). Read by anyone on the project; only an admin can change it. */
-export interface TestSite { enabled: boolean; enabledBy: string | null; enabledAt: string | null }
+export interface TestSite { enabled: boolean; host: string; enabledBy: string | null; enabledAt: string | null }
 export const getTestSite = (projectId: string) => acctJson<{ testSite: TestSite }>(`/api/projects/${encodeURIComponent(projectId)}/test-site`);
-export const setTestSite = (projectId: string, enabled: boolean) => acctJson<{ testSite: TestSite }>(`/api/projects/${encodeURIComponent(projectId)}/test-site`, jsonBody("PUT", { enabled }));
+export const setTestSite = (projectId: string, enabled: boolean, host = "") => acctJson<{ testSite: TestSite }>(`/api/projects/${encodeURIComponent(projectId)}/test-site`, jsonBody("PUT", { enabled, host }));
 export const supplyPdf = (id: string, file: File) => acctJson<RecState>(
   `${base(id)}/pdf?name=${encodeURIComponent(file.name)}`,
   {method:"POST", headers:{"Content-Type":file.type === "application/pdf" ? "application/pdf" : "application/octet-stream"}, body:file},

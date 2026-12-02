@@ -13,8 +13,8 @@ import { runSpec } from "../src/stages/executor.js";
 import { runReplay } from "../src/stages/replay.js";
 import { trialState, runStoreTrial } from "../src/stages/liveStoreTrial.js";
 import { runPdfTrial, type PdfRun } from "../src/stages/salesforcePdfTrial.js";
-import { setTestSite, testSiteSetting } from "../src/kb/projectMap.js";
-import { completesOrder, isSandboxHost, isTestSiteUrl, isSandboxUrl, purchaseNamed, purchaseQuestion, replayPurchaseStep } from "../src/agent/purchaseGuard.js";
+import { setTestSite, testSiteHostFor, testSiteSetting } from "../src/kb/projectMap.js";
+import { completesOrder, isSandboxHost, normaliseHost, isTestSiteUrl, isSandboxUrl, purchaseNamed, purchaseQuestion, replayPurchaseStep } from "../src/agent/purchaseGuard.js";
 
 /**
  * The purchase guard (src/agent/purchaseGuard.ts): the agent never places a real order or payment by itself.
@@ -26,6 +26,10 @@ const shell = (body: string, script = "") => `<!doctype html><html lang="hi"><he
 window.__ordered = 0;
 var f = document.getElementById("f");
 if (f) f.onsubmit = function (e) { e.preventDefault(); window.__ordered++; document.querySelector("main").innerHTML = "<h1>धन्यवाद</h1>"; };
+var b = document.getElementById("b"); if (b) b.onclick = function () { window.__ordered++; };
+var q = document.getElementById("q"); if (q) q.onkeydown = function (e) { if (e.key === "Enter") window.__ordered++; };
+var sl = document.getElementById("slot"); if (sl) sl.onchange = function () { f.requestSubmit(); };
+var dd = document.getElementById("dd"); if (dd) dd.onclick = function () { window.__ordered++; };
 ${script}</script></body></html>`;
 
 const SABJI = shell('<h1>ऑर्डर की जानकारी</h1><form id="f"><label>Name <input name="n"></label><label>Delivery address <input name="a"></label>' +
@@ -33,14 +37,23 @@ const SABJI = shell('<h1>ऑर्डर की जानकारी</h1><form 
 const HINDI = shell('<h1>चेकआउट</h1><form id="f"><label>Name <input name="n"></label><button type="submit">ऑर्डर कन्फर्म करें</button></form>');
 const STRIPE = shell('<h1>Details</h1><form id="f"><label>Name <input name="n"></label><iframe title="Card" src="https://js.stripe.com/v3/elements-inner.html"></iframe><button type="submit">Continue</button></form>');
 const CARD = shell('<h1>Details</h1><form id="f"><label>Name <input name="n"></label><label>Card number <input name="c" autocomplete="cc-number"></label><button type="submit">Next</button></form>');
-const ADDRESS = shell('<h1>Address</h1><form id="f"><label>Name <input name="n"></label><button type="submit">Continue</button></form>');
+const ADDRESS = shell('<h1>Address</h1><form id="f"><label>Name <input name="n"></label><p>Order total ₹336</p><button type="submit">Continue</button></form>');
+const PLAIN = shell('<h1>Library card</h1><form id="f"><label>Name <input name="n"></label><button type="submit">Continue</button></form>');
+const LAST = shell('<h1>Review</h1><div><p>Order total ₹336</p><div><button type="button" id="b">Continue</button></div></div>');
+const LASTCARD = shell('<h1>Review</h1><div><p>Order total ₹336</p><iframe title="Card" src="https://js.stripe.com/v3/elements-inner.html"></iframe><div><button type="button" id="b">→</button></div></div>');
+const NEWS = shell('<h1>News</h1><form id="f"><label>Email <input type="email" name="email"></label><button type="submit">Subscribe</button></form>');
+const PLAN = shell('<h1>Pro</h1><p>Pro plan ₹499 per month</p><form id="f"><button type="submit">Subscribe</button></form>');
+const NOFORM = shell('<h1>Find</h1><div><label>Search address <input type="search" id="q"></label><button type="button" id="b">Confirm order · ₹336</button></div>');
+const AUTOSUB = shell('<h1>Slot</h1><form id="f"><label><input type="checkbox" id="slot"> Morning slot</label><button type="submit">Confirm order · ₹336</button></form>');
+const LINK = shell('<h1>Review</h1><a href="/checkout/complete">Continue</a>');
+const DROP = shell('<h1>Pick</h1><div style="cursor:pointer" id="dd">Confirm order · ₹336</div>');
 const ENTER = shell('<h1>Details</h1><form id="f"><label>Search address <input type="search" name="q"></label><label>Card number <input name="c" autocomplete="cc-number"></label><button type="submit">Next</button></form>');
 const SAFE = shell('<h1>Contact</h1><form id="f"><label>Name <input name="n"></label><button type="submit">Next</button></form>');
 
 let browser: Browser;
 let server: Server;
 let local = "";
-const pages: Record<string, string> = { "/": SABJI, "/hindi": HINDI, "/stripe": STRIPE, "/card": CARD, "/checkout/address": ADDRESS, "/enter": ENTER, "/safe": SAFE };
+const pages: Record<string, string> = { "/": SABJI, "/hindi": HINDI, "/stripe": STRIPE, "/card": CARD, "/checkout/address": ADDRESS, "/checkout/plain": PLAIN, "/last": LAST, "/lastcard": LASTCARD, "/news": NEWS, "/plan": PLAN, "/noform": NOFORM, "/autosub": AUTOSUB, "/link": LINK, "/drop": DROP, "/enter": ENTER, "/safe": SAFE };
 
 beforeAll(async () => {
   browser = await chromium.launch();
@@ -112,7 +125,7 @@ describe("a real order is never placed by the agent", () => {
     expect(r.count).toBe(0);
     expect(r.state.question?.kind).toBe("purchase");
     expect((await drive("local", "/card", clicks("Next"))).count).toBe(1);
-  }, 60_000);
+  }, 120_000);
 
   it("a submit on a page whose path says checkout is a purchase", async () => {
     const r = await drive("fake", "/checkout/address", clicks("Continue"));
@@ -139,10 +152,64 @@ describe("a real order is never placed by the agent", () => {
     expect(r.page.url()).not.toContain("/checkout/complete");
   }, 60_000);
 
-  it("pick on a purchase label is a purchase", async () => {
-    const r = await drive("fake", "/safe", () => ({ action: "pick", label: "Confirm order · ₹336" }));
+  it("pick is judged by the page's own control, not the model's label", async () => {
+    const r = await drive("fake", "/drop", () => ({ action: "pick", label: "Confirm order · ₹336" }));
+    expect(r.count).toBe(0);
+    expect(r.state.question?.kind).toBe("purchase");
+    expect((await drive("local", "/drop", () => ({ action: "pick", label: "Confirm order · ₹336" }))).state.question?.kind).not.toBe("purchase");
+  }, 60_000);
+
+  it("the last step of a page with an order total stops whatever it is called, in or out of a form", async () => {
+    for (const [path, name] of [["/last", "Continue"], ["/checkout/address", "Continue"]] as const) {
+      const r = await drive("fake", path, clicks(name));
+      expect(r.count, path).toBe(0);
+      expect(r.state.question?.kind, path).toBe("purchase");
+    }
+    expect((await drive("local", "/last", clicks("Continue"))).count).toBe(1);
+  }, 120_000);
+
+  it("a /checkout path with no currency and no payment signal is not stopped", async () => {
+    const r = await drive("fake", "/checkout/plain", clicks("Continue"));
+    expect(r.count).toBe(1);
+    expect(r.state.question?.kind).not.toBe("purchase");
+  }, 60_000);
+
+  it("subscribe stops with a plan and price, never on a newsletter form", async () => {
+    expect((await drive("fake", "/plan", clicks("Subscribe"))).count).toBe(0);
+    expect((await drive("fake", "/news", clicks("Subscribe"))).count).toBe(1);
+  }, 120_000);
+
+  it("Enter in a field outside any form is a purchase when the buttons around it are", async () => {
+    let n = 0;
+    const r = await drive("fake", "/noform", () => n++ === 0 ? { action: "search", role: "searchbox", name: "Search address", query: "Pune", submit: true } : { action: "stop" });
+    expect(r.count).toBe(0);
     expect(r.state.question?.kind).toBe("purchase");
   }, 60_000);
+
+  it("a field whose change handler submits the form is held and the run asks", async () => {
+    let n = 0;
+    const r = await drive("fake", "/autosub", (p) => {
+      if (n++ === 0) return { action: "plan", fields: [{ role: "checkbox", name: "Morning slot", purpose: "slot" }] };
+      return p.includes("Morning slot") ? { action: "check", role: "checkbox", name: "Morning slot" } : { action: "stop" };
+    });
+    expect(r.count).toBe(0);
+    expect(r.state.question?.kind).toBe("purchase");
+  }, 60_000);
+
+  it("a link whose address completes an order is a purchase, said as a link", async () => {
+    const r = await drive("fake", "/link", () => ({ action: "click", role: "link", name: "Continue" }));
+    expect(r.page.url()).not.toContain("/checkout/complete");
+    expect(r.state.question?.kind).toBe("purchase");
+    expect(r.state.question!.text).toContain("This link or address would place a real order");
+  }, 60_000);
+
+  it("navigating to /pay or /buy alone is not a purchase", async () => {
+    for (const url of ["/pay", "/buy", "/subscribe"]) {
+      let n = 0;
+      const r = await drive("fake", "/safe", () => n++ === 0 ? { action: "navigate", url } : { action: "stop" });
+      expect(r.state.question?.kind, url).not.toBe("purchase");
+    }
+  }, 120_000);
 
   it("the demo store loop runs the same guard and, being a sandbox, passes it", async () => {
     const page = await browser.newPage();
@@ -174,12 +241,21 @@ describe("Test site: orders and payments here are not real", () => {
     expect(r.count).toBe(0);
     expect(r.state.question?.kind).toBe("purchase");
   }, 60_000);
-  it("a card form still asks, and says why", async () => {
+  it("a card form still asks, says why, and leaks no control character", async () => {
     const r = await drive("fake", "/card", clicks("Next"), HOST);
     expect(r.count).toBe(0);
     expect(r.state.question?.kind).toBe("purchase");
     expect(r.state.question!.text).toContain("cannot tell whether the payment gateway is in test mode");
+    const visible = JSON.stringify([r.state.question, r.state.actions, r.state.stuckReason, r.state.detail]);
+    expect(/[\u0000-\u0008]/.test(visible)).toBe(false);
+    expect(visible).not.toContain("u0000");
   }, 60_000);
+  it("the last step of a total page proceeds on a test site, but not when card iframes are there", async () => {
+    expect((await drive("fake", "/last", clicks("Continue"), HOST)).count).toBe(1);
+    const r = await drive("fake", "/lastcard", () => ({ action: "click", role: "button", name: "→" }), HOST);
+    expect(r.count).toBe(0);
+    expect(r.state.question?.kind).toBe("purchase");
+  }, 120_000);
   it("a payment iframe still asks", async () => {
     const r = await drive("fake", "/stripe", clicks("Continue"), HOST);
     expect(r.count).toBe(0);
@@ -192,6 +268,28 @@ describe("Test site: orders and payments here are not real", () => {
     expect(isTestSiteUrl("https://evilsabjimitra.com/x", "sabjimitra.com")).toBe(false);
     expect(isTestSiteUrl("https://sabjimitra.com/x", undefined)).toBe(false);
   });
+  it("the exemption belongs to the SAVED host: another start address on the project gets none", async () => {
+    await setTestSite("org-h", "proj-h", true, "sabji-fixture.example", "admin-1");
+    expect(await testSiteHostFor("org-h", "proj-h", "https://www.sabji-fixture.example/shop")).toEqual({ testSiteHost: "sabji-fixture.example" });
+    expect(await testSiteHostFor("org-h", "proj-h", "https://shop.sabji-fixture.example/")).toEqual({ testSiteHost: "sabji-fixture.example" });
+    expect(await testSiteHostFor("org-h", "proj-h", "https://amazon.in/")).toEqual({});
+    expect(await testSiteHostFor("org-other", "proj-h", "https://sabji-fixture.example/")).toEqual({});
+    // And a run that did start there still asks the moment it reaches another host.
+    const r = await drive("fake", "/", clicks("Confirm order · ₹336"), "amazon.in");
+    expect(r.count).toBe(0);
+  }, 60_000);
+  it("normalises the saved host", () => {
+    expect(normaliseHost("HTTPS://WWW.Sabjimitra.com:8443/checkout?x=1")).toBe("sabjimitra.com");
+    expect(normaliseHost("shop.Example.COM")).toBe("shop.example.com");
+    for (const bad of ["", "localhost", "not a host", "http://", "a b.com"]) expect(normaliseHost(bad), bad).toBe("");
+  });
+  it("replay: Enter on a checkout address, and an unnamed control with a purchase css, are blocked on a real host", () => {
+    const base = { meta: { baseUrl: "https://shop.example.org/checkout/pay" } };
+    expect(replayPurchaseStep({ ...base, steps: [{ action: "press", value: "Enter" }] })).not.toBe("");
+    expect(replayPurchaseStep({ ...base, steps: [{ action: "click", target: { css: "#place-order" } }] })).not.toBe("");
+    expect(replayPurchaseStep({ meta: { baseUrl: "https://shop.example.org/cart" }, steps: [{ action: "press", value: "Enter" }] })).toBe("");
+    expect(replayPurchaseStep({ ...base, steps: [{ action: "press", value: "Enter" }] }, undefined, "shop.example.org")).toBe("");
+  });
   it("a replay of saved tests may place orders there", () => {
     const ir = { meta: { baseUrl: FAKE }, steps: [{ action: "click", target: { name: "Confirm order · ₹336" } }] };
     expect(replayPurchaseStep(ir)).not.toBe("");
@@ -200,18 +298,18 @@ describe("Test site: orders and payments here are not real", () => {
   });
   it("the setting records who and when, and works with no database", async () => {
     expect((await testSiteSetting("o", "p-ts")).enabled).toBe(false);
-    const on = await setTestSite("o", "p-ts", true, "admin-1");
+    const on = await setTestSite("o", "p-ts", true, "shop.example.com", "admin-1");
     expect(on).toMatchObject({ enabled: true, enabledBy: "admin-1" });
     expect(on.enabledAt).toBeTruthy();
     expect((await testSiteSetting("o", "p-ts")).enabled).toBe(true);
-    expect((await setTestSite("o", "p-ts", false, "admin-1")).enabled).toBe(false);
+    expect((await setTestSite("o", "p-ts", false, "", "admin-1")).enabled).toBe(false);
   });
 });
 
 describe("detection", () => {
-  it.each(["Place order", "confirm order", "Complete Order", "Submit order", "Pay", "Pay now", "Buy", "Buy now", "Checkout and pay", "Complete purchase", "Subscribe", "Donate", "Book now",
+  it.each(["Place order", "confirm order", "Complete Order", "Submit order", "Pay", "Pay now", "Buy", "Buy now", "Checkout and pay", "Complete purchase", "Donate", "Book now",
     "ऑर्डर करें", "ऑर्डर कन्फर्म", "भुगतान करें", "अभी खरीदें", "Confirm order · ₹336", "Proceed $12.50", "Rs. 500 pay"])("%s is a purchase", (n) => expect(purchaseNamed(n)).toBe(true));
-  it.each(["Add to cart", "Checkout", "Payment methods", "Paypal logo", "Subscribed", "Buyer guide", "Add · ₹40", "Next", "Morning slot"])("%s is not", (n) => expect(purchaseNamed(n)).toBe(false));
+  it.each(["Add to cart", "Checkout", "Payment methods", "Paypal logo", "Subscribe", "Subscribed", "Buyer guide", "Add · ₹40", "Next", "Morning slot"])("%s is not", (n) => expect(purchaseNamed(n)).toBe(false));
   it("sandbox hosts", () => {
     for (const h of ["localhost", "127.0.0.1", "shop.localhost", "a.test", "testbench-store.invalid", "saucedemo.com", "www.saucedemo.com", "acme--uat.sandbox.my.salesforce.com", "x.scratch.my.salesforce.com", "x.develop.my.salesforce.com"]) expect(isSandboxHost(h), h).toBe(true);
     for (const h of ["sabjimitra.com", "evil-localhost.com", "notsaucedemo.com", "acme.my.salesforce.com", "test.com", "example.invalid"]) expect(isSandboxHost(h), h).toBe(false);
@@ -219,8 +317,8 @@ describe("detection", () => {
     expect(isSandboxUrl("https://sabjimitra.com/checkout")).toBe(false);
   });
   it("addresses that complete an order", () => {
-    for (const u of ["https://x.com/checkout/complete", "https://x.com/payment", "https://x.com/place-order", "https://x.com/order/confirm", "https://x.com/api/pay"]) expect(completesOrder(u), u).toBe(true);
-    for (const u of ["https://x.com/checkout", "https://x.com/cart", "https://x.com/products/payroll"]) expect(completesOrder(u), u).toBe(false);
+    for (const u of ["https://x.com/checkout/complete", "https://x.com/place-order", "https://x.com/order/confirm", "https://x.com/checkout/success"]) expect(completesOrder(u), u).toBe(true);
+    for (const u of ["https://x.com/checkout", "https://x.com/cart", "https://x.com/products/payroll", "https://x.com/pay", "https://x.com/payment", "https://x.com/buy", "https://x.com/pricing/subscribe"]) expect(completesOrder(u), u).toBe(false);
   });
 });
 

@@ -95,7 +95,7 @@ export async function runStoreTrial(page: Page, state: TrialState, decide = asyn
       // The demo store is a sandbox, so this passes; the same guard as every other way the agent acts (purchaseGuard.ts).
       const orders = await purchaseGuard(page.url(), target, next.button);
       if (orders) {
-        state.question = { kind: "purchase", text: purchaseQuestion(orders), options: PURCHASE_OPTIONS };
+        state.question = { kind: "purchase", text: purchaseQuestion(orders.name, orders.kind), options: PURCHASE_OPTIONS };
         state.status = "needs_input";
         return;
       }

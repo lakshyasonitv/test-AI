@@ -1,7 +1,7 @@
 import type { ElementHandle, Locator, Page } from "playwright";
 import { agentAction, controlRoles, describeActions, targetKinds, type AgentAction } from "./actions.js";
 import { assertLinkInOrigin, StuckError, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm } from "./guards.js";
-import { PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion } from "./purchaseGuard.js";
+import { holdSubmit, PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion, type PurchaseHit } from "./purchaseGuard.js";
 import type { Skill } from "./skills.js";
 import { stableIdentity } from "./identity.js";
 import { installSecretWatch, markSecrets, redactDeep, redactSecrets, secretValuesOf } from "./secrets.js";
@@ -84,7 +84,7 @@ export type Ctx = {
   /** Pause the run as "Needs you: sign in, then hand back" (never a verdict). */
   needSignIn(): void;
   /** Pause the run as "this would place a real order" (needs_input, kind "purchase", never a verdict). The caller then returns. */
-  purchase(name: string): void;
+  purchase(hit: PurchaseHit): void;
   /** Tell the model why its proposal was skipped, without counting a failure. */
   note(reason: string): void;
   /** Like `note`, and ends the run when the same proposal fails twice on an unchanged screen. */
@@ -215,8 +215,8 @@ export async function runAgentTask(
   let needPlan = skill.tools.includes("plan") && task.turns === 0 && handler.planRequired !== false;
   const ctx: Ctx = {
     page, task, state, origin, feedback: "", signedOut, signInWall, needSignIn: waitForPerson,
-    purchase(name) {
-      state.question = { kind: "purchase", text: purchaseQuestion(name), options: PURCHASE_OPTIONS };
+    purchase({ name, kind }) {
+      state.question = { kind: "purchase", text: purchaseQuestion(name, kind), options: PURCHASE_OPTIONS };
       // Kept while the person decides; "Stop the run" ends the run with PURCHASE_STOP_REASON (recorderSessions.ts answerTrial).
       state.stuckReason = "A real order or payment was about to be placed: " + name.slice(0, 120) + ".";
       state.actions.push("Stopped before: " + name.slice(0, 100));
@@ -380,7 +380,8 @@ export async function runAgentTask(
         // Never a real order or payment by itself, whatever the model called the control (purchaseGuard.ts). Before every other check on the click.
         const enters = control.action === "search" && control.submit;
         if (control.action === "click" || control.action === "submit" || control.action === "upload" || enters) {
-          const orders = await purchaseGuard(page.url(), target, control.name, enters, state.testSiteHost);
+          const linkHref = control.role === "link" ? await target.getAttribute("href") : null;
+          const orders = await purchaseGuard(page.url(), target, control.name, enters, state.testSiteHost, linkHref);
           if (orders) { ctx.purchase(orders); return; }
         }
 
@@ -407,7 +408,14 @@ export async function runAgentTask(
           await target.click({ timeout: actionTimeout });
           await ctx.emit({ kind: "click", role: control.role, name: control.name });
         } else {
-          const outcome = await handler.act(ctx, control, target, observed);
+          // A change handler can submit the form by itself: where that would place an order, the submit is held and the run asks.
+          const holds = control.action === "fill" || control.action === "select" || control.action === "check" || control.action === "uncheck";
+          const held = holds ? await holdSubmit(page.url(), target, control.name, state.testSiteHost) : null;
+          let outcome: ActOutcome;
+          let attempted: PurchaseHit | null = null;
+          try { outcome = await handler.act(ctx, control, target, observed); }
+          finally { attempted = await held?.release() ?? null; }
+          if (attempted) { ctx.purchase(attempted); return; }
           if (outcome === "return") return;
           if (outcome === "continue") continue;
         }

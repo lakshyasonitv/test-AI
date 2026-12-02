@@ -156,7 +156,7 @@ import { generateSpec } from "../stages/generator.js";
 import { IR as IRSchema } from "../schema/ir.js";
 import { saveTestAsset, testAssetEnabled, testAssetMaxBytes } from "../testAssetStore.js";
 import { registerMapRoutes } from "./mapRoutes.js";
-import { agentSettings, testSiteSetting } from "../kb/projectMap.js";
+import { agentSettings, testSiteHostFor, testSiteSetting } from "../kb/projectMap.js";
 
 /** runId shape from makeRunId(). No "/", "." or ".." so it can never escape runs/. */
 const RUN_ID = /^[\dT-]+Z-[0-9a-f]{8}$/;
@@ -2735,7 +2735,7 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     }
     const recordingId = await startRecording({
       userId, orgId: req.organisationId!, projectId, url: start, demo: demo && !task, pdfTask: task?.data,
-      ...(task && startHost && (await testSiteSetting(req.organisationId!, projectId)).enabled ? { testSiteHost: startHost } : {}),
+      ...(task ? await testSiteHostFor(req.organisationId!, projectId, start) : {}),
       ...(signIn ? { signIn } : {}), ...(signInNotice ? { signInNotice } : {}),
     });
     res.status(201).json({ recordingId });
@@ -3515,9 +3515,10 @@ if (isMain) {
   warnIfNoVideo();
 }
 
-/** A replay of a test-site project's saved tests may place orders on that site's own host (purchaseGuard.ts). */
-async function replayTestSiteHost(orgId: string | null, cases: { projectId: string; ir: { meta: { baseUrl: string } } }[]): Promise<{ testSiteHost?: string }> {
+/** A replay of a test-site project's saved tests may place orders on the saved host only (purchaseGuard.ts matches each address against it). */
+async function replayTestSiteHost(orgId: string | null, cases: { projectId: string }[]): Promise<{ testSiteHost?: string }> {
   const first = cases[0];
-  if (!orgId || !first || !(await testSiteSetting(orgId, first.projectId)).enabled) return {};
-  try { return { testSiteHost: new URL(first.ir.meta.baseUrl).hostname }; } catch { return {}; }
+  if (!orgId || !first) return {};
+  const t = await testSiteSetting(orgId, first.projectId);
+  return t.enabled && t.host ? { testSiteHost: t.host } : {};
 }

@@ -4,7 +4,7 @@ import { answersIn, askWhichOption, chooseOption, errorWords, fillFormHandler, k
 import { playbookRules, skillFor } from "../skills.js";
 import { checkEvents, describeCheck, echoed, evaluateCheck, waitForChecks, type CheckResult, type SuccessCheck } from "../checks.js";
 import { unsafeNamed } from "../guards.js";
-import { completesOrder, isSandboxUrl, isTestSiteUrl, purchaseNamed } from "../purchaseGuard.js";
+import { completesOrder, isSandboxUrl, isTestSiteUrl, purchaseGuard } from "../purchaseGuard.js";
 import { pickFromCustomDropdown, rolelessControls } from "../customDropdown.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 import { hasRunToken, resolveRunTokens } from "../../text.js";
@@ -198,6 +198,9 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
   /** A dropdown that is not a native <select>: open it, pick the option code chose by its exact name, check the control shows it. */
   const pickCustom = async (ctx: Ctx, role: string, name: string, target: ReturnType<Page["locator"]>) => {
     if (unsafeNamed(name)) { ctx.note('Skipped "' + name + '" because its name suggests it changes data. Choose a different control.'); return false; }
+    // Opening a list is a click on the control, and choosing from it a click on an option: both get the guard, from the page's own names.
+    const opener = await purchaseGuard(page.url(), target, name, false, ctx.state.testSiteHost);
+    if (opener) { ctx.purchase(opener); return "purchase" as const; }
     await target.click({ timeout: actionTimeout });
     const labels = (await page.locator('[role="option"]:visible').allInnerTexts()).map(t => clip(t, 100)).filter(l => l && !unsafeNamed(l));
     const pick = chooseOption(labels.map(label => ({ value: label, label, disabled: false })), ctx.task.goal, answersIn(ctx), name);
@@ -206,6 +209,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     if (!option) { ctx.didNotResolve('Opening "' + name + '" showed no safe options. Choose a different control.'); return false; }
     const item = page.getByRole("option", { name: option.label, exact: true });
     if (await item.count() !== 1) { ctx.didNotResolve('The option "' + option.label + '" is not unique in the list.'); return false; }
+    const chosen = await purchaseGuard(page.url(), item, "", false, ctx.state.testSiteHost);
+    if (chosen) { ctx.purchase(chosen); return "purchase" as const; }
     await item.click({ timeout: actionTimeout });
     const shown = async () => clip(await target.innerText().catch(() => "") + " " + await target.inputValue().catch(() => ""), 300);
     for (let i = 0; i < 8 && !(await shown()).includes(option.label); i++) await page.waitForTimeout(150);
@@ -262,7 +267,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
         try { dest = new URL(action.url, page.url()); } catch { /* reported below */ }
         if (!dest || dest.origin !== origin) { ctx.didNotResolve("That address is not on " + origin + ". Stay on the site."); return "continue"; }
         // Opening an address that completes an order is a real order too, however the model got there.
-        if (!isSandboxUrl(page.url()) && !isTestSiteUrl(dest.href, ctx.state.testSiteHost) && completesOrder(dest.href)) { ctx.purchase("Open " + dest.pathname); return "return"; }
+        if (!isSandboxUrl(page.url()) && !isTestSiteUrl(dest.href, ctx.state.testSiteHost) && completesOrder(dest.href)) { ctx.purchase({ name: dest.pathname, kind: "link" }); return "return"; }
         let words = dest.pathname + dest.search;
         try { words = decodeURIComponent(words); } catch { /* keep it raw */ }
         if (unsafeNamed(words.replace(/[-_/.=&?+]+/g, " "))) { ctx.note("Skipped " + dest.pathname + " because it looks like it signs out or changes data. Reach pages by clicking."); return "continue"; }
@@ -280,7 +285,6 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       if (action.action === "pick") {
         const done = "pick|" + action.label;
         if (f.filled.includes(done)) { ctx.note('"' + action.label + '" is already chosen.'); return "continue"; }
-        if (!isSandboxUrl(page.url()) && !isTestSiteUrl(page.url(), ctx.state.testSiteHost) && purchaseNamed(action.label)) { ctx.purchase(action.label); return "return"; }
         const result = await pickFromCustomDropdown(page, action.label, opts => chooseOption(opts, ctx.task.goal, answersIn(ctx), action.label), ctx.state.testSiteHost);
         if (!result.ok && result.purchase) { ctx.purchase(result.purchase); return "return"; }
         if (!result.ok && result.ask) { askWhichOption(ctx, action.label, result.ask); return "return"; }
@@ -308,7 +312,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
 
       if (action.action === "select" && planned && planned.kind !== "select" && !f.filled.includes(key)) {
         const picked = await pickCustom(ctx, control.role, control.name, target!);
-        if (picked === "asked") return "return";
+        if (picked === "asked" || picked === "purchase") return "return";
         if (!picked) return "continue";
         f.filled.push(key);
         ctx.state.actions.push("Chose an option in " + control.name + ".");
