@@ -113,8 +113,9 @@ function summarize(stage: string, data: any): string {
         const extra = data.reactive ? ` (${data.reactive} reactive)` : "";
         return `Generated ${count} test scenarios${extra}`;
       }
-      case "ir": return `Worked out the exact steps: ${data.meta?.title ?? ""}`;
-      case "generate": return "Test script ready";
+      case "ir": if (data?.skipped && data.reason) return data.reason;
+      return (data?.ir?.meta?.title ?? data?.meta?.title) ? `Worked out the exact steps: ${data?.ir?.meta?.title ?? data.meta.title}` : "";
+      case "generate": return data?.skipped ? "No test script was built for this case, so nothing was run" : "Test script ready";
       case "execute": return data.passed ? "The test ran and everything it checked was correct" : "The test ran and something didn’t match what was expected";
       case "heal": return data.healed
         ? data.deterministicHeal
@@ -341,7 +342,7 @@ export function verdictFor(data: any, stage: string, error?: string): Verdict {
   }
   if (status === "blocked") {
     return { cls: "blocked", ic: "slash-circle", head: "Couldn’t finish — the site needs something a test can’t provide",
-      detail: `${data?.blockedBy ?? "The flow hit a step automation can’t pass."} The screenshot below is where it stopped.` };
+      detail: `${data?.blockedBy ?? "The flow hit a step automation can’t pass."}${data?.screenshotUrl ? " The screenshot below is where it stopped." : ""}` };
   }
   if (status === "truncated_no_assertion") {
     return { cls: "incomplete", ic: "minus-circle", head: "Ran, but couldn’t confirm everything",

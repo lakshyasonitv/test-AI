@@ -37,6 +37,9 @@ const valueCode = (value: string | undefined): string => {
   if (hasRunToken(value)) return `resolveRunTokens(${q(value ?? "")}, RUN_CTX)`;
   return q(value ?? "");
 };
+import { VacuousAssertionError } from "./vacuousAssertionError.js";
+export { VacuousAssertionError };
+
 const escapeRe = (s: string) =>
   s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -59,7 +62,7 @@ function emitAssert(step: Step): string {
       step.assertion === "text_equals" || step.assertion === "title_contains" ||
       step.assertion === "title_equals" || step.assertion === "opens_url_contains" || step.assertion === "count_equals") {
     if (!comparisonValue(step).trim()) {
-      throw new Error(
+      throw new VacuousAssertionError(
         `Step ${step.id}: "${step.assertion}" has no comparison value, which would assert ` +
         `nothing at all (it matches any page). Refusing to emit a vacuous assertion.`
       );

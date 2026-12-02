@@ -1784,6 +1784,25 @@ export function staticTextAssertion(ir: IR, appModel: AppModel, testCase: TestCa
  * false pass is the most expensive failure mode a test tool has, because unlike a false
  * failure nobody goes and looks at it.
  */
+/** No step of the IR could be grounded against the page (as opposed to a schema/parse failure). */
+export class NothingGroundedError extends Error {
+  override name = "NothingGroundedError";
+  /** The model's own (ungrounded) steps and the index of the first one that failed to ground, so a caller
+   *  can tell WHERE in the flow nothing grounded. */
+  constructor(message: string, readonly steps: Step[] = [], readonly index = 0) { super(message); }
+}
+
+const NEEDS_VALUE_ASSERTIONS = new Set([
+  "url_contains", "text_contains", "text_equals", "title_contains", "title_equals", "opens_url_contains",
+]);
+/** Ids of assert steps that compare against nothing (no value; for url_contains, no target.url either). */
+export function valuelessAssertionIds(ir: IR): string[] {
+  return ir.steps.filter(s =>
+    s.action === "assert" && s.assertion && NEEDS_VALUE_ASSERTIONS.has(s.assertion) &&
+    !(s.value ?? (s.assertion === "url_contains" ? s.target?.url : undefined) ?? "").trim()
+  ).map(s => s.id);
+}
+
 export function vacuousAssertion(ir: IR, appModel?: AppModel): { stepIds: string[]; message: string } | null {
   const NEEDS_VALUE = new Set([
     "url_contains", "text_contains", "text_equals", "title_contains", "title_equals", "opens_url_contains",
@@ -2707,7 +2726,25 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
     // 2026-11-13T16-58-36-613Z-a34e9804 clicked it and failed). The code goes back to {{uid}}, and a
     // position-only selector found on the replay's page goes with it.
     for (const note of restoreReplayCodes(ir.steps, peekReplayCodes(currentRunId() ?? ""))) console.log(`[ir] ${note}`);
+    // A check with nothing to compare (a value-less text assertion, e.g. the model's `{ text }`-only target)
+    // can reach here on the exits that skip the vacuous retry (a grounding truncation). The generator
+    // refuses it and used to end the run, so it is dropped and the case is marked truncated instead.
+    let dropHollowTail = false;
+    const hollow = new Set(valuelessAssertionIds(ir));
+    if (hollow.size && ir.steps.length > hollow.size) {
+      let tail = ir.steps.length;
+      while (tail > 0 && (ir.steps[tail - 1].action === "assert" || ir.steps[tail - 1].action === "wait")) tail--;
+      const inTail = ir.steps.slice(tail).some((st) => hollow.has(st.id));
+      ir.steps = ir.steps.filter((st) => !hollow.has(st.id));
+      dropHollowTail = inTail;
+      ir.meta.truncated = true;
+      ir.meta.truncationKind = ir.meta.truncationKind ?? "vacuous-assertion";
+      ir.meta.truncationNote = `${ir.meta.truncationNote ? ir.meta.truncationNote + " " : ""}Check(s) ${[...hollow].join(", ")} had no value to compare, so they were left out.`;
+    }
     ir.meta.hasTerminalAssertion = hasTerminalAssertion(ir.steps);
+    // The final check was dropped: the valid assertions before it stay as evidence (a failing one fails the
+    // case), but none of them may stand in for it, so the case can never count as passed.
+    if (dropHollowTail) ir.meta.hasTerminalAssertion = false;
     // TD-156 follow-up: a "none"-policy case (most negative cases) has no `creds`, so the literal ->
     // ${env:} pre-pass inside applyCredentials never ran, and a password the model read off a login
     // page reached 04-ir.json and the spec (run 2026-10-20T04-19-54-377Z-240a1566). With the RUN's
@@ -2915,7 +2952,10 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
     console.log(`[ir] the last attempt got further (${reachAt[attempt - 1] ?? 0} -> ${bestPartial?.steps.length ?? 0} grounded steps): one more attempt (${attemptCap})`);
     return true;
   };
+  // True when the last attempt ended on a grounding rejection with not one step grounded.
+  let nothingGrounded: { steps: Step[]; index: number } | undefined;
   for (let attempt = 0; attempt < attemptCap || extendAfterLastAttempt(attempt); attempt++) {
+    nothingGrounded = undefined;
     reachAt[attempt] = bestPartial?.steps.length ?? 0;
     if (screenMode && attempt === attemptCap - 1 && attemptCap < MAX_ATTEMPTS + SCREEN_EXTRA_ATTEMPTS
       && attempt > 0 && reachAt[attempt] > reachAt[attempt - 1]) {
@@ -3111,7 +3151,7 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
     const trackBestPartial = (u: NonNullable<ReturnType<typeof groundingError>>) => {
       const prefix = parsed.data.steps.slice(0, u.index);
       if (prefix.length && prefix.length > (bestPartial?.steps.length ?? 0)) {
-        bestPartial = { ir: parsed.data, steps: prefix, note: u.message, kind: u.kind };
+        bestPartial = { ir: parsed.data, steps: prefix, note: u.message, kind: u.kind ?? "role-name" };
       }
       return prefix;
     };
@@ -3568,6 +3608,7 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
     }
 
     const prefix = trackBestPartial(ungrounded);
+    nothingGrounded = prefix.length === 0 ? { steps: parsed.data.steps, index: ungrounded.index } : undefined;
 
     // Second time this exact target has been rejected: stop. The page does not have it, and
     // another generation cannot change that — it can only spend another ~3,800 prompt tokens
@@ -3629,7 +3670,9 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
           ? `${lastErr} The screen-capture budget (MAX_SCREEN_CAPTURES=${MAX_SCREEN_CAPTURES}) was spent before this step.`
           : lastErr,
         // Structured, so isHealable can decide without reading the prose note (TD-83).
-        ...(ungrounded.kind ? { truncationKind: ungrounded.kind } : {}),
+        // Always set for a grounding truncation (the default is the plain role+name miss), so a reader can tell
+        // "a control was never found" from the other truncations by kind alone.
+        truncationKind: ungrounded.kind ?? "role-name",
         hasTerminalAssertion: hasTerminalAssertion(prefix),
       };
       return { ir: finalize(await guardExit(truncated)), updatedAppModel: currentModel };
@@ -3690,5 +3733,7 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
     return { ir: finalize(await guardExit(fromBestPartial(bestPartial))), updatedAppModel: currentModel };
   }
 
-  throw new Error(`IR failed schema validation after retry: ${lastErr}`);
+  const failure = `IR failed schema validation after retry: ${lastErr}`;
+  // Typed, so a caller can tell "no step could be grounded" from a parse failure or a provider error.
+  throw nothingGrounded ? new NothingGroundedError(failure, nothingGrounded.steps, nothingGrounded.index) : new Error(failure);
 }

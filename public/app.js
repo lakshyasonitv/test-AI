@@ -965,8 +965,9 @@ function summarize(stage, data) {
         const extra = data.reactive ? ` (${data.reactive} reactive)` : "";
         return `Generated ${count} test scenarios${extra}`;
       }
-      case "ir": return `Worked out the exact steps: ${data.meta?.title ?? ""}`;
-      case "generate": return "Test script ready";
+      case "ir": if (data?.skipped && data.reason) return data.reason;
+      return (data?.ir?.meta?.title ?? data?.meta?.title) ? `Worked out the exact steps: ${data?.ir?.meta?.title ?? data.meta.title}` : "";
+      case "generate": return data?.skipped ? "No test script was built for this case, so nothing was run" : "Test script ready";
       case "execute": return data.passed ? "The test ran and everything it checked was correct" : "The test ran and something didn’t match what was expected";
       case "heal": return data.healed
         ? data.deterministicHeal
@@ -1237,7 +1238,7 @@ function renderCaseCard(c, runId, index) {
         <span class="case-expand-icon">${icon("chevron-down", { size: 14 })}</span>
       </div>
       <div class="case-card-body">
-        ${c.blockedBy ? `<p class="blocked-note">Couldn't finish: ${escapeHtml(c.blockedBy)}. The screenshot below is where it stopped.</p>` : ""}
+        ${c.blockedBy ? `<p class="blocked-note">Couldn't finish: ${escapeHtml(c.blockedBy)}.${screenshotUrl ? " The screenshot below is where it stopped." : ""}</p>` : ""}
         ${renderCaseErrorBlock(c, screenshotUrl)}
         <div class="case-narrative hidden"></div>
         <div class="case-diagnosis-block hidden"></div>
@@ -1738,7 +1739,7 @@ function verdictFor(data, stage, error) {
   }
   if (status === "blocked") {
     return { cls: "blocked", ic: "slash-circle", head: "Couldn’t finish — the site needs something a test can’t provide",
-             detail: `${data?.blockedBy ?? "The flow hit a step automation can’t pass."} The screenshot below is where it stopped.` };
+             detail: `${data?.blockedBy ?? "The flow hit a step automation can’t pass."}${data?.screenshotUrl ? " The screenshot below is where it stopped." : ""}` };
   }
   if (status === "truncated_no_assertion") {
     return { cls: "incomplete", ic: "minus-circle", head: "Ran, but couldn’t confirm everything",

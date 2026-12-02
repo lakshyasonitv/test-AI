@@ -32,6 +32,11 @@ import {
   extractCredentialsFromPrompt,
   type Credentials, type CredentialKind,
 } from "./stages/credentials.js";
+import { withOtpLogin, otpWallOutcome, otpGateBeforeFailure, OTP_BLOCKED_MESSAGE, unbuildableReason } from "./stages/otpLogin.js";
+import { VacuousAssertionError } from "./stages/vacuousAssertionError.js";
+import { NothingGroundedError } from "./stages/ir.js";
+import type { IR } from "./schema/ir.js";
+import type { AppModel } from "./schema/appModel.js";
 import { generateSpec } from "./stages/generator.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, extractFailureDetail } from "./stages/executor.js";
 import { analyzeFailure } from "./stages/failureAnalysis.js";
@@ -384,8 +389,10 @@ export async function runPipeline(
       // Discovery upgrade Phase 5 (BUTTON_EXPLORER_ENABLED, default off): safe clicks that reveal
       // screens discovery cannot reach by URL. Inside the step, so 02-appmodel.json holds what it
       // found; it never throws, so a failed exploration leaves discovery's model as it was.
-      if (!buttonExplorerEnabled()) return discovered;
-      return (await exploreButtons(discovered, { runDir, creds: discoveredCreds })).model;
+      // A site that signs in by SMS code is recorded on the model (auth.otpLogin) so cases that need
+      // that sign-in are reported as blocked instead of failing to ground.
+      if (!buttonExplorerEnabled()) return withOtpLogin(discovered);
+      return withOtpLogin((await exploreButtons(discovered, { runDir, creds: discoveredCreds })).model);
     },
       // The full model still goes to 02-appmodel.json; only the EVENT is narrowed. `data.pages`
       // stays an array of objects carrying `url` and `concepts`, which is everything app.js reads
@@ -541,31 +548,83 @@ export async function runPipeline(
       }
     }
 
-    console.log("Generating IR for primary case:", primary.title);
-    const { ir, updatedAppModel } = await step("ir", "04-ir.json", () => toIR(primary, appModel, prompt, resolvedUrls[0], llmBudget, runCreds));
-    console.log("IR generated");
-    insight("ir", () => ({
-      case: "primary",
-      ...irInsights(ir, llmBudget.snapshot().retries.filter((r) => r.caseTitle === primary.title)),
-      appModelPagesAfter: updatedAppModel.pages.length,
-    }));
-
-    console.log("Generating spec...");
     // Per-step screenshots must land inside THIS run's directory. A shared relative path
     // meant concurrent runs overwrote each other's step images.
     const stepShots = path.join(runDir, "artifacts");
-    const spec = await step("generate", null, async () => generateSpec(ir, stepShots));
-    console.log("Spec generated");
-    insight("spec", () => ({ case: "primary", ...specInsights(spec) }));
-    writeFileSync(path.join(runDir, "generated.spec.ts"), spec);
+    // Set when the primary case cannot be run: its test could not be built, or it is stopped by a sign-in
+    // only a person can complete (an SMS code). It is reported `blocked` with this reason; the run goes on.
+    let notRun: string | undefined;
+    // Placeholder for the (rare) case where no IR was compiled at all. Deliberately no steps: nothing ran.
+    let ir: IR = {
+      meta: { feature: primary.feature, title: primary.title, priority: "medium", sourcePrompt: prompt, baseUrl: resolvedUrls[0] },
+      steps: [],
+    };
+    let updatedAppModel: AppModel = appModel;
+    let spec = "";
+    console.log("Generating IR for primary case:", primary.title);
+    let compiledOk = true;
+    // `step("ir")` would report a technical "ir failed" for the one case that is really the sign-in wall,
+    // so the callback hands back a marker for it and the event carries the plain reason instead.
+    const compiled = await step("ir", null, async () => {
+      try {
+        return await toIR(primary, appModel, prompt, resolvedUrls[0], llmBudget, runCreds);
+      } catch (irErr) {
+        // ONLY "no step could be grounded", and only on a site that signs in by SMS code. A provider error,
+        // a timeout, a parse failure or a bug keeps the old path (the run fails at this stage).
+        if (irErr instanceof NothingGroundedError && otpGateBeforeFailure(appModel, irErr)) return null;
+        throw irErr;
+      }
+    }, (r) => r ?? { skipped: true, reason: OTP_BLOCKED_MESSAGE });
+    if (compiled) {
+      ({ ir, updatedAppModel } = compiled);
+      save("04-ir.json", compiled);
+    } else {
+      compiledOk = false;
+      notRun = OTP_BLOCKED_MESSAGE;
+    }
+    if (compiledOk) {
+      console.log("IR generated");
+      insight("ir", () => ({
+        case: "primary",
+        ...irInsights(ir, llmBudget.snapshot().retries.filter((r) => r.caseTitle === primary.title)),
+        appModelPagesAfter: updatedAppModel.pages.length,
+      }));
+      // Cut short at a control that never grounded, on a site that signs in by SMS code. Not run: its
+      // prefix would send a real SMS. Decided from the grounding outcome plus the flag, not the case text.
+      if (otpWallOutcome(appModel, { ir })) notRun = OTP_BLOCKED_MESSAGE;
+    }
+    if (!notRun) {
+      console.log("Generating spec...");
+      emit("generate", "started");
+      try {
+        spec = generateSpec(ir, stepShots);
+        emit("generate", "completed", spec);
+        console.log("Spec generated");
+        insight("spec", () => ({ case: "primary", ...specInsights(spec) }));
+        writeFileSync(path.join(runDir, "generated.spec.ts"), spec);
+      } catch (genErr) {
+        // Only a vacuous assertion is reported as one blocked case. Anything else is a real error and
+        // keeps the old path: the generate stage fails and the run ends with it.
+        if (!(genErr instanceof VacuousAssertionError)) {
+          emit("generate", "failed", undefined, (genErr as Error)?.message ?? String(genErr));
+          throw genErr;
+        }
+        console.warn(`[orchestrator] primary spec not built: ${genErr.message}`);
+        notRun = unbuildableReason(genErr);
+        // A verdict of blocked is not a failed stage.
+        emit("generate", "completed", { skipped: true, reason: notRun });
+      }
+    }
 
     let finalSpecCode = spec;
 
     console.log("Running Playwright for primary case...");
-    const result = await step("execute", "05-result.json", async () => {
-      const r = await runSpec(spec, runDir, credentialEnvVars(runCreds));
-      return { passed: r.passed, exitCode: r.exitCode, artifactsDir: r.artifactsDir, resultsJsonPath: r.resultsJsonPath, raw: r.raw };
-    });
+    const result = notRun
+      ? { passed: false, exitCode: -1, artifactsDir: stepShots, resultsJsonPath: "", raw: null as any }
+      : await step("execute", "05-result.json", async () => {
+        const r = await runSpec(spec, runDir, credentialEnvVars(runCreds));
+        return { passed: r.passed, exitCode: r.exitCode, artifactsDir: r.artifactsDir, resultsJsonPath: r.resultsJsonPath, raw: r.raw };
+      });
     // `passed` is `exitCode === 0` (executor.ts), which is NOT the same as "a test ran and
     // passed": a crash, a SIGKILL on timeout, or a browser that never launched each produce a
     // non-zero exit with no report, and a clean exit with no report is just as unverified.
@@ -574,7 +633,7 @@ export async function runPipeline(
     // two differ: the `truncatedNoAssertion` check below and `detectBlocked` after it both exist
     // to stop a bare exit code being read as a verdict.
     console.log("Playwright finished:", playwrightOutcomeLine(result.passed, !!result.raw));
-    insight("execute", () => ({
+    if (!notRun) insight("execute", () => ({
       case: "primary", passed: result.passed, exitCode: result.exitCode, report: !!result.raw,
       ...execInsights(result.raw, extractFailureDetail(result.raw)),
       ...artifactInsights(result.artifactsDir),
@@ -584,7 +643,7 @@ export async function runPipeline(
     // "passed" — the dropped tail may have contained the only assertion, so Playwright's
     // passing verdict is a false positive. This check is independent of the real-failure
     // diagnosis path below (which only triggers on actual Playwright failures).
-    const truncatedNoAssertion = !!(ir.meta.truncated && !ir.meta.hasTerminalAssertion);
+    const truncatedNoAssertion = !notRun && !!(ir.meta.truncated && !ir.meta.hasTerminalAssertion);
 
     let diagnosis = null;
     let finalResult = result;
@@ -592,7 +651,7 @@ export async function runPipeline(
     let healed = false;
     let deterministicHeal = false;
 
-    if (!result.passed) {
+    if (!notRun && !result.passed) {
       const callsBeforeDiagnosis = llmBudget.snapshot().calls;
       diagnosis = await step("failure_analysis", "06-diagnosis.json", async () => {
         // An org flow that sets the checked field says why it shows another value (deterministic, no model call).
@@ -611,8 +670,10 @@ export async function runPipeline(
       // shared with suiteRunner.ts's non-primary cases, see that module's own doc comment.
       // isHealable is the same gate attemptHeal applies internally — checked here too only so
       // "heal started" isn't emitted for a category that was never going to attempt anything.
+      // It ran and a control was missing, on a site that signs in by SMS code: blocked by that sign-in.
+      if (otpWallOutcome(appModel, { ir, failed: true, category: diagnosis?.category, failingStepId: diagnosis?.failingStepId })) notRun = OTP_BLOCKED_MESSAGE;
       const failure = extractFailureDetail(result.raw);
-      if (selfHealEnabled && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
+      if (!notRun && selfHealEnabled && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
         try {
           emit("heal", "started");
           const healedOutcome = await attemptHeal({
@@ -748,6 +809,7 @@ export async function runPipeline(
       // The primary's diagnosis, so the suite files it for case-0 instead of asking the model again.
       ...(diagnosis && !healed ? { diagnosis } : {}),
       ...(deterministicHeal ? { deterministicHeal: true } : {}),
+      ...(notRun ? { notRun } : {}),
     };
     console.log("3. Running suite...");
     await runSuite(scopedCases, updatedAppModel, runDir, prompt, resolvedUrls[0], onEvent, primaryCaseResult, llmBudget, runCreds, selfHealEnabled);
@@ -874,8 +936,8 @@ export async function runPipeline(
       videoUnavailable: (finalResult as any).videoUnavailable,
       partial: finalIr.meta.truncated ?? false, healed,
       deterministicHeal,
-      status: blocked ? "blocked" : (finalResult as any).status,
-      blockedBy: blocked?.reason,
+      status: blocked || notRun ? "blocked" : (finalResult as any).status,
+      blockedBy: blocked?.reason ?? notRun,
       truncationNote: finalIr.meta.truncationNote,
       // The STRUCTURED counterpart, so the UI never has to pattern-match the note above. It is
       // reachable via `ir.meta` already; lifting it here keeps the two beside each other and
