@@ -67,6 +67,17 @@ describe("pageFieldValue checks the site's pattern in the page", () => {
       expect(Date.now() - t).toBeLessThan(1000);
     } finally { await context.close().catch(() => {}); }
   }, 30_000);
+  it("a page too busy to answer counts as no fit within a second", async () => {
+    const context = await browser.newContext();
+    const own = await context.newPage();
+    try {
+      const busy = own.evaluate(() => { const end = Date.now() + 3000; while (Date.now() < end); }).catch(() => {});
+      const t = Date.now();
+      expect(await pageFieldValue(own, "x", [], { label: "ZIP", purpose: "zip", type: "text", pattern: String.raw`\d{5}` })).toBeUndefined();
+      expect(Date.now() - t).toBeLessThan(1000);
+      await busy;
+    } finally { await context.close().catch(() => {}); }
+  }, 30_000);
 });
 
 const checks: SuccessCheck[] = [{ type: "text_visible", text: "Address saved" }];
