@@ -258,7 +258,10 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       }
 
       if (action.action === "submit" && run.track) run.track.submittedAt = Date.now();
+      const submitsBefore = f.submits;
       const outcome = await base.act(ctx, action, target, files);
+      // The model does not see the verdict, so it must be told a submit went through, or it submits again.
+      if (action.action === "submit" && f.submits > submitsBefore) ctx.feedback = "The form was submitted. If the goal is finished, choose done now and code will run the success checks. Do not submit again.";
       // One radio chosen answers its whole group.
       if (action.action === "check" && planned?.kind === "radio" && planned.group && f.filled.includes(key)) {
         for (const p of f.plan) if (p.kind === "radio" && p.group === planned.group && !f.filled.includes(keyOf(p.role, p.name))) f.filled.push(keyOf(p.role, p.name));
