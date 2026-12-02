@@ -3,8 +3,11 @@ import { api } from "../../../lib/api";
 
 export type Verification = "record" | "acceptance" | "round_trip";
 /** The page's own reading of what code will choose (src/stages/salesforcePdfTrial.ts chooseTaskKind): a Salesforce address and a goal that attaches a file to a record. */
+const salesforceHost = (url: string) => {
+  try { const h = new URL(/^https?:/i.test(url) ? url : "https://" + url).hostname.toLowerCase(); return h.endsWith(".salesforce.com") || h.endsWith(".force.com") || h.endsWith(".salesforce-setup.com"); } catch { return false; }
+};
 export const attachesToRecord = (startUrl: string, goal: string) =>
-  /(?:salesforce|force)\.com/i.test(startUrl) && /\b(?:attach|upload)/i.test(goal) && /\b(?:record|case|account|opportunit(?:y|ies)|contact|lead)s?\b/i.test(goal);
+  salesforceHost(startUrl) &&/\b(?:attach|upload)/i.test(goal) && /\b(?:record|case|account|opportunit(?:y|ies)|contact|lead)s?\b/i.test(goal);
 const MAX_PDF = 10 * 1024 * 1024;
 const OPTIONS: { value: Verification; title: string; hint: string }[] = [
   { value: "record", title: "Saved on the record", hint: "The file appears on the record after it is reopened." },

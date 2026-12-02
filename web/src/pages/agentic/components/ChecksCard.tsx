@@ -11,6 +11,9 @@ const TYPES: { value: SuccessCheck["type"]; label: string }[] = [
 const blank = (type: SuccessCheck["type"]): SuccessCheck => type === "text_visible" ? { type, text: "" } : type === "element_visible" ? { type, role: "heading", name: "" }
   : type === "url_contains" ? { type, value: "" } : type === "element_text" ? { type, role: "status", name: "", text: "" } : { type, role: "listitem", name: "", n: 1 };
 
+/** The roles the server accepts (src/agent/checks.ts). */
+const ROLES = ["alert", "article", "button", "cell", "checkbox", "combobox", "dialog", "heading", "img", "link", "listitem", "menuitem", "option", "paragraph", "radio", "region", "row", "status", "tab", "table", "textbox"];
+
 type Trial = NonNullable<RecState["trial"]>;
 
 /** One line a person reads: what the check says and, after the run, what code found. */
@@ -33,10 +36,11 @@ function Row({ c, onChange, onRemove, i }: { c: SuccessCheck; onChange: (c: Succ
     <b>{TYPES.find(t => t.value === c.type)?.label}</b>
     {"text" in c && field("Text", "text", c.text)}
     {"value" in c && field("Value", "value", c.value)}
-    {"role" in c && field("Role", "role", c.role)}
+    {"role" in c && <label className="field rx-ag-chk-field"><span className="field-label">Role</span>
+      <select className="team-select" value={c.role} onChange={e => onChange({ ...c, role: e.target.value } as SuccessCheck)}>{ROLES.map(r => <option key={r} value={r}>{r}</option>)}</select></label>}
     {"name" in c && field("Name", "name", c.name)}
     {"n" in c && field("Number", "n", c.n, true)}
-    <button type="button" className="rx-ag-link" onClick={onRemove}>Remove</button>
+    <button type="button" className="rx-ag-link" aria-label={`Remove check ${i + 1}: ${describe(c)}`} onClick={onRemove}>Remove</button>
   </li>;
 }
 

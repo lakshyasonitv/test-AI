@@ -29,8 +29,11 @@ export function validateChecks(raw: unknown): { ok: true; checks: SuccessCheck[]
   const parsed = successChecks.safeParse(raw);
   if (parsed.success) return { ok: true, checks: parsed.data };
   const issue = parsed.error.issues[0];
-  const where = typeof issue.path[0] === "number" ? "Check " + (issue.path[0] + 1) + ": " : "";
-  return { ok: false, error: where + (issue.path.length > 1 ? issue.path.slice(1).join(".") + " " : "") + issue.message };
+  if (typeof issue.path[0] !== "number") return { ok: false, error: "Add between 1 and 4 checks." };
+  const field = issue.path.length > 1 ? String(issue.path[1]) : "";
+  const what = { text: "The text", name: "The name", role: "The role", value: "The address text", n: "The number", type: "The kind of check" }[field] ?? "This check";
+  const reason = issue.code === "too_small" ? "cannot be empty" : issue.code === "too_big" ? "is too long" : issue.code === "invalid_enum_value" || issue.code === "invalid_union_discriminator" ? "is not one we can check" : "is not valid";
+  return { ok: false, error: "Check " + (issue.path[0] + 1) + ": " + what + " " + reason + "." };
 }
 
 /** The model's proposal: every well-formed check up to four, silently dropping the rest, deduplicated. */
@@ -123,6 +126,20 @@ export async function evaluateCheck(page: Page, raw: SuccessCheck, tokens: RunTo
   }
 }
 
+/**
+ * True when a text check only repeats what the agent typed or searched for: its words are in the address
+ * or in a field's value. That is the page echoing the input, not the site answering, so it proves nothing.
+ */
+export async function echoed(page: Page, check: SuccessCheck, tokens: RunTokenContext): Promise<boolean> {
+  if (check.type !== "text_visible") return false;
+  const text = resolveRunTokens(check.text, tokens).toLowerCase();
+  let url = page.url();
+  try { url = decodeURIComponent(url); } catch { /* keep it raw */ }
+  if (url.toLowerCase().includes(text)) return true;
+  const values = await page.locator("input, textarea").evaluateAll(els => els.map(el => (el as HTMLInputElement).value ?? "")).catch(() => [] as string[]);
+  return values.some(v => v.toLowerCase().includes(text));
+}
+
 /** Polls every check until all hold together or the time is up. Returns the last reading of each. */
 export async function waitForChecks(page: Page, checks: readonly SuccessCheck[], tokens: RunTokenContext, ms = 10_000, every = 250): Promise<CheckResult[]> {
   const end = Date.now() + ms;
@@ -139,7 +156,8 @@ export async function waitForChecks(page: Page, checks: readonly SuccessCheck[],
  * which has its own code, matches its own run.
  */
 export type CheckEvent =
-  | { kind: "verified"; text: string }
+  | { kind: "verified"; text: string; role?: string; name?: string }
+  | { kind: "verified_count"; role: string; name: string; n: number }
   | { kind: "verified_visible"; role: string; name: string }
   | { kind: "verified_url"; value: string }
   | { kind: "unrecorded"; what: string };
@@ -148,9 +166,8 @@ export function checkEvents(c: SuccessCheck): CheckEvent[] {
     case "text_visible": return [{ kind: "verified", text: c.text }];
     case "element_visible": return [{ kind: "verified_visible", role: c.role, name: c.name }];
     case "url_contains": return [{ kind: "verified_url", value: c.value }];
-    // The saved step text has no "this element shows this text" form yet: the element and its text are saved as two checks.
-    case "element_text": return [{ kind: "verified_visible", role: c.role, name: c.name }, { kind: "verified", text: c.text }];
-    case "count": return c.n === 1 ? [{ kind: "verified_visible", role: c.role, name: c.name }]
-      : [{ kind: "unrecorded", what: "a check of " + c.n + " matching elements (a saved test can only check that one is shown)" }];
+    // One saved check on that element's own text, and an exact count of visible matches.
+    case "element_text": return [{ kind: "verified", text: c.text, role: c.role, name: c.name }];
+    case "count": return [{ kind: "verified_count", role: c.role, name: c.name, n: c.n }];
   }
 }

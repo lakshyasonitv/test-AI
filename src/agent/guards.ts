@@ -7,7 +7,10 @@ import type { Locator, Page } from "playwright";
  */
 const navigationRole = new Set(["button", "link", "tab", "menuitem", "option"]);
 const searchRole = new Set(["textbox", "combobox", "searchbox"]);
-const unsafeName = /\b(delete|remove|send|publish|pay|sign out|log out|reset|archive|merge|approve|reject|cancel|submit|save|new|create|edit)\b/i;
+const unsafeName = /\b(delete|remove|send|publish|pay|sign[ -]?out|log[ -]?out|clear|reset|archive|merge|approve|reject|cancel|submit|save|new|create|edit)\b/i;
+
+/** True when words (a control name, an option, a path with its dashes turned to spaces) name something that could change data or leave the site. */
+export const unsafeNamed = (text: string): boolean => unsafeName.test(text);
 
 /** A click is refused for a role that is not navigation, or a name that could change data. */
 export function clickRefused(role: string, name: string): boolean {

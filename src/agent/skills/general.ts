@@ -2,44 +2,59 @@ import type { Page } from "playwright";
 import { actionTimeout, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
 import { chooseOption, errorWords, fillFormHandler, keyOf, newFormState, signalTexts } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
-import { checkEvents, describeCheck, evaluateCheck, waitForChecks, type CheckResult, type SuccessCheck } from "../checks.js";
+import { checkEvents, describeCheck, echoed, evaluateCheck, waitForChecks, type CheckResult, type SuccessCheck } from "../checks.js";
+import { unsafeNamed } from "../guards.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
-import { hasRunToken } from "../../text.js";
+import { hasRunToken, resolveRunTokens } from "../../text.js";
 
 /**
  * The general skill: any goal on the start site. It is the fill-form skill (code-made values, guarded
  * submit, upload, settle, ask/pause/stuck) plus navigation, custom dropdowns, radio groups and uncheck.
  * What differs is the verdict. The model never decides it and no wording is guessed: a person approves
- * success checks before the run, and CODE evaluates every one when the agent says it is done (or a
- * submit already proves them). Playbook: skills/general/SKILL.md.
+ * success checks before the run, and CODE evaluates every one. A pass needs (1) no error from the site,
+ * (2) every check true, and (3) at least one check that was false before a click or submit the agent made
+ * and true after it, so a page the agent merely opened, or text that was already there, proves nothing.
+ * Playbook: skills/general/SKILL.md.
  */
-export const NO_ANSWER = "No answer was given in time.";
 const quickMs = 2500;
 const wired = new WeakSet<Page>();
 const clip = (s: string, n = 200) => s.replace(/\s+/g, " ").trim().slice(0, n);
+const bodyLines = (body: string) => body.split("\n").map(l => clip(l, 100)).filter(l => l.length > 2);
 
 export function generalHandler(page: Page, run: PdfRun, startUrl: string): SkillHandler<any> {
   const base = fillFormHandler(page, run, startUrl);
   const origin = new URL(startUrl).origin;
   const form = () => run.form ??= newFormState();
   const checks = (): readonly SuccessCheck[] => run.checks ?? [];
-  // The submit's answer can arrive after the click returns: keep listening for the run, once per page.
+  // The submit's own answer can arrive after the click returns: keep listening for the run, once per page.
+  // Only the submit's page load, or a request to the submitted form's own address, counts. Background calls do not.
   if (!wired.has(page)) {
     wired.add(page);
-    page.on("response", r => {
+    page.on("response", async r => {
       const f = run.form;
-      if (f?.submits && r.request().method() !== "GET" && new URL(r.url()).origin === origin) f.httpStatus = Math.max(f.httpStatus, r.status());
+      if (!f?.submits || new URL(r.url()).origin !== origin) return;
+      const req = r.request();
+      let own = req.isNavigationRequest() && r.frame() === page.mainFrame();
+      if (!own && req.method() !== "GET" && f.submitForm) {
+        const action = await f.submitForm.evaluate(el => (el as HTMLFormElement).action || (el as HTMLButtonElement).form?.action || "").catch(() => "");
+        own = !!action && new URL(action).pathname === new URL(r.url()).pathname;
+      }
+      if (own) f.httpStatus = Math.max(f.httpStatus, r.status());
     });
   }
 
   const submitNote = () => form().httpStatus ? " The submit answered HTTP " + form().httpStatus + "." : "";
   const unmetText = (results: CheckResult[]) => results.filter(r => !r.met).map(r => r.check + ": " + r.evidence).join(" ");
+  const snap = async () => ({ body: await page.locator("body").innerText().catch(() => ""), url: page.url(), signals: await signalTexts(page).catch(() => [] as string[]) });
+  /** Text that is new since the agent's last click or submit. */
+  const fresh = async () => {
+    const before = run.track?.act?.body ?? form().beforeBody;
+    return bodyLines(await page.locator("body").innerText().catch(() => "")).filter(l => !before.includes(l));
+  };
   const showing = async () => {
     const seen = (await signalTexts(page)).slice(0, 5).map(t => clip(t, 120)).join(" | ");
-    const f = form();
-    // Text that is new since the last submit, so a person can see what the site did say even if no check matched it.
-    const fresh = f.submits ? (await page.locator("body").innerText().catch(() => "")).split("\n").map(l => clip(l, 100)).filter(l => l && !f.beforeBody.includes(l)).slice(0, 6).join(" | ") : "";
-    return "The page showed: " + (seen || "no headings, alerts or status messages") + " at " + page.url() + "." + (fresh ? " New text after the submit: " + fresh + "." : "");
+    const lines = (await fresh()).slice(0, 6).join(" | ");
+    return "The page showed: " + (seen || "no headings, alerts or status messages") + " at " + page.url() + "." + (lines ? " New text after the last click or submit: " + lines + "." : "");
   };
   const fail = async (ctx: Ctx, results: CheckResult[], lead: string) => {
     ctx.state.checkResults = results;
@@ -47,31 +62,63 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
   };
   const pass = async (ctx: Ctx, results: CheckResult[], extra: SuccessCheck[] = [], note = "", shown = results) => {
     ctx.state.checkResults = shown;
-    const f = form();
     checks().forEach((c, i) => { if (results[i]?.met) extra.push(c); });
     for (const c of extra) for (const e of checkEvents(c)) await ctx.emit(e);
     ctx.state.actions.push("Checked the result.");
-    ctx.finish("passed", "unverified", "application", (note || "All " + results.length + " checks passed.") + submitNote() + (f.submits ? "" : ""));
+    ctx.finish("passed", "unverified", "application", (note || "All " + results.length + " checks passed.") + submitNote());
   };
 
-  /** An error the site showed after the last submit: a failing status or a new alert with error words. Undefined when none. */
+  /**
+   * Reads every check and updates which ones the agent's own click or submit turned from false to true.
+   * A page reached by the model's navigate, or text that only echoes what was typed, never counts.
+   * `advance`: this is the turn's snapshot (the "before" for the next action); false: a re-read in the same turn.
+   */
+  const track = async (ctx: Ctx, results?: CheckResult[], advance = false) => {
+    const now = results ?? await Promise.all(checks().map(c => evaluateCheck(page, c, form().tokens)));
+    const t = run.track ??= { prev: checks().map(() => false), proof: checks().map(() => false), count: 0, ...await snap() };
+    const actions = ctx.state.actions;
+    const last = actions.at(-1) ?? "";
+    const newAction = actions.length > t.count;
+    if (advance) t.count = actions.length;
+    const acted = newAction && /^(Clicked|Submitted|Searched) /.test(last);
+    const navigated = newAction && /^Went to /.test(last);
+    if (acted && advance) t.act = { body: t.body, url: t.url, signals: t.signals };
+    for (let i = 0; i < now.length; i++) {
+      if (!now[i].met || navigated) t.proof[i] = false;
+      else if (!t.prev[i] && (acted || (!advance && !!t.act)) && !await echoed(page, checks()[i], form().tokens)) t.proof[i] = true;
+    }
+    if (advance) { t.prev = now.map(r => r.met); Object.assign(t, await snap()); }
+    return now;
+  };
+  const proven = () => !!run.track?.proof.some(Boolean);
+
+  /** An error the site showed after the agent's last click or submit: a failing status of the submit itself or a new alert with error words. */
   const siteError = async () => {
     const f = form();
     if (f.httpStatus >= 400) return "The site answered the submit with HTTP " + f.httpStatus + ".";
-    const error = (await signalTexts(page)).filter(t => !f.before.includes(t)).find(t => errorWords.test(t));
+    const before = run.track?.act?.signals ?? f.before;
+    const error = (await signalTexts(page)).filter(t => !before.includes(t)).find(t => errorWords.test(t));
     return error ? "The site showed an error: " + clip(error, 300) : undefined;
   };
 
-  /** The agent said it is done: every check gets a bounded wait, then code decides. */
+  /** The agent said it is done: every check gets a bounded wait, then code decides. Errors come first. */
   const finishDone = async (ctx: Ctx) => {
     const f = form();
-    const results = await waitForChecks(page, checks(), f.tokens);
-    if (results.every(r => r.met)) return pass(ctx, results);
+    const results = await track(ctx, await waitForChecks(page, checks(), f.tokens), false);
     const error = await siteError();
     if (error) return fail(ctx, results, error);
+    if (results.every(r => r.met)) {
+      if (proven()) return pass(ctx, results);
+      return fail(ctx, results, "The checks hold, but none of them became true after a click or submit the agent made (it opened the page directly, or they were already true), so nothing was proven.");
+    }
+    const t = run.track;
+    const lines = await fresh();
+    // Any new error text, even in a plain paragraph, is a failure and is never put to the person as a result.
+    const bad = lines.find(l => errorWords.test(l));
+    if (bad) return fail(ctx, results, "The site showed an error: " + clip(bad, 300));
     const stillThere = f.submitForm ? await f.submitForm.evaluate(el => el.isConnected).catch(() => false) : true;
-    const changed = f.submits > 0 && (page.url() !== f.submitUrl || !stillThere);
-    const shown = (await signalTexts(page)).find(t => !f.before.includes(t));
+    const changed = !!t?.act && (page.url() !== t.act.url || (f.submits > 0 && !stillThere) || lines.length > 0);
+    const shown = (await signalTexts(page)).find(x => !(t?.act?.signals ?? f.before).includes(x)) ?? lines[0];
     // A check that names a run value, or an element that is there but shows something else, is contradicted: no question.
     const contradicted = results.some((r, i) => !r.met && (r.present || hasRunToken(JSON.stringify(checks()[i]))));
     if (changed && shown && !contradicted) {
@@ -86,7 +133,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     return fail(ctx, results, "Not met: " + unmetText(results));
   };
 
-  /** The person's answer to "Is this the result you expected?" (or no answer in time). Decided in code, before any model call. */
+  /** The person's answer to "Is this the result you expected?". Decided in code, before any model call. */
   const resolveConfirm = async (ctx: Ctx) => {
     const c = run.confirm!;
     const answer = ctx.state.answers.filter(a => a.question === c.question).at(-1)?.answer;
@@ -101,19 +148,20 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       const confirmed: SuccessCheck = { type: "text_visible", text: c.text.split(form().tokens.uid).join("{{uid}}") };
       ctx.state.confirmedText = c.text;
       const shown: CheckResult = { check: describeCheck(confirmed), met: true, evidence: 'You confirmed the site showed "' + c.text + '".' };
-      await pass(ctx, results, [confirmed], "The site showed \"" + c.text + "\" and you confirmed it was the expected result.", [...results.filter(r => r.met), shown]);
+      const unmet = unmetText(results);
+      await pass(ctx, results, [confirmed], 'You confirmed this result: the site showed "' + c.text + '".' + (unmet ? " Checks that did not hold: " + unmet : ""), [...results, shown]);
       return;
     }
-    await fail(ctx, results, answer === NO_ANSWER ? "Nobody confirmed the result in time. Not met: " + unmetText(results)
-      : "You said this was not the expected result. Not met: " + unmetText(results));
+    await fail(ctx, results, "You said this was not the expected result. Not met: " + unmetText(results));
   };
 
   /** A dropdown that is not a native <select>: open it, pick the option code chose by its exact name, check the control shows it. */
   const pickCustom = async (ctx: Ctx, role: string, name: string, target: ReturnType<Page["locator"]>) => {
+    if (unsafeNamed(name)) { ctx.note('Skipped "' + name + '" because its name suggests it changes data. Choose a different control.'); return false; }
     await target.click({ timeout: actionTimeout });
-    const labels = (await page.locator('[role="option"]:visible').allInnerTexts()).map(t => clip(t, 100)).filter(Boolean);
+    const labels = (await page.locator('[role="option"]:visible').allInnerTexts()).map(t => clip(t, 100)).filter(l => l && !unsafeNamed(l));
     const option = chooseOption(labels.map(label => ({ value: label, label, disabled: false })), ctx.task.goal);
-    if (!option) { ctx.didNotResolve('Opening "' + name + '" showed no options. Choose a different control.'); return false; }
+    if (!option) { ctx.didNotResolve('Opening "' + name + '" showed no safe options. Choose a different control.'); return false; }
     const item = page.getByRole("option", { name: option.label, exact: true });
     if (await item.count() !== 1) { ctx.didNotResolve('The option "' + option.label + '" is not unique in the list.'); return false; }
     await item.click({ timeout: actionTimeout });
@@ -134,16 +182,17 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     async afterSnapshot(ctx) {
       const f = form();
       if (run.confirm) { await resolveConfirm(ctx); return true; }
+      let results = await track(ctx, undefined, true);
       if (!f.submits || f.waited) return false;
-      // Right after a submit: all checks holding proves the goal; an error fails it; anything else, the agent carries on.
+      // Right after a submit: an error fails it; every check true after the agent's own action proves it; otherwise the agent carries on.
       const end = Date.now() + quickMs;
       for (;;) {
-        const results = await Promise.all(checks().map(c => evaluateCheck(page, c, f.tokens)));
-        if (results.every(r => r.met)) { await pass(ctx, results); return true; }
         const error = await siteError();
         if (error) { await fail(ctx, results, error); return true; }
+        if (results.every(r => r.met) && proven()) { await pass(ctx, results); return true; }
         if (Date.now() >= end) break;
         await page.waitForTimeout(250);
+        results = await track(ctx, undefined, false);
       }
       f.waited = true;
       return false;
@@ -167,6 +216,14 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
         let dest: URL | undefined;
         try { dest = new URL(action.url, page.url()); } catch { /* reported below */ }
         if (!dest || dest.origin !== origin) { ctx.didNotResolve("That address is not on " + origin + ". Stay on the site."); return "continue"; }
+        let words = dest.pathname + dest.search;
+        try { words = decodeURIComponent(words); } catch { /* keep it raw */ }
+        if (unsafeNamed(words.replace(/[-_/.=&?+]+/g, " "))) { ctx.note("Skipped " + dest.pathname + " because it looks like it signs out or changes data. Reach pages by clicking."); return "continue"; }
+        // The model may not open the very page a success check is waiting for: that must come from a click or submit.
+        if (checks().some(c => c.type === "url_contains" && dest.href.includes(resolveRunTokens(c.value, f.tokens)))) {
+          ctx.note("That address is what a success check looks for. Reach it by clicking or submitting, not by opening it.");
+          return "continue";
+        }
         try { await page.goto(dest.href, { waitUntil: "domcontentloaded", timeout: 15_000 }); } catch { ctx.didNotResolve("The page " + dest.pathname + " did not open."); return "continue"; }
         await ctx.emit({ kind: "reopen", url: dest.href });
         ctx.state.actions.push("Went to " + dest.pathname + ".");

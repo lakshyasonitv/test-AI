@@ -47,7 +47,6 @@ import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from 
 import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
 import { proposeFact } from "../kb/projectMap.js";
 import { describeCheck, evaluateCheck, validateChecks } from "../agent/checks.js";
-import { NO_ANSWER } from "../agent/skills/general.js";
 import { newRunTokenContext } from "../text.js";
 import { FRONTDOOR_REF, openFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
 
@@ -773,7 +772,10 @@ async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
       record(s, { kind: "navigate", url: e.url });
       return;
     case "verified":
-      record(s, { kind: "assert_text", text: e.text });
+      record(s, { kind: "assert_text", text: e.text, ...(e.role && e.name ? { target: { role: e.role, name: e.name } } : {}) });
+      return;
+    case "verified_count":
+      record(s, { kind: "assert_count", target: { role: e.role, name: e.name }, n: e.n });
       return;
     case "unrecorded":
       gap(e.what);
@@ -818,7 +820,7 @@ export function trialSaveRefusal(s: Session): string | null {
 }
 
 type Choose = Parameters<typeof runPdfTrial>[4];
-const stuckWaitMs = () => Number(process.env.STUCK_WAIT_MINUTES ?? 10) * 60_000;
+const stuckWaitMs = () => Number(process.env.STUCK_WAIT_MINUTES ?? 15) * 60_000;
 export const STOP_RUN = "Stop the run";
 
 /** Starts (or restarts) the agent loop; a run that ends stuck waits for an answer, but not forever. */
@@ -829,14 +831,22 @@ function startTrialRun(s: Session, choose?: Choose): void {
   trial.question = undefined;
   trial.pauseRequested = false;
   clearTimeout(s.stuckTimer);
-  // A stuck run, or an unanswered "is this the result you expected?", waits for a person, but not forever.
-  const waiting = () => !s.closed && trial.status === "needs_input" && (trial.question?.kind === "stuck" || trial.question?.kind === "confirm");
+  // A stuck run, an unanswered "is this the result you expected?" or checks nobody approved wait for a person, but not forever.
+  // Nobody answering ends the run Inconclusive, never Failed: the run did not reach its end.
+  const waiting = () => !s.closed && trial.status === "needs_input" && (trial.question?.kind === "stuck" || trial.question?.kind === "confirm" || !!trial.proposedChecks);
   void runPdfTrial(s.page, s.startUrl, trial, s.pdfRun!, choose, (e) => recordTrialEvent(s, e)).then(() => {
     if (!waiting()) return;
     s.stuckTimer = setTimeout(() => void serial(s, async () => {
       if (!waiting()) return;
-      if (trial.question!.kind === "confirm") trial.answers.push({ question: trial.question!.text, answer: NO_ANSWER });
-      else trial.stopRun = "Nobody answered in " + Math.round(stuckWaitMs() / 60_000) + " minutes, so the run stopped. " + trial.stuckReason;
+      const minutes = Math.round(stuckWaitMs() / 60_000);
+      if (trial.proposedChecks) {
+        trial.proposedChecks = undefined;
+        trial.report = { verdict: "inconclusive", saved: "unverified", source: "runner", stage: "locate_record_or_upload", expected: "", record: "", checkedAt: new Date().toISOString(),
+          observed: "Nobody approved the success checks in " + minutes + " minutes, so nothing ran." };
+        trial.status = "inconclusive";
+        return;
+      }
+      trial.stopRun = "Nobody answered in " + minutes + " minutes, so the run stopped. " + (trial.question!.kind === "confirm" ? "The result was never confirmed." : trial.stuckReason);
       startTrialRun(s, choose);
     }), stuckWaitMs());
     s.stuckTimer.unref();

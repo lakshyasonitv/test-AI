@@ -40,7 +40,8 @@ export type TrialEvent =
   | { kind: "upload"; input: ElementHandle; fileName: string; replayName: string; bytes: Buffer; mimeType?: string }
   | { kind: "submit"; button: ElementHandle }
   | { kind: "reopen"; url: string }
-  | { kind: "verified"; text: string }
+  | { kind: "verified"; text: string; role?: string; name?: string }
+  | { kind: "verified_count"; role: string; name: string; n: number }
   | { kind: "verified_visible"; role: string; name: string }
   | { kind: "verified_url"; value: string }
   | { kind: "unrecorded"; what: string };
@@ -297,10 +298,13 @@ export async function runAgentTask(
       const control = next as Extract<AgentAction, { role: string }>;
       try {
         const named = page.getByRole(control.role, { name: control.name, exact: true });
-        const count = await named.count();
-        // Several controls with one name: the model may say which, counting from 1. Never a guess by code.
-        const target = control.nth && count > 1 ? named.nth(control.nth - 1) : named;
-        if (control.nth && count > 1 ? control.nth > count || !await target.isVisible() : !await isUniqueVisible(target)) {
+        // Several controls with one name: the model may say which, counting the VISIBLE ones from 1. Never a guess by code.
+        const total = await named.count();
+        const shown = total > 1 ? named.and(page.locator(":visible")) : named;
+        const count = total > 1 ? await shown.count() : total;
+        const pick = !!control.nth && count > 1;
+        const target = pick ? shown.nth(control.nth! - 1) : count === 1 && total > 1 ? shown : named;
+        if (pick ? control.nth! > count : !await isUniqueVisible(target)) {
           ctx.didNotResolve(count > 1 ? count + " controls are named \"" + control.name + "\". Repeat the action with nth, a number from 1 to " + count + " counting from the top of the page." : noUniqueTarget(control.role, control.name));
           continue;
         }

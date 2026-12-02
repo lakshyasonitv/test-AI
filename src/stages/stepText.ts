@@ -121,6 +121,7 @@ export function formatIrStep(step: Step | null | undefined): string {
       if (assertion === "hidden") return `Check that ${targetDesc} is not shown`;
       if (assertion === "url_contains") return `Check the page address contains "${step.value || target?.url || ""}"`;
       if (assertion === "opens_url_contains") return `Check that ${targetDesc} opens an address containing "${step.value || ""}"`;
+      if (assertion === "count_equals") return `Check that there ${step.value === "1" ? "is" : "are"} ${step.value || "0"} of ${targetDesc} on the page`;
       // A record field's value (Target.field): read inside that field on the record page, not anywhere.
       if (target?.field && (assertion === "text_contains" || assertion === "text_equals")) return `Check that the "${target.field}" field shows "${step.value || ""}"`;      if (assertion === "text_contains") return `Check that the text "${step.value || ""}" is displayed`;
       if (assertion === "text_equals") return `Check that the text "${step.value || ""}" is displayed`;
@@ -269,6 +270,13 @@ export function parseIrStep(text: string, base?: Step, idHint?: string): ParseRe
     const same = base?.target?.field === field;
     const changed = !base || !same || (base.value ?? "") !== value || base.action !== "assert" || (base.assertion !== "text_contains" && base.assertion !== "text_equals");
     return { ok: true, step: { ...(base ?? { id, action: "assert" }), id, action: "assert", assertion, value, target: same ? base!.target : { field } }, changed, targetChanged: false };
+  }
+  if ((m = /^Check that there (?:is|are)\s+(\d+) of\s+([\s\S]+?)\s+on the page$/i.exec(raw))) {
+    const parsed = parseTargetDesc(m[2]);
+    if (!parsed) return { ok: false, error: `step ${id}: could not read "${m[2]}" — write it as role "name"` };
+    const { target, changed: tChanged } = mergeTarget(parsed, base?.target);
+    const changed = tChanged || !base || base.assertion !== "count_equals" || base.value !== m[1];
+    return { ok: true, step: { ...(base ?? { id, action: "assert" }), id, action: "assert", assertion: "count_equals", target, value: m[1] }, changed, targetChanged: tChanged };
   }
   const ASSERT_FORMS: [RegExp, Step["assertion"]][] = [
     [/^Check that\s+([\s\S]+?)\s+appears on the page$/i, "visible"],

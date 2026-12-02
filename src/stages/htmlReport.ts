@@ -194,6 +194,7 @@ function checkSentence(s: Step, ctx: RunTokenContext | null): string | null {
     case "title_contains": return `The page title contains "${value}"`;
     case "title_equals": return `The page title is "${value}"`;
     case "opens_url_contains": return `"${what}" opens an address containing "${value}"`;
+    case "count_equals": return `There are ${value} of "${what}" on the page`;
     case "hidden": return `"${what}" is no longer shown`;
     default: return t.text ? `The text "${what}" appears` : `"${what}" is shown`;
   }

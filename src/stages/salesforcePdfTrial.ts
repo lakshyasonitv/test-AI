@@ -2,7 +2,7 @@ import type { Page } from "playwright";
 import { z } from "zod";
 import { llm } from "../llm/client.js";
 import { runAgentTask, settlePage, type TrialEvent } from "../agent/loop.js";
-import { evaluateCheck, proposalPrompt, readProposal, successChecks, type SuccessCheck } from "../agent/checks.js";
+import { describeCheck, evaluateCheck, proposalPrompt, readProposal, successChecks, type SuccessCheck } from "../agent/checks.js";
 import { generalSkill, generalTask } from "../agent/skills/general.js";
 import { newRunTokenContext } from "../text.js";
 import { uploadFileSkill, uploadFileTask } from "../agent/skills/uploadFile.js";
@@ -47,6 +47,8 @@ export type PdfRun = {
   checks?: readonly SuccessCheck[];
   /** A general run that asked "is this the result you expected?" and waits for the answer. */
   confirm?: { text: string; question: string };
+  /** A general run's proof so far: per check, whether the agent's own click or submit made it true (general.ts). */
+  track?: { prev: boolean[]; proof: boolean[]; count: number; body: string; url: string; signals: string[]; act?: { body: string; url: string; signals: string[] } };
   turns: number;
 };
 
@@ -70,7 +72,19 @@ export async function runPdfTrial(
   onEvent: (event: TrialEvent) => void | Promise<void> = () => {},
 ) {
   if (run.task.kind === "general") {
-    if (!run.checks && run.task.checks) run.checks = Object.freeze(run.task.checks.map(c => Object.freeze({ ...c })));
+    if (!run.checks && run.task.checks) {
+      // Checks sent with the request get the same refusal as approved ones: one that is already true proves nothing.
+      await settlePage(page);
+      const tokens = newRunTokenContext();
+      const held = (await Promise.all(run.task.checks.map(async c => (await evaluateCheck(page, c, tokens)).met ? describeCheck(c) : ""))).filter(Boolean);
+      if (held.length) {
+        state.report = { verdict: "inconclusive", saved: "unverified", source: "runner", stage: "locate_record_or_upload", expected: "", record: "", checkedAt: new Date().toISOString(),
+          observed: "Nothing ran: " + held.join("; ") + ", but that is already true before the test starts, so it proves nothing." };
+        state.status = "inconclusive";
+        return;
+      }
+      run.checks = Object.freeze(run.task.checks.map(c => Object.freeze({ ...c })));
+    }
     if (!run.checks) { await proposeChecks(page, state, run, choose); return; }
     state.approvedChecks = [...run.checks];
   }
