@@ -116,7 +116,7 @@ export function AgenticPage({ projectId: fromRoute }: { projectId: string }) {
     <div className="wide rx-ag">
       {project && <a className="dl-btn-inline" style={{ width: "fit-content" }} href={`#/projects/${encodeURIComponent(project.id)}`}>{project.name}</a>}
       <h1 className="page-head-title" style={{ marginTop: 12 }}>Agentic testing</h1>
-      <p className="tagline">Describe what to test. An AI agent uses the site in a real browser, checks the result and shows every step it took.</p>
+      <p className="tagline">Describe what to test. An AI agent uses the site in a real browser, checks the result and shows every step it took. <a href="#/agentic/scorecard">See the scorecard</a>.</p>
       <div className="panel" style={{ padding: 16, marginTop: 12 }}>
         <label className="field" style={{ display: "block", marginBottom: 10 }}>
           <span className="field-label">Save the test in project</span>

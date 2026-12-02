@@ -117,3 +117,18 @@
 .rx-ag-met { color: var(--done); font-weight: 600; }
 .rx-ag-unmet { color: var(--failed); font-weight: 600; }
 .rx-ag-chks small { display: block; }
+
+/* Scorecard */
+.rx-ag-sc-scroll { overflow-x: auto; padding: 0; }
+.rx-ag-sc { width: 100%; border-collapse: collapse; font-size: .78rem; line-height: 1.45; }
+.rx-ag-sc th, .rx-ag-sc td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line-soft); }
+.rx-ag-sc thead th { font-size: .72rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.rx-ag-sc tbody th[scope="row"] { font-weight: 500; min-width: 180px; }
+.rx-ag-sc .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rx-ag-sc-group th { padding-top: 14px; font-size: .72rem; font-weight: 600; color: var(--muted); background: rgba(18, 20, 24, .03); }
+.rx-ag-sc-twin { padding-left: 24px !important; color: var(--muted); }
+.rx-ag-sc-twin span { font-weight: 600; }
+.rx-ag-sc-sub { display: block; color: var(--muted); }
+.rx-ag-sc-off th, .rx-ag-sc-off td { color: var(--muted); }
+.rx-ag-sc-bad th, .rx-ag-sc-bad td { background: var(--failed-bg); }
+.rx-ag-sc-change { color: var(--muted); min-width: 140px; }
