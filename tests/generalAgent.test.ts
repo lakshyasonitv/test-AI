@@ -13,6 +13,7 @@ import { runSpec } from "../src/stages/executor.js";
 import { IR as IRSchema } from "../src/schema/ir.js";
 import { validateChecks, type SuccessCheck } from "../src/agent/checks.js";
 import { chooseTaskKind } from "../src/stages/salesforcePdfTrial.js";
+import { formFieldValue } from "../src/stages/testData.js";
 
 /**
  * The general skill on real pages on 127.0.0.1 with a scripted chooser in place of the model:
@@ -48,7 +49,7 @@ const BOOKING = `<!doctype html><html lang="en"><head><title>Booking</title></he
 <label for="d">Start date</label><input id="d" type="date">
 <button type="button" role="combobox" aria-label="Country" aria-haspopup="listbox" aria-expanded="false" id="c">Choose a country</button>
 <ul role="listbox" id="l" hidden style="list-style:none"><li role="option">Canada</li><li role="option">Norway</li></ul>
-<fieldset><legend>Plan</legend><label><input type="radio" name="plan" value="Basic"> Basic</label><label><input type="radio" name="plan" value="Premium"> Premium</label></fieldset>
+<fieldset><legend>Plan</legend><label><input type="radio" name="plan" value="Basic" required> Basic</label><label><input type="radio" name="plan" value="Premium" required> Premium</label></fieldset>
 <button type="submit">Book</button></form></main>
 <script>
 var c = document.getElementById("c"), l = document.getElementById("l");
@@ -175,6 +176,11 @@ describe("success check validation and evaluation", () => {
     expect(validateChecks([{ type: "element_visible", role: "banana", name: "x" }]).ok).toBe(false);
     expect(validateChecks([{ type: "count", role: "link", name: "x", n: -1 }]).ok).toBe(false);
     expect(validateChecks([]).ok).toBe(false);
+  });
+  it("makes a phone that fits a field taking only 10 digits", () => {
+    expect(formFieldValue({ type: "text", label: "Mobile (10 Digits)*" })).toBe("{{phone}}");
+    expect(formFieldValue({ type: "tel", label: "Phone", maxLength: 10 })).toBe("{{phone}}");
+    expect(formFieldValue({ type: "tel", label: "Phone" })).toBe("+1{{phone}}");
   });
   it("chooses the task in code: Salesforce record upload only for a Salesforce address and a record goal", () => {
     expect(chooseTaskKind("Attach a PDF to the case Refund 1042", true)).toBe("upload_file");
