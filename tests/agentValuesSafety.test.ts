@@ -8,18 +8,19 @@ vi.mock("../src/llm/client.js", async (original) => ({
   llm: async () => { throw new Error("no model"); },
 }));
 
-import { answerTrial, closeRecording, finalSteps, getRecording, resumePdfTrial, startRecording } from "../src/server/recorderSessions.js";
-import { fieldValue } from "../src/agent/skills/fillForm.js";
+import { closeRecording, finalSteps, getRecording, resumePdfTrial, startRecording } from "../src/server/recorderSessions.js";
+import { fieldValue, pageFieldValue } from "../src/agent/skills/fillForm.js";
 import { priceFreeIdentity } from "../src/agent/identity.js";
 import type { SuccessCheck } from "../src/agent/checks.js";
 
 /** Slice 3 review fixes: a hostile pattern cannot hang Node, secret boxes are never auto-filled or saved, names keep their non-price digits, answers match whole words. */
 describe("fieldValue safety", () => {
-  it("a catastrophic site pattern with a long placeholder returns at once", () => {
+  it("a site pattern never runs in Node: only the page's verdict decides", () => {
+    const f = { label: "PIN code", purpose: "pin", type: "text", placeholder: "1".repeat(12), pattern: String.raw`\d(\d|\d|\d|\d|\d|\d|\d|\d)*x` };
     const t = Date.now();
-    const v = fieldValue("x", [], { label: "PIN code", purpose: "pin", type: "text", placeholder: "1".repeat(30), pattern: String.raw`\d(\d|\d)*x` });
-    expect(v).toBeUndefined();
-    expect(Date.now() - t).toBeLessThan(500);
+    expect(fieldValue("x", [], { ...f, patternFits: () => false })).toBeUndefined();
+    expect(fieldValue("x", [], { ...f, patternFits: () => true })).toBe("1".repeat(12));
+    expect(Date.now() - t).toBeLessThan(1000);
   });
   it("an answer to another question that merely contains the label is not used", () => {
     const other = [{ question: 'What should I type in "Shipping notes"?', answer: "hello" }];
@@ -50,6 +51,24 @@ describe("priceFreeIdentity keeps other digits exact", () => {
   });
 });
 
+describe("pageFieldValue checks the site's pattern in the page", () => {
+  it("a simple pattern is honoured", async () => {
+    const zip = { label: "ZIP", purpose: "zip", type: "text" };
+    expect(await pageFieldValue(page, "x", [], { ...zip, pattern: String.raw`\d{5}` })).toBe("94105");
+    expect(await pageFieldValue(page, "x", [], { ...zip, pattern: String.raw`\d{4}` })).toBeUndefined();
+  });
+  it("a catastrophic pattern returns within a second and the field is asked", async () => {
+    const context = await browser.newContext();
+    const own = await context.newPage();
+    try {
+      const t = Date.now();
+      const v = await pageFieldValue(own, "x", [], { label: "PIN code", purpose: "pin", type: "text", placeholder: "1".repeat(12), pattern: String.raw`\d(\d|\d|\d|\d|\d|\d|\d|\d)*x` });
+      expect(v).toBeUndefined();
+      expect(Date.now() - t).toBeLessThan(1000);
+    } finally { await context.close().catch(() => {}); }
+  }, 30_000);
+});
+
 const checks: SuccessCheck[] = [{ type: "text_visible", text: "Address saved" }];
 const FORM = `<!doctype html><html lang="en"><body><main><h1>Pay</h1><form id="f" novalidate>
 <label for="cp">Card PIN</label><input id="cp" inputmode="numeric" autocomplete="current-password" maxlength="6">
@@ -68,31 +87,30 @@ afterAll(async () => {
   await new Promise<void>((r) => server.close(() => r()));
 });
 const progressOf = (prompt: string) => JSON.parse(/^Progress: (.*)$/m.exec(prompt)![1]) as { planned: string[]; filled: string[]; submits: number };
-const steps = (prompt: string) => {
-  const p = progressOf(prompt);
-  if (!p.planned.length) return { action: "plan", fields: [{ role: "textbox", name: "Card PIN", purpose: "card pin" }] };
-  if (!p.filled.length) return { action: "fill", role: "textbox", name: "Card PIN" };
-  if (!p.submits) return { action: "submit", role: "button", name: "Save address" };
-  return { action: "done" };
-};
 const settled = async (s: ReturnType<typeof getRecording>, until: string[]) => { for (let i = 0; i < 600 && !until.includes(s.trial!.status); i++) await new Promise((r) => setTimeout(r, 100)); };
 
 describe("a secret box", () => {
-  it("is never auto-filled; the person's answer is typed but never saved as a step", async () => {
+  it("is never asked for, typed or put into a prompt", async () => {
     const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: base + "/", pdfTask: { goal: "Save the card", record: "", kind: "general", checks } });
     const s = getRecording(id, "u1", "o1");
+    const prompts: string[] = [];
+    let turn = 0;
+    const chooser = async (prompt: string) => {
+      prompts.push(prompt);
+      turn++;
+      if (turn === 1) return { action: "plan", fields: [{ role: "textbox", name: "Card PIN", purpose: "card pin" }] };
+      if (turn === 2) return { action: "fill", role: "textbox", name: "Card PIN" };
+      if (!progressOf(prompt).submits) return { action: "submit", role: "button", name: "Save address" };
+      return { action: "done" };
+    };
     try {
-      await resumePdfTrial(s, async (prompt) => steps(prompt));
-      await settled(s, ["passed", "failed", "needs_input"]);
-      expect(s.trial!.status).toBe("needs_input");
-      expect(s.trial!.question?.kind).toBe("ask");
+      await resumePdfTrial(s, chooser);
+      await settled(s, ["passed", "failed", "needs_input", "inconclusive"]);
+      expect(s.trial!.question?.text ?? "").not.toContain("Card PIN");
       expect(await s.page.getByRole("textbox", { name: "Card PIN" }).inputValue()).toBe("");
-      await answerTrial(s, "482915", false, async (prompt) => steps(prompt));
-      await settled(s, ["passed", "failed", "needs_input"]);
-      expect(s.trial!.status, s.trial!.report?.observed).toBe("passed");
-      expect(await s.page.getByRole("textbox", { name: "Card PIN" }).inputValue()).toBe("482915");
-      expect(JSON.stringify(await finalSteps(s))).not.toContain("482915");
-      expect(JSON.stringify(s.trial!.report ?? {})).not.toContain("482915");
+      expect(s.trial!.actions.some(a => a.startsWith("Answered"))).toBe(false);
+      expect(prompts.some(p => p.includes('What should I type in "Card PIN"'))).toBe(false);
+      expect(JSON.stringify(await finalSteps(s))).not.toContain("Card PIN\",\"value");
     } finally { await closeRecording(s); }
   }, 120_000);
 });

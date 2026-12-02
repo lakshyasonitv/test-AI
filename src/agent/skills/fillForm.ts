@@ -105,7 +105,7 @@ export function chooseOption(options: Opt[], goal: string, answers: string[], la
 const digitLabel = /\bpin\b|pin ?code|pincode|post ?code|postal/i;
 const digitsOnly = (v: string) => /^(?:\d|\{\{phone\}\})+$/.test(v);
 
-type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string; secret?: boolean };
+type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string; secret?: boolean; patternFits?: (typed: string) => boolean };
 
 /**
  * The text for one typeable field, decided in code, never by the model: the value the goal quotes right after the field's label,
@@ -128,8 +128,8 @@ export function fieldValue(goal: string, answers: { question: string; answer: st
     const typed = v.replace(/\{\{phone\}\}/g, "0000000000");
     if (f.maxLength && typed.length > f.maxLength) return false;
     if (f.minLength && typed.length < f.minLength) return false;
-    // A site's pattern runs in Node: past this many characters it is not tried (a nested pattern takes exponential time).
-    if (f.pattern) { if (typed.length > 20) return false; try { return new RegExp("^(?:" + f.pattern + ")$", "u").test(typed); } catch { return true; } }
+    // A site's pattern is never run in Node (a hostile one takes exponential time): the page decides it, see pageFieldValue.
+    if (f.pattern && f.patternFits) return f.patternFits(typed);
     return phone || !f.maxLength || typed.length === f.maxLength;
   };
   if (digits) {
@@ -138,6 +138,21 @@ export function fieldValue(goal: string, answers: { question: string; answer: st
   }
   const v = formFieldValue(f);
   return !digits || fits(v) ? v : undefined;
+}
+
+/**
+ * fieldValue with the site's pattern checked by the browser, which already runs it for every person typing in that box.
+ * Only the values code makes are checked; a check slower than half a second counts as "does not fit", so the person is asked.
+ */
+export async function pageFieldValue(page: Page, goal: string, answers: { question: string; answer: string }[], f: FieldFacts) {
+  if (!f.pattern) return fieldValue(goal, answers, f);
+  const tried: string[] = [];
+  fieldValue(goal, answers, { ...f, patternFits: v => { tried.push(v); return false; } });
+  const ok = await Promise.race([
+    page.evaluate(([pattern, values]) => values.filter(v => { const i = document.createElement("input"); i.pattern = pattern; i.value = v; return !i.validity.patternMismatch; }), [f.pattern, tried] as const).catch(() => [] as string[]),
+    new Promise<string[]>(r => setTimeout(() => r([]), 500)),
+  ]);
+  return fieldValue(goal, answers, { ...f, patternFits: v => ok.includes(v) });
 }
 
 /** What the person answered during this run. */
@@ -339,11 +354,12 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           if (!await isUniqueVisible(control)) { missing.push(field.name); continue; }
           const info = await control.evaluate(describeField);
           if (info.type === "file") { fileFields.push(field.name); continue; }
-          if (info.type === "password" || info.locked) { missing.push(field.name); continue; }
+          // A secret box is never asked for here: the answer would reach the action log, the model and the facts.
+          if (info.type === "password" || info.secret || info.locked) { missing.push(field.name); continue; }
           const facts: FieldFacts = { ...info, label: field.name, purpose: field.purpose };
           const planned: FormPlanned = {
             role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group, facts,
-            token: typeable.has(info.type) ? fieldValue(run.task.goal, state.answers, facts) ?? "" : "",
+            token: typeable.has(info.type) ? await pageFieldValue(page, run.task.goal, state.answers, facts) ?? "" : "",
           };
           f.plan = f.plan.filter(p => keyOf(p.role, p.name) !== keyOf(field.role, field.name)).concat(planned);
           names.push(field.name);
@@ -394,7 +410,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         if (!planned) { ctx.note('"' + control.name + '" is not in the plan. Send a plan that includes it first.'); return "continue"; }
         if (f.filled.includes(key)) { ctx.note('"' + control.name + '" is already filled. ' + next()); return "continue"; }
         if (control.action === "fill") {
-          if (!planned.token && typeable.has(planned.kind) ) planned.token = fieldValue(run.task.goal, state.answers, planned.facts) ?? "";
+          if (!planned.token && typeable.has(planned.kind) ) planned.token = await pageFieldValue(page, run.task.goal, state.answers, planned.facts) ?? "";
           if (!planned.token && typeable.has(planned.kind)) {
             state.question = { kind: "ask", text: 'What should I type in "' + control.name + '"?', options: [] };
             state.status = "needs_input";
