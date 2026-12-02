@@ -90,6 +90,8 @@ export const DomForm = z.object({
   name: z.string().default(""),
   fields: z.array(FormField).default([]),
   ariaLabel: z.string().default(""),
+  /** Labels of the buttons inside this form (optional; never sent to a prompt, see toLiteModel). */
+  buttons: z.array(z.string()).optional(),
 });
 export type DomForm = z.infer<typeof DomForm>;
 
@@ -630,7 +632,7 @@ export function toLiteModel(model: AppModel): AppModel {
       elements: capElements(p.elements, caps.elements).map(({ role, name, concept }) => ({ role, name, concept })),
       // Preserve DOM summary fields even in lite model — they're small and useful
       ...(p.forms && p.forms.length > 0 ? {
-        forms: p.forms.slice(0, caps.forms).map((f) => ({ ...f, fields: promptFormFields(f, caps.formFields) as typeof f.fields })),
+        forms: p.forms.slice(0, caps.forms).map(({ buttons: _buttons, ...f }) => ({ ...f, fields: promptFormFields(f, caps.formFields) as typeof f.fields })),
       } : {}),
       ...(p.navigation && p.navigation.length > 0 ? {
         navigation: capNavTree(p.navigation, 0, caps.navDepth, { remaining: caps.navNodes }),

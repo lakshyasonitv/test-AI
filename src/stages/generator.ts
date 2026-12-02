@@ -37,6 +37,9 @@ const valueCode = (value: string | undefined): string => {
   if (hasRunToken(value)) return `resolveRunTokens(${q(value ?? "")}, RUN_CTX)`;
   return q(value ?? "");
 };
+import { VacuousAssertionError } from "./vacuousAssertionError.js";
+export { VacuousAssertionError };
+
 const escapeRe = (s: string) =>
   s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -46,12 +49,6 @@ const escapeRe = (s: string) =>
 function comparisonValue(step: Step): string {
   if (step.assertion === "url_contains") return step.value ?? step.target?.url ?? "";
   return step.value ?? "";
-}
-
-/** An assertion with nothing to compare. Typed so the pipeline can say so in plain words (otpLogin.ts)
- *  instead of failing the run with this technical message. */
-export class VacuousAssertionError extends Error {
-  override name = "VacuousAssertionError";
 }
 
 function emitAssert(step: Step): string {

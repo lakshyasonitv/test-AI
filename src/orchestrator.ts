@@ -32,7 +32,8 @@ import {
   extractCredentialsFromPrompt,
   type Credentials, type CredentialKind,
 } from "./stages/credentials.js";
-import { withOtpLogin, caseNeedsOtpSignIn, OTP_BLOCKED_MESSAGE, unbuildableReason } from "./stages/otpLogin.js";
+import { withOtpLogin, otpWallOutcome, OTP_BLOCKED_MESSAGE, unbuildableReason } from "./stages/otpLogin.js";
+import { VacuousAssertionError } from "./stages/vacuousAssertionError.js";
 import type { IR } from "./schema/ir.js";
 import type { AppModel } from "./schema/appModel.js";
 import { generateSpec } from "./stages/generator.js";
@@ -549,38 +550,57 @@ export async function runPipeline(
     // Per-step screenshots must land inside THIS run's directory. A shared relative path
     // meant concurrent runs overwrote each other's step images.
     const stepShots = path.join(runDir, "artifacts");
-    // Set when the primary case cannot be run at all (its sign-in needs a person's SMS code, or its
-    // test could not be built). The case is reported `blocked` with this reason; the run goes on.
-    let notRun: string | undefined = caseNeedsOtpSignIn(primary, appModel) ? OTP_BLOCKED_MESSAGE : undefined;
+    // Set when the primary case cannot be run: its test could not be built, or it is stopped by a sign-in
+    // only a person can complete (an SMS code). It is reported `blocked` with this reason; the run goes on.
+    let notRun: string | undefined;
+    // Placeholder for the (rare) case where no IR was compiled at all. Deliberately no steps: nothing ran.
     let ir: IR = {
       meta: { feature: primary.feature, title: primary.title, priority: "medium", sourcePrompt: prompt, baseUrl: resolvedUrls[0] },
-      steps: [{ id: "s1", action: "navigate", target: { url: "/" } }],
+      steps: [],
     };
     let updatedAppModel: AppModel = appModel;
     let spec = "";
-    if (notRun) {
-      console.log("Primary case needs a one-time-code sign-in — not run:", primary.title);
-      emit("ir", "completed", { skipped: true, reason: notRun });
-    } else {
-      console.log("Generating IR for primary case:", primary.title);
+    console.log("Generating IR for primary case:", primary.title);
+    let compiledOk = true;
+    try {
       ({ ir, updatedAppModel } = await step("ir", "04-ir.json", () => toIR(primary, appModel, prompt, resolvedUrls[0], llmBudget, runCreds)));
+    } catch (irErr) {
+      // Nothing grounded at all on a site that signs in by SMS code: the wall, not a broken run.
+      if (!appModel.auth?.otpLogin || (irErr as { isInfrastructureError?: boolean })?.isInfrastructureError) throw irErr;
+      compiledOk = false;
+      notRun = OTP_BLOCKED_MESSAGE;
+    }
+    if (compiledOk) {
       console.log("IR generated");
       insight("ir", () => ({
         case: "primary",
         ...irInsights(ir, llmBudget.snapshot().retries.filter((r) => r.caseTitle === primary.title)),
         appModelPagesAfter: updatedAppModel.pages.length,
       }));
-
+      // Cut short at a control that never grounded, on a site that signs in by SMS code. Not run: its
+      // prefix would send a real SMS. Decided from the grounding outcome plus the flag, not the case text.
+      if (otpWallOutcome(appModel, { ir })) notRun = OTP_BLOCKED_MESSAGE;
+    }
+    if (!notRun) {
       console.log("Generating spec...");
+      emit("generate", "started");
       try {
-        spec = await step("generate", null, async () => generateSpec(ir, stepShots));
+        spec = generateSpec(ir, stepShots);
+        emit("generate", "completed");
         console.log("Spec generated");
         insight("spec", () => ({ case: "primary", ...specInsights(spec) }));
         writeFileSync(path.join(runDir, "generated.spec.ts"), spec);
       } catch (genErr) {
-        // step() has already emitted the technical `generate` failure for the log. One case that
-        // cannot be built never ends the run: it is reported as blocked and the other cases still run.
+        // Only a vacuous assertion is reported as one blocked case. Anything else is a real error and
+        // keeps the old path: the generate stage fails and the run ends with it.
+        if (!(genErr instanceof VacuousAssertionError)) {
+          emit("generate", "failed", undefined, (genErr as Error)?.message ?? String(genErr));
+          throw genErr;
+        }
+        console.warn(`[orchestrator] primary spec not built: ${genErr.message}`);
         notRun = unbuildableReason(genErr);
+        // A verdict of blocked is not a failed stage.
+        emit("generate", "completed", { skipped: true, reason: notRun });
       }
     }
 
@@ -638,8 +658,10 @@ export async function runPipeline(
       // shared with suiteRunner.ts's non-primary cases, see that module's own doc comment.
       // isHealable is the same gate attemptHeal applies internally — checked here too only so
       // "heal started" isn't emitted for a category that was never going to attempt anything.
+      // It ran and a control was missing, on a site that signs in by SMS code: blocked by that sign-in.
+      if (otpWallOutcome(appModel, { failed: true, category: diagnosis?.category })) notRun = OTP_BLOCKED_MESSAGE;
       const failure = extractFailureDetail(result.raw);
-      if (selfHealEnabled && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
+      if (!notRun && selfHealEnabled && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
         try {
           emit("heal", "started");
           const healedOutcome = await attemptHeal({

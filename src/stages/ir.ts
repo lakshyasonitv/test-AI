@@ -132,22 +132,6 @@ export function normalizeIR(raw: any): any {
       }
       delete step.target;
     }
-
-    // text_contains / text_equals with a value-less `{ text }` target: the model put the text it
-    // wants checked where the comparison value belongs (seen truncating an IR to
-    // `{ assertion: "text_contains", target: { text: "..." } }`, which the generator then refuses
-    // as vacuous and the whole run died). The generator's targetless form (D-86) is "this text is
-    // visible on the page", which is exactly what that target meant. Only a target carrying NOTHING
-    // but `text` qualifies — any role/name/css/testId/label/placeholder/field says the model chose
-    // an element, and moving the text would silently widen it to the whole page.
-    if (step.action === "assert" && (step.assertion === "text_contains" || step.assertion === "text_equals")
-      && !step.value && step.target && typeof step.target === "object") {
-      const keys = Object.keys(step.target).filter(k => step.target[k] !== undefined && step.target[k] !== "");
-      if (keys.length === 1 && keys[0] === "text" && typeof step.target.text === "string" && step.target.text.trim()) {
-        step.value = step.target.text;
-        delete step.target;
-      }
-    }
   }
   return raw;
 }
@@ -1800,6 +1784,17 @@ export function staticTextAssertion(ir: IR, appModel: AppModel, testCase: TestCa
  * false pass is the most expensive failure mode a test tool has, because unlike a false
  * failure nobody goes and looks at it.
  */
+const NEEDS_VALUE_ASSERTIONS = new Set([
+  "url_contains", "text_contains", "text_equals", "title_contains", "title_equals", "opens_url_contains",
+]);
+/** Ids of assert steps that compare against nothing (no value; for url_contains, no target.url either). */
+export function valuelessAssertionIds(ir: IR): string[] {
+  return ir.steps.filter(s =>
+    s.action === "assert" && s.assertion && NEEDS_VALUE_ASSERTIONS.has(s.assertion) &&
+    !(s.value ?? (s.assertion === "url_contains" ? s.target?.url : undefined) ?? "").trim()
+  ).map(s => s.id);
+}
+
 export function vacuousAssertion(ir: IR, appModel?: AppModel): { stepIds: string[]; message: string } | null {
   const NEEDS_VALUE = new Set([
     "url_contains", "text_contains", "text_equals", "title_contains", "title_equals", "opens_url_contains",
@@ -2723,6 +2718,16 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
     // 2026-11-13T16-58-36-613Z-a34e9804 clicked it and failed). The code goes back to {{uid}}, and a
     // position-only selector found on the replay's page goes with it.
     for (const note of restoreReplayCodes(ir.steps, peekReplayCodes(currentRunId() ?? ""))) console.log(`[ir] ${note}`);
+    // A check with nothing to compare (a value-less text assertion, e.g. the model's `{ text }`-only target)
+    // can reach here on the exits that skip the vacuous retry (a grounding truncation). The generator
+    // refuses it and used to end the run, so it is dropped and the case is marked truncated instead.
+    const hollow = new Set(valuelessAssertionIds(ir));
+    if (hollow.size && ir.steps.length > hollow.size) {
+      ir.steps = ir.steps.filter((st) => !hollow.has(st.id));
+      ir.meta.truncated = true;
+      ir.meta.truncationKind = ir.meta.truncationKind ?? "vacuous-assertion";
+      ir.meta.truncationNote = `${ir.meta.truncationNote ? ir.meta.truncationNote + " " : ""}Check(s) ${[...hollow].join(", ")} had no value to compare, so they were left out.`;
+    }
     ir.meta.hasTerminalAssertion = hasTerminalAssertion(ir.steps);
     // TD-156 follow-up: a "none"-policy case (most negative cases) has no `creds`, so the literal ->
     // ${env:} pre-pass inside applyCredentials never ran, and a password the model read off a login

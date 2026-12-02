@@ -4,7 +4,8 @@ import { toIR } from "./ir.js";
 import { withCaseUsage, type LlmBudget } from "../llm/llmBudget.js";
 import { Semaphore } from "../server/concurrency.js";
 import { generateSpec } from "./generator.js";
-import { caseNeedsOtpSignIn, OTP_BLOCKED_MESSAGE, unbuildableReason } from "./otpLogin.js";
+import { VacuousAssertionError } from "./vacuousAssertionError.js";
+import { OTP_BLOCKED_MESSAGE, otpWallOutcome, unbuildableReason } from "./otpLogin.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, extractFailureDetail } from "./executor.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { analyzeFailure } from "./failureAnalysis.js";
@@ -422,6 +423,8 @@ export async function runSuite(
       try {
         if (primaryResult.notRun) {
           results[i] = notRunCase(caseId, caseDir, tc, primaryResult.notRun);
+          // The primary may have been run before it was found blocked: keep its frames for the card.
+          try { cpSync(primaryResult.result.artifactsDir, path.join(caseDir, "artifacts"), { recursive: true }); } catch { /* none to keep */ }
           emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked", reused: true }, undefined, onEvent);
           return;
         }
@@ -489,17 +492,21 @@ export async function runSuite(
         console.log("================================");
         console.log("Running:", tc.title);
 
-        // A sign-in that needs a person's SMS code cannot be passed: say so before spending a model call.
-        if (caseNeedsOtpSignIn(tc, appModel)) {
-          results[i] = notRunCase(caseId, caseDir, tc, OTP_BLOCKED_MESSAGE);
-          emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked" }, undefined, onEvent);
-          return;
-        }
         console.log("Generating IR...");
         // Counted inside this case's own async chain (withCaseUsage), not as a before/after difference
         // of the run's shared budget: with cases running at once that difference would also hold
         // every other case's calls.
-        const compiled = await withCaseUsage(() => toIR(tc, appModel, tc.rowPrompt ?? sourcePrompt, entryUrl, llmBudget, runCreds));
+        const compiled = await withCaseUsage(() => toIR(tc, appModel, tc.rowPrompt ?? sourcePrompt, entryUrl, llmBudget, runCreds)).catch((e) => {
+          // Nothing grounded at all on a site that signs in by SMS code: the wall, not a broken case.
+          // (A provider/infrastructure error is still an error.)
+          if (appModel.auth?.otpLogin && !(e as { isInfrastructureError?: boolean })?.isInfrastructureError) return null;
+          throw e;
+        });
+        if (!compiled) {
+          results[i] = notRunCase(caseId, caseDir, tc, OTP_BLOCKED_MESSAGE);
+          emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked" }, undefined, onEvent);
+          return;
+        }
         let { ir } = compiled.value;
         const llmCalls = llmBudget ? compiled.calls : undefined;
         const llmTokens = llmBudget ? compiled.totalTokens : undefined;
@@ -513,13 +520,24 @@ export async function runSuite(
         const irPath = path.join(caseDir, "04-ir.json");
         writeFileSync(irPath, JSON.stringify(ir, null, 2));
 
+        // A case that could not ground on a site that signs in by SMS code is blocked by that sign-in
+        // (decided from the grounding outcome and the model's otpLogin flag, never from the case's text).
+        // Not run either: its prefix would send a real SMS.
+        if (otpWallOutcome(appModel, { ir })) {
+          results[i] = { ...notRunCase(caseId, caseDir, tc, OTP_BLOCKED_MESSAGE), irPath };
+          emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked" }, undefined, onEvent);
+          return;
+        }
         console.log("Generating spec...");
         // Per-case screenshot dir, so cases in one suite don't overwrite each other.
         let spec: string;
         try {
           spec = generateSpec(ir, path.join(caseDir, "artifacts"));
         } catch (genErr) {
-          // One case whose test cannot be built never takes the run down: it is reported, the rest run.
+          // Only a vacuous assertion is reported as one blocked case; any other generator error keeps the
+          // old path (rethrown to the case's catch below: failed, with the error emitted).
+          if (!(genErr instanceof VacuousAssertionError)) throw genErr;
+          console.warn(`[suite] ${caseId}: spec not built: ${(genErr as Error).message}`);
           results[i] = { ...notRunCase(caseId, caseDir, tc, unbuildableReason(genErr)), irPath, ...(llmCalls !== undefined ? { llmCalls, llmTokens } : {}) };
           emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked" }, undefined, onEvent);
           return;
@@ -558,6 +576,7 @@ export async function runSuite(
         // case threw even earlier, at `healAttempted` in the heal path, for the same net effect.
         // The primary case was never affected — it runs through orchestrator.ts, not this loop.
         let deterministicHeal = false;
+        let diagnosisCategory: string | undefined;
         if (!result.passed) {
           const callsBeforeDiagnosis = llmBudget?.snapshot().calls ?? 0;
           const diagnosis = withFlowNote(await analyzeFailure(ir, result, appModel.auth?.loginUrl), ir, appModel.salesforceOrg);
@@ -568,13 +587,14 @@ export async function runSuite(
           }));
           diagnosisPath = path.join(caseDir, "06-diagnosis.json");
           writeFileSync(diagnosisPath, JSON.stringify(diagnosis, null, 2));
+          diagnosisCategory = diagnosis?.category;
 
           // Same bounded, one-shot heal orchestrator.ts already runs for the primary case —
           // suite cases never got it at all until now, even though this category is exactly
           // what heal was built for. Recompute status/blocked against the HEALED ir/result, not
           // the original, or a healed-and-passing case would still get reported truncated/failed.
           const failure = extractFailureDetail(result.raw);
-          if (selfHeal && healsUsed < MAX_SUITE_HEALS && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
+          if (selfHeal && !otpWallOutcome(appModel, { failed: true, category: diagnosisCategory }) && healsUsed < MAX_SUITE_HEALS && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
             healsUsed++;
             // Say that it is happening, BEFORE it happens.
             //
@@ -633,7 +653,14 @@ export async function runSuite(
           }
         }
 
-        insight("case-end", { case: caseId, status, healed, blocked: !!blocked?.reason });
+        // It ran and a control was missing, on a site that signs in by SMS code: that control is what
+        // only appears after the sign-in. Blocked, not failed.
+        let blockedReason = blocked?.reason;
+        if (!healed && status === "failed" && otpWallOutcome(appModel, { failed: true, category: diagnosisCategory })) {
+          status = "blocked";
+          blockedReason = OTP_BLOCKED_MESSAGE;
+        }
+        insight("case-end", { case: caseId, status, healed, blocked: !!blockedReason });
         const resultPath = path.join(caseDir, "05-result.json");
         writeFileSync(resultPath, JSON.stringify({
           // Safe now, and only because computeCaseStatus checks `!result.passed` BEFORE
@@ -641,7 +668,7 @@ export async function runSuite(
           // browser, so counting it as passed no longer hides a real failure. A truncated case
           // still ran its surviving steps green — that is what this records.
           passed: status === "passed" || status === "truncated",
-          blockedBy: blocked?.reason,
+          blockedBy: blockedReason,
           status: status !== "passed" ? status : undefined,
           exitCode: result.exitCode,
           artifactsDir: result.artifactsDir,
@@ -652,7 +679,7 @@ export async function runSuite(
         results[i] = {
           caseId, title: tc.title, status, irPath, resultPath, diagnosisPath, llmCalls, llmTokens, healed,
           whyItMatters: tc.whyItMatters, intent: tc.intent, expected: tc.expected,
-          blockedBy: blocked?.reason, blockedScreenshot: blocked?.screenshot ?? undefined,
+          blockedBy: blockedReason, blockedScreenshot: blocked?.screenshot ?? undefined,
           ...(deterministicHeal ? { deterministicHeal: true } : {}),
         };
 

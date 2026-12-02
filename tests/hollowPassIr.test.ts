@@ -190,9 +190,7 @@ describe("TD-162 Fix 1 through toIR, flag on (real Chromium replay)", () => {
   }, 180_000);
 
   // Side exits: IRs that never reach the main-path check.
-  // No value and no target. (A value-less `{ text }`-only target is no longer vacuous: normalizeIR turns it
-  // into the text it meant, "Thank You" visible on the page.)
-  const VACUOUS = { id: "s4c", action: "assert", assertion: "text_contains" };
+  const VACUOUS = { id: "s4c", action: "assert", target: { text: "Thank You" }, assertion: "text_contains" };
   const HEADING = { id: "s1b", action: "assert", target: { role: "heading", name: "Your Contact Details" }, assertion: "visible" };
   const withHeading = (ir: any) => ({ ...ir, steps: [ir.steps[0], HEADING, ...ir.steps.slice(1)] });
 

@@ -203,6 +203,7 @@ export function crawlResponseToAppModel(crawl: CrawlResponse): AppModel {
       id: f.id,
       name: f.name,
       ariaLabel: f.aria_label,
+      ...(f.buttons?.length ? { buttons: f.buttons } : {}),
       fields: f.fields.map(ff => ({
         tag: ff.tag,
         inputType: ff.input_type,

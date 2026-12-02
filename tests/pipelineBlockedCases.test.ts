@@ -16,6 +16,9 @@ vi.mock("../src/stages/hybridDiscovery.js", () => ({ discoverSiteHybrid: discove
 vi.mock("../src/stages/ir.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/stages/ir.js")>()), toIR: toIRMock,
 }));
+vi.mock("../src/stages/failureAnalysis.js", () => ({
+  analyzeFailure: async () => ({ failingStepId: "s2", category: "element_missing", explanation: "e", suggestedFix: "f" }),
+}));
 vi.mock("../src/stages/executor.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/stages/executor.js")>()), runSpec: runSpecMock, detectBlocked: () => null,
 }));
@@ -74,6 +77,10 @@ describe("a case whose test cannot be built", () => {
     expect(done.data.passed).toBe(false);
     expect(done.data.blockedBy).toBe(UNBUILDABLE_MESSAGE);
     expect(events.some((e) => e.stage === "error")).toBe(false);
+    // A blocked verdict is not a failed stage, and the IR line carries its title (no empty "Worked out the exact steps: ").
+    expect(events.filter((e) => e.stage === "generate").map((e) => e.status)).toEqual(["started", "completed"]);
+    expect(events.find((e) => e.stage === "generate" && e.status === "completed").data.skipped).toBe(true);
+    expect(events.find((e) => e.stage === "ir" && e.status === "completed").data.ir.meta.title).toBe("Primary");
 
     const s = summaryOf();
     expect(s.cases.map((c: any) => c.status)).toEqual(["blocked", "passed"]);
@@ -95,27 +102,68 @@ describe("a case whose test cannot be built", () => {
   });
 });
 
+describe("any other generator error keeps the old path", () => {
+  // A step the generator cannot compile (an assert with no target) throws a TypeError, not a vacuous-assertion error.
+  const broken = { id: "s2", action: "assert", assertion: "visible" };
+  it("the primary: the generate stage fails and the run ends with the error (not a blocked case)", async () => {
+    discoverMock.mockResolvedValue({ baseUrl: URL, pages: [{ url: URL, title: "Home", concepts: [], elements: [] }] });
+    toTestCasesMock.mockResolvedValue([tcase("Primary", ["Open."], true)]);
+    toIRMock.mockImplementation(async (tc: any) => ({ ir: irFor(tc.title, [broken]), updatedAppModel: { baseUrl: URL, pages: [] } }));
+    const events: any[] = [];
+    await expect(runPipeline({ prompt: "x", url: URL, coverage: "standard" }, (e) => events.push(e), RUN_ID)).rejects.toBeInstanceOf(TypeError);
+    expect(events.find((e) => e.stage === "generate" && e.status === "failed")).toBeTruthy();
+    expect(events.some((e) => e.stage === "done")).toBe(false);
+  });
+  it("a suite case: failed (not blocked), with the error emitted", async () => {
+    discoverMock.mockResolvedValue({ baseUrl: URL, pages: [{ url: URL, title: "Home", concepts: [], elements: [] }] });
+    toTestCasesMock.mockResolvedValue([tcase("Primary", ["Open."], true), tcase("Second", ["Open."])]);
+    toIRMock.mockImplementation(async (tc: any) => ({ ir: irFor(tc.title, [tc.title === "Second" ? broken : fine]), updatedAppModel: { baseUrl: URL, pages: [] } }));
+    const { events } = await run();
+    expect(summaryOf().cases.map((c: any) => c.status)).toEqual(["passed", "failed"]);
+    expect(events.find((e) => e.stage === "suite" && e.status === "failed")?.error).toBeTruthy();
+  });
+});
+
 describe("a site that signs in with an SMS code", () => {
-  const otpModel = () => withOtpLogin(crawlResponseToAppModel(extractCrawlResponse(
-    readFileSync("tests/fixtures/otpLogin/english.html", "utf8"), URL, 200)));
+  const otpSite = () => crawlResponseToAppModel(extractCrawlResponse(readFileSync("tests/fixtures/otpLogin/english.html", "utf8"), URL, 200));
+  const cut = (title: string) => ({ ...irFor(title, [fine]), meta: { ...irFor(title, []).meta, truncated: true, truncationKind: "role-name", hasTerminalAssertion: true } });
 
-  it("records auth.otpLogin in 02-appmodel.json and blocks the case that needs the sign-in before grounding it", async () => {
-    discoverMock.mockResolvedValue(crawlResponseToAppModel(extractCrawlResponse(
-      readFileSync("tests/fixtures/otpLogin/english.html", "utf8"), URL, 200)));
-    toTestCasesMock.mockResolvedValue([
-      tcase("Checkout", ["Click the 'Send one-time code' button.", "Click the 'Add to cart' button."], true),
-      tcase("Login page", ["Look at the 'Mobile number' field.", "Check the 'Send one-time code' button is shown."]),
-    ]);
-    toIRMock.mockImplementation(async (tc: any) => ({ ir: irFor(tc.title, [fine]), updatedAppModel: otpModel() }));
-
+  it("records auth.otpLogin, and a case cut short at an ungroundable control is blocked (primary and suite), not run", async () => {
+    discoverMock.mockResolvedValue(otpSite());
+    toTestCasesMock.mockResolvedValue([tcase("Checkout", ["Go."], true), tcase("Cart", ["Go."]), tcase("Login page", ["Look."])]);
+    toIRMock.mockImplementation(async (tc: any) => ({ ir: tc.title === "Login page" ? irFor(tc.title, [fine]) : cut(tc.title), updatedAppModel: withOtpLogin(otpSite()) }));
     const { done } = await run();
     expect(JSON.parse(readFileSync(path.join("runs", RUN_ID, "02-appmodel.json"), "utf8")).auth).toMatchObject({ otpLogin: true });
     expect(done.data.status).toBe("blocked");
     expect(done.data.blockedBy).toBe(OTP_BLOCKED_MESSAGE);
+    expect(done.data.ir.steps.some((s: any) => s.target?.url === "/" && s.id === "s1" && done.data.ir.steps.length === 1)).toBe(false);
     const s = summaryOf();
-    expect(s.cases.map((c: any) => c.status)).toEqual(["blocked", "passed"]);
-    expect(s.cases[0].blockedBy).toBe(OTP_BLOCKED_MESSAGE);
-    // The blocked primary never reached IR compilation; only the login-page case did.
-    expect(toIRMock.mock.calls.map((c: any[]) => c[0].title)).toEqual(["Login page"]);
+    expect(s.cases.map((c: any) => c.status)).toEqual(["blocked", "blocked", "passed"]);
+    expect(s.cases[1].blockedBy).toBe(OTP_BLOCKED_MESSAGE);
+    expect(runSpecMock).toHaveBeenCalledTimes(1); // only the login-page case ran: no SMS-sending prefix
+  });
+
+  it("a case that ran and failed on a missing control is blocked, and is not healed", async () => {
+    discoverMock.mockResolvedValue(otpSite());
+    toTestCasesMock.mockResolvedValue([tcase("Login page", ["Look."], true), tcase("Cart", ["Go."])]);
+    toIRMock.mockImplementation(async (tc: any) => ({ ir: irFor(tc.title, [fine]), updatedAppModel: withOtpLogin(otpSite()) }));
+    runSpecMock.mockImplementation(async (_s: string, dir: string) => {
+      mkdirSync(path.join(dir, "artifacts"), { recursive: true });
+      const passed = !dir.includes("case-1");
+      return { passed, exitCode: passed ? 0 : 1, artifactsDir: path.join(dir, "artifacts"), resultsJsonPath: "", raw: null };
+    });
+    await run();
+    const s = summaryOf();
+    expect(s.cases.map((c: any) => c.status)).toEqual(["passed", "blocked"]);
+    expect(s.cases[1].blockedBy).toBe(OTP_BLOCKED_MESSAGE);
+  });
+
+  it("without the flag the same outcomes keep their old statuses", async () => {
+    discoverMock.mockResolvedValue({ baseUrl: URL, pages: [{ url: URL, title: "Home", concepts: [], elements: [] }] });
+    toTestCasesMock.mockResolvedValue([tcase("A", ["Go."], true), tcase("B", ["Go."])]);
+    toIRMock.mockImplementation(async (tc: any) => ({ ir: cut(tc.title), updatedAppModel: { baseUrl: URL, pages: [] } }));
+    const { done } = await run();
+    expect(done.data.blockedBy).toBeUndefined();
+    expect(summaryOf().cases.every((c: any) => c.status !== "blocked")).toBe(true);
   });
 });
