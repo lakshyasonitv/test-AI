@@ -9,7 +9,7 @@ export interface RecState {
   title: string;
   viewport: { width: number; height: number };
   frameSeq: number;
-  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"|"confirm"; text:string; options:string[]}; proposedChecks?:SuccessCheck[]; approvedChecks?:SuccessCheck[]; checkResults?:{check:string; met:boolean; evidence:string}[]; confirmedText?:string; pauseRequested?:boolean; memoryNote?:string; answers?:{question:string; answer:string}[]};
+  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"|"confirm"|"purchase"; text:string; options:string[]}; proposedChecks?:SuccessCheck[]; approvedChecks?:SuccessCheck[]; checkResults?:{check:string; met:boolean; evidence:string}[]; confirmedText?:string; pauseRequested?:boolean; testSiteHost?:string; memoryNote?:string; answers?:{question:string; answer:string}[]};
   checkMode: boolean;
   uploadMode: boolean;
   steps: { id: string; text: string }[];
@@ -41,6 +41,10 @@ const base = (id: string) => `/api/recordings/${encodeURIComponent(id)}`;
 
 export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']; kind?:"fill_form"|"upload_file"|"general"|"auto"}) =>
   acctJson<{ recordingId: string }>("/api/recordings", jsonBody("POST", { projectId, url, demo, pdfTask }));
+/** "Test site: orders and payments here are not real" (src/agent/purchaseGuard.ts). Read by anyone on the project; only an admin can change it. */
+export interface TestSite { enabled: boolean; host: string; enabledBy: string | null; enabledAt: string | null }
+export const getTestSite = (projectId: string) => acctJson<{ testSite: TestSite }>(`/api/projects/${encodeURIComponent(projectId)}/test-site`);
+export const setTestSite = (projectId: string, enabled: boolean, host = "") => acctJson<{ testSite: TestSite }>(`/api/projects/${encodeURIComponent(projectId)}/test-site`, jsonBody("PUT", { enabled, host }));
 export const supplyPdf = (id: string, file: File) => acctJson<RecState>(
   `${base(id)}/pdf?name=${encodeURIComponent(file.name)}`,
   {method:"POST", headers:{"Content-Type":file.type === "application/pdf" ? "application/pdf" : "application/octet-stream"}, body:file},

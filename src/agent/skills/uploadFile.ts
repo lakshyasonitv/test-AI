@@ -1,3 +1,4 @@
+import { purchaseGuard } from "../purchaseGuard.js";
 import { markSecrets, redactSecrets } from "../secrets.js";
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "playwright";
@@ -148,6 +149,9 @@ export function uploadFileHandler(page: Page, run: PdfRun, startUrl: string): Sk
         if (run.uploadedName) throw Error("A PDF was already submitted in this run.");
         stage = "submit_file";
         const submit = await prepareNativeUpload(selected.handle, origin, verification === "round_trip");
+        // This button is clicked here, not by the loop: it gets the purchase guard too (purchaseGuard.ts).
+        const orders = await purchaseGuard(page.url(), submit.button, submit.name, false, ctx.state.testSiteHost);
+        if (orders) { ctx.purchase(orders); return "return"; }
         const { filename, replayName } = uniqueName(run.file.name);
         const bytes = run.file.bytes;
         await ctx.emit({ kind: "upload", input: selected.handle, fileName: filename, replayName, bytes });

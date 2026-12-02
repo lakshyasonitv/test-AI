@@ -550,6 +550,11 @@ describe("routes", () => {
     expect((await as(request(app).post(`${base}/map/facts/${fact.id}/approve`), viewer)).status).toBe(403);
     expect((await as(request(app).put(`${base}/agent-settings`).send({ agentEnabled: false }), viewer)).status).toBe(403);
     expect((await as(request(app).put(`${base}/agent-settings`).send({ agentEnabled: false }), tester)).status).toBe(403);
+    // The Test site switch lets the agent place real orders: only an admin turns it on (a tester or viewer gets 403, nothing is saved).
+    for (const who of [tester, viewer]) {
+      expect((await as(request(app).put(`${base}/test-site`).send({ enabled: true, host: "shop.example.com" }), who)).status).toBe(403);
+    }
+    expect((await as(request(app).get(`${base}/test-site`), viewer)).body.testSite.enabled).toBe(false);
     expect(entry.status).toBe("active");
     expect(db.project_map_facts[0].status).toBe("proposed");
     expect(db.project_agent_settings).toHaveLength(0);
@@ -599,6 +604,17 @@ describe("routes", () => {
     expect(entry.status).toBe("active");
     expect(db.project_map_facts[0].status).toBe("proposed");
     expect(db.project_agent_settings).toHaveLength(0);
+  });
+
+  it("the Test site switch saves the exact normalised host, and needs one to turn on", async () => {
+    const app = appFor();
+    const on = await as(request(app).put(`${base}/test-site`).send({ enabled: true, host: "HTTPS://WWW.Shop.Example.com:8443/checkout" }), admin);
+    expect(on.status).toBe(200);
+    expect(on.body.testSite).toMatchObject({ enabled: true, host: "shop.example.com" });
+    expect((await as(request(app).get(`${base}/test-site`), viewer)).body.testSite.host).toBe("shop.example.com");
+    expect((await as(request(app).put(`${base}/test-site`).send({ enabled: true }), admin)).status).toBe(400);
+    expect((await as(request(app).put(`${base}/test-site`).send({ enabled: true, host: "not a host" }), admin)).status).toBe(400);
+    expect((await as(request(app).put(`${base}/test-site`).send({ enabled: false }), admin)).body.testSite).toMatchObject({ enabled: false, host: "" });
   });
 
   it("settings round trip; bad bodies and unknown ids are refused", async () => {

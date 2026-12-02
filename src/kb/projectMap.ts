@@ -1,3 +1,4 @@
+import { isTestSiteUrl } from "../agent/purchaseGuard.js";
 import { z } from "zod";
 import { getServiceClient, isDbEnabled } from "../db.js";
 import { AccessError } from "../server/authz.js";
@@ -594,6 +595,58 @@ export async function setAgentSettings(
   }, { onConflict: "project_id" });
   if (error) fail("could not save the agent settings", error);
   return { ...next, isDefault: false };
+}
+
+// ---------------------------------------------------------------------------
+// "Test site: orders and payments here are not real" (purchase guard, TD-216)
+// ---------------------------------------------------------------------------
+
+export interface TestSiteSetting { enabled: boolean; /** The exact host (no port, no www) the admin saved; "" when off. */ host: string; enabledBy: string | null; enabledAt: string | null }
+const NOT_TEST_SITE: TestSiteSetting = { enabled: false, host: "", enabledBy: null, enabledAt: null };
+/**
+ * Kept in memory ALWAYS (keyed by organisation + project), and in `project_test_site` when that table exists (migration
+ * 20261203120000, written but not applied by the build that added it). A missing table or a failed write never blocks the switch:
+ * it then lasts until the server restarts.
+ */
+const testSiteMemory = new Map<string, TestSiteSetting>();
+const memKey = (orgId: string, projectId: string) => orgId + ":" + projectId;
+
+export async function testSiteSetting(orgId: string, projectId: string): Promise<TestSiteSetting> {
+  const mem = testSiteMemory.get(memKey(orgId, projectId));
+  const c = client();
+  if (c) {
+    try {
+      const { data, error } = await c.from("project_test_site").select("enabled, host, enabled_by, enabled_at")
+        .eq("organisation_id", orgId).eq("project_id", projectId).maybeSingle();
+      if (!error && data) return { enabled: data.enabled === true && !!data.host, host: String(data.host ?? ""), enabledBy: data.enabled_by ?? null, enabledAt: data.enabled_at ?? null };
+    } catch { /* no table yet: the in-memory setting stands */ }
+  }
+  return mem ?? { ...NOT_TEST_SITE };
+}
+
+/** Admin only (the route enforces it). `host` is already normalised. Records who turned it on and when. */
+export async function setTestSite(orgId: string, projectId: string, enabled: boolean, host: string, userId: string | null): Promise<TestSiteSetting> {
+  const next: TestSiteSetting = enabled && host ? { enabled: true, host, enabledBy: userId, enabledAt: new Date().toISOString() } : { ...NOT_TEST_SITE };
+  testSiteMemory.set(memKey(orgId, projectId), next);
+  const c = client();
+  if (c) {
+    try {
+      await assertScope(c, orgId, projectId);
+      await c.from("project_test_site").upsert({
+        project_id: projectId, organisation_id: orgId, enabled: next.enabled, host: next.host, enabled_by: next.enabledBy, enabled_at: next.enabledAt,
+      }, { onConflict: "project_id" });
+    } catch { /* memory only until the migration is applied */ }
+  }
+  return next;
+}
+
+/**
+ * The host saved on the project's Test site switch, for a run that starts on `start`: only when the switch is on AND the start
+ * address is inside the saved host (a tester who types another address gets no exemption). Matching is against the saved host.
+ */
+export async function testSiteHostFor(orgId: string, projectId: string, start: string): Promise<{ testSiteHost?: string }> {
+  const t = await testSiteSetting(orgId, projectId);
+  return t.enabled && t.host && isTestSiteUrl(start, t.host) ? { testSiteHost: t.host } : {};
 }
 
 // ---------------------------------------------------------------------------

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { llm } from "../llm/client.js";
 import type { PdfTrialReport } from "../schema/pdfTrialReport.js";
 import type { CheckResult, SuccessCheck } from "../agent/checks.js";
+import { PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion } from "../agent/purchaseGuard.js";
 
 export const storeUrl = "https://testbench-store.invalid/";
 export const storeHtml = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Testbench store</title>
@@ -27,7 +28,7 @@ export function trialState() {
     // Why the path this run took cannot be saved as a replayable test yet (empty = it can).
     replayGaps: [] as string[],
     // A question for the person (status "needs_input"): the agent's own, or "I'm stuck" (kind "stuck").
-    question: undefined as { kind: "ask" | "stuck" | "confirm"; text: string; options: string[] } | undefined,
+    question: undefined as { kind: "ask" | "stuck" | "confirm" | "purchase"; text: string; options: string[] } | undefined,
     // The person pressed Take control: the loop stops between actions and sets status "paused".
     pauseRequested: false,
     // The person handed control back: the next prompt says so, once.
@@ -36,6 +37,8 @@ export function trialState() {
     answers: [] as { question: string; answer: string }[],
     // Set when the person chose to stop (or never answered a stuck run): the loop ends inconclusive with this.
     stopRun: "",
+    // The host an admin marked "Test site: orders and payments here are not real" (purchaseGuard.ts), or "".
+    testSiteHost: "",
     // Why a stuck run stopped, kept while the person decides (shown nowhere until the run ends).
     stuckReason: "",
     // A general run: the checks the agent proposed (waiting for a person to approve them), the approved list (frozen),
@@ -89,6 +92,13 @@ export async function runStoreTrial(page: Page, state: TrialState, decide = asyn
       }
       const target = page.getByRole("button",{name:next.button,exact:true});
       if (await target.count() !== 1) throw Error("The selected button is missing or ambiguous.");
+      // The demo store is a sandbox, so this passes; the same guard as every other way the agent acts (purchaseGuard.ts).
+      const orders = await purchaseGuard(page.url(), target, next.button);
+      if (orders) {
+        state.question = { kind: "purchase", text: purchaseQuestion(orders.name, orders.kind), options: PURCHASE_OPTIONS };
+        state.status = "needs_input";
+        return;
+      }
       await target.click({timeout:3000});
       state.firstActionMs ??= Date.now()-started;
       state.actions.push(next.button);
