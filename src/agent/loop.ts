@@ -283,9 +283,9 @@ export async function runAgentTask(
       const hidden = await markSecrets(page);
       const whole = await page.locator("body").ariaSnapshot({ timeout: actionTimeout });
       const snapshot = redactSecrets(whole.slice(0, 16000) + (whole.length > 16000 ? "\n(page continues; scroll to see more)" : ""), hidden);
-      // An open modal dialog is shown first and alone: the model cannot choose a control behind it.
+      // An open modal dialog is shown first, the page after it: code refuses any control behind the dialog.
       const modal = await modalScope(page);
-      const tree = modal ? redactSecrets("A dialog is open; close it to reach the page\n" + await modal.ariaSnapshot({ timeout: actionTimeout }), hidden) : snapshot;
+      const tree = modal ? redactSecrets("A dialog is open; close it to reach the page\n" + await modal.ariaSnapshot({ timeout: actionTimeout }) + "\n(the page behind the dialog, not reachable until it is closed)\n" + snapshot, hidden) : snapshot;
       hadControls = /^\s*- (?:button|textbox|combobox|checkbox|radio|link|searchbox|spinbutton)\b/m.test(snapshot);
       settledUrl = page.url();
       if (snapshot.trim()) state.screens.push(snapshot);
