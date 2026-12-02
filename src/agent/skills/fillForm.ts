@@ -6,6 +6,7 @@ import { playbookRules, skillFor } from "../skills.js";
 import type { PdfTrialReport } from "../../schema/pdfTrialReport.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 import { formFieldValue } from "../../stages/testData.js";
+import { rememberSecret } from "../secrets.js";
 import { newRunTokenContext, resolveRunTokens, type RunTokenContext } from "../../text.js";
 
 /**
@@ -104,7 +105,7 @@ export function chooseOption(options: Opt[], goal: string, answers: string[], la
 const digitLabel = /\bpin\b|pin ?code|pincode|post ?code|postal/i;
 const digitsOnly = (v: string) => /^(?:\d|\{\{phone\}\})+$/.test(v);
 
-type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string };
+type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string; secret?: boolean };
 
 /**
  * The text for one typeable field, decided in code, never by the model: the value the goal quotes right after the field's label,
@@ -112,10 +113,12 @@ type FieldFacts = { label: string; purpose: string; type: string; maxLength?: nu
  * then testData's value IF it fits the format. undefined: a digit-format field with nothing that fits, so the run asks.
  */
 export function fieldValue(goal: string, answers: { question: string; answer: string }[], f: FieldFacts): string | undefined {
+  const word = (w: string, q: string) => !!w.trim() && new RegExp("(?<!\\w)" + w.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\w)", "i").test(q);
+  const given = [...answers].reverse().find(a => word(f.label, a.question) || word(f.purpose, a.question));
+  // A secret box (password, one-time code, card number or code) is never filled by code: only the person's own answer goes in.
+  if (f.secret) return given?.answer;
   const quoted = valuesNamed(goal, f.label).after.map(a => /^["“”`]([^"“”`]+)["“”`]/.exec(a)?.[1].trim()).find(Boolean);
   if (quoted) return quoted;
-  const label = f.label.trim().toLowerCase();
-  const given = label ? [...answers].reverse().find(a => a.question.toLowerCase().includes(label)) : undefined;
   if (given) return given.answer;
   const digits = digitLabel.test(f.label + " " + f.purpose) || f.inputMode === "numeric" || /^\^?(?:\\d|\[0-9\]|\d)/.test(f.pattern ?? "");
   // Strict: all digits, inside minlength..maxlength, the whole of the pattern (anchored as the browser does), and exactly maxlength long when there is a length but no pattern.
@@ -125,7 +128,8 @@ export function fieldValue(goal: string, answers: { question: string; answer: st
     const typed = v.replace(/\{\{phone\}\}/g, "0000000000");
     if (f.maxLength && typed.length > f.maxLength) return false;
     if (f.minLength && typed.length < f.minLength) return false;
-    if (f.pattern) { try { return new RegExp("^(?:" + f.pattern + ")$", "u").test(typed); } catch { return true; } }
+    // A site's pattern runs in Node: past this many characters it is not tried (a nested pattern takes exponential time).
+    if (f.pattern) { if (typed.length > 20) return false; try { return new RegExp("^(?:" + f.pattern + ")$", "u").test(typed); } catch { return true; } }
     return phone || !f.maxLength || typed.length === f.maxLength;
   };
   if (digits) {
@@ -147,7 +151,7 @@ export function askWhichOption(ctx: Ctx, name: string, labels: string[]) {
   ctx.state.detail = "";
 }
 
-export type FormPlanned = { role: string; name: string; purpose: string; kind: string; token: string; required: boolean; group?: string; facts?: FieldFacts };
+export type FormPlanned = { role: string; name: string; purpose: string; kind: string; token: string; required: boolean; group?: string; facts: FieldFacts };
 /** Kept on the run, not in the handler: a pause for the file builds a new handler on resume. */
 export type FormRunState = {
   tokens: RunTokenContext;
@@ -209,6 +213,8 @@ const describeField = (el: Element) => {
     type, required: input.required === true || el.getAttribute("aria-required") === "true",
     maxLength: input.maxLength > 0 ? input.maxLength : undefined, minLength: input.minLength > 0 ? input.minLength : undefined, min: input.min || undefined, max: input.max || undefined,
     locked: input.disabled === true || input.readOnly === true,
+    secret: (el as unknown as { __tbSecret?: boolean }).__tbSecret === true || type === "password"
+      || /(^|\s)(current-password|new-password|one-time-code|cc-csc|cc-number)(\s|$)/i.test(el.getAttribute("autocomplete") || ""),
     group: input.name || el.closest("[role=radiogroup]")?.id || "",
     placeholder: el.getAttribute("placeholder") || undefined, inputMode: el.getAttribute("inputmode") || undefined, pattern: el.getAttribute("pattern") || undefined,
   };
@@ -334,7 +340,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           const info = await control.evaluate(describeField);
           if (info.type === "file") { fileFields.push(field.name); continue; }
           if (info.type === "password" || info.locked) { missing.push(field.name); continue; }
-          const facts: FieldFacts = { type: info.type, label: field.name, purpose: field.purpose, maxLength: info.maxLength, minLength: info.minLength, min: info.min, max: info.max, placeholder: info.placeholder, inputMode: info.inputMode, pattern: info.pattern };
+          const facts: FieldFacts = { ...info, label: field.name, purpose: field.purpose };
           const planned: FormPlanned = {
             role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group, facts,
             token: typeable.has(info.type) ? fieldValue(run.task.goal, state.answers, facts) ?? "" : "",
@@ -388,7 +394,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         if (!planned) { ctx.note('"' + control.name + '" is not in the plan. Send a plan that includes it first.'); return "continue"; }
         if (f.filled.includes(key)) { ctx.note('"' + control.name + '" is already filled. ' + next()); return "continue"; }
         if (control.action === "fill") {
-          if (!planned.token && typeable.has(planned.kind) && planned.facts) planned.token = fieldValue(run.task.goal, state.answers, planned.facts) ?? "";
+          if (!planned.token && typeable.has(planned.kind) ) planned.token = fieldValue(run.task.goal, state.answers, planned.facts) ?? "";
           if (!planned.token && typeable.has(planned.kind)) {
             state.question = { kind: "ask", text: 'What should I type in "' + control.name + '"?', options: [] };
             state.status = "needs_input";
@@ -397,7 +403,11 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           }
           if (!planned.token) { ctx.note('"' + control.name + '" is not a text field. Use select or check.'); return "continue"; }
           await target!.fill(resolveRunTokens(planned.token, f.tokens), { timeout: actionTimeout });
-          await ctx.emit({ kind: "fill", role: control.role, name: control.name, value: planned.token });
+          // A secret the person typed is hidden from every later text and never saved as a literal step (replay needs its own).
+          if (planned.facts.secret) {
+            rememberSecret(page, resolveRunTokens(planned.token, f.tokens));
+            await ctx.emit({ kind: "unrecorded", what: 'the secret box "' + control.name + '" was filled from the person\'s answer: a saved test cannot hold it' });
+          } else await ctx.emit({ kind: "fill", role: control.role, name: control.name, value: planned.token });
         } else if (control.action === "select") {
           const options = planned.kind === "select" ? await target!.evaluate((el: HTMLSelectElement) =>
             Array.from(el.options, o => ({ value: o.value, label: o.label || o.textContent || "", disabled: o.disabled }))) : [];
