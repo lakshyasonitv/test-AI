@@ -22,7 +22,8 @@ export const actionSchemas = [
   z.object({
     action: z.literal("plan"),
     fields: z.array(z.object({ ...field, purpose: z.string().trim().max(120).default("") })).min(1).max(30),
-    expect: z.string().trim().max(300).default(""),
+    // Only the older form task reads it; a reply that sends anything but text here is not worth refusing.
+    expect: z.string().trim().max(300).catch(""),
   }),
   z.object({ action: z.literal("fill"), ...field }),
   z.object({ action: z.literal("select"), ...field }),

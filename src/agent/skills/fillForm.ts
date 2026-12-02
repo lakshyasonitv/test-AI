@@ -126,7 +126,8 @@ const submitFacts = (el: HTMLButtonElement) => {
     fileEmpty: files.some(i => i.files?.length === 0), fileRequired: files.some(i => i.required && i.files?.length === 0),
     emptyRequired: owner ? Array.from(owner.querySelectorAll<HTMLInputElement>("input,select,textarea"))
       .filter(i => i.type !== "file" && i.type !== "hidden" && (i as HTMLElement).offsetParent !== null && (i.required || i.getAttribute("aria-required") === "true")
-        && (i.type === "checkbox" || i.type === "radio" ? !i.checked : !i.value))
+        // A radio group is answered once any radio of that name is chosen: its siblings are not "empty".
+        && (i.type === "radio" && i.name ? !owner.querySelector('input[type="radio"][name="' + CSS.escape(i.name) + '"]:checked') : i.type === "checkbox" || i.type === "radio" ? !i.checked : !i.value))
       .map(i => i.labels?.[0]?.textContent?.trim() || i.getAttribute("aria-label") || i.name || i.type) : [],
   };
 };
