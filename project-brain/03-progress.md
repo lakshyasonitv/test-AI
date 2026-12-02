@@ -1,5 +1,7 @@
 # Progress — where we are
 
+*Update 2026-12-02 (evening): pushed 63f0fda (Sprint 2b + purchase guard). Sprint 3a building through lsfactory: slices 1 and 3 in worktrees, slice 2 next; slice 3 in G1 round 2.*
+
 *Update 2026-12-02 (later): purchase guard + per-project Test site switch in review fixes (fix/purchase-guard). Sprint 3a "End result works" designed; now run through the lsfactory pipeline (.factory/, PRD being written; one check-in with the user after the PRD). Sprint 3 scorecard waits for the guard merge.*
 
 *Last updated: 2026-12-02. Branch `prototype/recorder-browser-worker`. Pushed: Sprint 2 (d9831d4). LOCAL on top: Sprint 2b merge 69e7c4e (replay without AI: the person's sign-in captured with `${env:TEST_PASSWORD}`; unique element addresses instead of nth; role-less dropdown `pick`; sign-in walls end "waiting") and board commit 0444848. Full suite after the merge: 3658 passed, 1 load timeout (lookupLive). In flight: **purchase guard** (fix/purchase-guard, worktree tb-purchase-guard; urgent, after the agent clicked "Confirm order · ₹336" on the real store sabjimitra.com) and **Sprint 3 scorecard** (agent/sprint3-scorecard, worktree tb-sprint3, reviewed; waits for the guard merge, then rebase + one re-record ~137k tokens). Start here: when the guard reports, Opus review, merge, check no run is active, restart 3001, then Sprint 3. See sprints.md and journal/2026-12-02.md.*

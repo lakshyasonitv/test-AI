@@ -182,3 +182,6 @@ still holds /home's search box.
 ## 2026-12-02 (later) — Test site switch stores its host; sprints via lsfactory
 - The Test site switch saves the exact host chosen by an org admin; runs and replays are exempt from the purchase guard only on that host and its subdomains. Rejected: exempting whatever start URL a run used (a tester could start on any shop).
 - From Sprint 3a on, sprints run through the lsfactory pipeline (Opus Product Lead/Architect/Tech Lead/Security, Sonnet Designer/Developers/Tester), with one user check-in after the PRD. User's request.
+
+## 2026-12-02 (evening) — Field values must fit the field exactly
+- A generated value is typed only if it fully matches the field's pattern, its min/max length, and for digit fields without a pattern exactly the maxlength; otherwise goal value, answer, placeholder, then ask. "postal" counts as a digit purpose. Why: a 6-digit Indian PIN field got the US value 94105 (G1 slice 3). Rejected: "digits only" as the fit test.
