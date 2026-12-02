@@ -203,13 +203,36 @@ describe("a site that signs in with an SMS code", () => {
     toTestCasesMock.mockResolvedValue([tcase("A", ["Go."], true), tcase("B", ["Go."])]);
     toIRMock.mockImplementation(async (tc: any) => {
       if (tc.title === "B") throw new Error("Gemini 503: overloaded");
-      throw new NothingGroundedError("nothing grounded");
+      // A sign-in step (fill the phone box, click send-code) comes BEFORE the step that failed to ground.
+      throw new NothingGroundedError("nothing grounded", [...irFor("A", gate).steps, behind] as any, 3);
     });
     const { done, events } = await run();
     expect(done.data.status).toBe("blocked");
     expect(events.find((e) => e.stage === "ir" && e.status === "completed").data).toMatchObject({ skipped: true, reason: OTP_BLOCKED_MESSAGE });
     expect(events.some((e) => e.stage === "ir" && e.status === "failed")).toBe(false);
     expect(summaryOf().cases.map((c: any) => c.status)).toEqual(["blocked", "failed"]);
+  });
+
+  it("nothing grounded with no sign-in step before the failure (a removed public URL) is NOT the wall", async () => {
+    discoverMock.mockResolvedValue(otpSite());
+    toTestCasesMock.mockResolvedValue([tcase("A", ["Go."], true), tcase("B", ["Go."])]);
+    toIRMock.mockImplementation(async (tc: any) => {
+      throw new NothingGroundedError("nothing grounded", [{ id: "s1", action: "navigate", target: { url: "/removed" } }] as any, 0);
+    });
+    const events: any[] = [];
+    await expect(runPipeline({ prompt: "x", url: URL, coverage: "standard" }, (e) => events.push(e), RUN_ID)).rejects.toBeInstanceOf(NothingGroundedError);
+    expect(events.find((e) => e.stage === "ir" && e.status === "failed")).toBeTruthy();
+  });
+
+  it("the same in the suite: a non-primary case that grounded nothing publicly is failed, not blocked", async () => {
+    discoverMock.mockResolvedValue(otpSite());
+    toTestCasesMock.mockResolvedValue([tcase("A", ["Go."], true), tcase("B", ["Go."])]);
+    toIRMock.mockImplementation(async (tc: any) => {
+      if (tc.title === "B") throw new NothingGroundedError("nothing grounded", [{ id: "s1", action: "navigate", target: { url: "/removed" } }] as any, 0);
+      return { ir: irFor(tc.title, [fine]), updatedAppModel: withOtpLogin(otpSite()) };
+    });
+    await run();
+    expect(summaryOf().cases.map((c: any) => c.status)).toEqual(["passed", "failed"]);
   });
 
   it("the primary's toIR failing any other way ends the run at the ir stage", async () => {

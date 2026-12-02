@@ -32,7 +32,7 @@ import {
   extractCredentialsFromPrompt,
   type Credentials, type CredentialKind,
 } from "./stages/credentials.js";
-import { withOtpLogin, otpWallOutcome, OTP_BLOCKED_MESSAGE, unbuildableReason } from "./stages/otpLogin.js";
+import { withOtpLogin, otpWallOutcome, otpGateBeforeFailure, OTP_BLOCKED_MESSAGE, unbuildableReason } from "./stages/otpLogin.js";
 import { VacuousAssertionError } from "./stages/vacuousAssertionError.js";
 import { NothingGroundedError } from "./stages/ir.js";
 import type { IR } from "./schema/ir.js";
@@ -571,7 +571,7 @@ export async function runPipeline(
       } catch (irErr) {
         // ONLY "no step could be grounded", and only on a site that signs in by SMS code. A provider error,
         // a timeout, a parse failure or a bug keeps the old path (the run fails at this stage).
-        if (irErr instanceof NothingGroundedError && appModel.auth?.otpLogin) return null;
+        if (irErr instanceof NothingGroundedError && otpGateBeforeFailure(appModel, irErr)) return null;
         throw irErr;
       }
     }, (r) => r ?? { skipped: true, reason: OTP_BLOCKED_MESSAGE });

@@ -6,7 +6,7 @@ import { Semaphore } from "../server/concurrency.js";
 import { generateSpec } from "./generator.js";
 import { VacuousAssertionError } from "./vacuousAssertionError.js";
 import { NothingGroundedError } from "./ir.js";
-import { OTP_BLOCKED_MESSAGE, otpWallOutcome, unbuildableReason } from "./otpLogin.js";
+import { OTP_BLOCKED_MESSAGE, otpWallOutcome, otpGateBeforeFailure, unbuildableReason } from "./otpLogin.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, extractFailureDetail } from "./executor.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { analyzeFailure } from "./failureAnalysis.js";
@@ -500,7 +500,7 @@ export async function runSuite(
         const compiled = await withCaseUsage(() => toIR(tc, appModel, tc.rowPrompt ?? sourcePrompt, entryUrl, llmBudget, runCreds)).catch((e) => {
           // Nothing grounded at all on a site that signs in by SMS code: the wall, not a broken case.
           // Only that typed error: a provider error, a timeout, a parse failure or a bug is still an error.
-          if (e instanceof NothingGroundedError && appModel.auth?.otpLogin) return null;
+          if (e instanceof NothingGroundedError && otpGateBeforeFailure(appModel, e)) return null;
           throw e;
         });
         if (!compiled) {

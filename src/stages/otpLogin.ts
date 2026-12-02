@@ -85,6 +85,13 @@ export function otpGateStepIndex(appModel: AppModel, ir: Pick<IR, "steps">): num
   });
 }
 
+/** Nothing grounded: the wall only when a sign-in step comes BEFORE the first step that failed to ground. */
+export function otpGateBeforeFailure(appModel: AppModel, e: { steps: IR["steps"]; index: number }): boolean {
+  if (!appModel.auth?.otpLogin) return false;
+  const gate = otpGateStepIndex(appModel, { steps: e.steps });
+  return gate >= 0 && gate < e.index;
+}
+
 /**
  * Is this case's outcome the sign-in wall? Decided from the OUTCOME, the model's flag, and WHERE in the
  * flow it happened, never from the case's text: only a missing control AFTER the step that fills the

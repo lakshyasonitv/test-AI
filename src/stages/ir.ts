@@ -1787,6 +1787,9 @@ export function staticTextAssertion(ir: IR, appModel: AppModel, testCase: TestCa
 /** No step of the IR could be grounded against the page (as opposed to a schema/parse failure). */
 export class NothingGroundedError extends Error {
   override name = "NothingGroundedError";
+  /** The model's own (ungrounded) steps and the index of the first one that failed to ground, so a caller
+   *  can tell WHERE in the flow nothing grounded. */
+  constructor(message: string, readonly steps: Step[] = [], readonly index = 0) { super(message); }
 }
 
 const NEEDS_VALUE_ASSERTIONS = new Set([
@@ -2726,20 +2729,22 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
     // A check with nothing to compare (a value-less text assertion, e.g. the model's `{ text }`-only target)
     // can reach here on the exits that skip the vacuous retry (a grounding truncation). The generator
     // refuses it and used to end the run, so it is dropped and the case is marked truncated instead.
+    let dropHollowTail = false;
     const hollow = new Set(valuelessAssertionIds(ir));
     if (hollow.size && ir.steps.length > hollow.size) {
-      // If a dropped check was part of the trailing assertions, no earlier assertion may stand in for it:
-      // the trailing asserts and waits go too (as withoutErrorAsserts does), so the case has no terminal
-      // assertion and can never count as passed.
       let tail = ir.steps.length;
       while (tail > 0 && (ir.steps[tail - 1].action === "assert" || ir.steps[tail - 1].action === "wait")) tail--;
       const inTail = ir.steps.slice(tail).some((st) => hollow.has(st.id));
-      ir.steps = (inTail && tail > 0 ? ir.steps.slice(0, tail) : ir.steps).filter((st) => !hollow.has(st.id));
+      ir.steps = ir.steps.filter((st) => !hollow.has(st.id));
+      dropHollowTail = inTail;
       ir.meta.truncated = true;
       ir.meta.truncationKind = ir.meta.truncationKind ?? "vacuous-assertion";
       ir.meta.truncationNote = `${ir.meta.truncationNote ? ir.meta.truncationNote + " " : ""}Check(s) ${[...hollow].join(", ")} had no value to compare, so they were left out.`;
     }
     ir.meta.hasTerminalAssertion = hasTerminalAssertion(ir.steps);
+    // The final check was dropped: the valid assertions before it stay as evidence (a failing one fails the
+    // case), but none of them may stand in for it, so the case can never count as passed.
+    if (dropHollowTail) ir.meta.hasTerminalAssertion = false;
     // TD-156 follow-up: a "none"-policy case (most negative cases) has no `creds`, so the literal ->
     // ${env:} pre-pass inside applyCredentials never ran, and a password the model read off a login
     // page reached 04-ir.json and the spec (run 2026-10-20T04-19-54-377Z-240a1566). With the RUN's
@@ -2948,9 +2953,9 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
     return true;
   };
   // True when the last attempt ended on a grounding rejection with not one step grounded.
-  let nothingGrounded = false;
+  let nothingGrounded: { steps: Step[]; index: number } | undefined;
   for (let attempt = 0; attempt < attemptCap || extendAfterLastAttempt(attempt); attempt++) {
-    nothingGrounded = false;
+    nothingGrounded = undefined;
     reachAt[attempt] = bestPartial?.steps.length ?? 0;
     if (screenMode && attempt === attemptCap - 1 && attemptCap < MAX_ATTEMPTS + SCREEN_EXTRA_ATTEMPTS
       && attempt > 0 && reachAt[attempt] > reachAt[attempt - 1]) {
@@ -3603,7 +3608,7 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
     }
 
     const prefix = trackBestPartial(ungrounded);
-    nothingGrounded = prefix.length === 0;
+    nothingGrounded = prefix.length === 0 ? { steps: parsed.data.steps, index: ungrounded.index } : undefined;
 
     // Second time this exact target has been rejected: stop. The page does not have it, and
     // another generation cannot change that — it can only spend another ~3,800 prompt tokens
@@ -3730,5 +3735,5 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
 
   const failure = `IR failed schema validation after retry: ${lastErr}`;
   // Typed, so a caller can tell "no step could be grounded" from a parse failure or a provider error.
-  throw nothingGrounded ? new NothingGroundedError(failure) : new Error(failure);
+  throw nothingGrounded ? new NothingGroundedError(failure, nothingGrounded.steps, nothingGrounded.index) : new Error(failure);
 }

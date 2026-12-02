@@ -59,8 +59,12 @@ describe("a value-less text assertion with a text-only target", () => {
     geminiMock.mockImplementation(async () => ({ content: JSON.stringify(ir), usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } }));
     const { ir: out } = await toIR(testCase, appModel, `prompt-${Date.now()}-tail`, `${HOST}/`);
     expect(out.meta.truncated).toBe(true);
-    expect(out.steps.map((s) => s.id)).toEqual(["s1", "s2"]);
+    // The valid earlier assertion stays as evidence, but cannot stand in for the dropped final check.
+    expect(out.steps.map((s) => s.id)).toEqual(["s1", "s2", "s3"]);
     expect(out.meta.hasTerminalAssertion).toBe(false);
+    const { computeCaseStatus } = await import("../src/stages/suiteRunner.js");
+    expect(computeCaseStatus(out, { passed: true } as any, null)).toBe("truncated_no_assertion");
+    expect(computeCaseStatus(out, { passed: false } as any, null)).toBe("failed");
   }, 60_000);
 });
 
