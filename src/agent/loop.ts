@@ -3,7 +3,7 @@ import { agentAction, controlRoles, describeActions, targetKinds, type AgentActi
 import { assertLinkInOrigin, StuckError, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm } from "./guards.js";
 import type { Skill } from "./skills.js";
 import { stableIdentity } from "./identity.js";
-import { markSecrets, redactDeep, redactSecrets, secretValuesOf } from "./secrets.js";
+import { installSecretWatch, markSecrets, redactDeep, redactSecrets, secretValuesOf } from "./secrets.js";
 import { waitForNetworkSettle, waitForScreenSettle } from "../stages/networkSettle.js";
 import type { PdfTrialReport } from "../schema/pdfTrialReport.js";
 import type { TrialState } from "../stages/liveStoreTrial.js";
@@ -182,6 +182,7 @@ export async function runAgentTask(
   onEvent: (event: TrialEvent) => void | Promise<void> = () => {},
 ): Promise<void> {
   const handler = skill.handler;
+  await installSecretWatch(page);
   const origin = new URL(task.startUrl).origin;
   // A password box, or a box the page itself marks as taking a one-time code: structure, not wording.
   const password = page.locator('input[type="password"]:visible');

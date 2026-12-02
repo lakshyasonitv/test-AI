@@ -81,6 +81,8 @@ interface Session {
   personFrom?: number;
   /** Ids of fill steps the PERSON typed during a wait or pause (the agent's own fills are never rewritten as the username). */
   personFills?: Set<string>;
+  /** The latest value in each password box filled by hand (target as text); memory only. Two boxes with different values: a change-password form. */
+  secretByBox?: Map<string, string>;
   /** The kinds of password box filled so far ("current", "new"): both in one session means a change-password form. */
   secretKinds?: Set<string>;
   /** Ends a stuck run nobody answers (STUCK_WAIT_MINUTES). */
@@ -609,7 +611,9 @@ async function captureTyped(s: Session): Promise<void> {
   if (t.secret) {
     record(s, { kind: "fill", target: t.target, value: "", secret: true });
     // What was typed is kept in memory for this session only, so a copy of it in another box is recognised.
-    rememberSecret(s.page, await readValue(t.handle).catch(() => null));
+    const typed = await readValue(t.handle).catch(() => null);
+    rememberSecret(s.page, typed);
+    if (s.trial && typed) (s.secretByBox ??= new Map()).set(JSON.stringify(t.target), typed);
     if (s.trial) {
       (s.secretKinds ??= new Set()).add(t.pw);
       // A change-password form has the current and a new password: one reference cannot stand for both. A sign-up password and its confirmation are one value.
@@ -655,6 +659,8 @@ async function flushTyping(s: Session, end: boolean): Promise<void> {
   const t = s.typing;
   if (!t) return;
   await captureTyped(s);
+  // The person has moved on: two password boxes holding different values are a change-password form, even with no autocomplete hint.
+  if (end && t.secret && s.trial && new Set(s.secretByBox?.values()).size > 1) trialGap(s, "two password boxes were filled with different values (a change-password form): replay cannot tell which password goes where");
   if (end) { await t.handle.dispose().catch(() => {}); s.typing = null; }
 }
 

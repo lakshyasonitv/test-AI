@@ -11,10 +11,55 @@ export const IS_SECRET_JS = `
   || /(^|\\s)(current-password|new-password)(\\s|$)/i.test((el.getAttribute && el.getAttribute("autocomplete")) || "")
 `;
 
-/** A later value that is the secret, a prefix of it (the person is editing) or an extension of it. Memory only, never stored. */
+/** An unmarked box counts as holding a secret only when its value IS the full secret (never a prefix or an extension: "admin" is not "admin123"). */
 export const NEAR_JS = `
-  var near = function (v, s) { return v === s || (v.length >= 3 && s.indexOf(v) === 0) || (s.length >= 3 && v.indexOf(s) === 0); };
+  var near = function (v, s) { return v === s; };
 `;
+
+/**
+ * Runs in the page from the moment it loads: every password box is remembered the moment it appears, even before anyone types
+ * in it (its name, id and place: parent plus position among the siblings), and a new input that takes over that place, or has
+ * the same name or id, gets the secret mark at once. A mutation observer runs before the next event, so the mark is there
+ * before any typing and before any snapshot. A STRING (tsx's __name helper does not exist in the page, TD-40).
+ */
+const WATCH = `(() => {
+  if (window.__tbWatch) return;
+  window.__tbWatch = true;
+  var sigs = [];
+  var skip = { button: 1, submit: 1, reset: 1, checkbox: 1, radio: 1, file: 1, image: 1, hidden: 1, range: 1, color: 1 };
+  var place = function (el) { var p = el.parentNode; return p ? Array.prototype.indexOf.call(p.children, el) : -1; };
+  var pwLike = function (el) {
+    return el.__tbSecret === true || (el.getAttribute("type") || "").toLowerCase() === "password"
+      || /(^|\\s)(current-password|new-password)(\\s|$)/i.test(el.getAttribute("autocomplete") || "");
+  };
+  var scan = function () {
+    var list = document.querySelectorAll("input, textarea");
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (skip[(el.getAttribute("type") || "").toLowerCase()]) continue;
+      if (pwLike(el)) {
+        el.__tbSecret = true;
+        var known = false;
+        for (var k = 0; k < sigs.length; k++) if (sigs[k].el === el) known = true;
+        if (!known) sigs.push({ el: el, parent: el.parentNode, index: place(el), name: el.getAttribute("name") || "", id: el.getAttribute("id") || "" });
+        continue;
+      }
+      for (var j = 0; j < sigs.length; j++) {
+        var s = sigs[j];
+        if (s.el === el) continue;
+        if ((s.id && el.getAttribute("id") === s.id) || (s.name && el.getAttribute("name") === s.name) || (s.parent && el.parentNode === s.parent && place(el) === s.index)) { el.__tbSecret = true; break; }
+      }
+    }
+  };
+  new MutationObserver(scan).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["type"] });
+  scan();
+})()`;
+
+/** Starts the watch on this page, now and on every later navigation. Safe to call again. */
+export async function installSecretWatch(page: Page): Promise<void> {
+  await page.addInitScript(WATCH).catch(() => {});
+  await page.evaluate(WATCH).catch(() => {});
+}
 
 const SCAN = new Function("known", `
   ${NEAR_JS}
@@ -40,10 +85,10 @@ export function rememberSecret(page: Page, value: string | null | undefined): vo
   if (!set) known.set(page, set = new Set());
   set.add(value);
 }
-/** True when `value` is, or is being edited from, a secret typed earlier in this session. */
+/** True when `value` is exactly a secret typed earlier in this session (for a box that carries no secret mark). */
 export function matchesSecret(page: Page, value: string | null | undefined): boolean {
   if (!value) return false;
-  return secretValuesOf(page).some(s => value === s || (value.length >= 3 && s.startsWith(value)) || (s.length >= 3 && value.startsWith(s)));
+  return secretValuesOf(page).includes(value);
 }
 
 /**

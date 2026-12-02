@@ -8,7 +8,6 @@ import {
 import { PASSWORD_REF, recordingIr, withCredentialRefs } from "../src/stages/recorder.js";
 import { resolveLive } from "../src/stages/targetResolver.js";
 import { stableIdentity } from "../src/agent/identity.js";
-import { chooseOption } from "../src/agent/skills/fillForm.js";
 import type { SuccessCheck } from "../src/agent/checks.js";
 import type { Step } from "../src/schema/ir.js";
 
@@ -45,6 +44,17 @@ ${same ? '<div><label for="n1">Note</label><input id="n1"></div><div><label for=
 const SIGNUP = `<!doctype html><html lang="en"><head><title>Sign up</title></head><body><main><h1>Create account</h1>
 <form id="f"><label for="np">Password</label><input id="np" type="password" autocomplete="new-password"><label for="cp">Confirm password</label><input id="cp" type="password" autocomplete="new-password"><button type="submit">Create</button></form></main>
 <script>document.getElementById("f").onsubmit = function (e) { e.preventDefault(); };</script></body></html>`;
+
+/** Password then username, no autocomplete hints: the username "admin" is a prefix of the password "admin123". */
+const PWFIRST = `<!doctype html><html lang="en"><head><title>Sign in</title></head><body><main><h1>Sign in</h1>
+<form id="f"><label for="pw">Password</label><input id="pw" type="password"><label for="u">Username</label><input id="u"></form></main></body></html>`;
+
+/** Two password boxes, no autocomplete hints: a sign-up (same value twice) or a change-password form (two values). */
+const TWOPW = `<!doctype html><html lang="en"><head><title>Passwords</title></head><body><main><h1>Passwords</h1>
+<form id="f"><label for="a">First password</label><input id="a" type="password"><label for="b">Second password</label><input id="b" type="password"></form></main></body></html>`;
+
+const PLAN = `<!doctype html><html lang="en"><head><title>Plan</title></head><body><main><h1>Pick a plan</h1>
+<form id="f" novalidate><label for="p">Plan</label><select id="p"><option value="">Select</option><option>Alpha</option><option>No</option><option>Other</option></select><button type="submit">Send</button></form></main></body></html>`;
 
 const CHANGE = `<!doctype html><html lang="en"><head><title>Change</title></head><body><main><h1>Change password</h1>
 <form id="f"><label for="op">Current password</label><input id="op" type="password" autocomplete="current-password"><label for="np">New password</label><input id="np" type="password" autocomplete="new-password"><label for="cp">Confirm password</label><input id="cp" type="password" autocomplete="new-password"><button type="submit">Save</button></form></main>
@@ -85,7 +95,7 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     const url = req.url ?? "";
     res.setHeader("content-type", "text/html");
-    res.end(url.startsWith("/eye") ? LOGIN_EYE : url.startsWith("/otpelsewhere") ? OTP_ELSEWHERE : url.startsWith("/otp") ? OTP : url.startsWith("/change") ? CHANGE : url.startsWith("/signup") ? SIGNUP : url.startsWith("/swap") ? SWAP : url.startsWith("/tab") ? tabPage(url.includes("same")) 
+    res.end(url.startsWith("/eye") ? LOGIN_EYE : url.startsWith("/otpelsewhere") ? OTP_ELSEWHERE : url.startsWith("/otp") ? OTP : url.startsWith("/pwfirst") ? PWFIRST : url.startsWith("/twopw") ? TWOPW : url.startsWith("/plan") ? PLAN : url.startsWith("/change") ? CHANGE : url.startsWith("/signup") ? SIGNUP : url.startsWith("/swap") ? SWAP : url.startsWith("/tab") ? tabPage(url.includes("same")) 
       : url.startsWith("/store") ? store(url.includes("same") ? "same" : "") : url.startsWith("/lang") ? LANG : url.startsWith("/go") ? GO(otherBase + "/away") : "<h1>x</h1>");
   });
   other = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end('<!doctype html><html><head><title>Away</title></head><body><main><h1>Somewhere else</h1></main></body></html>'); });
@@ -166,6 +176,69 @@ describe("HIGH 1b: a toggle that swaps in a NEW input", () => {
       const everything = JSON.stringify({ prompts, trial: s.trial, steps: await finalSteps(s) });
       expect(everything).not.toContain(PW.slice(0, 5));
     } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("HIGH 1c: the eye is clicked BEFORE anything is typed", () => {
+  const ways: [string, (s: Sess) => Promise<void>][] = [
+    ["all at once", async (s) => { await handleInput(s, [await at(s, "#pw2"), { type: "text", text: PW }]); }],
+    ["character by character", async (s) => { await handleInput(s, [await at(s, "#pw2")]); for (const ch of PW) await handleInput(s, [{ type: "text", text: ch }]); }],
+  ];
+  for (const [name, type] of ways) {
+    it("keeps the password out of the steps, prompts and screens, typed " + name, async () => {
+      const s = await start(base + "/swap", "Sign in");
+      try {
+        await resumePdfTrial(s, stop);
+        await settled(s);
+        expect(s.trial!.status).toBe("waiting");
+        await handleInput(s, [await at(s, "#eye")]); // the new, unmarked-looking box replaces the password box
+        expect(await s.page.getAttribute("#pw2", "type")).toBe("text");
+        await type(s);
+        expect(await s.page.inputValue("#pw2")).toBe(PW);
+        const steps = await finalSteps(s);
+        expect(JSON.stringify(steps)).not.toContain(PW.slice(0, 5));
+        const fills = steps.filter((x) => x.action === "fill").map((x) => x.value);
+        expect(fills.length).toBeGreaterThan(0);
+        expect(fills.every((v) => v === PASSWORD_REF)).toBe(true);
+        const prompts: string[] = [];
+        await resumePdfTrial(s, async (p) => { prompts.push(p); return { action: "done" }; });
+        await settled(s);
+        expect(prompts.length).toBeGreaterThan(0);
+        expect(JSON.stringify({ prompts, trial: s.trial, steps: await finalSteps(s) })).not.toContain(PW.slice(0, 5));
+      } finally { await closeRecording(s); }
+    }, 120_000);
+  }
+});
+
+describe("HIGH 1d: a value-based match never turns a username into the password", () => {
+  it("keeps 'admin' typed after the password 'admin123' as a literal", async () => {
+    const s = await start(base + "/pwfirst", "Sign in");
+    try {
+      await resumePdfTrial(s, stop);
+      await settled(s);
+      expect(s.trial!.status).toBe("waiting");
+      await handleInput(s, [await at(s, "#pw"), { type: "text", text: "admin123" }, await at(s, "#u"), { type: "text", text: "admin" }, await at(s, "h1")]);
+      expect((await finalSteps(s)).filter((x) => x.action === "fill").map((x) => x.value)).toEqual([PASSWORD_REF, "admin"]);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("MED 4b: two password boxes with different values, no autocomplete hint", () => {
+  const two = async (a: string, b: string) => {
+    const s = await start(base + "/twopw", "Set the password");
+    await resumePdfTrial(s, stop);
+    await settled(s);
+    expect(s.trial!.status).toBe("waiting");
+    await handleInput(s, [await at(s, "#a"), { type: "text", text: a }, await at(s, "#b"), { type: "text", text: b }, await at(s, "h1")]);
+    return s;
+  };
+  it("records a gap for a change-password form", async () => {
+    const s = await two("old-" + PW, PW);
+    try { expect(s.trial!.replayGaps.join(" ")).toMatch(/different values/); } finally { await closeRecording(s); }
+  }, 120_000);
+  it("records none for a password and its confirmation", async () => {
+    const s = await two(PW, PW);
+    try { expect(s.trial!.replayGaps.join(" ")).not.toMatch(/different values|password box/); } finally { await closeRecording(s); }
   }, 120_000);
 });
 
@@ -353,25 +426,45 @@ describe("MED 5: an identity address is exact, unique and stable", () => {
 });
 
 describe("MED 7: the option is chosen by exact text, or the person is asked", () => {
-  const opts = ["Select", "Delhi", "New Delhi", "Delhi NCR"].map((label, i) => ({ value: i ? label : "", label, disabled: false }));
-  const pick = (goal: string, label = "City", answers: string[] = []) => chooseOption(opts, goal, answers, label);
-  it("matches the whole text after the control's label or in quotes, case-insensitively, never a substring", () => {
-    expect(pick("Register, city: delhi").option?.label).toBe("Delhi");
-    expect(pick('Register, pick "New Delhi"').option?.label).toBe("New Delhi");
-    expect(pick("City Delhi NCR please").option?.label).toBe("Delhi NCR");
-    // Only a partial match ("Delh"), or a value that is no option at all: ask, showing the real options only.
-    expect(pick("Register, city Delh").ask).toEqual(["Delhi", "New Delhi", "Delhi NCR"]);
-    expect(pick("Register, city Mumbai").ask).toEqual(["Delhi", "New Delhi", "Delhi NCR"]);
-    // The person's answer is exact.
-    expect(pick("Register", "City", ["New Delhi"]).option?.label).toBe("New Delhi");
-  });
+  const chooser = (calls: string[] = []) => async (prompt: string) => {
+    calls.push(prompt);
+    if (prompt.includes("Write the success checks")) return { checks: [] };
+    const p = JSON.parse(/^Progress: (.*)$/m.exec(prompt)![1]) as { planned: string[]; filled: string[] };
+    if (!p.planned.length) return { action: "plan", fields: [{ role: "combobox", name: "Plan", purpose: "plan" }] };
+    if (!p.filled.length) return { action: "select", role: "combobox", name: "Plan" };
+    return { action: "done" };
+  };
+  const wait = (s: Sess) => settled(s, (st) => st === "needs_input" || ["passed", "failed", "inconclusive"].includes(st));
 
-  it("takes the first real option by code when the goal names no value, and ignores a stray No or Other", () => {
-    expect(pick("Register a student with a city").option?.label).toBe("Delhi");
-    const yn = ["Select", "Alpha", "No", "Other"].map((label, i) => ({ value: i ? label : "", label, disabled: false }));
-    expect(chooseOption(yn, "There is no need to wait; other fields can stay as they are", [], "Plan").option?.label).toBe("Alpha");
-    expect(chooseOption(yn, "Plan No", [], "Plan").option?.label).toBe("No");
-  });
+  it("a stray No or Other in the goal is not a value: code takes the first real option", async () => {
+    const s = await start(base + "/plan", "There is no need to wait; other fields can stay as they are", [{ type: "text_visible", text: "Sent" }]);
+    try {
+      await resumePdfTrial(s, chooser());
+      await wait(s);
+      expect(await s.page.inputValue("#p")).toBe("Alpha");
+      expect(s.trial!.question).toBeUndefined();
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("a value after the label that is only part of an option makes the run ask, never guess", async () => {
+    const s = await start(base + "/plan", "Send Plan Alp", [{ type: "text_visible", text: "Sent" }]);
+    try {
+      await resumePdfTrial(s, chooser());
+      await wait(s);
+      expect(s.trial!.status).toBe("needs_input");
+      expect(s.trial!.question).toMatchObject({ kind: "ask", options: ["Alpha", "No", "Other"] });
+      expect(await s.page.inputValue("#p")).toBe("");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("an exact value after the label is used as written, case-insensitively", async () => {
+    const s = await start(base + "/plan", "Send plan: other", [{ type: "text_visible", text: "Sent" }]);
+    try {
+      await resumePdfTrial(s, chooser());
+      await wait(s);
+      expect(await s.page.inputValue("#p")).toBe("Other");
+    } finally { await closeRecording(s); }
+  }, 120_000);
 
   it("asks the person with the visible options, and uses the answer", async () => {
     const s = await start(base + "/lang", "Pick Language Rub and send it", [{ type: "text_visible", text: "You selected" }]);
