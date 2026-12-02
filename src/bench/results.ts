@@ -42,9 +42,11 @@ const read = (dir: string, name: string): BenchResult | null => {
 /** The newest result and the one before it of the same mode (an offline run is only compared with an offline run). */
 export function readScorecard(dir = benchDir()): Scorecard {
   const names = existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith(".json")).sort().reverse() : [];
-  const latest = names.length ? read(dir, names[0]) : null;
-  let previous: BenchResult | null = null;
-  if (latest) for (const n of names.slice(1)) { const r = read(dir, n); if (r && r.mode === latest.mode) { previous = r; break; } }
+  // A file that is not a result (half-written, edited by hand) is skipped, not an error.
+  const results: BenchResult[] = [];
+  for (const n of names) { const r = read(dir, n); if (r) results.push(r); if (results.length >= 12) break; }
+  const latest = results[0] ?? null;
+  const previous = latest ? results.slice(1).find((r) => r.mode === latest.mode) ?? null : null;
   const deltas: Scorecard["deltas"] = {};
   for (const t of latest?.tasks ?? []) deltas[t.id] = t.ran && previous ? delta(t.score, previous.tasks.find((p) => p.id === t.id && p.ran)?.score) : null;
   return { latest, previous, deltas };

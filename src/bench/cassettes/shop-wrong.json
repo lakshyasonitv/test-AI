@@ -1,0 +1,48 @@
+{
+ "task": "shop-wrong",
+ "hash": "547f928ec90fbf92",
+ "model": "azure:main",
+ "recordedAt": "2026-12-02T09:27:30.927Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
+   "tokens": 1153
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
+   "tokens": 1028
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
+   "tokens": 875
+  },
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"applicant first name\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"applicant last name\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"applicant postal or ZIP code\"}]}",
+   "tokens": 1084
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
+   "tokens": 971
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Last name\"}",
+   "tokens": 1036
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
+   "tokens": 1043
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
+   "tokens": 995
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Finish\"}",
+   "tokens": 1058
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 891
+  }
+ ]
+}

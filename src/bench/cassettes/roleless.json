@@ -1,0 +1,12 @@
+{
+ "task": "roleless",
+ "hash": "7f6465f3a2d7d459",
+ "model": "azure:main",
+ "recordedAt": "2026-12-02T09:28:16.775Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"ask\",\"question\":\"The page shows no state input—only a “Save profile” button. How should I proceed?\",\"options\":[\"Click Save profile\",\"Scroll to find the state field\",\"Navigate to the profile edit page\",\"Show form fields\"]}",
+   "tokens": 1073
+  }
+ ]
+}

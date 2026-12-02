@@ -1,0 +1,40 @@
+{
+ "task": "booking-wrong",
+ "hash": "0becb35027348bab",
+ "model": "azure:main",
+ "recordedAt": "2026-12-02T09:24:35.765Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"stay start date\"},{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"choose basic plan\"},{\"role\":\"radio\",\"name\":\"Premium\",\"purpose\":\"choose premium plan\"}]}",
+   "tokens": 1271
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
+   "tokens": 959
+  },
+  {
+   "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
+   "tokens": 1030
+  },
+  {
+   "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
+   "tokens": 960
+  },
+  {
+   "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Premium\"}",
+   "tokens": 1171
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1057
+  },
+  {
+   "content": "{\"action\":\"ask\",\"question\":\"The saved booking shows Country: Chile, Plan: Basic. How should I proceed?\",\"options\":[\"Open booking form to change country to Canada\",\"Start a new booking for Canada\",\"Leave as is and stop the test\",\"Cancel\"]}",
+   "tokens": 1174
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1049
+  }
+ ]
+}

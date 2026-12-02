@@ -51,8 +51,9 @@ const bookingChecks: SuccessCheck[] = [{ type: "text_visible", text: "Booking sa
 const shopGoal = "Log in, add the backpack, check out, see the thank you";
 const shopChecks: SuccessCheck[] = [{ type: "text_visible", text: "Thank you for your order" }, { type: "url_contains", value: "/checkout-complete" }, { type: "element_text", role: "status", name: "Order total", text: "Total: $29.99" }];
 const rolelessChecks: SuccessCheck[] = [{ type: "text_visible", text: "Profile saved" }, { type: "element_text", role: "status", name: "Summary", text: "State: Texas" }];
-// A confirm answered "No" can only end a run Failed, so a twin that asks is still scored by what it ends as.
-const refuse = { confirm: "No" } as const;
+// A twin is broken on purpose, so the right answer to any question about it is "no, that is wrong, finish". A "No" can only end a run
+// Failed, and when the agent asks how to proceed the answer tells it to stop; code still decides the verdict from the checks.
+const refuse = { confirm: "No", ask: "That does not match the goal. Do not continue. Say done so the checks can run." } as const;
 
 type Base = Pick<Task, "id" | "title" | "goal" | "checks" | "file" | "signIn"> & { page: PageName };
 function withTwins(base: Base, kinds: [kind: string, label: string][]): Task[] {

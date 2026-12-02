@@ -1,0 +1,16 @@
+{
+ "task": "roleless-wrong",
+ "hash": "a6e6b7207fe25c07",
+ "model": "azure:main",
+ "recordedAt": "2026-12-02T09:28:37.614Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"ask\",\"question\":\"No state input is visible. How do you want to proceed?\",\"options\":[\"Scroll\",\"Click Save profile\",\"Stop\"]}",
+   "tokens": 988
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1039
+  }
+ ]
+}

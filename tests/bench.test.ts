@@ -101,6 +101,7 @@ describe("cassettes", () => {
     expect(taskHash({ ...base })).toBe(same);
     expect(taskHash({ ...base, goal: base.goal + " now" })).not.toBe(same);
     expect(taskHash({ ...base, checks: [] })).not.toBe(same);
+    expect(taskHash({ ...base, answers: { confirm: "Yes" } })).not.toBe(same);
     expect(taskHash({ ...base, where: { page: "intake", query: "?twin=x" } })).not.toBe(same);
     expect(loadCassette({ ...base, goal: "a different goal" })).toBeNull();
   });

@@ -1,0 +1,40 @@
+{
+ "task": "booking-missing",
+ "hash": "9707f6673bdc2314",
+ "model": "azure:main",
+ "recordedAt": "2026-12-02T09:23:41.881Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"booking start date\"},{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"plan option Basic\"},{\"role\":\"radio\",\"name\":\"Premium\",\"purpose\":\"plan option Premium\"}]}",
+   "tokens": 1079
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
+   "tokens": 1023
+  },
+  {
+   "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
+   "tokens": 1030
+  },
+  {
+   "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
+   "tokens": 1280
+  },
+  {
+   "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Premium\"}",
+   "tokens": 1107
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 993
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1022
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 926
+  }
+ ]
+}
