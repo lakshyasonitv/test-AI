@@ -138,3 +138,32 @@ async function findIdentity(page: Page, handle: ElementHandle, leaf: string, own
   }
   return null;
 }
+
+const AMOUNT = /[$€£¥₹]|\d/;
+const regexEscape = (t: string) => t.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+/** The name as a pattern: every currency amount and digit run matches any amount, the words stay exact. */
+const priceFreePattern = (name: string) =>
+  "/^" + name.split(/((?:[$€£¥₹]\s?)?\d[\d,]*(?:\.\d+)?)/).map((part, i) => i % 2 ? "(?:[$€£¥₹]\\s?)?\\d[\\d,]*(?:\\.\\d+)?" : regexEscape(part)).join("") + "$/";
+
+/** Address of a control whose name holds a price or count, one that survives the price changing. null: nothing unique was found. */
+export async function priceFreeIdentity(page: Page, target: Locator, role: string, name: string): Promise<string | null> {
+  const handle = await target.elementHandle({ timeout: 2000 }).catch(() => null);
+  if (!handle) return null;
+  try {
+    const facts = await handle.evaluate(readFacts).catch(() => null) as Facts | null;
+    if (!facts) return null;
+    const leaf = ` >> internal:role=${role}[name=${priceFreePattern(name)}]${ONE_VISIBLE}`;
+    const bare = `internal:role=${role}[name=${priceFreePattern(name)}]${ONE_VISIBLE}`;
+    const candidates = [...identityCandidates({ ...facts, ancestors: [] }, leaf), bare, ...identityCandidates(facts, leaf, false)];
+    for (const candidate of candidates.slice(0, maxTried)) if (await resolvesToOnly(page, candidate, handle)) return candidate;
+    return null;
+  } finally { await handle.dispose().catch(() => {}); }
+}
+
+/** What the loop saves with a control's step: a price-free address when the name holds an amount, else a stable one when several controls share the name. */
+export async function controlIdentity(page: Page, target: Locator, role: string, name: string, total: number): Promise<{ role: string; name: string; css: string | null } | undefined> {
+  const priced = AMOUNT.test(name) ? await priceFreeIdentity(page, target, role, name) : null;
+  if (priced) return { role, name, css: priced };
+  return total > 1 ? { role, name, css: await stableIdentity(page, target, role, name) } : undefined;
+}
