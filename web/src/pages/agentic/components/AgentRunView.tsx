@@ -114,6 +114,7 @@ export function AgentRunView(p: Props) {
           <dl className="rx-ag-dl rx-ag-summary">
             {row("Project", p.projectName || "Not set")}
             {row("Start address", <span className="rx-ag-url">{p.startUrl}</span>)}
+            {row("Test site", trial.testSiteHost ? "Test site: orders allowed on " + trial.testSiteHost : "")}
             {salesforceTrial && <><dt>Goal</dt><dd>{p.goal}{p.record && p.verification === "record" ? <span className="rx-ag-hint"> Record: {p.record}</span> : null}
               <br /><button type="button" className="rx-ag-link" disabled title="The goal cannot change during a run">Edit</button></dd></>}
           </dl>

@@ -597,6 +597,47 @@ export async function setAgentSettings(
 }
 
 // ---------------------------------------------------------------------------
+// "Test site: orders and payments here are not real" (purchase guard, TD-216)
+// ---------------------------------------------------------------------------
+
+export interface TestSiteSetting { enabled: boolean; enabledBy: string | null; enabledAt: string | null }
+const NOT_TEST_SITE: TestSiteSetting = { enabled: false, enabledBy: null, enabledAt: null };
+/**
+ * Kept in memory ALWAYS, and in `project_test_site` when that table exists (migration 20261203120000, written but not
+ * applied by the build that added it). A missing table or a failed write never blocks the switch: it then lasts until the server restarts.
+ */
+const testSiteMemory = new Map<string, TestSiteSetting>();
+
+export async function testSiteSetting(orgId: string, projectId: string): Promise<TestSiteSetting> {
+  const mem = testSiteMemory.get(projectId);
+  const c = client();
+  if (c) {
+    try {
+      const { data, error } = await c.from("project_test_site").select("enabled, enabled_by, enabled_at")
+        .eq("organisation_id", orgId).eq("project_id", projectId).maybeSingle();
+      if (!error && data) return { enabled: data.enabled === true, enabledBy: data.enabled_by ?? null, enabledAt: data.enabled_at ?? null };
+    } catch { /* no table yet: the in-memory setting stands */ }
+  }
+  return mem ?? { ...NOT_TEST_SITE };
+}
+
+/** Admin only (the route enforces it). Records who turned it on and when. */
+export async function setTestSite(orgId: string, projectId: string, enabled: boolean, userId: string | null): Promise<TestSiteSetting> {
+  const next: TestSiteSetting = enabled ? { enabled: true, enabledBy: userId, enabledAt: new Date().toISOString() } : { ...NOT_TEST_SITE };
+  testSiteMemory.set(projectId, next);
+  const c = client();
+  if (c) {
+    try {
+      await assertScope(c, orgId, projectId);
+      await c.from("project_test_site").upsert({
+        project_id: projectId, organisation_id: orgId, enabled: next.enabled, enabled_by: next.enabledBy, enabled_at: next.enabledAt,
+      }, { onConflict: "project_id" });
+    } catch { /* memory only until the migration is applied */ }
+  }
+  return next;
+}
+
+// ---------------------------------------------------------------------------
 // Pure mappers: existing discovery output -> entries. No browser, no database.
 // ---------------------------------------------------------------------------
 

@@ -150,7 +150,7 @@ export function uploadFileHandler(page: Page, run: PdfRun, startUrl: string): Sk
         stage = "submit_file";
         const submit = await prepareNativeUpload(selected.handle, origin, verification === "round_trip");
         // This button is clicked here, not by the loop: it gets the purchase guard too (purchaseGuard.ts).
-        const orders = await purchaseGuard(page.url(), submit.button, submit.name);
+        const orders = await purchaseGuard(page.url(), submit.button, submit.name, false, ctx.state.testSiteHost);
         if (orders) { ctx.purchase(orders); return "return"; }
         const { filename, replayName } = uniqueName(run.file.name);
         const bytes = run.file.bytes;

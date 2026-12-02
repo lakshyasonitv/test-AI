@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { api } from "../../../lib/api";
+import { getTestSite, setTestSite, type TestSite } from "../../record/recorderApi";
 
 export type Verification = "record" | "acceptance" | "round_trip";
 /** The page's own reading of what code will choose (src/stages/salesforcePdfTrial.ts chooseTaskKind): a Salesforce address and a goal that attaches a file to a record. */
@@ -54,6 +55,19 @@ interface Props {
 export function AgentStartForm(p: Props) {
   const [signIn, setSignIn] = useState<boolean | null>(null);
   const ids = useId();
+  const [testSite, setSite] = useState<TestSite | null>(null);
+  const [siteErr, setSiteErr] = useState("");
+  useEffect(() => {
+    setSite(null); setSiteErr("");
+    if (!p.projectId) return;
+    let alive = true;
+    getTestSite(p.projectId).then(d => { if (alive) setSite(d.testSite); }).catch(() => {});
+    return () => { alive = false; };
+  }, [p.projectId]);
+  const flipTestSite = (enabled: boolean) => {
+    setSiteErr("");
+    setTestSite(p.projectId, enabled).then(d => setSite(d.testSite)).catch(() => setSiteErr("Only a project admin can change this."));
+  };
   const form = !attachesToRecord(p.startUrl, p.goal);
   useEffect(() => {
     setSignIn(null);
@@ -98,6 +112,11 @@ export function AgentStartForm(p: Props) {
         {signIn ? "The agent signs in with the project's Salesforce connection." : "You sign in yourself when the browser opens."}
       </p>}
     </>}
+    {p.projectId && testSite && <div className="rx-ag-group">
+      <label className="rx-ag-check"><input type="checkbox" checked={testSite.enabled} onChange={e => flipTestSite(e.target.checked)} /> Test site: orders and payments here are not real</label>
+      <p className="rx-ag-hint">{testSite.enabled ? "The agent may click order and pay buttons on this project's start address and its subdomains. Card fields still stop it." : "Off: the agent stops and asks before it places any order."}</p>
+      {siteErr && <p role="alert" className="team-error">{siteErr}</p>}
+    </div>}
     <div className="rx-ag-actions">
       {p.salesforceEnabled && <button type="button" className="run-btn rx-ag-cta" disabled={p.busy || !!reason} aria-describedby="rxAgentWhy" onClick={p.onStart}>
         {p.busy ? "Starting…" : "Start agent test"}

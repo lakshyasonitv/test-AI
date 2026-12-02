@@ -1,7 +1,7 @@
 import type { Express, RequestHandler, Request, Response } from "express";
 import { isDbEnabled } from "../db.js";
 import {
-  agentSettings, decideFact, deleteMapEntry, listFacts, listMapEntries, setAgentSettings, updateMapEntry,
+  agentSettings, testSiteSetting, setTestSite, decideFact, deleteMapEntry, listFacts, listMapEntries, setAgentSettings, updateMapEntry,
   ENTRY_KINDS, ENTRY_STATUSES, FACT_STATUSES, DEFAULT_AGENT_SETTINGS,
   type AgentSettingsPatch, type EntryStatus,
 } from "../kb/projectMap.js";
@@ -170,6 +170,22 @@ export function registerMapRoutes(app: Express, deps: MapRouteDeps = {}): void {
       needDb();
       const s = await scope(req);
       res.json({ settings: await setAgentSettings(s.orgId, s.projectId, patch, s.userId) });
+    } catch (err) { sendError(res, err); }
+  });
+
+  // "Test site: orders and payments here are not real". Read by any viewer; only an admin changes it. Works with no database too.
+  app.get("/api/projects/:projectId/test-site", need("viewer"), async (req, res) => {
+    try {
+      const s = await scope(req);
+      res.json({ testSite: await testSiteSetting(s.orgId, s.projectId) });
+    } catch (err) { sendError(res, err); }
+  });
+  app.put("/api/projects/:projectId/test-site", need("admin"), async (req, res) => {
+    try {
+      const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
+      if (typeof enabled !== "boolean") throw new AccessError(400, "enabled must be true or false");
+      const s = await scope(req);
+      res.json({ testSite: await setTestSite(s.orgId, s.projectId, enabled, s.userId) });
     } catch (err) { sendError(res, err); }
   });
 }

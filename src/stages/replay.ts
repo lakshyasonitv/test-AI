@@ -173,10 +173,12 @@ export async function runReplay(
      * that do not sign in run as usual. Absent on every other replay: exactly as before.
      */
     signInBlocked?: string;
+    /** The project's "Test site" host: a saved test may place orders there (purchaseGuard.ts). */
+    testSiteHost?: string;
   },
   onEvent: OnEvent = () => { },
 ): Promise<ReplayOutcome> {
-  const { runId, cases, label, creds, suiteId, signInBlocked } = opts;
+  const { runId, cases, label, creds, suiteId, signInBlocked, testSiteHost } = opts;
   const runDir = path.join("runs", runId);
   mkdirSync(runDir, { recursive: true });
 
@@ -248,7 +250,7 @@ export async function runReplay(
       }
 
       // A saved test never places a real order by itself: on a site that is not a sandbox it stops here, before any browser starts.
-      const orderStep = replayPurchaseStep(c.ir, overridden ? c.scriptOverride : undefined);
+      const orderStep = replayPurchaseStep(c.ir, overridden ? c.scriptOverride : undefined, testSiteHost);
       if (orderStep) {
         const irPath = path.join(caseDir, "04-ir.json");
         writeFileSync(irPath, JSON.stringify(c.ir, null, 2));

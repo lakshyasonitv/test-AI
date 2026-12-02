@@ -109,6 +109,8 @@ export async function startRecording(opts: {
   signIn?: FrontdoorSession;
   /** D-87: why the project's connection was not used (shown once on the page). */
   signInNotice?: string;
+  /** The project's "Test site" setting, resolved by the route: orders and payments on this host (and its subdomains) are not real. */
+  testSiteHost?: string;
 }): Promise<string> {
   sweep();
   if (sessions.size >= maxSessions()) {
@@ -168,6 +170,7 @@ export async function startRecording(opts: {
     }
     if (s.pdfRun) {
       s.trial = trialState();
+      s.trial.testSiteHost = opts.testSiteHost ?? "";
       s.trial.status = "ready";
     }
     return id;

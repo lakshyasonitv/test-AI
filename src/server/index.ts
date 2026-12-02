@@ -156,7 +156,7 @@ import { generateSpec } from "../stages/generator.js";
 import { IR as IRSchema } from "../schema/ir.js";
 import { saveTestAsset, testAssetEnabled, testAssetMaxBytes } from "../testAssetStore.js";
 import { registerMapRoutes } from "./mapRoutes.js";
-import { agentSettings } from "../kb/projectMap.js";
+import { agentSettings, testSiteSetting } from "../kb/projectMap.js";
 
 /** runId shape from makeRunId(). No "/", "." or ".." so it can never escape runs/. */
 const RUN_ID = /^[\dT-]+Z-[0-9a-f]{8}$/;
@@ -2735,6 +2735,7 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     }
     const recordingId = await startRecording({
       userId, orgId: req.organisationId!, projectId, url: start, demo: demo && !task, pdfTask: task?.data,
+      ...(task && startHost && (await testSiteSetting(req.organisationId!, projectId)).enabled ? { testSiteHost: startHost } : {}),
       ...(signIn ? { signIn } : {}), ...(signInNotice ? { signInNotice } : {}),
     });
     res.status(201).json({ recordingId });
@@ -3124,7 +3125,7 @@ async function startReplay(req: express.Request, res: express.Response, unattend
       // `${env:SF_FRONTDOOR_URL}`. Null on an ordinary replay.
       return withRunId(runId, () => withTargetApp(sfReplay.session ? "salesforce" : null, () =>
         // D-87: `signInBlocked` only on an unattended replay whose connection is unusable.
-        withFrontdoor(sfReplay.session, () => runReplay({ runId, cases, label: runLabel, creds, suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}) }, onEvent))));
+        withFrontdoor(sfReplay.session, async () => runReplay({ runId, cases, label: runLabel, creds, ...(await replayTestSiteHost(req.organisationId ?? null, cases)), suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}) }, onEvent))));
     })
       .then((outcome) => {
         // Surface each case's latest verdict on the library row, so the Suite screen can show a
@@ -3512,4 +3513,11 @@ if (isMain) {
   // Silent unless Playwright's ffmpeg is missing, in which case say so ONCE at startup rather
   // than letting every run discover it as a mystery "test failure" (TECH_DEBT.md TD-71).
   warnIfNoVideo();
+}
+
+/** A replay of a test-site project's saved tests may place orders on that site's own host (purchaseGuard.ts). */
+async function replayTestSiteHost(orgId: string | null, cases: { projectId: string; ir: { meta: { baseUrl: string } } }[]): Promise<{ testSiteHost?: string }> {
+  const first = cases[0];
+  if (!orgId || !first || !(await testSiteSetting(orgId, first.projectId)).enabled) return {};
+  try { return { testSiteHost: new URL(first.ir.meta.baseUrl).hostname }; } catch { return {}; }
 }

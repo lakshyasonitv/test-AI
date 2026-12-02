@@ -37,6 +37,8 @@ export function trialState() {
     answers: [] as { question: string; answer: string }[],
     // Set when the person chose to stop (or never answered a stuck run): the loop ends inconclusive with this.
     stopRun: "",
+    // The host an admin marked "Test site: orders and payments here are not real" (purchaseGuard.ts), or "".
+    testSiteHost: "",
     // Why a stuck run stopped, kept while the person decides (shown nowhere until the run ends).
     stuckReason: "",
     // A general run: the checks the agent proposed (waiting for a person to approve them), the approved list (frozen),

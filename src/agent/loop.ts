@@ -380,7 +380,7 @@ export async function runAgentTask(
         // Never a real order or payment by itself, whatever the model called the control (purchaseGuard.ts). Before every other check on the click.
         const enters = control.action === "search" && control.submit;
         if (control.action === "click" || control.action === "submit" || control.action === "upload" || enters) {
-          const orders = await purchaseGuard(page.url(), target, control.name, enters);
+          const orders = await purchaseGuard(page.url(), target, control.name, enters, state.testSiteHost);
           if (orders) { ctx.purchase(orders); return; }
         }
 

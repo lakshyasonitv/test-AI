@@ -13,7 +13,8 @@ import { runSpec } from "../src/stages/executor.js";
 import { runReplay } from "../src/stages/replay.js";
 import { trialState, runStoreTrial } from "../src/stages/liveStoreTrial.js";
 import { runPdfTrial, type PdfRun } from "../src/stages/salesforcePdfTrial.js";
-import { completesOrder, isSandboxHost, isSandboxUrl, purchaseNamed, purchaseQuestion, replayPurchaseStep } from "../src/agent/purchaseGuard.js";
+import { setTestSite, testSiteSetting } from "../src/kb/projectMap.js";
+import { completesOrder, isSandboxHost, isTestSiteUrl, isSandboxUrl, purchaseNamed, purchaseQuestion, replayPurchaseStep } from "../src/agent/purchaseGuard.js";
 
 /**
  * The purchase guard (src/agent/purchaseGuard.ts): the agent never places a real order or payment by itself.
@@ -65,10 +66,11 @@ async function open(host: "fake" | "local", path = "/"): Promise<{ page: Page; o
 const ordered = (page: Page) => page.evaluate(() => (window as unknown as { __ordered: number }).__ordered);
 const generalRun = (): PdfRun => ({ task: { goal: "Check the checkout flow from selecting to buying", record: "", kind: "general" }, checks: [{ type: "url_contains", value: "/checkout/complete" }], turns: 0 });
 
-async function drive(host: "fake" | "local", path: string, choose: (prompt: string) => unknown) {
+async function drive(host: "fake" | "local", path: string, choose: (prompt: string) => unknown, testSiteHost = "") {
   const { page, origin } = await open(host, path);
   try {
     const state = trialState();
+    state.testSiteHost = testSiteHost;
     const prompts: string[] = [];
     await runPdfTrial(page, origin + path, state, generalRun(), async (p) => { prompts.push(p); return choose(p); });
     return { state, count: await ordered(page), prompts, page };
@@ -153,6 +155,57 @@ describe("a real order is never placed by the agent", () => {
       expect(state.actions).toContain("Place test order");
     } finally { await page.close(); }
   }, 60_000);
+});
+
+describe("Test site: orders and payments here are not real", () => {
+  const HOST = "sabji-fixture.example";
+  it("on: the sabjimitra-like fixture proceeds and places the order", async () => {
+    const r = await drive("fake", "/", clicks("Confirm order · ₹336"), HOST);
+    expect(r.count).toBe(1);
+    expect(r.state.question?.kind).not.toBe("purchase");
+  }, 60_000);
+  it("off: it asks (the default)", async () => {
+    const r = await drive("fake", "/", clicks("Confirm order · ₹336"), "");
+    expect(r.count).toBe(0);
+    expect(r.state.question?.kind).toBe("purchase");
+  }, 60_000);
+  it("a different host is not covered: it asks", async () => {
+    const r = await drive("fake", "/", clicks("Confirm order · ₹336"), "other-shop.example");
+    expect(r.count).toBe(0);
+    expect(r.state.question?.kind).toBe("purchase");
+  }, 60_000);
+  it("a card form still asks, and says why", async () => {
+    const r = await drive("fake", "/card", clicks("Next"), HOST);
+    expect(r.count).toBe(0);
+    expect(r.state.question?.kind).toBe("purchase");
+    expect(r.state.question!.text).toContain("cannot tell whether the payment gateway is in test mode");
+  }, 60_000);
+  it("a payment iframe still asks", async () => {
+    const r = await drive("fake", "/stripe", clicks("Continue"), HOST);
+    expect(r.count).toBe(0);
+    expect(r.state.question?.kind).toBe("purchase");
+  }, 60_000);
+  it("covers the host and its subdomains only", () => {
+    expect(isTestSiteUrl("https://sabjimitra.com/x", "sabjimitra.com")).toBe(true);
+    expect(isTestSiteUrl("https://www.sabjimitra.com/x", "sabjimitra.com")).toBe(true);
+    expect(isTestSiteUrl("https://pay.razorpay.com/x", "sabjimitra.com")).toBe(false);
+    expect(isTestSiteUrl("https://evilsabjimitra.com/x", "sabjimitra.com")).toBe(false);
+    expect(isTestSiteUrl("https://sabjimitra.com/x", undefined)).toBe(false);
+  });
+  it("a replay of saved tests may place orders there", () => {
+    const ir = { meta: { baseUrl: FAKE }, steps: [{ action: "click", target: { name: "Confirm order · ₹336" } }] };
+    expect(replayPurchaseStep(ir)).not.toBe("");
+    expect(replayPurchaseStep(ir, undefined, HOST)).toBe("");
+    expect(replayPurchaseStep(ir, undefined, "other-shop.example")).not.toBe("");
+  });
+  it("the setting records who and when, and works with no database", async () => {
+    expect((await testSiteSetting("o", "p-ts")).enabled).toBe(false);
+    const on = await setTestSite("o", "p-ts", true, "admin-1");
+    expect(on).toMatchObject({ enabled: true, enabledBy: "admin-1" });
+    expect(on.enabledAt).toBeTruthy();
+    expect((await testSiteSetting("o", "p-ts")).enabled).toBe(true);
+    expect((await setTestSite("o", "p-ts", false, "admin-1")).enabled).toBe(false);
+  });
 });
 
 describe("detection", () => {
