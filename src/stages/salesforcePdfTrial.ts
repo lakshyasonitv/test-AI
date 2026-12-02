@@ -1,7 +1,10 @@
 import type { Page } from "playwright";
 import { z } from "zod";
 import { llm } from "../llm/client.js";
-import { runAgentTask, type TrialEvent } from "../agent/loop.js";
+import { runAgentTask, settlePage, type TrialEvent } from "../agent/loop.js";
+import { evaluateCheck, proposalPrompt, readProposal, successChecks, type SuccessCheck } from "../agent/checks.js";
+import { generalSkill, generalTask } from "../agent/skills/general.js";
+import { newRunTokenContext } from "../text.js";
 import { uploadFileSkill, uploadFileTask } from "../agent/skills/uploadFile.js";
 import { fillFormSkill, fillFormTask, type FormRunState } from "../agent/skills/fillForm.js";
 import type { TrialState } from "./liveStoreTrial.js";
@@ -12,9 +15,22 @@ export const pdfTask = z.object({
   goal: z.string().trim().min(1).max(600),
   record: z.string().trim().max(150).default(""),
   verification: z.enum(["record", "acceptance", "round_trip"]).optional(),
-  /** "fill_form" fills in and submits an ordinary web form; absent or "upload_file" attaches a file as before. */
-  kind: z.enum(["upload_file", "fill_form"]).optional(),
+  /**
+   * "general" does any goal on any site with success checks a person approves; "fill_form" is the older form task (its own
+   * verdict rules, kept for API callers); absent or "upload_file" attaches a file to a record as before. "auto" lets code
+   * choose between "general" and "upload_file" from the goal and the address (chooseTaskKind): the page never asks.
+   */
+  kind: z.enum(["upload_file", "fill_form", "general", "auto"]).optional(),
+  /** General runs only: checks that are already approved, so the run does not wait for approval (API callers, replays). */
+  checks: successChecks.optional(),
 });
+/** The kinds that fill in forms and take any accepted file type (not a Salesforce PDF). */
+export const isFormKind = (kind: PdfTask["kind"]) => kind === "fill_form" || kind === "general";
+
+/** Code chooses the task: the Salesforce record upload when the address is a Salesforce org and the goal attaches a file to a record; otherwise the general skill. */
+export function chooseTaskKind(goal: string, salesforce: boolean): "upload_file" | "general" {
+  return salesforce && /\b(?:attach|upload)/i.test(goal) && /\b(?:record|case|account|opportunit(?:y|ies)|contact|lead)s?\b/i.test(goal) ? "upload_file" : "general";
+}
 export type PdfTask = z.infer<typeof pdfTask>;
 export type TrialPdf = { name: string; bytes: Buffer };
 export type PdfRun = {
@@ -27,6 +43,10 @@ export type PdfRun = {
   reopened?: boolean;
   /** The fill-form skill's own progress: it must outlive a pause for the file. */
   form?: FormRunState;
+  /** The approved success checks of a general run, frozen when approved (recorderSessions.ts approveChecks). */
+  checks?: readonly SuccessCheck[];
+  /** A general run that asked "is this the result you expected?" and waits for the answer. */
+  confirm?: { text: string; question: string };
   turns: number;
 };
 
@@ -49,8 +69,39 @@ export async function runPdfTrial(
   },
   onEvent: (event: TrialEvent) => void | Promise<void> = () => {},
 ) {
-  const [task, skill] = run.task.kind === "fill_form"
+  if (run.task.kind === "general") {
+    if (!run.checks && run.task.checks) run.checks = Object.freeze(run.task.checks.map(c => Object.freeze({ ...c })));
+    if (!run.checks) { await proposeChecks(page, state, run, choose); return; }
+    state.approvedChecks = [...run.checks];
+  }
+  const [task, skill] = run.task.kind === "general" ? [generalTask(run, startUrl), generalSkill(page, run, startUrl)]
+    : run.task.kind === "fill_form"
     ? [fillFormTask(run, startUrl), fillFormSkill(page, run, startUrl)]
     : [uploadFileTask(run, startUrl), uploadFileSkill(page, run, startUrl)];
   await runAgentTask(page, task, skill, state, choose, onEvent);
+}
+
+/**
+ * Turn 0 of a general run: one model call writes the success checks from the goal, code drops any that already hold on
+ * the first screen (they prove nothing), and the run waits (needs_input) until a person approves them. No action is taken before then.
+ */
+async function proposeChecks(page: Page, state: TrialState, run: PdfRun, choose: (prompt: string) => Promise<unknown>) {
+  if (state.proposedChecks) return;
+  try {
+    await settlePage(page);
+    const snapshot = (await page.locator("body").ariaSnapshot({ timeout: 6000 })).slice(0, 16000);
+    const turn: { prompt: string; response?: unknown } = { prompt: proposalPrompt(run.task.goal, snapshot) };
+    state.modelTurns.push(turn);
+    turn.response = await choose(turn.prompt);
+    const tokens = newRunTokenContext();
+    const proposed = readProposal(turn.response);
+    const holding = await Promise.all(proposed.map(async c => (await evaluateCheck(page, c, tokens)).met));
+    state.proposedChecks = proposed.filter((_, i) => !holding[i]);
+    state.status = "needs_input";
+    state.detail = state.proposedChecks.length ? "" : "The agent could not write a useful check from this goal. Add one.";
+  } catch (err) {
+    state.report = { verdict: "inconclusive", saved: "unverified", source: "runner", stage: "locate_record_or_upload", expected: "", record: "", checkedAt: new Date().toISOString(),
+      observed: "The agent could not write success checks, so nothing ran. " + (err instanceof Error ? err.message.split("\n")[0].slice(0, 200) : "") };
+    state.status = "inconclusive";
+  }
 }

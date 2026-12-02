@@ -50,7 +50,7 @@ export function chooseOption(options: { value: string; label: string; disabled: 
   return usable.find(o => o.label.trim().length >= 3 && goal.toLowerCase().includes(o.label.trim().toLowerCase())) ?? usable[0];
 }
 
-export type FormPlanned = { role: string; name: string; purpose: string; kind: string; token: string; required: boolean };
+export type FormPlanned = { role: string; name: string; purpose: string; kind: string; token: string; required: boolean; group?: string };
 /** Kept on the run, not in the handler: a pause for the file builds a new handler on resume. */
 export type FormRunState = {
   tokens: RunTokenContext;
@@ -69,15 +69,15 @@ export type FormRunState = {
   submitForm?: JSHandle;
   submitUrl?: string;
 };
-const keyOf = (role: string, name: string) => role + "|" + name;
+export const keyOf = (role: string, name: string) => role + "|" + name;
 export const newFormState = (): FormRunState => ({
   tokens: newRunTokenContext(), plan: [], filled: [], expect: "", submits: 0, waited: false, httpStatus: 0, before: [], beforeBody: "",
 });
 
 const confirmationWords = /\b(submitted|received|thank you|thanks|success(?:ful(?:ly)?)?|confirmed|confirmation|completed?|accepted)\b/i;
-const errorWords = /\b(error|failed|failure|could not|couldn't|unable to|rejected|not (?:accepted|allowed|supported)|too large|went wrong|try again)\b/i;
+export const errorWords = /\b(error|failed|failure|could not|couldn't|unable to|rejected|not (?:accepted|allowed|supported)|too large|went wrong|try again)\b/i;
 const signals = ":is(h1,h2,h3,h4,[role=heading],[role=status],[role=alert]):visible";
-const signalTexts = async (page: Page) => (await page.locator(signals).allInnerTexts()).map(t => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+export const signalTexts = async (page: Page) => (await page.locator(signals).allInnerTexts()).map(t => t.replace(/\s+/g, " ").trim()).filter(Boolean);
 
 /**
  * The verdict after a submit, from NEW visible text only. Failed: an error message appeared (or the site
@@ -112,6 +112,7 @@ const describeField = (el: Element) => {
     type, required: input.required === true || el.getAttribute("aria-required") === "true",
     maxLength: input.maxLength > 0 ? input.maxLength : undefined, min: input.min || undefined, max: input.max || undefined,
     locked: input.disabled === true || input.readOnly === true,
+    group: input.name || el.closest("[role=radiogroup]")?.id || "",
   };
 };
 const typeable = new Set(["text", "email", "tel", "url", "number", "search", "date", "time", "textarea", "other"]);
@@ -235,7 +236,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           if (info.type === "file") { fileFields.push(field.name); continue; }
           if (info.type === "password" || info.locked) { missing.push(field.name); continue; }
           const planned: FormPlanned = {
-            role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required,
+            role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group,
             token: typeable.has(info.type) ? formFieldValue({ type: info.type, label: field.name, purpose: field.purpose, maxLength: info.maxLength, min: info.min, max: info.max }) : "",
           };
           f.plan = f.plan.filter(p => keyOf(p.role, p.name) !== keyOf(field.role, field.name)).concat(planned);

@@ -198,3 +198,5 @@
 - [ ] Form-fill skill + no-progress stop (agent/form-fill), review, merge, live fileeater run, push (2026-12-01)
 - [ ] Measurement harness (I0) and trimmed page view (I1) per the intelligence research
 - [ ] Decide: apply project_signin + project_map migrations; blocked-not-failed for all replays
+
+- [ ] Sprint 2: one goal box, approved success checks, definite verdicts; live on fileeater, qa-practice, saucedemo (in progress, agent/sprint2-any-goal)

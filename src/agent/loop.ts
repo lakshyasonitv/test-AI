@@ -36,11 +36,13 @@ export type TrialEvent =
   | { kind: "search"; role: string; name: string; query: string; submit: boolean }
   | { kind: "fill"; role: string; name: string; value: string }
   | { kind: "select"; role: string; name: string; option: string }
-  | { kind: "check"; role: string; name: string }
+  | { kind: "check"; role: string; name: string; checked?: boolean }
   | { kind: "upload"; input: ElementHandle; fileName: string; replayName: string; bytes: Buffer; mimeType?: string }
   | { kind: "submit"; button: ElementHandle }
   | { kind: "reopen"; url: string }
   | { kind: "verified"; text: string }
+  | { kind: "verified_visible"; role: string; name: string }
+  | { kind: "verified_url"; value: string }
   | { kind: "unrecorded"; what: string };
 
 /** What a task is, to the loop. `turns` is shared with the caller, which reads it after the run. */
@@ -93,6 +95,10 @@ export type ActOutcome = "return" | "continue" | "next";
 export interface SkillHandler<Observed = unknown> {
   /** Shown when the turn budget runs out. */
   limitMessage: string;
+  /** False: the run need not open with a plan of form fields (a general goal may start on a page with none). */
+  planRequired?: boolean;
+  /** True: a "stop" from the model counts as "done" (the general skill, once the form was submitted). */
+  stopMeansDone?(): boolean;
   /** Called first each turn: set the report's stage. */
   begin(): void;
   /** A plain click on a submit button of a skill that has `submit`: the refusal for the model, or "" to let it go ahead. */
@@ -168,7 +174,7 @@ export async function runAgentTask(
   let settledUrl = "";
   let hadControls = false;
   // A form run opens with a plan (code-enforced); a resumed run (turns > 0) already has one.
-  let needPlan = skill.tools.includes("plan") && task.turns === 0;
+  let needPlan = skill.tools.includes("plan") && task.turns === 0 && handler.planRequired !== false;
   const ctx: Ctx = {
     page, task, state, origin, feedback: "", signedOut,
     note(reason) { ctx.feedback = reason; state.detail = reason; },
@@ -267,6 +273,7 @@ export async function runAgentTask(
         failures.failed(page.url(), snapshot, next);
       };
 
+      if (next.action === "stop" && handler.stopMeansDone?.()) { await handler.act(ctx, { action: "done" }, undefined, undefined); return; }
       if (next.action === "stop") throw Error("The model could not identify the next safe action.");
       if (next.action === "scroll") {
         const heading = next.name && page.getByRole("heading", { name: next.name, exact: true });

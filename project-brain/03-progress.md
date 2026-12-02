@@ -204,3 +204,6 @@ See `04-tasks.md`.
 
 
 **2026-12-01 (lead, later):** prototype branch pushed at 9251e83 (sign-in, agent loop, site map, heal check, Agentic testing tab, review fixes). The agent cannot fill forms yet (fileeater looped on Next); the form-fill skill is being built on agent/form-fill. Start here: review and merge it, run fileeater live.
+
+
+**2026-12-02 (lead):** Sprints 0 and 1 done and pushed (f7f955b). Sprint 2 (one goal box, approved success checks, definite verdicts) in progress on agent/sprint2-any-goal; the builder stalled once and was resumed. Start here: review its report, then review, merge, user test, push.
