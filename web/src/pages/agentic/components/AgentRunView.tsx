@@ -38,15 +38,34 @@ function QuestionCard({ id, question, act }: { id: string; question: Question; a
   const stuck = question.kind === "stuck" || purchase;
   const confirm = question.kind === "confirm";
   const send = (answer: string) => void act(() => answerTrial(id, answer, remember));
+  // An offer of result candidates: the person ticks what proves the goal worked; code checks every tick again.
+  const offer = confirm ? question.candidates : undefined;
+  const [ticked, setTicked] = useState<string[]>([]);
+  const [sending, setSending] = useState(false);
+  const canConfirm = ticked.some(t => offer?.find(c => c.id === t)?.kind !== "text");
+  const sendTicks = (answer: string, ids: string[]) => { setSending(true); void act(() => answerTrial(id, answer, false, ids)).finally(() => setSending(false)); };
   return <section ref={card} tabIndex={-1} role="status" className="rx-ag-question" aria-label={purchase ? "A real order needs you" : stuck ? "The agent is stuck" : confirm ? "Confirm the result" : "The agent has a question"}>
     <p className="rx-ag-ask">{question.text}</p>
-    <div className="rx-ag-btns">
+    {offer && <>
+      <fieldset className="rx-ag-opts" disabled={sending}>
+        <legend className="field-label">What proves the goal worked?</legend>
+        {offer.map(c => <label key={c.id} className="rx-ag-check"><input type="checkbox" checked={ticked.includes(c.id)}
+          onChange={e => setTicked(e.target.checked ? [...ticked, c.id] : ticked.filter(t => t !== c.id))} /> {c.label}</label>)}
+      </fieldset>
+      {!!question.evidence?.length && <p className="rx-ag-hint">Also shown: {question.evidence.join(", ")}</p>}
+      <div className="rx-ag-btns">
+        <button type="button" className="run-btn rx-ag-cta" disabled={!canConfirm || sending} aria-describedby="rxConfirmWhy" onClick={() => sendTicks("Confirm", ticked)}>Confirm</button>
+        <button type="button" className="dl-btn-inline" disabled={sending} onClick={() => sendTicks("None of these", [])}>None of these</button>
+      </div>
+      <p id="rxConfirmWhy" className="rx-ag-hint">{canConfirm ? "" : "Tick a heading or an address to confirm. Text alone cannot prove it."}</p>
+    </>}
+    {!offer && <div className="rx-ag-btns">
       {stuck && <>
         <button type="button" className="run-btn rx-ag-cta" onClick={() => void act(() => pauseTrial(id))}>Take control</button>
         <button type="button" className="dl-btn-inline" onClick={() => void act(() => answerTrial(id, "Stop the run"))}>Stop the run</button>
       </>}
       {question.options.filter(o => !stuck || (o !== "Take control" && o !== "Stop the run")).map(o => <button key={o} type="button" className="dl-btn-inline" onClick={() => send(o)}>{o}</button>)}
-    </div>
+    </div>}
     {!confirm && !purchase && <>
       <label className="field" style={{ display: "block" }}>
         <span className="field-label">{stuck ? "Or tell the agent what to do" : "Or type your answer"}</span>
@@ -218,6 +237,7 @@ export function AgentRunView(p: Props) {
 
         <section className="panel rx-ag-section rx-ag-steps" aria-label="Agent steps">
           <h2>Steps</h2>
+          {!!trial.goalSteps?.length && <ol className="rx-ag-steps-list" aria-label="Planned steps">{trial.goalSteps.map((g, i) => <li key={i}>{g.name} <span className="rx-ag-hint">{g.done ? "Done" : "To do"}</span></li>)}</ol>}
           {trial.actions.length ? <ol className="rx-ag-timeline" ref={steps}>
             {trial.actions.map((a, i) => <li key={i}>{a}</li>)}
             {trial.detail && trial.status !== "failed" && trial.status !== "blocked" && <li className="rx-ag-skipped">{trial.detail}</li>}

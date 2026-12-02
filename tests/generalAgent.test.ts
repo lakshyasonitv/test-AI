@@ -12,7 +12,7 @@ import { parseIrSteps } from "../src/stages/stepText.js";
 import { generateSpec } from "../src/stages/generator.js";
 import { runSpec } from "../src/stages/executor.js";
 import { IR as IRSchema } from "../src/schema/ir.js";
-import { validateChecks, type SuccessCheck } from "../src/agent/checks.js";
+import { heldIn, movedOn, resultCandidates, validateChecks, type Shot, type SuccessCheck } from "../src/agent/checks.js";
 import { chooseTaskKind } from "../src/stages/salesforcePdfTrial.js";
 import { formFieldValue } from "../src/stages/testData.js";
 
@@ -133,7 +133,7 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     if (req.method === "POST") { req.resume(); res.statusCode = /fail=1|analytics/.test(req.url ?? "") ? 500 : 200; res.end("ok"); return; }
     res.setHeader("content-type", "text/html");
-    res.end(req.url?.startsWith("/booking") ? BOOKING : req.url?.startsWith("/shop") ? SHOP : req.url?.startsWith("/search") ? SEARCH : req.url?.startsWith("/late") || req.url?.startsWith("/confirm") ? LATE : req.url?.startsWith("/pick") ? PICK : INTAKE);
+    res.end(req.url?.startsWith("/spa") ? SPA : req.url?.startsWith("/booking") ? BOOKING : req.url?.startsWith("/shop") ? SHOP : req.url?.startsWith("/search") ? SEARCH : req.url?.startsWith("/late") || req.url?.startsWith("/confirm") ? LATE : req.url?.startsWith("/pick") ? PICK : INTAKE);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -178,8 +178,8 @@ const intakeSteps = (prompt: string) => {
   return { action: "done" };
 };
 
-async function start(url: string, goal: string, checks?: SuccessCheck[], file: typeof pdf | null = null) {
-  const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url, pdfTask: { goal, record: "", kind: "general", ...(checks ? { checks } : {}) } });
+async function start(url: string, goal: string, checks?: SuccessCheck[], file: typeof pdf | null = null, proposeChecks = false) {
+  const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url, pdfTask: { goal, record: "", kind: "general", ...(checks ? { checks } : {}), ...(proposeChecks ? { proposeChecks } : {}) } });
   const s = getRecording(id, "u1", "o1");
   if (file) await supplyTrialPdf(s, file);
   return s;
@@ -254,7 +254,7 @@ describe("success check validation and evaluation", () => {
 describe("checks are proposed first and approved by a person", () => {
   it("waits at turn 0, refuses a bad or already-true check, freezes the approved list, then runs to a pass and saves it", async () => {
     const calls: string[] = [];
-    const s = await start(base + "/", "Fill in the application, attach a file, submit it", undefined, pdf);
+    const s = await start(base + "/", "Fill in the application, attach a file, submit it", undefined, pdf, true);
     try {
       await resumePdfTrial(s, withProposal([right, { type: "url_contains", value: "127.0.0.1" }, { type: "bogus" } as never], intakeSteps, calls));
       await settled(s, (st) => st !== "running");
@@ -282,27 +282,27 @@ describe("checks are proposed first and approved by a person", () => {
 });
 
 describe("fixture (a): form, upload, confirmation in other words", () => {
-  it("asks 'Is this the result you expected?', Yes passes, the confirmed text is saved, and the replay passes with no model", async () => {
+  it("offers the new heading, a tick passes, the heading is saved, and the replay passes with no model", async () => {
     const calls: string[] = [];
     const choose = withProposal([guess], intakeSteps, calls);
     const s = await run(choose, base + "/", "Fill in the application, attach a file, submit it", [guess], pdf);
     try {
       expect(s.trial!.status).toBe("needs_input");
-      expect(s.trial!.question).toMatchObject({ kind: "confirm", options: ["Yes", "No"], text: expect.stringMatching(/^The site now shows: "Thanks, we have your application"\. Is this the result you expected\?$/) });
+      expect(s.trial!.question).toMatchObject({ kind: "confirm", options: ["None of these"], text: expect.stringMatching(/Tick the ones that prove the goal worked/), candidates: expect.arrayContaining([{ id: "c1", kind: "heading", label: 'Heading "Thanks, we have your application"' }]) });
       const before = calls.length;
-      await answerTrial(s, "Yes", false, choose);
+      await answerTrial(s, "Confirm", false, choose, ["c1"]);
       await settled(s);
       const trial = s.trial!;
       expect(calls.length).toBe(before); // decided in code: no model call after the answer
       expect(trial.status, trial.report?.observed).toBe("passed");
-      expect(trial.confirmedText).toBe("Thanks, we have your application");
+      expect(trial.confirmedText).toBe('Heading "Thanks, we have your application"'); // the ticked label, not the bare text (reported to the Product Lead)
       expect(trial.report!.observed).toContain("You confirmed this result");
       expect(trial.report!.observed).not.toContain("All ");
       expect(trial.report!.observed).toContain("Checks that did not hold");
       expect(trial.checkResults.map((r) => r.met)).toEqual([false, true]);
       const steps = await finalSteps(s);
-      // The guess that never matched is not saved; the confirmed text is.
-      expect(steps.filter((x) => x.action === "assert").map((x) => x.value)).toEqual(["Thanks, we have your application"]);
+      // The guess that never matched is not saved; the ticked heading is (a visibility assertion on the heading, so its name is the target, not a value).
+      expect(steps.filter((x) => x.action === "assert").map((x) => [x.assertion, x.target?.role, x.target?.name])).toEqual([["visible", "heading", "Thanks, we have your application"]]);
       expect(trialSaveRefusal(s)).toBeNull();
       const ir = IRSchema.parse(recordingIr(steps, base + "/", "General intake"));
       const result = await runSpec(generateSpec(ir, "artifacts"), runDir, {});
@@ -514,7 +514,7 @@ describe("a pass has to be earned: the model cannot make a check true or hide an
 
   it("ends Inconclusive when nobody approves the checks in time", async () => {
     process.env.STUCK_WAIT_MINUTES = "0.002";
-    const s = await start(base + "/", "Fill in the application", undefined, pdf);
+    const s = await start(base + "/", "Fill in the application", undefined, pdf, true);
     try {
       await resumePdfTrial(s, withProposal([right], intakeSteps));
       await settled(s, (st) => st === "inconclusive");
@@ -531,17 +531,14 @@ describe("a pass has to be earned: the model cannot make a check true or hide an
   };
   const wording: SuccessCheck = { type: "text_visible", text: "You selected:" };
 
-  it("asks about plain new text with no heading, shows it, and a Yes passes with that text saved", async () => {
-    const calls: string[] = [];
-    const chooser = withProposal([], pickSteps, calls);
+  it("shows the stuck card, not a result question, for plain new text next to a Send button that is still there", async () => {
+    const chooser = withProposal([], pickSteps);
     const s = await run(chooser, base + "/pick", "Choose a language and send it", [wording]);
     try {
       expect(s.trial!.status, s.trial!.report?.observed).toBe("needs_input");
-      expect(s.trial!.question).toMatchObject({ kind: "confirm", text: 'The site now shows: "You selected". Is this the result you expected?' });
-      await answerTrial(s, "Yes", false, chooser);
-      await settled(s);
-      expect(s.trial!.status, s.trial!.report?.observed).toBe("passed");
-      expect((await finalSteps(s)).filter((x) => x.action === "assert").map((x) => x.value)).toEqual(["You selected"]);
+      expect(s.trial!.question).toMatchObject({ kind: "stuck" });
+      expect(s.trial!.stuckReason).toContain("You selected");
+      expect(s.trial!.stuckReason).toContain('"Send" is still there');
     } finally { await closeRecording(s); }
   }, 120_000);
 
@@ -575,4 +572,216 @@ describe("a pass has to be earned: the model cannot make a check true or hide an
       expect(s.trial!.report!.observed).toMatch(/opened this page directly after its last click/);
     } finally { await closeRecording(s); }
   }, 120_000);
+});
+
+/**
+ * Sprint 3a slice 1: with no typed checks the run starts at once, and when the agent finishes, code offers what changed and the
+ * person ticks. A hash-routed shop (home, cart, checkout, done); each twin changes only what Confirm does.
+ */
+const SPA = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Spa</title></head><body><main id="app"></main>
+<script>
+var twin = new URLSearchParams(location.search).get("twin");
+var app = document.getElementById("app");
+function view() {
+  var h = location.hash || "#home";
+  if (twin === "first") {
+    app.innerHTML = '<h1>Order received!</h1><button type="button" id="c">Confirm</button>';
+    document.getElementById("c").onclick = function () { app.innerHTML = '<h1>Order received!</h1><p>Order SM-1042</p>'; };
+  } else if (h === "#home") {
+    app.innerHTML = '<h1>Welcome</h1><button type="button" id="g">Go to cart</button>';
+    document.getElementById("g").onclick = function () { location.hash = "#cart"; };
+  } else if (h === "#cart") {
+    app.innerHTML = '<h1>Your cart</h1><button type="button" id="k">Checkout</button>';
+    document.getElementById("k").onclick = function () { location.hash = "#checkout"; };
+  } else if (h === "#checkout") {
+    app.innerHTML = '<h1>Pay here</h1><button type="button" id="c">Confirm</button>';
+    document.getElementById("c").onclick = function () {
+      if (twin === "hindi") app.insertAdjacentHTML("beforeend", '<p class=err>6 अंक का पिनकोड डालें।</p>');
+      else if (twin === "pin") app.insertAdjacentHTML("beforeend", '<p class=err>इस पिनकोड पर अभी डिलीवरी नहीं होती।</p>');
+      else if (twin === "plain") app.insertAdjacentHTML("beforeend", '<div>₹136 more to order</div>');
+      else location.hash = "#done";
+    };
+  } else app.innerHTML = '<h1>Order received!</h1><p>Order SM-1042</p><p>Thank you for shopping with us</p>';
+}
+window.onhashchange = view; view();
+</script></body></html>`;
+const HINDI_PIN = "6 अंक का पिनकोड डालें।";
+const UNSERVED_PIN = "इस पिनकोड पर अभी डिलीवरी नहीं होती।";
+
+const shot = (over: Partial<Shot> = {}): Shot => ({ url: "http://x.test/a", body: "", aria: "", errs: [], ...over });
+
+describe("result offer: pure helpers", () => {
+  it("movedOn: an address change, a clicked control that went away, or a new dialog with a heading; not plain new text", () => {
+    const aria = '- heading "Cart"\n- button "Send"';
+    expect(movedOn(shot({ aria }), shot({ aria, url: "http://x.test/a#done" }))).toBe(true);
+    expect(movedOn(shot({ aria }), shot({ aria, url: "http://x.test/a?step=2" }))).toBe(true);
+    expect(movedOn(shot({ aria }), shot({ aria: '- heading "Cart"' }), "Send")).toBe(true);
+    expect(movedOn(shot({ aria }), shot({ aria: aria + '\n- dialog "Thanks":\n  - heading "Order received"' }), "Send")).toBe(true);
+    expect(movedOn(shot({ aria }), shot({ aria: aria + '\n- dialog "Cookies":\n  - paragraph: We use cookies' }), "Send")).toBe(false);
+    expect(movedOn(shot({ aria, body: "Cart" }), shot({ aria: aria + "\n- paragraph: 136 more to order", body: "Cart\n136 more to order" }), "Send")).toBe(false);
+  });
+
+  it("resultCandidates: hash and path addresses, never a digit, {{uid}} kept, nothing already on the first screen, ids to evidence", () => {
+    const first = shot({ aria: '- heading "Welcome"', body: "Welcome" });
+    const before = shot({ aria: '- heading "Pay here"', body: "Pay here", url: "http://x.test/spa#checkout" });
+    const now = shot({ aria: '- heading "Order received!"\n- heading "Welcome"\n- heading "Order 77ab12 is ready"', body: "Order received!\nOrder SM-1042\nThank you for shopping\nTotal 136", url: "http://x.test/spa#done" });
+    const offer = resultCandidates(before, now, first, "77ab12");
+    expect(offer.candidates.map(c => [c.id, c.kind, c.label])).toEqual([
+      ["c1", "url", 'Address contains "#done"'], ["c2", "heading", 'Heading "Order received!"'], ["c3", "heading", 'Heading "Order {{uid}} is ready"'], ["c4", "text", 'Text "Thank you for shopping"']]);
+    expect(offer.candidates[2].check).toEqual({ type: "element_visible", role: "heading", name: "Order {{uid}} is ready" });
+    expect(offer.evidence).toEqual(['"SM-1042" shown']);
+    expect(offer.candidates.map(c => c.label).join(" ").replace(/\{\{uid\}\}/g, "")).not.toMatch(/\d/);
+    const path = resultCandidates(shot({ url: "http://x.test/cart" }), shot({ url: "http://x.test/checkout-complete.html", aria: '- heading "Thanks"' }), shot(), "77ab12");
+    expect(path.candidates[0]).toMatchObject({ kind: "url", check: { type: "url_contains", value: "/checkout-complete.html" } });
+    expect(resultCandidates(shot({ url: "http://x.test/c" }), shot({ url: "http://x.test/order/9" }), shot(), "u").candidates).toEqual([]);
+    expect(resultCandidates(shot({ url: "http://x.test/c" }), shot({ url: "http://x.test/done-77ab12" }), shot(), "77ab12").candidates).toEqual([]);
+    // A heading already on the first screen is never offered.
+    const seen = resultCandidates(shot(), shot({ aria: '- heading "Order received!"' }), shot({ aria: '- heading "Order received!"' }), "u");
+    expect(seen.candidates).toEqual([]);
+  });
+
+  it("heldIn reads an address, a heading line or the body, with run values resolved", () => {
+    const t = { uid: "77ab12", phone: "1" };
+    const s = shot({ url: "http://x.test/a#done", aria: '- heading "Order 77ab12 is ready"', body: "Hello World" });
+    expect(heldIn({ type: "url_contains", value: "#done" }, s, t)).toBe(true);
+    expect(heldIn({ type: "url_contains", value: "#other" }, s, t)).toBe(false);
+    expect(heldIn({ type: "element_visible", role: "heading", name: "Order {{uid}} is ready" }, s, t)).toBe(true);
+    expect(heldIn({ type: "element_visible", role: "heading", name: "Hello World" }, s, t)).toBe(false);
+    expect(heldIn({ type: "text_visible", text: "hello world" }, s, t)).toBe(true);
+  });
+});
+
+describe("result offer: a run with no typed checks", () => {
+  const spaSteps = (end: "done" | "stop" = "done") => (prompt: string) => {
+    if (prompt.includes("Clicked Confirm")) return { action: end };
+    const snap = snapshotOf(prompt);
+    if (snap.includes('button "Confirm"')) return { action: "click", role: "button", name: "Confirm" };
+    if (snap.includes('button "Checkout"')) return { action: "click", role: "button", name: "Checkout" };
+    return { action: "click", role: "button", name: "Go to cart" };
+  };
+  const navigateAfterClick = () => { let n = 0; return (_p: string) => (++n === 1 ? { action: "click", role: "button", name: "Go to cart" } : n === 2 ? { action: "navigate", url: "/spa#done" } : { action: "done" }); };
+  const go = (url: string, end: "done" | "stop" | "navigate" = "done") => run(withProposal([], end === "navigate" ? navigateAfterClick() : spaSteps(end)), base + url, "Buy the item");
+
+  for (const end of ["done", "stop"] as const) {
+    it("offers the address and the heading after '" + end + "', and passes only on a tick; the saved test has no order number and replays", async () => {
+      const choose = withProposal([], spaSteps(end));
+      const s = await run(choose, base + "/spa", "Buy the item");
+      try {
+        expect(s.trial!.status, s.trial!.report?.observed).toBe("needs_input");
+        expect(s.trial!.proposedChecks).toBeUndefined();
+        const q = s.trial!.question!;
+        expect(q).toMatchObject({ kind: "confirm", options: ["None of these"] });
+        expect(q.candidates!.map(c => c.label)).toEqual(['Address contains "#done"', 'Heading "Order received!"', 'Text "Thank you for shopping with us"']);
+        expect(q.evidence!.join(" ")).toContain("SM-1042");
+        expect(q.candidates!.map(c => c.label).join(" ")).not.toMatch(/\d/);
+        expect(JSON.stringify(q.candidates)).not.toContain('"check"');
+        await expect(answerTrial(s, "Confirm", false, choose, ["c9"])).rejects.toMatchObject({ status: 400 });
+        await expect(answerTrial(s, "Confirm", false, choose, ["c3"])).rejects.toMatchObject({ status: 400 });
+        expect(s.trial!.status).toBe("needs_input");
+        let modelCalls = 0;
+        await answerTrial(s, "Confirm", false, async (p) => { modelCalls++; return choose(p); }, ["c1", "c2"]);
+        await settled(s);
+        expect(modelCalls).toBe(0); // decided in code
+        expect(s.trial!.status, s.trial!.report?.observed).toBe("passed");
+        expect(s.trial!.answers.at(-1)).toMatchObject({ ticked: ["c1", "c2"] });
+        const steps = await finalSteps(s);
+        const asserts = steps.filter(x => x.action === "assert");
+        expect(asserts).toHaveLength(2);
+        expect(JSON.stringify(asserts)).toContain("#done");
+        expect(JSON.stringify(asserts)).toContain("Order received!");
+        expect(JSON.stringify(steps)).not.toContain("SM-1042");
+        const ir = IRSchema.parse(recordingIr(steps, base + "/spa", "Spa"));
+        const result = await runSpec(generateSpec(ir, "artifacts"), runDir, {});
+        expect(result.passed, JSON.stringify(result.raw?.errors ?? "")).toBe(true);
+      } finally { await closeRecording(s); }
+    }, 240_000);
+  }
+
+  it("a bare Yes never passes", async () => {
+    const choose = withProposal([], spaSteps());
+    const s = await run(choose, base + "/spa", "Buy the item");
+    try {
+      await answerTrial(s, "Yes", false, choose);
+      await settled(s);
+      expect(s.trial!.status).toBe("failed");
+      expect(s.trial!.report!.observed).toContain("not the expected result");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("None of these ends Failed", async () => {
+    const choose = withProposal([], spaSteps());
+    const s = await run(choose, base + "/spa", "Buy the item");
+    try {
+      await answerTrial(s, "None of these", false, choose, []);
+      await settled(s);
+      expect(s.trial!.status).toBe("failed");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("ends Inconclusive, never Passed, when the page changed after the offer so a ticked item no longer holds", async () => {
+    const choose = withProposal([], spaSteps());
+    const s = await run(choose, base + "/spa", "Buy the item");
+    try {
+      await s.page.evaluate("location.hash = '#cart'");
+      await answerTrial(s, "Confirm", false, choose, ["c1", "c2"]);
+      await settled(s);
+      expect(s.trial!.status).toBe("inconclusive");
+      expect(s.trial!.report!.observed).toContain("no longer holds");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  for (const [name, url, text] of [["Hindi error after Confirm", "/spa?twin=hindi", HINDI_PIN], ["unserved PIN", "/spa?twin=pin", UNSERVED_PIN]]) {
+    it("broken twin '" + name + "' fails every time and never asks", async () => {
+      for (let i = 0; i < 3; i++) {
+        const s = await go(url);
+        try {
+          expect(s.trial!.status, s.trial!.report?.observed).toBe("failed");
+          expect(s.trial!.question?.kind).not.toBe("confirm");
+          expect(s.trial!.report!.observed).toContain(text);
+        } finally { await closeRecording(s); }
+      }
+    }, 300_000);
+  }
+
+  it("broken twin 'plain paragraph, button stays' shows the stuck card with that text", async () => {
+    for (let i = 0; i < 3; i++) {
+      const s = await go("/spa?twin=plain");
+      try {
+        expect(s.trial!.status).toBe("needs_input");
+        expect(s.trial!.question?.kind).toBe("stuck");
+        expect(s.trial!.stuckReason).toContain("₹136 more to order");
+      } finally { await closeRecording(s); }
+    }
+  }, 300_000);
+
+  it("broken twin '#done by navigate' ends Inconclusive with no question", async () => {
+    for (let i = 0; i < 3; i++) {
+      const s = await go("/spa", "navigate");
+      try {
+        expect(s.trial!.status, s.trial!.report?.observed).toBe("inconclusive");
+        expect(s.trial!.question).toBeUndefined();
+      } finally { await closeRecording(s); }
+    }
+  }, 300_000);
+
+  it("broken twin 'heading on the first screen' never passes and never asks", async () => {
+    for (let i = 0; i < 3; i++) {
+      const s = await go("/spa?twin=first");
+      try {
+        expect(s.trial!.status, s.trial!.report?.observed).toBe("inconclusive");
+        expect(s.trial!.question?.kind).not.toBe("confirm");
+      } finally { await closeRecording(s); }
+    }
+  }, 300_000);
+
+  it("broken twin 'done with no click' ends Inconclusive", async () => {
+    for (let i = 0; i < 3; i++) {
+      const s = await run(withProposal([], () => ({ action: "done" })), base + "/spa", "Buy the item");
+      try {
+        expect(s.trial!.status, s.trial!.report?.observed).toBe("inconclusive");
+        expect(s.trial!.report!.observed).toContain("did not click or submit anything");
+        expect(s.trial!.question).toBeUndefined();
+      } finally { await closeRecording(s); }
+    }
+  }, 300_000);
 });

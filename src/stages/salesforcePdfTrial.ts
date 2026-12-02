@@ -2,7 +2,7 @@ import type { Page } from "playwright";
 import { z } from "zod";
 import { llm } from "../llm/client.js";
 import { runAgentTask, settlePage, type TrialEvent } from "../agent/loop.js";
-import { describeCheck, evaluateCheck, proposalPrompt, readProposal, successChecks, type SuccessCheck } from "../agent/checks.js";
+import { describeCheck, evaluateCheck, proposalPrompt, readProposal, successChecks, type ResultCandidate, type Shot, type SuccessCheck } from "../agent/checks.js";
 import { generalSkill, generalTask } from "../agent/skills/general.js";
 import { newRunTokenContext } from "../text.js";
 import { uploadFileSkill, uploadFileTask } from "../agent/skills/uploadFile.js";
@@ -23,6 +23,8 @@ export const pdfTask = z.object({
   kind: z.enum(["upload_file", "fill_form", "general", "auto"]).optional(),
   /** General runs only: checks that are already approved, so the run does not wait for approval (API callers, replays). */
   checks: successChecks.optional(),
+  /** General runs only: ask the model for checks at turn 0 and wait for approval. Absent: the run starts at once and the person ticks the result at the end. */
+  proposeChecks: z.boolean().optional(),
 });
 /** The kinds that fill in forms and take any accepted file type (not a Salesforce PDF). */
 export const isFormKind = (kind: PdfTask["kind"]) => kind === "fill_form" || kind === "general";
@@ -45,10 +47,12 @@ export type PdfRun = {
   form?: FormRunState;
   /** The approved success checks of a general run, frozen when approved (recorderSessions.ts approveChecks). */
   checks?: readonly SuccessCheck[];
-  /** A general run that asked "is this the result you expected?" and waits for the answer. */
-  confirm?: { text: string; question: string };
+  /** A general run that offered result candidates and waits for the person's ticks. */
+  confirm?: { question: string; candidates: ResultCandidate[]; evidence: string[] };
   /** A general run's proof so far: per check, whether the agent's own click or submit made it true (general.ts). */
-  track?: { prev: boolean[]; proof: boolean[]; count: number; body: string; url: string; signals: string[]; navigated?: boolean; submittedAt?: number; status?: { submit: number; code: number }; act?: { body: string; url: string; signals: string[] } };
+  track?: { prev: boolean[]; proof: boolean[]; count: number; body: string; url: string; signals: string[]; aria: string; errs: string[]; first: Shot; navigated?: boolean; submittedAt?: number; status?: { submit: number; code: number };
+    /** The screen before the agent's last own click or submit, and the name of that control. */
+    act?: Shot & { signals: string[]; clicked?: string } };
   turns: number;
 };
 
@@ -85,8 +89,8 @@ export async function runPdfTrial(
       }
       run.checks = Object.freeze(run.task.checks.map(c => Object.freeze({ ...c })));
     }
-    if (!run.checks) { await proposeChecks(page, state, run, choose); return; }
-    state.approvedChecks = [...run.checks];
+    if (!run.checks && run.task.proposeChecks) { await proposeChecks(page, state, run, choose); return; }
+    state.approvedChecks = [...(run.checks ?? [])];
   }
   const [task, skill] = run.task.kind === "general" ? [generalTask(run, startUrl), generalSkill(page, run, startUrl)]
     : run.task.kind === "fill_form"

@@ -2825,9 +2825,10 @@ app.post("/api/recordings/:id/checks", requireRole("tester"), async (req,res) =>
 app.post("/api/recordings/:id/answer", requireRole("tester"), async (req,res) => {
   const s = recordingFor(req,res);
   if (!s) return;
-  const { answer, remember } = req.body ?? {};
+  const { answer, remember, ticked } = req.body ?? {};
   if (typeof answer !== "string" || !answer.trim() || answer.length > 500) return res.status(400).json({error:"Send `answer`: a short piece of text."});
-  try { await answerTrial(s, answer, remember === true); res.json(await recordingState(s)); } catch (err) { sendAccessError(res, err); }
+  if (ticked !== undefined && !(Array.isArray(ticked) && ticked.length <= 4 && ticked.every(id => typeof id === "string" && /^c\d$/.test(id)))) return res.status(400).json({error:"Send `ticked` as up to 4 ids like c1."});
+  try { await answerTrial(s, answer, remember === true, undefined, ticked); res.json(await recordingState(s)); } catch (err) { sendAccessError(res, err); }
 });
 
 /**
