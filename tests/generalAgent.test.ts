@@ -103,13 +103,16 @@ document.getElementById("f").onsubmit = function (ev) {
 const SHOP = `<!doctype html><html lang="en"><head><title>Shop</title></head><body><main id="app"></main>
 <script>
 var twin = new URLSearchParams(location.search).get("twin");
+var six = new URLSearchParams(location.search).get("six");
 var app = document.getElementById("app");
 function login() {
+  if (six) { products(); return; }
   app.innerHTML = '<h1>Shop login</h1><form id="lf"><label for="u">Username</label><input id="u"><label for="pw">Password</label><input id="pw" type="password"><button type="submit" id="go">Log in</button></form>';
   document.getElementById("lf").onsubmit = function (e) { e.preventDefault(); products(); };
 }
 function products() { history.pushState({}, "", "/inventory"); app.innerHTML = '<h1>Products</h1><label for="so">Sort products</label><select id="so"><option>Name (A to Z)</option><option>Name (Z to A)</option></select><p>Backpack $29.99</p><button class="add" hidden>Add to cart</button><button class="add">Add to cart</button><p>Bike light $9.99</p><button class="add">Add to cart</button> <a href="#" id="cart">Cart</a>';
-  document.querySelectorAll(".add")[1].onclick = function () { document.getElementById("cart").textContent = "Cart 1"; document.getElementById("cart").setAttribute("aria-label", "Cart 1"); };
+  if (six) { app.innerHTML = '<h1>Products</h1><label for="so">Sort products</label><select id="so"><option>Name (A to Z)</option><option>Name (Z to A)</option></select><p>Backpack $29.99</p>' + '<button class="add">Add to cart</button>'.repeat(6) + ' <a href="#" id="cart">Cart</a>'; }
+  document.querySelectorAll(".add").forEach(function (b) { b.onclick = function () { document.getElementById("cart").textContent = "Cart 1"; document.getElementById("cart").setAttribute("aria-label", "Cart 1"); }; });
   document.getElementById("cart").onclick = function (e) { e.preventDefault(); cart(); }; }
 function cart() { history.pushState({}, "", "/cart"); app.innerHTML = '<h1>Your cart</h1><p>Backpack $29.99</p><button id="co">Checkout</button>'; document.getElementById("co").onclick = info; }
 function info() { history.pushState({}, "", "/checkout-step-one"); app.innerHTML = '<h1>Your information</h1><form id="inf" novalidate><label for="fn">First name</label><input id="fn" required><label for="ln">Last name</label><input id="ln" required><label for="zp">Zip code</label><input id="zp" required><button type="submit">Continue</button></form>';
@@ -434,6 +437,22 @@ describe("fixture (c): login, cart, checkout", () => {
     } finally { await closeRecording(s); }
   }, 240_000);
 
+  it("starts signed in: plans only the Sort list (twice), then clicks one of six same-named Add to cart buttons and finishes", async () => {
+    let sortPlans = 0;
+    const script = (prompt: string) => {
+      if (snapshotOf(prompt).includes('heading "Products"') && sortPlans < 2) { sortPlans++; return { action: "plan", steps: ["login", "add to cart", "checkout", "finish"], fields: [{ role: "combobox", name: "Sort products", purpose: "sort" }] }; }
+      return steps(prompt);
+    };
+    const s = await start(base + "/shop?six=1", "Log in as standard_user, add the backpack, check out with first name Test, last name User and zip code 12345, and finish the order.", checks);
+    await resumePdfTrial(s, withProposal([], script));
+    await settled(s);
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed + s.trial!.actions.join("|")).toBe("passed");
+      expect((await finalSteps(s)).filter((x) => x.action === "fill").map((x) => x.value)).toEqual(["Test", "User", "12345"]);
+      expect(s.trial!.actions.join("|")).not.toContain("Sort products");
+    } finally { await closeRecording(s); }
+  }, 240_000);
+
   it("types the values the goal names without quotes, and never plans an unasked sort box outside the form", async () => {
     let sortPlanned = 0; const prompts: string[] = [];
     const withSort = (prompt: string) => {
@@ -447,7 +466,7 @@ describe("fixture (c): login, cart, checkout", () => {
       const all = await finalSteps(s);
       expect(all.filter((x) => x.action === "fill").slice(2).map((x) => x.value)).toEqual(["Test", "User", "12345"]);
       expect(JSON.stringify(all)).not.toContain("Sort products");
-      expect(prompts.some((p) => p.includes("is not part of the goal. Do not plan it"))).toBe(true); // the model is told, not left to plan it again
+      expect(prompts.some((p) => p.includes("is not part of the goal and there is nothing to fill"))).toBe(true); // the model is told, not left to plan it again
       expect(s.trial!.actions.join("|")).not.toContain("Sort products");
     } finally { await closeRecording(s); }
   }, 240_000);
