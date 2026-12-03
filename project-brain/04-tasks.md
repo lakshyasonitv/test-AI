@@ -211,3 +211,5 @@
 - [ ] Decide: apply project_signin + project_map migrations; blocked-not-failed for all replays
 
 - [ ] Sprint 2: one goal box, approved success checks, definite verdicts; live on fileeater, qa-practice, saucedemo (in progress, agent/sprint2-any-goal)
+
+- [ ] (2026-12-03) Sprint 3a: finish G3 slice 3, G1-G3 slices 1-2, G4, G5, merge 1->2->3, live done-check. Decide on the model 'ask' PIN leak (pre-existing).

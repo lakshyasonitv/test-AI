@@ -1,4 +1,6 @@
-# Progress — where we are
+﻿# Progress - where we are
+
+*Update 2026-12-03: Sprint 3a: slice 3 passed G1-G3 (caf444f); slices 1 and 2 in G1. TD-217 logged (model ask can collect a PIN in plain text). Start here: journal/2026-12-03.md.*
 
 *Update 2026-12-02 (evening): pushed 63f0fda (Sprint 2b + purchase guard). Sprint 3a building through lsfactory: slices 1 and 3 in worktrees, slice 2 next; slice 3 in G1 round 2.*
 

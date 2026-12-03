@@ -185,3 +185,14 @@ still holds /home's search box.
 
 ## 2026-12-02 (evening) — Field values must fit the field exactly
 - A generated value is typed only if it fully matches the field's pattern, its min/max length, and for digit fields without a pattern exactly the maxlength; otherwise goal value, answer, placeholder, then ask. "postal" counts as a digit purpose. Why: a 6-digit Indian PIN field got the US value 94105 (G1 slice 3). Rejected: "digits only" as the fit test.
+
+## 2026-12-03 - Never run a site's regex pattern in Node
+What: field pattern checks run in the page (validity.patternMismatch) with a 500 ms timeout; a timeout or error counts as 'does not fit' and the person is asked. Secret boxes (password, one-time-code, cc-*, secrets.ts-marked) are never planned or asked by fill_form.
+Why: G3 showed a length cap does not stop ReDoS (alternation width is also site-controlled); asked secret answers leaked to the Answered line, the prompt and the facts.
+Rejected: 20-char cap (still 8.2 s); worker thread with a timeout (more code, same result).
+
+
+## 2026-12-03 - Sprint 4 PRD approved; Foreman runs the live scorecard
+What: the Sprint 4 'Smarter with less' PRD (.factory/sprint4/prd.md, 16 ACs) is approved. The Foreman may run the baseline and after live bench runs (~500-700 calls each, Azure key, saucedemo + qa-practice).
+Why: the user said 'yes approved, you can run the scorecard runs'.
+

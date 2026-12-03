@@ -1,4 +1,4 @@
----
+﻿---
 project: testbench-agentic
 type: sprint-plan
 finish_line: Director-ready agent demo on the live Azure site
@@ -278,3 +278,5 @@ regression replay with no AI, and the scorecard.
 - **2026-12-02:** Sprint 2b merged (69e7c4e) after four review rounds (password leaks through show-password toggles closed; the person's clicks and Tab typing get unique addresses; exact option matching). Known gap: a show-password toggle that moves the box to a new parent with no name or id, clicked before typing, can still leak. Full suite 3658 passed, 1 known load timeout (lookupLive). INCIDENT: restarting the app killed the user's live run on sabjimitra.com right after it clicked "Confirm order · ₹336" on a real store; the submit guard did not cover order/pay buttons. Urgent purchase guard started on fix/purchase-guard (worktree tb-purchase-guard). Sprint 3 scorecard reviewed; re-record waits for the purchase guard merge.
 - **2026-12-02:** User: sabjimitra.com is their own development site (no real money); full E2E incl. orders wanted. The purchase guard gets a per-project admin switch "Test site: orders and payments here are not real". User reported the agent does not reach a good end result; Sprint 3a "End result works" added before Sprint 4 and started with an Opus design pass.
 - **2026-12-02:** Purchase guard merged (92e9e75) after two review rounds: the agent never places an order or payment on its own; per-project Test site switch (admin, saved exact host, in memory until migration 20261203120000 is applied). Known gaps (safe or rare): "1 item ₹336 →" style last buttons without a total word, totals >6 levels up; false stops on library fines totals, Salesforce "Amount" highlights (matters for Sprint 5), "Checkout (3 items)". Full suite 3730 passed.
+- **2026-12-03:** Sprint 4 planning started alongside Sprint 3a reviews (docs only, .factory/sprint4/prd.md by the Product Lead). Code for Sprint 4 waits for the 3a merge because both change loop.ts.
+- **2026-12-03:** Sprint 4 PRD approved by the user (Foreman may run both live scorecard runs). Architecture approved by the Product Lead after 4 doc edits: 3 slices (strict answer + effort + one chooser; narrower view; action cache). Building waits for the 3a merge and the scorecard merge (+ P2a purchase-guard check, 3a twins on the bench, baseline).
