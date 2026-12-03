@@ -156,6 +156,7 @@ import { generateSpec } from "../stages/generator.js";
 import { IR as IRSchema } from "../schema/ir.js";
 import { saveTestAsset, testAssetEnabled, testAssetMaxBytes } from "../testAssetStore.js";
 import { registerMapRoutes } from "./mapRoutes.js";
+import { registerBenchRoutes } from "./benchRoutes.js";
 import { agentSettings, testSiteHostFor, testSiteSetting } from "../kb/projectMap.js";
 
 /** runId shape from makeRunId(). No "/", "." or ".." so it can never escape runs/. */
@@ -1487,6 +1488,7 @@ app.post("/api/organisations", async (req, res) => {
 // --------------------------------------------------------------------------
 
 registerMapRoutes(app);
+registerBenchRoutes(app);
 
 app.get("/api/projects", requireRole("viewer"), async (req, res) => {
   try {

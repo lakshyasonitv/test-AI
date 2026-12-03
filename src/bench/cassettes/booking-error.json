@@ -1,0 +1,33 @@
+{
+ "task": "booking-error",
+ "hash": "b2e569cdec25e3a9",
+ "model": "azure:main",
+ "recordedAt": "2026-12-02T09:25:04.790Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"start date of stay\"},{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"select destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"choose the Basic plan\"},{\"role\":\"radio\",\"name\":\"Premium\",\"purpose\":\"choose the Premium plan\"}]}",
+   "tokens": 1083
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
+   "tokens": 959
+  },
+  {
+   "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
+   "tokens": 966
+  },
+  {
+   "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
+   "tokens": 1024
+  },
+  {
+   "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Premium\"}",
+   "tokens": 1299
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1121
+  }
+ ],
+ "agent": "09251124755d5143"
+}

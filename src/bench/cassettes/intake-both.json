@@ -1,0 +1,41 @@
+{
+ "task": "intake-both",
+ "hash": "abd178a71140fc65",
+ "model": "azure:main",
+ "recordedAt": "2026-12-02T09:20:49.084Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant full name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number\"}]}",
+   "tokens": 991
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
+   "tokens": 945
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Email address\"}",
+   "tokens": 1012
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
+   "tokens": 898
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
+   "tokens": 980
+  },
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"attach supporting document\"}]}",
+   "tokens": 1393
+  },
+  {
+   "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
+   "tokens": 1090
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
+   "tokens": 966
+  }
+ ],
+ "agent": "09251124755d5143"
+}

@@ -1,0 +1,49 @@
+{
+ "task": "intake",
+ "hash": "a5073922ae612519",
+ "model": "azure:main",
+ "recordedAt": "2026-12-02T09:17:36.974Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
+   "tokens": 989
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
+   "tokens": 945
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Email address\"}",
+   "tokens": 948
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
+   "tokens": 960
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
+   "tokens": 978
+  },
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"attach or display the selected supporting document file name\"}]}",
+   "tokens": 1079
+  },
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"file path for supporting document\"}]}",
+   "tokens": 1168
+  },
+  {
+   "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
+   "tokens": 1090
+  },
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"path of the attached file\"}]}",
+   "tokens": 1101
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
+   "tokens": 989
+  }
+ ],
+ "agent": "09251124755d5143"
+}

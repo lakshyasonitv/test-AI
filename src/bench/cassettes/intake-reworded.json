@@ -1,0 +1,49 @@
+{
+ "task": "intake-reworded",
+ "hash": "3c6a58409b5551b7",
+ "model": "azure:main",
+ "recordedAt": "2026-12-02T09:22:25.280Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
+   "tokens": 970
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
+   "tokens": 862
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Email address\"}",
+   "tokens": 929
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
+   "tokens": 877
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
+   "tokens": 959
+  },
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"file path or name of the supporting document to attach\"}],\"expect\":[\"The text \\\"Select file\\\" is visible\"]}",
+   "tokens": 1137
+  },
+  {
+   "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
+   "tokens": 1071
+  },
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"displays the path or name of the selected file to upload\"}],\"expect\":[\"A native file input with id \\\"file-1\\\" is used for attaching the file if required\"]}",
+   "tokens": 1115
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
+   "tokens": 1037
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 866
+  }
+ ],
+ "agent": "09251124755d5143"
+}

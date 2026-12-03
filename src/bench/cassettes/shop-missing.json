@@ -1,0 +1,53 @@
+{
+ "task": "shop-missing",
+ "hash": "ae133ccdfd552b3d",
+ "model": "azure:main",
+ "recordedAt": "2026-12-02T09:26:33.180Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\"}",
+   "tokens": 1149
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
+   "tokens": 1256
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
+   "tokens": 964
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
+   "tokens": 939
+  },
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"applicant first name\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"applicant last name\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"applicant postal code\"}],\"expect\":[\"A form with fields First name, Last name and Zip code is present\"]}",
+   "tokens": 1036
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
+   "tokens": 971
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Last name\"}",
+   "tokens": 972
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
+   "tokens": 979
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
+   "tokens": 995
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",
+   "tokens": 1058
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",
+   "tokens": 992
+  }
+ ],
+ "agent": "09251124755d5143"
+}

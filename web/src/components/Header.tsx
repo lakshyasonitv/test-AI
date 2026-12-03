@@ -25,7 +25,7 @@ export function Header({ route, me }: { route: Route; me: Identity | null }) {
         <a href="#/projects" className={on(inLibrary)}>Projects</a>
         <a href="#/history" className={on(route.name === "history" || route.name === "run")}>History</a>
         {recorder && <a href="#/record" className={on(route.name === "record")}>● Record</a>}
-        {agentic && <a href="#/agentic" className={on(route.name === "agentic")}>Agentic testing</a>}
+        {agentic && <a href="#/agentic" className={on(route.name === "agentic" || route.name === "scorecard")}>Agentic testing</a>}
         {showTeam && <a href="#/team" className={on(route.name === "team")}>Team</a>}
         {me?.platformAdmin && <a href="#/admin" className={on(route.name === "admin")}>Admin</a>}
       </nav>

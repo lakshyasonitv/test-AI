@@ -398,6 +398,7 @@ const EXEMPT: Record<string, string> = {
   "DELETE /api/salesforce/connections/:id": "forgetConnection deletes only an id listed for the caller's own organisation (listConnections(req.organisationId)); anything else answers 404",
   "GET /api/salesforce/discovery-cache":"looks the connection up through restoreConnection(id, req.organisationId), which answers 404 for another organisation's connection; returns only object names and save times of that org's saved scans",
   "GET /api/salesforce/callback":"public by necessity — Salesforce redirects the person's browser here, which cannot carry a token; bound by a one-time 10-minute state to the organisation that started it, 403 unless SALESFORCE_OAUTH_ENABLED (D-63)",
+  "GET /api/bench/scorecard": "returns the benchmark's own results (runs/bench, written by npm run bench): counts for fixed benchmark tasks, no organisation or project data, so there is no other tenant's resource to name",
   "GET /api/auth/me": "scoped to req.user by construction; returns the caller's own identity only",
   "POST /api/auth/bootstrap": "scoped to req.user; gives the caller an organisation, never reads another's",
   "POST /api/organisations": "creates a NEW organisation for the caller — it is the one route that acts outside every organisation",
