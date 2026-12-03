@@ -140,7 +140,8 @@ describe("clicks that work or change nothing", () => {
   it("a stepper raised 14 times on one screen is not stopped", async () => {
     const { s, prompts } = await run("/stepper", "general", (turn) => (turn <= 14 ? click("+") : { action: "stop" }));
     try {
-      expect(s.trial!.question).toBeUndefined();
+      // Slice 1 turns a model stop after the agent's own click into done; the page still shows the + control, so it ends at the stuck card (AC5), and no wandering guard fires.
+      expect(s.trial!.stuckReason).toBe('The page shows "14 items +" and "+" is still there, so the goal is not finished.');
       expect(s.trial!.actions.filter((a) => a === "Clicked +")).toHaveLength(14);
       expect(prompts.some((p) => p.includes("You have visited"))).toBe(false);
     } finally { await closeRecording(s); }
