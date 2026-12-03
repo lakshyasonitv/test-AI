@@ -405,6 +405,21 @@ describe("fixture (b): custom dropdown, radio group, date", () => {
     }, 240_000);
   }
 
+  it("submits once the group has its tick, though its sibling radio is planned and never touched (live qa-practice qp3)", async () => {
+    const script = (prompt: string) => {
+      const p = progressOf(prompt);
+      if (snapshotOf(prompt).includes('heading "Booking saved"')) return { action: "done" };
+      if (!p.planned.length) return { action: "plan", fields };
+      const next = fields.filter((f) => f.name !== "Premium").find((f) => !p.filled.includes(f.name));
+      if (next) return { action: next.role === "textbox" ? "fill" : next.role === "combobox" ? "select" : "check", role: next.role, name: next.name };
+      return p.submits ? { action: "done" } : { action: "submit", role: "button", name: "Book" };
+    };
+    const s = await run(withProposal([], script), base + "/booking", "Book a stay in Canada on the basic plan", checks);
+    try {
+      expect(s.trial!.status, s.trial!.actions.join("|")).toBe("passed");
+    } finally { await closeRecording(s); }
+  }, 240_000);
+
   for (const twin of ["missing", "error", "wrong"]) {
     it("broken twin '" + twin + "' ends Failed", async () => {
       const s = await run(withProposal([], steps("book")), base + "/booking?twin=" + twin, "Book a stay in Canada on the basic plan", checks);

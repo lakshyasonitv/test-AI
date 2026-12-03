@@ -289,8 +289,11 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
   const form = () => run.form ??= newFormState();
   let stage: PdfTrialReport["stage"] = "locate_record_or_upload";
   /** What the model needs to hear after each field action, so it does not plan again. */
+  /** Nothing left to do for this field: filled, refused, or a radio whose group already has its tick. */
+  const done = (p: FormPlanned) => { const f = form(); const ticked = (o: FormPlanned) => f.filled.includes(keyOf(o.role, o.name)) && !f.skipped.includes(o.name);
+    return ticked(p) || f.skipped.includes(p.name) || (p.kind === "radio" && !!p.group && f.plan.some(o => o.kind === "radio" && o.group === p.group && ticked(o))); };
   const next = () => {
-    const todo = form().plan.filter(p => !form().filled.includes(keyOf(p.role, p.name)) && !form().skipped.includes(p.name)).map(p => p.name);
+    const todo = form().plan.filter(p => !done(p)).map(p => p.name);
     return todo.length ? "Still to fill: " + todo.join(", ") + ". Use fill, select or check for the next one."
       : "Every planned field is filled. Use click for the next step, or upload_input and then submit on the last step.";
   };
@@ -500,7 +503,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
       const unfilled = [...facts.emptyRequired];
       for (const p of f.plan) {
         const live = page.getByRole(p.role as "textbox", { name: p.name, exact: true });
-        if (p.required && !f.filled.includes(keyOf(p.role, p.name)) && !unfilled.includes(p.name) && await live.count() === 1 && await live.isVisible()) unfilled.push(p.name);
+        if (p.required && !done(p) && !unfilled.includes(p.name) && await live.count() === 1 && await live.isVisible()) unfilled.push(p.name);
       }
       if (facts.fileRequired && !run.file) { state.status = "needs_pdf"; state.detail = "Choose the file this form requires."; return "return"; }
       const refusal = submitRefusal({ inForm: facts.inForm, sameOrigin: postsToSite(facts.action), unfilled, fileWaiting: facts.fileEmpty && !!run.file && !f.uploadedName });
