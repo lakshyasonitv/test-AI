@@ -290,7 +290,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
   let stage: PdfTrialReport["stage"] = "locate_record_or_upload";
   /** What the model needs to hear after each field action, so it does not plan again. */
   const next = () => {
-    const todo = form().plan.filter(p => !form().filled.includes(keyOf(p.role, p.name))).map(p => p.name);
+    const todo = form().plan.filter(p => !form().filled.includes(keyOf(p.role, p.name)) && !form().skipped.includes(p.name)).map(p => p.name);
     return todo.length ? "Still to fill: " + todo.join(", ") + ". Use fill, select or check for the next one."
       : "Every planned field is filled. Use click for the next step, or upload_input and then submit on the last step.";
   };
@@ -451,9 +451,12 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         if (planned.kind === "radio" && planned.group) {
           const group = f.plan.filter(p => p.kind === "radio" && p.group === planned.group && p !== planned);
           const inGoal = (n: string) => new RegExp("(?<!\\w)" + n.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\w)", "i").test(run.task.goal);
-          const other = group.find(p => f.filled.includes(keyOf(p.role, p.name))) ?? (inGoal(planned.name) ? undefined : group.find(p => inGoal(p.name)));
+          // The radio the goal names is always allowed; any other waits for, or yields to, the group's real choice.
+          const other = inGoal(planned.name) ? undefined
+            : group.find(p => inGoal(p.name)) ?? group.find(p => f.filled.includes(keyOf(p.role, p.name)) && !f.skipped.includes(p.name));
           if (other) {
-            f.plan = f.plan.filter(p => p !== planned);
+            // Kept in the plan and listed as skipped, not dropped: a dropped field looks unplanned and the model plans it again.
+            if (!f.skipped.includes(control.name)) f.skipped.push(control.name);
             ctx.note('"' + other.name + '" is the choice for this group, so "' + control.name + '" stays unticked. ' + next());
             return "continue";
           }

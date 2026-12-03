@@ -392,13 +392,14 @@ describe("fixture (b): custom dropdown, radio group, date", () => {
         const p = progressOf(prompt);
         if (snapshotOf(prompt).includes('heading "Booking saved"')) return { action: "done" };
         if (!p.planned.length) return { action: "plan", fields: all };
-        const next = all.find((f) => !p.filled.includes(f.name) && p.planned.includes(f.name));
+        const skipped = (p as { skipped?: string[] }).skipped ?? [];
+        const next = all.find((f) => !p.filled.includes(f.name) && p.planned.includes(f.name) && !skipped.includes(f.name));
         if (next) return { action: next.role === "textbox" ? "fill" : next.role === "combobox" ? "select" : "check", role: next.role, name: next.name };
         return p.submits ? { action: "done" } : { action: "submit", role: "button", name: "Book" };
       };
       const s = await run(withProposal([], script), base + "/booking", "Book a stay in Canada on the basic plan", checks);
       try {
-        expect(s.trial!.status, s.trial!.report?.observed + s.trial!.actions.join("|")).toBe("passed");
+        expect(s.trial!.status, JSON.stringify([s.trial!.question, s.trial!.stuckReason, s.trial!.modelTurns.slice(-3).map((t) => [t.response, t.prompt.split("\n").filter((l) => l.startsWith("Result of") || l.startsWith("Progress")).join(" / ")])]) + s.trial!.actions.join("|")).toBe("passed");
         expect(s.trial!.actions).not.toContain("Ticked Premium.");
       } finally { await closeRecording(s); }
     }, 240_000);
