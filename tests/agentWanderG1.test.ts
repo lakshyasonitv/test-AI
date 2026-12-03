@@ -25,11 +25,11 @@ afterAll(async () => {
   await new Promise<void>((r) => server.close(() => r()));
 });
 const checks: SuccessCheck[] = [{ type: "text_visible", text: "Order placed" }];
-async function run(path: string, kind: "general" | "fill_form", replies: (turn: number) => unknown) {
+async function run(path: string, kind: "general" | "fill_form", replies: (turn: number) => unknown, thinkMs = 50) {
   const prompts: string[] = [];
   const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: base + path, pdfTask: { goal: "Do it", record: "", kind, checks: kind === "general" ? checks : undefined } });
   const s = getRecording(id, "u1", "o1");
-  await resumePdfTrial(s, async (prompt) => { prompts.push(prompt); await new Promise((r) => setTimeout(r, 600)); return replies(prompts.length); });
+  await resumePdfTrial(s, async (prompt) => { prompts.push(prompt); await new Promise((r) => setTimeout(r, thinkMs)); return replies(prompts.length); });
   for (let i = 0; i < 1200 && s.trial!.status === "running"; i++) await new Promise((r) => setTimeout(r, 100));
   return { s, prompts };
 }

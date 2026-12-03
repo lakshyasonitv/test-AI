@@ -34,8 +34,7 @@ The run proposes one action per turn from the accessibility tree. Code makes eve
 - Use fill for a text or date field, select for a list (a native list or a custom dropdown), check for a checkbox or radio button and uncheck to clear a checkbox. Code chooses the value and the option. Choose only fields that are in the plan. (Backed by: formFieldValue)
 - A file input is never planned or filled. When one is listed under Native file inputs and a file is supplied, use upload_input with its id before you submit. (Backed by: submitRefusal)
 - Use submit, never click, for the button that sends a form. It runs only when every required field on the screen is filled. (Backed by: submitRefusal)
-- When the goal is finished, choose done. Code then runs the success checks and decides the result. Do not choose done before the last step of the goal. (Backed by: successChecks)
-- Choose done only when the result is on screen. (Backed by: successChecks)
+- When the goal is finished, choose done. Code then runs the success checks and decides the result. Do not choose done before the last step of the goal, or before the result is on screen. (Backed by: successChecks)
 
 ## Evidence
 

@@ -37,7 +37,12 @@ addEventListener("hashchange",show);show();</script>`;
 const BIG = `<h1>Long list</h1><ul>${Array.from({ length: 700 }, (_, i) => `<li><a href="#i${i}">Product number ${i} with a long descriptive name</a></li>`).join("")}</ul><button type="button">Next page</button>`;
 const FORM = `<h1>Applicant details</h1><form novalidate><label for="n">Full name</label><input id="n"><button type="submit">Next</button></form>`;
 
+const secret = "hunter2secret";
+const CAPS = `<h1>Basket</h1><section><div>NEAR${"n".repeat(400)}</div><div aria-disabled="true">Wrapper words</div><button type="button" disabled>${"X".repeat(300)}</button><article><button type="button">+</button></article></section>`;
+const ECHO = `<h1>Basket</h1><input type="password" value="${secret}" style="display:none"><p role="alert">Card ${secret} was declined</p><article><button type="button">+</button></article>`;
+const MODAL = `<h1>Shop</h1><div role="dialog" aria-modal="true"><h2>Cart</h2><ul>${Array.from({ length: 700 }, (_, i) => `<li>Item number ${i} with a long descriptive name</li>`).join("")}</ul><button type="button">Close</button></div>`;
 const PAGES: Record<string, string> = {
+  "/caps": CAPS, "/echo": ECHO, "/modal": MODAL,
   "/wander": WANDER(true), "/twin": WANDER(false), "/stepper": STEPPER, "/dead": DEAD, "/cart": CART, "/flow": FLOW, "/big": BIG, "/form": FORM,
 };
 let server: Server;
@@ -60,14 +65,15 @@ afterAll(async () => {
 const checks: SuccessCheck[] = [{ type: "text_visible", text: "Order placed" }];
 const click = (name: string) => ({ action: "click", role: "button", name });
 type Replies = (turn: number, prompt: string) => unknown;
+/** `thinkMs` stands in for the model's think time: 600 where a 500 ms carousel must tick inside it, short elsewhere. */
 /** Runs the goal with the chooser's replies by turn number; every prompt is kept. */
-async function run(path: string, kind: "general" | "fill_form", replies: Replies) {
+async function run(path: string, kind: "general" | "fill_form", replies: Replies, thinkMs = 50) {
   const prompts: string[] = [];
   const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: base + path, pdfTask: { goal: "Order a mango", record: "", kind, checks: kind === "general" ? checks : undefined } });
   const s = getRecording(id, "u1", "o1");
   await resumePdfTrial(s, async (prompt) => {
     prompts.push(prompt);
-    await new Promise((r) => setTimeout(r, 600));
+    await new Promise((r) => setTimeout(r, thinkMs));
     return replies(prompts.length, prompt);
   });
   for (let i = 0; i < 1200 && s.trial!.status === "running"; i++) await new Promise((r) => setTimeout(r, 100));
@@ -89,7 +95,7 @@ describe("guards units", () => {
     const key = targetKey("button", "+");
     r.before(key);
     expect(r.after(key, false)).toBe("");
-    expect(r.after(key, false, "The button \"Continue\" is disabled.")).toBe('Clicking "+" changed nothing. The button "Continue" is disabled. Choose a different control or ask.');
+    expect(r.after(key, false, "The button \"Continue\" is disabled.")).toBe('Clicking "+" changed nothing. Page text near the control: "The button \\"Continue\\" is disabled.". Choose a different control or ask.');
     expect(() => r.before(key)).toThrow("Clicking + changed nothing twice, so the run stopped.");
     const w = new ClickRepeats();
     for (let i = 0; i < 15; i++) { w.before("button|Up"); w.after("button|Up", true); }
@@ -98,7 +104,7 @@ describe("guards units", () => {
   it("NoProgress.acted: a new key resets; six repeats re-plan once, six more stop", () => {
     const g = new NoProgress();
     g.visit("a", "A");
-    expect(g.acted("b", "B")).toBe("");
+    expect(g.acted("b", "B")).toBe("new");
     const seq = Array.from({ length: 6 }, (_, i) => g.acted(i % 2 ? "b" : "a", ""));
     expect(seq).toEqual(["", "", "", "", "", "replan"]);
     expect(g.visited()).toEqual(["A", "B"]);
@@ -110,7 +116,7 @@ describe("guards units", () => {
 describe("a run that wanders stops", () => {
   for (const [name, path] of [["with a rotating heading", "/wander"], ["without the carousel", "/twin"]] as const) {
     it(name + ": the dialog comes first, the click behind it is refused, and the run asks within 3 turns", async () => {
-      const { s, prompts } = await run(path, "general", () => click("Mango picture"));
+      const { s, prompts } = await run(path, "general", () => click("Mango picture"), 600);
       try {
         const text = stuck(s);
         const dialogTurn = prompts.findIndex((p) => p.includes("Current accessibility tree:\nA dialog is open; close it to reach the page"));
@@ -125,13 +131,23 @@ describe("a run that wanders stops", () => {
 });
 
 describe("clicks that work or change nothing", () => {
-  it("a stepper raised 11 times is not stopped", async () => {
-    const { s } = await run("/stepper", "general", (turn) => (turn <= 11 ? click("+") : { action: "stop" }));
+  it("a stepper raised 14 times on one screen is not stopped", async () => {
+    const { s, prompts } = await run("/stepper", "general", (turn) => (turn <= 14 ? click("+") : { action: "stop" }));
     try {
       expect(s.trial!.question).toBeUndefined();
-      expect(s.trial!.actions.filter((a) => a === "Clicked +")).toHaveLength(11);
+      expect(s.trial!.actions.filter((a) => a === "Clicked +")).toHaveLength(14);
+      expect(prompts.some((p) => p.includes("You have visited"))).toBe(false);
     } finally { await closeRecording(s); }
-  }, 120_000);
+  }, 180_000);
+
+  it("the 16th effective click on the same control stops the run", async () => {
+    const { s } = await run("/stepper", "general", () => click("+"));
+    try {
+      stuck(s);
+      expect(s.trial!.actions.filter((a) => a === "Clicked +")).toHaveLength(15);
+      expect(s.trial!.stuckReason).toContain("15 times");
+    } finally { await closeRecording(s); }
+  }, 180_000);
 
   for (let n = 1; n <= 3; n++) {
     it("a dead + button names itself in the feedback, then stops, never Passed (run " + n + ")", async () => {
@@ -171,6 +187,38 @@ describe("clicks that work or change nothing", () => {
       expect(replans[0]).toContain("Choose an action that reaches a new screen.");
     } finally { await closeRecording(s); }
   }, 180_000);
+});
+
+describe("the stuck text is capped, button-only and never holds a secret", () => {
+  it("caps a long button name and nearby text, and ignores a wrapper that is not a button", async () => {
+    const { s } = await run("/caps", "general", () => click("+"));
+    try {
+      const text = stuck(s);
+      expect(/The button "(X+)" is disabled/.exec(text)![1]).toHaveLength(80);
+      expect(text).not.toContain("Wrapper");
+      expect(text.length).toBeLessThanOrEqual(600);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("a password value the page echoes never appears in the stuck text or the reason", async () => {
+    const { s, prompts } = await run("/echo", "general", () => click("+"));
+    try {
+      const text = stuck(s);
+      expect(text).toContain("[hidden]");
+      expect(text).not.toContain(secret);
+      expect(s.trial!.stuckReason).not.toContain(secret);
+      expect(prompts.join("\n")).not.toContain(secret);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("a huge dialog is cut to 8000 characters and says so", async () => {
+    const { s, prompts } = await run("/modal", "general", () => ({ action: "stop" }));
+    try {
+      const inside = prompts[0].split("A dialog is open; close it to reach the page\n")[1].split("\n(the page behind the dialog")[0];
+      expect(inside.length).toBeLessThanOrEqual(8100);
+      expect(inside).toContain("(dialog continues)");
+    } finally { await closeRecording(s); }
+  }, 120_000);
 });
 
 describe("goal steps", () => {

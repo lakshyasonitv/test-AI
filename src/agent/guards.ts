@@ -98,35 +98,34 @@ export class InvalidReplies {
 }
 
 /**
- * What the page shows right now that says whether a turn changed anything: its headings and visible
+ * What the page shows right now that says whether a turn changed anything: its visible
  * validation messages. No named helper functions inside the page function: tsx (the server's loader)
  * wraps those in a `__name` call the page does not have, which would fail here on the server only.
  */
-export async function screenSignals(page: Page): Promise<{ headings: string; errors: string[] }> {
+export async function screenSignals(page: Page): Promise<{ errors: string[] }> {
   try {
     return await page.evaluate(() => {
-      const shown = Array.from(document.querySelectorAll('[role="alert"],[aria-invalid="true"],h1,h2,h3,[role="heading"]'))
+      const shown = Array.from(document.querySelectorAll('[role="alert"],[aria-invalid="true"]'))
         .filter(el => (el as HTMLElement).offsetParent !== null || getComputedStyle(el).position === "fixed");
       const alerts = shown.filter(el => el.getAttribute("role") === "alert");
       const described = shown.filter(el => el.getAttribute("aria-invalid") === "true")
         .flatMap(el => ((el.getAttribute("aria-errormessage") ?? "") + " " + (el.getAttribute("aria-describedby") ?? "")).split(/\s+/).filter(Boolean))
         .map(id => document.getElementById(id)).filter(el => el !== null && (el as HTMLElement).offsetParent !== null) as Element[];
       const found = new Set([...alerts, ...described].map(el => (el.textContent ?? "").replace(/\s+/g, " ").trim()).filter(Boolean));
-      const headings = shown.filter(el => !el.getAttribute("aria-invalid") && el.getAttribute("role") !== "alert")
-        .map(el => (el.textContent ?? "").replace(/\s+/g, " ").trim()).join("|");
-      return { headings, errors: [...found].map(e => e.slice(0, 160)).slice(0, 8) };
+      return { errors: [...found].map(e => e.slice(0, 160)).slice(0, 8) };
     });
-  } catch { return { headings: "", errors: [] }; }
+  } catch { return { errors: [] }; }
 }
 
 /** "The form shows: Enter your full name. Enter a valid email." */
 export const formShows = (errors: string[]) => "The form shows: " + errors.map(e => /[.!?]$/.test(e) ? e : e + ".").join(" ");
 
 /**
- * Ends a run that is going nowhere (any skill). A screen's fingerprint is its URL, headings, visible
+ * Ends a run that is going nowhere (any skill). A screen's fingerprint is its screen key, visible
  * validation messages and the skill's own progress. The same proposal on the same fingerprint twice,
- * or three turns in a row that start where the last one did, stops the run. Scrolling changes none of
- * these, so a scroll turn is not counted.
+ * or three turns in a row that start where the last one did, stops the run. Scrolling and the turn
+ * after an own click (ClickRepeats judges clicks) are not counted. `visit` and `acted` also track which
+ * screens were reached, for the re-plan and the goal steps.
  */
 export class NoProgress {
   private seen = new Set<string>();
@@ -145,19 +144,18 @@ export class NoProgress {
     else if (!afterScroll && ++this.streak >= 3) this.stop(errors);
     this.last = fingerprint;
   }
-  /** True when this screen key was reached before. */
-  has(key: string): boolean { return this.known.has(key); }
   /** A screen the run is on: remembered, so coming back to it is not new. */
   visit(key: string, label: string): void { if (!this.known.has(key)) this.known.set(key, label); }
   /** Labels of the screens reached so far, in order. */
   visited(): string[] { return [...this.known.values()]; }
   /**
-   * After an own click, submit or search, with the screen it reached. A screen not seen before resets the
-   * count; six such turns with no new screen return "replan" once, and six more stop the run.
+   * After an own click, submit or search, with the screen it reached. A screen not seen before returns "new"
+   * and resets the count; six turns with no new screen return "replan" once, and six more stop the run.
+   * `counts` false (a click that worked and stayed on the same screen) does not count: ClickRepeats caps it.
    */
-  acted(key: string, label: string): "" | "replan" {
-    if (!this.known.has(key)) { this.visit(key, label); this.since = 0; this.replanned = false; return ""; }
-    if (++this.since < 6) return "";
+  acted(key: string, label: string, counts = true): "new" | "" | "replan" {
+    if (!this.known.has(key)) { this.visit(key, label); this.since = 0; this.replanned = false; return "new"; }
+    if (!counts || ++this.since < 6) return "";
     if (this.replanned) throw new StuckError("Six more actions reached no new screen, so the run stopped.");
     this.replanned = true;
     this.since = 0;
@@ -194,7 +192,7 @@ export const submitsForm = (el: Element) => {
  * Page-side code below is a string: no named inner functions (tsx wraps them in a `__name` call the page lacks).
  * While quiet (the model is thinking), text that changes marks its element data-tb-volatile: a carousel or a timer.
  */
-const quietCode = (on: boolean) => new Function(`
+const QUIET = new Function("on", `
   var q = window.__tbQuiet;
   if (!q) {
     q = window.__tbQuiet = { on: false };
@@ -206,10 +204,10 @@ const quietCode = (on: boolean) => new Function(`
       }
     }).observe(document, { subtree: true, childList: true, characterData: true });
   }
-  q.on = ${on};
-`) as () => void;
-export const startQuiet = async (page: Page): Promise<void> => { await page.evaluate(quietCode(true)).catch(() => {}); };
-export const endQuiet = async (page: Page): Promise<void> => { await page.evaluate(quietCode(false)).catch(() => {}); };
+  q.on = on;
+`) as (on: boolean) => void;
+export const startQuiet = async (page: Page): Promise<void> => { await page.evaluate(QUIET, true).catch(() => {}); };
+export const endQuiet = async (page: Page): Promise<void> => { await page.evaluate(QUIET, false).catch(() => {}); };
 
 /** The open modal dialog, or null. */
 export async function modalScope(page: Page): Promise<Locator | null> {
@@ -229,7 +227,7 @@ const SCREEN_KEY = new Function(`
   });
   var heads = Array.prototype.filter.call(document.querySelectorAll("h1,h2"), function (e) { return shown(e) && !e.closest(quiet); }).map(text);
   var main = document.querySelector("h1");
-  return { key: JSON.stringify([location.origin + at, head ? text(head) : "", fields, heads]), label: at + (main ? " " + text(main) : "") };
+  return { key: JSON.stringify([location.origin + at, head ? text(head) : "", fields, heads]), label: at + (main ? " " + text(main).slice(0, 80) : "") };
 `) as () => { key: string; label: string };
 
 /** What screen this is: its address (digits as "#"), an open dialog's heading, its field names and its h1/h2 outside anything that changes by itself. */
@@ -283,21 +281,21 @@ export class ClickRepeats {
     if (effective) { this.idle.set(key, 0); this.worked.set(key, (this.worked.get(key) ?? 0) + 1); return ""; }
     const n = (this.idle.get(key) ?? 0) + 1;
     this.idle.set(key, n);
-    return n === 2 ? 'Clicking "' + nameOf(key) + '" changed nothing. ' + (blocked ? blocked + " " : "") + "Choose a different control or ask." : "";
+    return n === 2 ? 'Clicking "' + nameOf(key) + '" changed nothing. ' + (blocked ? "Page text near the control: " + JSON.stringify(blocked) + ". " : "") + "Choose a different control or ask." : "";
   }
 }
 
 const BLOCKERS = new Function("scope", `
   var text = function (e) { return (e.innerText || e.textContent || "").replace(/\\s+/g, " ").trim(); };
   var out = [];
-  var buttons = scope.querySelectorAll('button:disabled, [aria-disabled="true"]');
+  var buttons = scope.querySelectorAll('button:disabled, button[aria-disabled="true"], [role="button"][aria-disabled="true"], input[type="submit"]:disabled, input[type="button"]:disabled');
   for (var i = 0; i < buttons.length && out.length < 2; i++) {
     var b = buttons[i], r = b.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) continue;
-    var name = b.getAttribute("aria-label") || text(b), line = "";
+    var name = (b.getAttribute("aria-label") || b.value || text(b)).replace(/"/g, "'").slice(0, 80), line = "";
     for (var a = b.parentElement; a && !line; a = a.parentElement) {
       var lines = (a.innerText || "").split("\\n").map(function (l) { return l.trim(); }).filter(function (l) { return l && l !== name; });
-      if (lines.length) line = lines[0].slice(0, 160);
+      if (lines.length) line = lines[0].replace(/"/g, "'").slice(0, 160);
       if (a === scope) break;
     }
     out.push('The button "' + name + '" is disabled.' + (line ? ' The page says "' + line + '".' : ""));
