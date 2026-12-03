@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { AppModel } from "../src/schema/appModel.js";
-import { filterToFocus, focusGuidance, focusPages, requestTestsLogin } from "../src/stages/caseFocus.js";
+import { excludedKinds, filterToFocus, focusGuidance, focusPages, requestTestsLogin, requestTestsSecurity, requestTestsSignup } from "../src/stages/caseFocus.js";
 import { finalizeCaseSelection, type TestCase } from "../src/stages/testCases.js";
 
 /**
@@ -13,7 +13,7 @@ const page = (p: string) => ({ url: `${base}${p}`, title: "LearnVibes", concepts
 const model = AppModel.parse({
   baseUrl: base,
   auth: { status: "authenticated", loginUrl: `${base}/login` },
-  pages: [page("/login"), page("/dashboard"), page("/admin"), page("/assignments"), page("/learning")],
+  pages: [page("/login"), page("/signup"), page("/dashboard"), page("/admin"), page("/assignments"), page("/learning")],
 });
 const tc = (title: string, targetUrl: string, extra: Partial<TestCase> = {}): TestCase =>
   ({ title, targetUrl: `${base}${targetUrl}`, category: "valid", priority: "high", feature: "x", steps: ["s"], expected: "e", ...extra } as TestCase);
@@ -70,5 +70,42 @@ describe("focused cases", () => {
 
   it("the prompt names the request's pages", () => {
     expect(focusGuidance(model, focusPages(model, "Test the Admin area"))).toMatch(/\/admin/);
+  });
+
+  it("drops sign-up and injection extras unless the request asks for them", () => {
+    const req = "Test the Admin area";
+    const cases = [tc("Admin opens the panel", "/admin", { fromPrompt: true }), tc("Sign up with a new email", "/signup"),
+      tc("XSS in the user search", "/admin", { category: "security-xss" }), tc("Add a user with an empty name", "/admin", { category: "empty-boundary" })];
+    const r = filterToFocus(cases, focusPages(model, req), `${base}/login`, req, model);
+    expect(r.kept.map((c) => c.title)).toEqual(["Admin opens the panel", "Add a user with an empty name"]);
+    const asked = "Test the Admin area, including security of its search, and the sign up page";
+    expect(filterToFocus(cases, focusPages(model, asked), `${base}/login`, asked, model).kept).toHaveLength(4);
+    expect(requestTestsSignup("test registration")).toBe(true);
+    expect(requestTestsSecurity("check SQL injection on search")).toBe(true);
+    expect(requestTestsSecurity("Test the Admin area")).toBe(false);
+  });
+
+  it("a request naming no page keeps extras on the main case's own page", () => {
+    const req = "check this website";
+    const cases = [tc("Home page smoke", "/dashboard", { fromPrompt: true }), tc("Home filter with no results", "/dashboard", { category: "invalid-input" }),
+      tc("Admin list loads", "/admin")];
+    expect(filterToFocus(cases, focusPages(model, req), `${base}/login`, req, model).kept.map((c) => c.title))
+      .toEqual(["Home page smoke", "Home filter with no results"]);
+  });
+
+  it("but not the login page, when the main case only signs in there first", () => {
+    const req = "log in and check the site";
+    const cases = [tc("Sign in and look around", "/login", { fromPrompt: true }), tc("Admin list loads", "/admin")];
+    expect(filterToFocus(cases, focusPages(model, req), `${base}/login`, req, model).kept).toHaveLength(2);
+  });
+
+  it("honours exclusions the user wrote: 'do not write login, sign-up, password or search test cases'", () => {
+    const req = "Test the Assignments page. Do not write login, sign-up, password or search test cases. Do not submit any assignment.";
+    expect([...excludedKinds(req)].sort()).toEqual(["login", "search", "signup"]);
+    const cases = [tc("Assignments list shows filters", "/assignments", { fromPrompt: true }),
+      tc("Submit search with empty input", "/assignments", { category: "empty-boundary" }),
+      tc("Sign up from the header", "/signup"), tc("Lessons filter shows only lessons", "/assignments")];
+    expect(filterToFocus(cases, focusPages(model, req), `${base}/login`, req, model).kept.map((c) => c.title))
+      .toEqual(["Assignments list shows filters", "Lessons filter shows only lessons"]);
   });
 });
