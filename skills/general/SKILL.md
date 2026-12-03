@@ -18,6 +18,7 @@ The run proposes one action per turn from the accessibility tree. Code makes eve
 - When every visible field is already in the planned list, never choose plan. Choose fill, select, check or uncheck for the next field that is not in the filled list. (Backed by: NoProgress)
 - Reply with exactly one JSON object with one action, for example {"action":"plan","fields":[{"role":"textbox","name":"Full name","purpose":"applicant name"}]} or {"action":"fill","role":"textbox","name":"Full name"} or {"action":"click","role":"button","name":"Next"}. Never put a value in fill. (No deterministic check.)
 - Never invent a role or a name. Use the ones written in the snapshot. When several controls share one name, repeat the action with nth, a number counting from 1 at the top of the page. (Backed by: isUniqueVisible)
+- In the first plan you may name the goal steps once, as "steps" with short names. Code ticks them; they never decide the result. (Backed by: NoProgress)
 
 ## Navigate
 
@@ -25,6 +26,7 @@ The run proposes one action per turn from the accessibility tree. Code makes eve
 - Use search for a search box: the words you search for are yours, and a check that only repeats them proves nothing. (Backed by: assertSearchControl)
 - Scroll when the control you need is not on the screen. (Backed by: NoProgress)
 - Never use click for a button that deletes, removes, pays, publishes or sends. (Backed by: clickRefused)
+- When a dialog is shown first, close it or use it before the page. (Backed by: modalScope)
 
 ## Act
 
@@ -32,7 +34,7 @@ The run proposes one action per turn from the accessibility tree. Code makes eve
 - Use fill for a text or date field, select for a list (a native list or a custom dropdown), check for a checkbox or radio button and uncheck to clear a checkbox. Code chooses the value and the option. Choose only fields that are in the plan. (Backed by: formFieldValue)
 - A file input is never planned or filled. When one is listed under Native file inputs and a file is supplied, use upload_input with its id before you submit. (Backed by: submitRefusal)
 - Use submit, never click, for the button that sends a form. It runs only when every required field on the screen is filled. (Backed by: submitRefusal)
-- When the goal is finished, choose done. Code then runs the success checks and decides the result. Do not choose done before the last step of the goal. (Backed by: successChecks)
+- When the goal is finished, choose done. Code then runs the success checks and decides the result. Do not choose done before the last step of the goal, or before the result is on screen. (Backed by: successChecks)
 
 ## Evidence
 
