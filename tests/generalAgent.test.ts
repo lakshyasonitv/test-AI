@@ -100,6 +100,14 @@ document.getElementById("f").onsubmit = function (ev) {
 };
 </script></body></html>`;
 
+const DIALOG = `<!doctype html><html lang="en"><head><title>Dialog</title></head><body><main id="app">
+<h1>Student form</h1><form id="f" novalidate><label for="n">Full name</label><input id="n" required><button type="submit">Send</button></form>
+<div id="m" role="dialog" aria-modal="true" aria-label="Result" hidden><h2>Thanks for submitting the form</h2><button type="button" id="cb">Close</button></div></main>
+<script>
+document.getElementById("f").onsubmit = function (e) { e.preventDefault(); document.getElementById("m").hidden = false; };
+document.getElementById("cb").onclick = function () { document.getElementById("m").hidden = true; };
+</script></body></html>`;
+
 const SHOP = `<!doctype html><html lang="en"><head><title>Shop</title></head><body><main id="app"></main>
 <script>
 var twin = new URLSearchParams(location.search).get("twin");
@@ -136,7 +144,7 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     if (req.method === "POST") { req.resume(); res.statusCode = /fail=1|analytics/.test(req.url ?? "") ? 500 : 200; res.end("ok"); return; }
     res.setHeader("content-type", "text/html");
-    res.end(req.url?.startsWith("/spa") ? SPA : req.url?.startsWith("/booking") ? BOOKING : req.url?.startsWith("/shop") ? SHOP : req.url?.startsWith("/search") ? SEARCH : req.url?.startsWith("/late") || req.url?.startsWith("/confirm") ? LATE : req.url?.startsWith("/pick") ? PICK : INTAKE);
+    res.end(req.url?.startsWith("/spa") ? SPA : req.url?.startsWith("/booking") ? BOOKING : req.url?.startsWith("/shop") ? SHOP : req.url?.startsWith("/search") ? SEARCH : req.url?.startsWith("/late") || req.url?.startsWith("/confirm") ? LATE : req.url?.startsWith("/pick") ? PICK : req.url?.startsWith("/dialog") ? DIALOG : INTAKE);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -449,6 +457,27 @@ describe("fixture (b): custom dropdown, radio group, date", () => {
       } finally { await closeRecording(s); }
     }, 120_000);
   }
+});
+
+describe("confirmation dialog after a submit (live qa-practice qp11, qp14)", () => {
+  it("refuses Close once the form went through, so the confirmation is still showing when the model says done", async () => {
+    const prompts: string[] = [];
+    const script = (prompt: string) => {
+      const p = progressOf(prompt);
+      if (!p.planned.length) return { action: "plan", fields: [{ role: "textbox", name: "Full name", purpose: "applicant name" }] };
+      if (!p.filled.length) return { action: "fill", role: "textbox", name: "Full name" };
+      if (!p.submits) return { action: "submit", role: "button", name: "Send" };
+      if (!prompt.includes("Do not close it")) return { action: "click", role: "button", name: "Close" };
+      return { action: "done" };
+    };
+    const s = await run(withProposal([], script, prompts), base + "/dialog", "Fill in the student form and submit it");
+    try {
+      expect(prompts.some((q) => q.includes("Do not close it"))).toBe(true);
+      expect(s.trial!.actions).not.toContain("Clicked Close");
+      expect(s.trial!.status).toBe("needs_input");
+      expect(s.trial!.question).toMatchObject({ candidates: expect.arrayContaining([expect.objectContaining({ label: expect.stringContaining("Thanks for submitting the form") })]) });
+    } finally { await closeRecording(s); }
+  }, 120_000);
 });
 
 describe("fixture (c): login, cart, checkout", () => {

@@ -1,4 +1,4 @@
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { actionTimeout, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
 import { answersIn, askWhichOption, chooseOption, errorWords, fillFormHandler, keyOf, newFormState, signalTexts } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
@@ -42,6 +42,15 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     if (!left.length || f.filled.filter(k => k.startsWith("pickask|")).length >= 2) return "";
     f.filled.push("pickask|" + left.join(","));
     return "Before sending the form, choose a value in " + left.map(t => '"' + t + '"').join(", ") + " with pick.";
+  };
+  /** After a submit went through, a control that dismisses the site's confirmation (a dialog's Close) is refused, at most twice, so a goal that needs it is not blocked for good. */
+  const keepOpen = async (_ctx: Ctx, target: Locator) => {
+    const f = form();
+    if (!f.submits || f.filled.filter(k => k === "closeask|").length >= 2) return "";
+    const name = await target.evaluate(el => (el.getAttribute("aria-label") || (el as HTMLInputElement).value || el.textContent || "").trim());
+    if (!/^(close|dismiss|ok|okay|×|x|done|got it)$/i.test(name)) return "";
+    f.filled.push("closeask|");
+    return "The form was submitted and the site's confirmation is showing. Do not close it: choose done now so code can check it.";
   };
   const checks = (): readonly SuccessCheck[] => run.checks ?? [];
   // The submit's own answer can arrive after the click returns: keep listening for the run, once per page.
@@ -240,6 +249,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
   return {
     ...base,
     async guardClick(ctx, target) { return await base.guardClick!(ctx, target) || dropdownsLeft(); },
+    keepOpen,
     offSite,
     async observe(ctx) { roleless = await rolelessControls(page); return base.observe(ctx); },
     planRequired: false,

@@ -213,3 +213,10 @@ Why: in live qa-practice runs qp7, qp9 and qp10, the model kept planning State/C
 Rejected:
 - Allowing a "pick" role in plan fields: it would widen the schema for one site's widget.
 - Raising the stuck limit: it would hide real loops.
+
+## 2026-12-03 - Keep the site confirmation on screen after a submit
+What: once a submit has gone through, a click on a dismiss control (Close, OK, Dismiss, x, Done, Got it) is refused, at most twice per run. The refusal tells the model to choose done. It runs on every click through a handler hook (keepOpen), not only on submit buttons.
+Why: in qa-practice qp11 and qp14 the model closed the "Thanks for submitting" dialog. That caused a second submission in one run and an inconclusive verdict in the other.
+Rejected:
+- Capturing the confirmation before the close: the checks run on the live page.
+- Refusing without a cap: a goal could really need to close the dialog.

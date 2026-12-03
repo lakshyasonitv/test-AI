@@ -119,6 +119,8 @@ export interface SkillHandler<Observed = unknown> {
   begin(): void;
   /** A plain click on a submit button of a skill that has `submit`: the refusal for the model, or "" to let it go ahead. */
   guardClick?(ctx: Ctx, target: Locator): Promise<string>;
+  /** A plain click on a control that would dismiss what the site just showed (a dialog's Close): the refusal for the model, or "" to let it go ahead. */
+  keepOpen?(ctx: Ctx, target: Locator): Promise<string>;
   /** The page is on another site and shows no sign-in wall: finish the run (true) when its checks are unmet, else leave it to the person. */
   offSite?(ctx: Ctx): Promise<boolean>;
   /** Waits the skill needs before the snapshot; "waiting" pauses the run for a person. */
@@ -475,6 +477,8 @@ export async function runAgentTask(
           }
           const href = control.role === "link" ? await target.getAttribute("href") : null;
           assertLinkInOrigin(href, page.url(), origin);
+          const keep = await handler.keepOpen?.(ctx, target);
+          if (keep) { ctx.note(keep); continue; }
           if (await target.evaluate(submitsForm)) {
             // A submit button posts the form whatever the model calls it: it gets the submit guard, not a free click.
             const refusal = skill.tools.includes("submit") ? await handler.guardClick?.(ctx, target) ?? ""
