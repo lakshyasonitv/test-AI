@@ -41,6 +41,8 @@ function QuestionCard({ id, question, act }: { id: string; question: Question; a
   // An offer of result candidates: the person ticks what proves the goal worked; code checks every tick again.
   const offer = confirm ? question.candidates : undefined;
   const [ticked, setTicked] = useState<string[]>([]);
+  const offerKey = offer?.map(c => c.id).join("|");
+  useEffect(() => setTicked([]), [offerKey]);
   const [sending, setSending] = useState(false);
   const canConfirm = ticked.some(t => offer?.find(c => c.id === t)?.kind !== "text");
   const sendTicks = (answer: string, ids: string[]) => { setSending(true); void act(() => answerTrial(id, answer, false, ids)).finally(() => setSending(false)); };

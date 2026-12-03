@@ -202,8 +202,10 @@ const ERROR_TEXTS = `(() => {
   for (const e of document.querySelectorAll("input:invalid, select:invalid, textarea:invalid")) {
     if (e.value && shown(e)) add(((e.labels && e.labels[0] && e.labels[0].innerText) || e.getAttribute("aria-label") || e.name || e.id || "Field") + ": " + e.validationMessage);
   }
-  for (const e of document.querySelectorAll("[class*=err i], [id*=err i], [class*=invalid i], [id*=invalid i], [class*=warn i], [id*=warn i]")) {
-    if (shown(e) && !e.querySelector("[class*=err i], [class*=invalid i], [class*=warn i]")) add(e.innerText);
+  const named = e => /(^|[\\s_-])(error|err|invalid|danger|alert|warn)($|[\\s_-])/i.test(String(e.getAttribute("class") || "") + " " + e.id);
+  const all = [...document.querySelectorAll("[class], [id]")].filter(named);
+  for (const e of all) {
+    if (shown(e) && !all.some(o => o !== e && e.contains(o))) add(e.innerText);
   }
   return out;
 })()`;
