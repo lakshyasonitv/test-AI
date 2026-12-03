@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { chromium, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Frame, type Locator, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type FileChooser, type Frame, type Locator, type Page } from "playwright";
 import { browserContextOptions, chromiumLaunchOptions } from "../browserLaunch.js";
 import type { PersonaDef, Step, Target } from "../schema/ir.js";
 import {
@@ -708,6 +708,25 @@ async function beginTyping(s: Session): Promise<boolean> {
 
 const clamp = (v: number, max: number) => Math.max(0, Math.min(max - 1, Math.round(v)));
 
+/**
+ * Click, and return the file chooser the click opened, or null. A page opens the picker from its
+ * click handler — synchronously (input.click()) or a tick later — so once one round trip into the
+ * page has let a timer run, a picker that is coming has come. Waiting a fixed 600 ms instead cost
+ * every ordinary click 0.6 s while upload capture was on (measured: 17 ms → 647 ms per click), and
+ * the clicks queue, so a whole recording dragged. The full timeout stays as the outer bound.
+ */
+async function clickWatchingForChooser(s: Session, x: number, y: number): Promise<FileChooser | null> {
+  if (!testAssetEnabled()) { await s.page.mouse.click(x, y); return null; }
+  let chooser: FileChooser | null = null;
+  const watching = s.page.waitForEvent("filechooser", { timeout: 600 }).then((c) => { chooser = c; return c; }).catch(() => null);
+  await s.page.mouse.click(x, y);
+  // Two timer turns in the page: the click handler, and anything it scheduled for the next tick.
+  const settled = s.page.evaluate(() => new Promise((done) => setTimeout(() => setTimeout(() => done(null), 0), 0))).catch(() => null);
+  await Promise.race([watching, settled]);
+  if (!chooser) await Promise.race([watching, new Promise((done) => setTimeout(done, 40))]);
+  return chooser;
+}
+
 async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   await flushTyping(s, true);
   const x = clamp(xf * VIEWPORT.width, VIEWPORT.width);
@@ -720,11 +739,7 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   if (info.isFrame) {
     // Only a frame elementAt() could not step into (no unique selector for it) reaches here. A file
     // chooser it opens is still captured; any other click in it is not recorded.
-    const chooserPromise = testAssetEnabled()
-      ? s.page.waitForEvent("filechooser", { timeout: 900 }).catch(() => null)
-      : Promise.resolve(null);
-    await s.page.mouse.click(x, y);
-    const chooser = await chooserPromise;
+    const chooser = await clickWatchingForChooser(s, x, y);
     if (chooser) {
       const fileHandle = await chooser.element();
       const fileInfo = await fileHandle.evaluate(DESCRIBE).catch(() => null);
@@ -782,11 +797,7 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
 
   // A styled button or label often opens a hidden file input. Arm the chooser event before the
   // click; when it fires, record the real input rather than the cosmetic trigger.
-  const chooserPromise = testAssetEnabled()
-    ? s.page.waitForEvent("filechooser", { timeout: 600 }).catch(() => null)
-    : Promise.resolve(null);
-  await s.page.mouse.click(x, y);
-  const chooser = await chooserPromise;
+  const chooser = await clickWatchingForChooser(s, x, y);
   if (chooser) {
     const fileHandle = await chooser.element();
     const fileInfo = await fileHandle.evaluate(DESCRIBE).catch(() => null);

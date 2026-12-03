@@ -5,6 +5,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { closeRecording, finalSteps, generatedTail, getRecording, handleInput, recordingState, startRecording, VIEWPORT } from "../src/server/recorderSessions.js";
 import { recordingIr } from "../src/stages/recorder.js";
+import { saveTestAsset } from "../src/testAssetStore.js";
 import { IR } from "../src/schema/ir.js";
 import { generateSpec } from "../src/stages/generator.js";
 import { runSpec } from "../src/stages/executor.js";
@@ -38,6 +39,10 @@ const prevAllow = process.env.RECORDER_ALLOW_PRIVATE_NETWORK;
 beforeAll(async () => {
   server = http.createServer((req, res) => {
     res.setHeader("content-type", "text/html");
+    if (req.url?.startsWith("/late-picker")) return void res.end(`<!doctype html><html><body><h1>Files</h1>
+<button id="late" type="button">Attach later</button><input id="f" type="file" hidden><button id="plain" type="button">Plain</button><span id="got"></span>
+<script>document.getElementById("late").onclick = () => setTimeout(() => document.getElementById("f").click(), 0);
+document.getElementById("f").onchange = (e) => { document.getElementById("got").textContent = e.target.files[0].name; };</script></body></html>`);
     if (req.url?.startsWith("/card")) return void res.end(`<!doctype html><html><body style="margin:0"><input aria-label="Card number" style="width:300px;height:30px"></body></html>`);
     if (req.url?.startsWith("/pay")) {
       // Like Shopify's card fields: the frame's name gets a new random tail on every page load.
@@ -159,4 +164,28 @@ describe("typing into message boxes is recorded", () => {
     expect(generatedTail("frame-1")).toBeNull();
     expect(generatedTail("widget_83746251")).toBe("widget_");
   });
+
+  it("with upload capture on, a picker opened a tick after the click is caught, and a plain click does not wait for one", async () => {
+    const prev = process.env.TEST_ASSET_UPLOAD_ENABLED;
+    process.env.TEST_ASSET_UPLOAD_ENABLED = "true";
+    const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: `${base}/late-picker` });
+    const s = getRecording(id, "u1", "o1");
+    try {
+      await s.page.waitForLoadState("load");
+      const plain = (await s.page.locator("#plain").boundingBox())!;
+      const t = Date.now();
+      for (let i = 0; i < 3; i++) await handleInput(s, [{ type: "click", x: (plain.x + 5) / VIEWPORT.width, y: (plain.y + 5) / VIEWPORT.height }]);
+      // Was ~650 ms per click (a fixed 600 ms wait for a picker that never came).
+      expect((Date.now() - t) / 3).toBeLessThan(400);
+      const late = (await s.page.locator("#late").boundingBox())!;
+      await handleInput(s, [{ type: "click", x: (late.x + 5) / VIEWPORT.width, y: (late.y + 5) / VIEWPORT.height }]);
+      expect((await recordingState(s)).pendingUpload).toBeTruthy();
+      const { handleUpload } = await import("../src/server/recorderSessions.js");
+      await handleUpload(s, saveTestAsset(Buffer.from("x"), "late.txt", "text/plain"), true);
+      expect(await s.page.locator("#got").textContent()).toBe("late.txt");
+    } finally {
+      await closeRecording(s);
+      if (prev === undefined) delete process.env.TEST_ASSET_UPLOAD_ENABLED; else process.env.TEST_ASSET_UPLOAD_ENABLED = prev;
+    }
+  }, 60_000);
 });
