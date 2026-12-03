@@ -24,6 +24,25 @@ import type { SuccessCheck } from "../src/agent/checks.js";
 const pin = { label: "PIN code", purpose: "pin", type: "text" };
 const answer = (a: string) => [{ question: 'What should I type in "PIN code"?', answer: a }];
 
+describe("fieldValue: values named without quotes after the label", () => {
+  const goal = "Log in as standard_user, check out with first name Test, last name User and postal code 12345, and finish the order.";
+  const text = (label: string, purpose: string) => ({ label, purpose, type: "text" });
+  it("takes the words after each label, and a '/' part of the label", () => {
+    expect(fieldValue(goal, [], text("First Name", "first name"))).toBe("Test");
+    expect(fieldValue(goal, [], text("Last Name", "last name"))).toBe("User");
+    expect(fieldValue(goal, [], text("Zip/Postal Code", "postal code"))).toBe("12345");
+    const g2 = "first name Asha, last name Rao and postal code 560001";
+    expect([fieldValue(g2, [], text("First Name", "")), fieldValue(g2, [], text("Last Name", "")), fieldValue(g2, [], text("Zip/Postal Code", ""))]).toEqual(["Asha", "Rao", "560001"]);
+  });
+  it("still takes quoted values, and a bare Name box is not polluted", () => {
+    expect(fieldValue('Set First Name "Mira" now', [], text("First Name", "first name"))).toBe("Mira");
+    expect(fieldValue(goal, [], text("Name", "name"))).not.toBe("Test");
+  });
+  it("a goal value that does not fit a digit field is not typed", () => {
+    expect(fieldValue("postal code soon", [], { ...text("Postal Code", "postal code"), maxLength: 6 })).toBeUndefined();
+  });
+});
+
 describe("fieldValue order", () => {
   it("the goal's quoted value beats the answer, which beats the placeholder", () => {
     const f = { ...pin, maxLength: 6, placeholder: "111111" };

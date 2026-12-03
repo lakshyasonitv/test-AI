@@ -66,7 +66,7 @@ function valuesNamed(goal: string, label: string): { quoted: string[]; after: st
   const core = label.replace(/^\s*(?:select|choose|pick|please)\s+/i, "").replace(/[\s:*]+$/, "").trim();
   const after: string[] = [];
   if (core.length >= 2) {
-    const re = new RegExp("\\b" + core.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+") + "\\b[\\s:=-]*(?:(?:is|as|to)\\s+)?([^.,;\\n]*)", "gi");
+    const re = new RegExp((/^name$/i.test(core) ? "(?<!\\b(?:first|last|middle|user|full)\\s+)" : "") + "\\b" + core.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+") + "\\b[\\s:=-]*(?:(?:is|as|to)\\s+)?([^.,;\\n]*)", "gi");
     for (const m of goal.matchAll(re)) {
       const rest = m[1].trim();
       if (rest && !stopWords.test(rest)) after.push(rest);
@@ -117,9 +117,11 @@ export function fieldValue(goal: string, answers: { question: string; answer: st
   const given = [...answers].reverse().find(a => word(f.label, a.question) || word(f.purpose, a.question));
   // A secret box (password, one-time code, card number or code) is never filled by code: only the person's own answer goes in.
   if (f.secret) return given?.answer;
-  const quoted = valuesNamed(goal, f.label).after.map(a => /^["“”`]([^"“”`]+)["“”`]/.exec(a)?.[1].trim()).find(Boolean);
+  // The goal names the value after the label, quoted or as the plain words up to a stop word; the full label first, then each "/" part.
+  const named = [f.label, ...f.label.split("/").map(p => p.trim())].flatMap(l => valuesNamed(goal, l).after);
+  const quoted = named.map(a => /^["“”`]([^"“”`]+)["“”`]/.exec(a)?.[1].trim()).find(Boolean);
   if (quoted) return quoted;
-  if (given) return given.answer;
+  const plain = named.filter(a => !/^["“”`]/.test(a)).map(a => { const w = a.split(/\s+/), k = w.findIndex(x => stopWords.test(x)); return (k < 0 ? w : w.slice(0, k)).join(" "); }).find(Boolean);
   const digits = digitLabel.test(f.label + " " + f.purpose) || f.inputMode === "numeric" || /^\^?(?:\\d|\[0-9\]|\d)/.test(f.pattern ?? "");
   // Strict: all digits, inside minlength..maxlength, the whole of the pattern (anchored as the browser does), and exactly maxlength long when there is a length but no pattern.
   const phone = f.type === "tel" || /phone|mobile|\btel\b/i.test(f.label + " " + f.purpose); // a phone keeps today's "+1{{phone}}" unless a pattern or length rejects it
@@ -132,6 +134,8 @@ export function fieldValue(goal: string, answers: { question: string; answer: st
     if (f.pattern && f.patternFits) return f.patternFits(typed);
     return phone || !f.maxLength || typed.length === f.maxLength;
   };
+  if (plain && (!digits || fits(plain))) return plain;
+  if (given) return given.answer;
   if (digits) {
     const num = /^(?:e\.?g\.?\s*)?(\d+)$/i.exec((f.placeholder ?? "").trim())?.[1];
     if (num && fits(num)) return num;
@@ -228,6 +232,7 @@ const describeField = (el: Element) => {
     type, required: input.required === true || el.getAttribute("aria-required") === "true",
     maxLength: input.maxLength > 0 ? input.maxLength : undefined, minLength: input.minLength > 0 ? input.minLength : undefined, min: input.min || undefined, max: input.max || undefined,
     locked: input.disabled === true || input.readOnly === true,
+    inForm: !!el.closest("form"),
     secret: (el as unknown as { __tbSecret?: boolean }).__tbSecret === true || type === "password"
       || /(^|\s)(current-password|new-password|one-time-code|cc-csc|cc-number)(\s|$)/i.test(el.getAttribute("autocomplete") || ""),
     group: input.name || el.closest("[role=radiogroup]")?.id || "",
@@ -348,6 +353,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         const names: string[] = [];
         const missing: string[] = [];
         const fileFields: string[] = [];
+        const unasked: string[] = [];
         const known = action.fields.every(x => f.plan.some(p => keyOf(p.role, p.name) === keyOf(x.role, x.name)));
         for (const field of action.fields) {
           const control = page.getByRole(field.role, { name: field.name, exact: true });
@@ -356,6 +362,8 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           if (info.type === "file") { fileFields.push(field.name); continue; }
           // A secret box is never asked for here: the answer would reach the action log, the model and the facts.
           if (info.type === "password" || info.secret || info.locked) { missing.push(field.name); continue; }
+          // An optional box outside any form that the goal never names (a "Sort products" list) is not part of the task.
+          if (!info.required && !info.inForm && ![field.name, ...field.name.split("/")].some(l => valuesNamed(run.task.goal, l.trim()).after.length)) { unasked.push(field.name); continue; }
           const facts: FieldFacts = { ...info, label: field.name, purpose: field.purpose };
           const planned: FormPlanned = {
             role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group, facts,
@@ -368,6 +376,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         if (action.expect && !f.submits) f.expect = action.expect;
         if (known) { ctx.note("Those fields are already planned. " + next()); return "continue"; }
         const fileHint = fileFields.length ? " " + fileFields.join(", ") + " is a file input: use upload_input with its id from Native file inputs, never plan it." : "";
+        if (!names.length && unasked.length && !missing.length && !fileFields.length) { ctx.note(unasked.map(n => '"' + n + '"').join(", ") + " is not part of the goal. Do not plan it; go on with the next step."); return "continue"; }
         if (!names.length) { ctx.didNotResolve((fileHint || "None of the planned fields is a visible field on this screen. Plan the fields you can see.").trim()); return "continue"; }
         state.actions.push("Planned " + names.length + " field" + (names.length === 1 ? "" : "s") + ": " + names.join(", ") + ".");
         ctx.note("The plan is saved." + (missing.length ? " These are not fillable fields on this screen: " + missing.join(", ") + "." : "") + fileHint + " " + next());

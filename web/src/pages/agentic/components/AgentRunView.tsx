@@ -42,7 +42,9 @@ function QuestionCard({ id, question, act }: { id: string; question: Question; a
   const offer = confirm ? question.candidates : undefined;
   const [ticked, setTicked] = useState<string[]>([]);
   const offerKey = offer?.map(c => c.id).join("|");
-  useEffect(() => setTicked([]), [offerKey]);
+  const latest = useRef<string[]>([]); // the ticks as of the last update, so Confirm never sends a stale list
+  const tick = (id: string, on: boolean) => setTicked(prev => latest.current = on ? [...new Set([...prev, id])] : prev.filter(t => t !== id));
+  useEffect(() => { latest.current = []; setTicked([]); }, [offerKey]); // only a really different candidate list clears the ticks
   const [sending, setSending] = useState(false);
   const canConfirm = ticked.some(t => offer?.find(c => c.id === t)?.kind !== "text");
   const sendTicks = (answer: string, ids: string[]) => { setSending(true); void act(() => answerTrial(id, answer, false, ids)).finally(() => setSending(false)); };
@@ -52,11 +54,11 @@ function QuestionCard({ id, question, act }: { id: string; question: Question; a
       <fieldset className="rx-ag-opts" disabled={sending}>
         <legend className="field-label">What proves the goal worked?</legend>
         {offer.map(c => <label key={c.id} className="rx-ag-check"><input type="checkbox" checked={ticked.includes(c.id)}
-          onChange={e => setTicked(e.target.checked ? [...ticked, c.id] : ticked.filter(t => t !== c.id))} /> {c.label}</label>)}
+          onChange={e => tick(c.id, e.target.checked)} /> {c.label}</label>)}
       </fieldset>
       {!!question.evidence?.length && <p className="rx-ag-hint">Also shown: {question.evidence.join(", ")}</p>}
       <div className="rx-ag-btns">
-        <button type="button" className="run-btn rx-ag-cta" disabled={!canConfirm || sending} aria-describedby="rxConfirmWhy" onClick={() => sendTicks("Confirm", ticked)}>Confirm</button>
+        <button type="button" className="run-btn rx-ag-cta" disabled={!canConfirm || sending} aria-describedby="rxConfirmWhy" onClick={() => sendTicks("Confirm", latest.current)}>Confirm</button>
         <button type="button" className="dl-btn-inline" disabled={sending} onClick={() => sendTicks("None of these", [])}>None of these</button>
       </div>
       <p id="rxConfirmWhy" className="rx-ag-hint">{canConfirm ? "" : "Tick a heading or an address to confirm. Text alone cannot prove it."}</p>

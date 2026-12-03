@@ -2823,12 +2823,13 @@ app.post("/api/recordings/:id/checks", requireRole("tester"), async (req,res) =>
 
 /** The person's answer to the agent's question. `remember` stores it as a proposed fact for the site. */
 app.post("/api/recordings/:id/answer", requireRole("tester"), async (req,res) => {
-  const s = recordingFor(req,res);
-  if (!s) return;
   const { answer, remember, ticked } = req.body ?? {};
-  if (typeof answer !== "string" || !answer.trim() || answer.length > 500) return res.status(400).json({error:"Send `answer`: a short piece of text."});
-  if (ticked !== undefined && !(Array.isArray(ticked) && ticked.length <= 4 && ticked.every(id => typeof id === "string" && /^c\d$/.test(id)))) return res.status(400).json({error:"Send `ticked` as up to 4 ids like c1."});
-  try { await answerTrial(s, answer, remember === true, undefined, ticked); res.json(await recordingState(s)); } catch (err) { sendAccessError(res, err); }
+  const log = (result: string) => console.log(`[answer] recording ${req.params.id}: ${Array.isArray(ticked) ? ticked.length : 0} ticked ids received, ${result}`); // counts only, no values
+  const s = recordingFor(req,res);
+  if (!s) { log("rejected: no such recording"); return; }
+  if (typeof answer !== "string" || !answer.trim() || answer.length > 500) { log("rejected: no short `answer` text"); return res.status(400).json({error:"Send `answer`: a short piece of text."}); }
+  if (ticked !== undefined && !(Array.isArray(ticked) && ticked.length <= 4 && ticked.every(id => typeof id === "string" && /^c\d$/.test(id)))) { log("rejected: bad `ticked` ids"); return res.status(400).json({error:"Send `ticked` as up to 4 ids like c1."}); }
+  try { await answerTrial(s, answer, remember === true, undefined, ticked); log("accepted"); res.json(await recordingState(s)); } catch (err) { log("rejected: " + (err instanceof Error ? err.message : "error")); sendAccessError(res, err); }
 });
 
 /**
