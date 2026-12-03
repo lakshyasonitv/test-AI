@@ -65,7 +65,9 @@ const labelSrc = (l: string) => "(?<![\\w-])" + reEsc(l) + "\\b";
 export function labelParts(label: string): string[] {
   const segs = label.split("/").map(p => p.trim());
   const tail = segs.length > 1 ? segs.at(-1)!.split(/\s+/).slice(1).join(" ") : "";
-  return [...new Set([label.trim(), ...(tail ? segs.slice(0, -1).map(x => x + " " + tail) : []), ...segs])].filter(l => l.length >= 2);
+  // A bracketed hint is not part of the name the goal uses: "Mobile (10 Digits)*" is "Mobile".
+  const bare = label.replace(/\s*\([^)]*\)/g, "").trim();
+  return [...new Set([label.trim(), bare, ...(tail ? segs.slice(0, -1).map(x => x + " " + tail) : []), ...segs])].filter(l => l.length >= 2);
 }
 
 /**

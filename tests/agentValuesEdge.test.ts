@@ -60,3 +60,10 @@ describe("priceFreeIdentity never matches two elements", () => {
     expect(await page.locator(css!).count()).toBe(1);
   });
 });
+
+describe("a bracketed hint in the label (live qa-practice)", () => {
+  it("types the goal's number for \"Mobile (10 Digits)*\", not a generated phone", () => {
+    const goal = "Fill the student registration form with first name Asha, last name Rao, gender Female, mobile 9876543210, state NCR and city Delhi.";
+    expect(fieldValue(goal, [], { label: "Mobile (10 Digits)*", purpose: "mobile number", type: "text", maxLength: 10, siblings: ["First Name*", "Last Name*"] })).toBe("9876543210");
+  });
+});
