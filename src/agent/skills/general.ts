@@ -31,9 +31,14 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
    * A form is not sent while a dropdown with no role is still untouched: code saw it on the screen, so the model is told to choose in
    * it first. Asked at most twice, so clickable text that is not a dropdown can never block a submit for good.
    */
+  /** Roleless texts not yet chosen: neither picked by label nor the text of a chosen option (a chosen option replaces its placeholder). */
+  const pending = () => {
+    const done = form().filled.filter(k => k.startsWith("pick|")).map(k => k.slice(5).trim().toLowerCase());
+    return roleless.filter(t => !done.includes(t.trim().toLowerCase()));
+  };
   const dropdownsLeft = () => {
     const f = form();
-    const left = roleless.filter(t => !f.filled.includes("pick|" + t));
+    const left = pending();
     if (!left.length || f.filled.filter(k => k.startsWith("pickask|")).length >= 2) return "";
     f.filled.push("pickask|" + left.join(","));
     return "Before sending the form, choose a value in " + left.map(t => '"' + t + '"').join(", ") + " with pick.";
@@ -277,7 +282,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
 
       // A plan naming only dropdowns that have no role cannot be planned (they are not fields to code): send the model to pick.
       if (action.action === "plan" && action.fields.length) {
-        const todo = roleless.filter(t => !f.filled.includes("pick|" + t));
+        const todo = pending();
         const names = action.fields.map(p => p.name.trim().toLowerCase());
         if (names.every(n => todo.some(t => t.trim().toLowerCase() === n))) {
           const one = action.fields.length === 1;
@@ -316,7 +321,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
         f.filled.push(done, "pick|" + result.option, "pick|" + result.control);
         await ctx.emit({ kind: "pick", control: result.control, option: result.option, controlCss: result.controlCss, optionCss: result.optionCss, shownCss: result.shownCss });
         ctx.state.actions.push("Chose " + result.option + " in " + result.control + ".");
-        ctx.feedback = "Continue with the next planned field or step.";
+        const left = pending();
+        ctx.feedback = left.length ? "Chose an option in " + result.control + ". These dropdowns still need a choice: use pick with the exact text " + JSON.stringify(left) + "." : "Continue with the next planned field or step.";
         return "continue";
       }
 
@@ -352,7 +358,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       const submitsBefore = f.submits;
       const outcome = await base.act(ctx, action, target, files);
       // The form-fill hint says "everything is filled, submit" but cannot see the dropdowns no role names: say so, or the model replans in circles.
-      const left = roleless.filter(t => !f.filled.includes("pick|" + t));
+      const left = pending();
       if (left.length && ctx.feedback.includes("Every planned field is filled")) ctx.feedback = "Every planned field is filled. These dropdowns still need a choice: use pick with the exact text " + JSON.stringify(left) + ".";
       // The model does not see the verdict, so it must be told a submit went through, or it submits again.
       if (action.action === "submit" && f.submits > submitsBefore) ctx.feedback = "The form was submitted. If the goal is finished, choose done now and code will run the success checks. Do not submit again.";

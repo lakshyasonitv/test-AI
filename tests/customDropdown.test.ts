@@ -35,6 +35,7 @@ const FORM = `<!doctype html><html lang="en"><head><title>Practice form</title><
 var twin = new URLSearchParams(location.search).get("twin");
 var cities = { "NCR": ["Delhi", "Noida"], "Haryana": ["Gurgaon", "Karnal"] };
 var state = "", city = "";
+if (twin === "open") { var cc = document.querySelector("#div_id_city .custom-dropdown-control"); cc.classList.remove("disabled"); cc.style.cursor = "pointer"; } // City listed from the start, as on qa-practice
 function wire(box, onPick) {
   var ctl = box.querySelector(".custom-dropdown-control"), menu = box.querySelector(".custom-dropdown-menu");
   ctl.addEventListener("click", function () { if (!ctl.classList.contains("disabled")) menu.style.display = menu.style.display === "none" ? "block" : "none"; });
@@ -156,6 +157,19 @@ describe("a dropdown with no ARIA roles", () => {
     try {
       const t = s.trial!;
       expect(t.modelTurns[1].prompt.split("Result of the last proposed action:")[1] ?? "").toContain("Use pick");
+      expect(t.stuckReason).toBeFalsy();
+      expect(t.status, t.report?.observed + " | " + t.actions.join("|")).toBe("passed");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("after a pick, names the roleless dropdowns still to choose and never the chosen option (live qp9)", async () => {
+    const s = await run(base + "/?twin=open", steps);
+    try {
+      const t = s.trial!;
+      const after = (t.modelTurns[1].prompt.split("Result of the last proposed action:")[1] ?? "").split("Current accessibility tree")[0];
+      expect(after).toContain("still need a choice");
+      expect(after).toContain("Select City");
+      expect(after).not.toContain("NCR");
       expect(t.stuckReason).toBeFalsy();
       expect(t.status, t.report?.observed + " | " + t.actions.join("|")).toBe("passed");
     } finally { await closeRecording(s); }
