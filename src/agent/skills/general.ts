@@ -275,6 +275,17 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       const f = form();
       if (action.action === "done") { await finishDone(ctx); return "return"; }
 
+      // A plan naming only dropdowns that have no role cannot be planned (they are not fields to code): send the model to pick.
+      if (action.action === "plan" && action.fields.length) {
+        const todo = roleless.filter(t => !f.filled.includes("pick|" + t));
+        const names = action.fields.map(p => p.name.trim().toLowerCase());
+        if (names.every(n => todo.some(t => t.trim().toLowerCase() === n))) {
+          const one = action.fields.length === 1;
+          ctx.note(action.fields.map(p => '"' + p.name + '"').join(", ") + (one ? " is a dropdown" : " are dropdowns") + " with no role, so " + (one ? "it" : "they") + " cannot be planned. Use pick with the exact text as label and the option the goal names.");
+          return "continue";
+        }
+      }
+
       if (action.action === "navigate") {
         let dest: URL | undefined;
         try { dest = new URL(action.url, page.url()); } catch { /* reported below */ }

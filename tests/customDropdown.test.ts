@@ -146,6 +146,21 @@ describe("a dropdown with no ARIA roles", () => {
     } finally { await closeRecording(s); }
   }, 120_000);
 
+  it("redirects a plan that names only roleless dropdowns to pick, and the run carries on (live qp7)", async () => {
+    const plan = { action: "plan", fields: [{ role: "combobox", name: "Select State", purpose: "state" }] }; // City is disabled until State is chosen, so only State is listed as clickable text
+    let planned = false;
+    const s = await run(base + "/", (prompt) => {
+      if (!planned) { planned = true; return plan; }
+      return steps(prompt);
+    });
+    try {
+      const t = s.trial!;
+      expect(t.modelTurns[1].prompt.split("Result of the last proposed action:")[1] ?? "").toContain("Use pick");
+      expect(t.stuckReason).toBeFalsy();
+      expect(t.status, t.report?.observed + " | " + t.actions.join("|")).toBe("passed");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
   it("refuses a label that no dropdown shows", async () => {
     const s = await run(base + "/", (prompt) => (prompt.includes("No visible dropdown") ? { action: "stop" } : { action: "pick", label: "Select Planet" }));
     try {
