@@ -1,4 +1,5 @@
 import { assignPersonas, personaProblems, stripModelLogin } from "./personas.js";
+import { enforceLoginByCode, loginByCodeEnabled } from "./loginByCode.js";
 import { currentRunPersonas, personaCacheDimension, personaGuidanceForIr } from "../runPersonas.js";
 import { llm, providerFor, cacheModelDimension } from "../llm/client.js";
 import { LlmBudget } from "../llm/llmBudget.js";
@@ -969,6 +970,29 @@ export function groundingError(
           `hidden (likely a responsive/mobile-only control not shown at this viewport) — it cannot ` +
           `be asserted visible. Pick a different, currently-visible element instead.` }
       : null;
+  // The same responsive-hidden control as the TARGET OF AN ACTION. A desktop run cannot click a
+  // hamburger that is display:none at its viewport (run 2026-11-30T13-39-47: "Toggle menu", while the
+  // sidebar's own links were on screen), so the step is refused and the model picks the visible way.
+  // NOT refused when something just before can reveal it — a preceding click/press (a menu item that
+  // opens with its menu) or the step's own hover/click preAction — which is how hidden-until-opened
+  // controls legitimately work. Only bites when discovery measured visibility (live DOM); a static
+  // parse records every element visible, so it changes nothing there.
+  const hiddenActionError = (idx: number, roleOrCss: string, el: Element) => {
+    // HIDDEN_ACTION_CHECK_ENABLED (default off, rule 2): off, this returns null and grounding is
+    // exactly as before.
+    if (process.env.HIDDEN_ACTION_CHECK_ENABLED !== "true") return null;
+    const step = ir.steps[idx];
+    if (el.visible !== false || step.preAction) return null;
+    if (!["click", "fill", "select", "check", "press"].includes(step.action)) return null;
+    const prev = ir.steps[idx - 1];
+    if (prev && (prev.action === "click" || prev.action === "press")) return null;
+    return {
+      index: idx,
+      message: `Step ${step.id} acts on ${roleOrCss}, which is hidden at this screen size (likely a ` +
+        `mobile-only control such as a menu toggle, not shown on a desktop screen) and nothing before ` +
+        `it opens it. Use the control that is visible on the page instead (for example the menu's own link).`,
+    };
+  };
   // ponytail: strip decorative glyphs (+, emoji, bullets) for fuzzy name matching —
   // catches "+ Add New" vs "Add New" without the unsound reverse-direction check.
   const stripGlyphs = (s: string) => s.replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
@@ -1355,7 +1379,7 @@ export function groundingError(
       // that holds at this step), else the model-wide one.
       const known = (screenPage?.elements.find((e) => e.css?.toLowerCase() === t.css!.toLowerCase()))
         ?? bySelector.get(t.css.toLowerCase());
-      const hiddenErr = known && hiddenVisibleAssertError(index, `css="${t.css}"`, known);
+      const hiddenErr = known && (hiddenVisibleAssertError(index, `css="${t.css}"`, known) ?? hiddenActionError(index, `css="${t.css}"`, known));
       if (hiddenErr) return hiddenErr;
       const disErr = disabledTargetErr(index, step, known);
       if (disErr) return disErr;
@@ -1614,7 +1638,8 @@ export function groundingError(
     }
     const disErr = disabledTargetErr(index, step, matched);
     if (disErr) return disErr;
-    const hiddenErr = matched && hiddenVisibleAssertError(index, `role="${t.role}" name="${t.name}"`, matched);
+    const hiddenErr = matched && (hiddenVisibleAssertError(index, `role="${t.role}" name="${t.name}"`, matched)
+      ?? hiddenActionError(index, `role="${t.role}" name="${t.name}"`, matched));
     if (hiddenErr) return hiddenErr;
     // ponytail: self-correct to the app model's literal name so Playwright matches
     t.name = matchedName;
@@ -3134,6 +3159,25 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
           const moved = redirectPostLoginNavigate(parsed.data.steps, loginLength, currentModel.auth, origin);
           if (moved) console.log(`[ir] step ${moved}: navigate to the login page after signing in -> the page the login lands on`);
         }
+      }
+    }
+
+    // LOGIN_BY_CODE_ENABLED: sign-in decided by code, never by the model (loginByCode.ts). Personas
+    // already sign each persona in by code above.
+    if (!runPersonas && loginByCodeEnabled()) {
+      const fix = enforceLoginByCode({
+        steps: parsed.data.steps,
+        isLoginCase: !needsLoginPrefix(testCase, currentModel.auth),
+        credPolicy,
+        auth: currentModel.auth,
+        fieldMap: credentialFieldMap(currentModel),
+        baseUrl: origin,
+        recordedLogin: buildLoginPrefix(currentModel.auth),
+      });
+      if (fix && "reject" in fix) { console.log("[ir] login refused:", fix.reject); reject("login", fix.reject); continue; }
+      if (fix) {
+        parsed.data.steps = fix.steps;
+        for (const n of fix.notes) console.log(`[ir] login by code: ${n}`);
       }
     }
 

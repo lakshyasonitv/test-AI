@@ -3119,6 +3119,8 @@ export const BOOLEAN_ENV_FLAGS = [
   // block. Off: no persona routes, no `personas` health field; a test without personas never changes.
   "PERSONAS_ENABLED",
   "REPLAY_HEAL_ENABLED",
+  "LOGIN_BY_CODE_ENABLED",
+  "HIDDEN_ACTION_CHECK_ENABLED",
 ] as const;
 
 /** One malformed flag: the variable, and the value actually found (quoted, so empty is visible). */
