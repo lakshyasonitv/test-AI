@@ -17,7 +17,7 @@ import { enterWithLlmConfig, type LlmConfig } from "./llm/llmContext.js";
 import { enterWithRunLocale } from "./browserLaunch.js";
 import { enterWithTargetApp, type TargetApp } from "./runTarget.js";
 import { orgWarning } from "./stages/salesforceOrgLogin.js";
-import { enterWithFrontdoor, currentFrontdoor, type FrontdoorSession } from "./stages/salesforceFrontdoor.js";
+import { enterWithFrontdoor, currentFrontdoor, personaFrontdoorRef, type FrontdoorSession } from "./stages/salesforceFrontdoor.js";
 import { cleanupByTypedName, cleanupEnabled, cleanupRecords, cleanupSeeded, replayMade, runRecords, runStartedAt, screenFlowMade } from "./stages/salesforceCleanup.js";
 import { takeReplayCodes } from "./stages/replayCodes.js";
 import { publishRequestedEvents, seedEnabled, seedExistingRecords, withoutPublishSteps, type Published } from "./stages/salesforceSeed.js";
@@ -374,7 +374,9 @@ export async function runPipeline(
     // (the run rail below) and are registered as this run's secrets so nothing served can carry them.
     const personaNames = options?.personas?.length ? options.personas : [];
     const personaCreds = new Map<string, Credentials>();
-    if (personaNames.length && askCredentials) {
+    // An org-connection run's personas sign in through their own connections: nothing to ask.
+    const personasByConnection = !!options?.sfFrontdoor?.personas;
+    if (personaNames.length && askCredentials && !personasByConnection) {
       for (const name of personaNames) {
         const fields: CredentialKind[] = ["username", "password"];
         let supplied: Credentials | null | undefined = personaCredentialsFromEnv(personaSlug(name));
@@ -444,7 +446,17 @@ export async function runPipeline(
     // PERSONAS_ENABLED: every persona signs in with the login discovery recorded, under its own
     // credential references — built in code, never by the model. No recorded login means there is
     // nothing to sign the personas in with, which is said plainly rather than guessed around.
-    if (personaNames.length) {
+    if (personaNames.length && personasByConnection) {
+      // Salesforce org connections, one per persona: each persona's login is one navigate through ITS
+      // connection (resolved where it runs: the walk, and the spec's own env), never a password.
+      enterWithRunPersonas({
+        defs: personaNames.map((name) => ({
+          name, login: [{ id: "auth-0", action: "navigate" as const, target: { url: personaFrontdoorRef(personaSlug(name)) } }],
+        })),
+        creds: new Map(),
+      });
+      console.log(`[personas] ${personaNames.join(", ")} — each signs in through its own Salesforce org connection`);
+    } else if (personaNames.length) {
       const prefix = buildLoginPrefix(appModel.auth);
       if (!prefix.length || appModel.auth?.frontdoor) {
         throw new Error(

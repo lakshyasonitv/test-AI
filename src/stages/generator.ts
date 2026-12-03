@@ -7,7 +7,7 @@ import {
 import { isAuthTriggeringStep } from "./authSettle.js";
 import { isEnvValueRef } from "./credentials.js";
 import { personaDef, personaProblems, personasUsed, SESSION_RESET_CODE, startsPersonaBlock } from "./personas.js";
-import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
+import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, personaFrontdoorEnv, personaFrontdoorSlug, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
 import { hasRunToken, isNamedToggle, RESOLVE_RUN_TOKENS_JS, SHOWN_NUMBER_JS } from "../text.js";
 
 const q = (s: string) => JSON.stringify(s);
@@ -1243,6 +1243,17 @@ function emitStep(step: Step, baseUrl: string): string {
         code += `  await page.waitForURL((u) => !u.pathname.toLowerCase().includes("frontdoor.jsp"), { timeout: 60000 }).catch(() => {});\n`;
         break;
       }
+      // PERSONAS on an org-connection run: this persona signs in through its OWN connection — the same
+      // code as the run's own frontdoor below, reading the persona's env name.
+      const personaSlugHere = personaFrontdoorSlug(u);
+      if (personaSlugHere) {
+        const env = personaFrontdoorEnv(personaSlugHere);
+        code += `  if (!process.env.${env}) throw new Error("${env} is not set: this persona signs in through its own Salesforce org connection (connect that user and run again).");\n`;
+        code += `  await page.goto(process.env.${env}, { waitUntil: "domcontentloaded", timeout: 60000 });\n`;
+        code += `  await page.waitForURL((u) => !u.pathname.toLowerCase().includes("frontdoor.jsp"), { timeout: 60000 }).catch(() => {});\n`;
+        code += `  if ((new URL(page.url()).searchParams.has("ec") && new URL(page.url()).searchParams.has("startURL")) || await page.locator(${q(SF_LOGIN_FORM)}).first().isVisible().catch(() => false)) throw new Error(${q(SF_LOGIN_ERROR)});`;
+        break;
+      }
       if (isFrontdoorRef(u)) {
         // D-63: sign in through a Salesforce org connection. The URL carries an access token, so the
         // spec holds only the env name; executor.ts gives the child a fresh one. Outside Testbench
@@ -1423,6 +1434,7 @@ function stepLabel(step: Step, index: number, baseUrl: string): string {
       const u = t?.url ?? "/";
       if (isFrontdoorRef(u)) return "Sign in through the Salesforce org connection";
       if (isSecondUserRef(u)) return "Sign in as the second user (the approver)";
+      if (personaFrontdoorSlug(u)) return "Sign in through this persona's Salesforce org connection";
       if (recordRefObject(u)) {
         const n = recordRefIndex(u)!;
         return `Go back to the ${recordRefObject(u)} record this test created${n > 1 ? `, number ${n}` : ""}`;
@@ -1646,7 +1658,9 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
   // A text check after a click on a record's "Details" tab first scrolls its lower sections into
   // being: Lightning draws them only when scrolled to (run 2026-10-26T07-53-42-185Z-83b50b3b).
   const detailsAt = ir.steps.findIndex((s) => s.action === "click" && s.target?.role === "tab" && s.target.name === "Details");
-  const orgConnection = ir.steps.some((s) => s.action === "navigate" && isFrontdoorRef(s.target?.url ?? ""));
+  const orgConnection = ir.steps.some((s) => s.action === "navigate" && isFrontdoorRef(s.target?.url ?? ""))
+    // Personas signing in through their own org connections are on the same Salesforce org.
+    || (ir.meta.personas ?? []).some((p) => p.login.some((s) => s.action === "navigate" && !!personaFrontdoorSlug(s.target?.url)));
   const body = ir.steps
     .map((step, i) => {
       if (login?.ids.has(i)) {

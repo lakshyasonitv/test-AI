@@ -3,6 +3,7 @@ import type { PersonaDef } from "./schema/ir.js";
 import { credentialFingerprint } from "./kb/llmCache.js";
 import { personaEnvVars, type Credentials } from "./stages/credentials.js";
 import { personaSlug } from "./stages/personas.js";
+import { currentFrontdoor } from "./stages/salesforceFrontdoor.js";
 
 /**
  * The personas of the run in progress (PERSONAS_ENABLED): their login blocks and — in process memory
@@ -78,5 +79,11 @@ PERSONAS — every step has a "persona" field naming the user who performs it, e
 export function personaCacheDimension(): string[] {
   const p = currentRunPersonas();
   if (!p) return [];
-  return [`personas:1:${p.defs.map((d) => `${d.name}=${credentialFingerprint(p.creds.get(d.name))}`).join("|")}`];
+  // An org-connection persona has no credentials: its identity is its connection (opaque id, never a
+  // token), so two runs signing a persona in as different Salesforce users never share a walk.
+  const byConnection = currentFrontdoor()?.personas;
+  return [`personas:1:${p.defs.map((d) => {
+    const conn = byConnection?.[personaSlug(d.name)]?.connectionId;
+    return conn ? `${d.name}=conn:${conn}` : `${d.name}=${credentialFingerprint(p.creds.get(d.name))}`;
+  }).join("|")}`];
 }

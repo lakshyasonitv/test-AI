@@ -6,7 +6,14 @@ import { redactCredentials, type Credentials } from "./credentials.js";
 import { siteHost } from "../text.js";
 import { browserContextOptions } from "../browserLaunch.js";
 import { currentRunId } from "../runContext.js";
-import { FRONTDOOR_ENV, SECOND_USER_ENV, currentFrontdoor, withoutFrontdoorSecret } from "./salesforceFrontdoor.js";
+import { FRONTDOOR_ENV, PERSONA_FRONTDOOR_PREFIX, SECOND_USER_ENV, currentFrontdoor, personaFrontdoorEnv, withoutFrontdoorSecret } from "./salesforceFrontdoor.js";
+
+/** Every Salesforce sign-in URL a run hands its child: the run's own, the approver's, each persona's. */
+function frontdoorUrls(secretEnv: Record<string, string>): string[] {
+  return Object.entries(secretEnv)
+    .filter(([k]) => k === FRONTDOOR_ENV || k === SECOND_USER_ENV || k.startsWith(PERSONA_FRONTDOOR_PREFIX))
+    .map(([, v]) => v).filter(Boolean);
+}
 import { runPersonaEnv } from "../runPersonas.js";
 
 /**
@@ -283,18 +290,19 @@ export function scrubServedSecrets(raw: any, artifactsDir: string, resultsJson: 
   const allCreds = [...(creds ? [creds] : []), ...personaSecretCreds(secretEnv)];
   // D-63: the frontdoor URL carries a Salesforce access token, and a failed page.goto prints the
   // URL it was navigating to into the error that results.json and the error context embed.
-  const frontdoorUrl = secretEnv[FRONTDOOR_ENV];
-  if (!allCreds.length && !frontdoorUrl) return raw;
+  // The run's own sign-in URL, the approver's, and every persona's (each its own org connection).
+  const allFrontdoorUrls = frontdoorUrls(secretEnv);
+  if (!allCreds.length && !allFrontdoorUrls.length) return raw;
   const redactAll = <T,>(v: T): T => allCreds.reduce((acc, c) => redactCredentials(acc, c), v);
   const scrubText = (s: string): string => {
     const t = redactAll(s);
-    return frontdoorUrl ? withoutFrontdoorSecret(t, frontdoorUrl) : t;
+    return allFrontdoorUrls.reduce((acc, u) => withoutFrontdoorSecret(acc, u), t);
   };
   let out = raw;
   try {
     if (raw) {
       out = redactAll(raw);
-      if (frontdoorUrl) out = JSON.parse(withoutFrontdoorSecret(JSON.stringify(out), frontdoorUrl));
+      if (allFrontdoorUrls.length) out = JSON.parse(allFrontdoorUrls.reduce((acc, u) => withoutFrontdoorSecret(acc, u), JSON.stringify(out)));
       writeFileSync(resultsJson, JSON.stringify(out, null, 2), "utf8");
     }
   } catch { /* keep the unscrubbed raw */ }
@@ -307,7 +315,7 @@ export function scrubServedSecrets(raw: any, artifactsDir: string, resultsJson: 
   // holds the frontdoor URL and its access token, and it is served under /runs like everything
   // here. A zip cannot be scrubbed in place, so on a frontdoor run it is removed. Screenshots and
   // video are kept. Seen 2026-10-24: the token was in the trace files of run 0994a20c.
-  if (frontdoorUrl) {
+  if (allFrontdoorUrls.length) {
     const removed = removeTraceZips(artifactsDir);
     if (removed) console.log(executorRunTag() + `[executor] removed ${removed} trace file(s): they hold the org connection's sign-in URL (D-63)`);
   }
@@ -378,6 +386,11 @@ export async function runSpec(
   // Phase C: the second user's (the approver's) sign-in, minted the same way, only when the spec uses it.
   if (frontdoor?.second && specCode.includes(`process.env.${SECOND_USER_ENV}`)) {
     secretEnv = { ...secretEnv, [SECOND_USER_ENV]: await frontdoor.second.mint() };
+  }
+  // PERSONAS on an org-connection run: each persona's own sign-in, minted only when the spec uses it.
+  for (const [slug, session] of Object.entries(frontdoor?.personas ?? {})) {
+    const env = personaFrontdoorEnv(slug);
+    if (specCode.includes(`process.env.${env}`)) secretEnv = { ...secretEnv, [env]: await session.mint() };
   }
 
   for (let attempt = 1; attempt <= CONFIG.RETRIES; attempt++) {
@@ -514,7 +527,7 @@ async function executePlaywright(
           PLAYWRIGHT_TIMEOUT: String(perTestMs),
           // D-63: no trace on an org-connection run. Its trace holds the sign-in URL and is deleted
           // anyway, and writing it is the slow, unbounded part of a failed test's teardown.
-          ...(secretEnv[FRONTDOOR_ENV] ? { PLAYWRIGHT_TRACE: 'off' } : {}),
+          ...(frontdoorUrls(secretEnv).length ? { PLAYWRIGHT_TRACE: 'off' } : {}),
           // Read by playwright.config.ts. Missing ffmpeg does not degrade video to "off" on its
           // own — it stops browserContext.newPage() outright, failing a valid case before it
           // navigates (TD-71). Turning recording off is what keeps the run runnable.
@@ -563,10 +576,10 @@ async function executePlaywright(
     // unchanged.
     const logCreds = secretCreds(secretEnv);
     // D-63: and the frontdoor URL (an access token), which a failed goto prints in full.
-    const logFrontdoor = secretEnv[FRONTDOOR_ENV];
+    const logFrontdoors = frontdoorUrls(secretEnv);
     const forLog = (s: string) => {
       const t = redactCredentials(s, logCreds);
-      return logFrontdoor ? withoutFrontdoorSecret(t, logFrontdoor) : t;
+      return logFrontdoors.reduce((acc, u) => withoutFrontdoorSecret(acc, u), t);
     };
     p.stdout.on("data", (d) => {
       const s = d.toString();

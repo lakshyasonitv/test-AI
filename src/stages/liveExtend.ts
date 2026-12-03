@@ -24,7 +24,7 @@ import { networkSettleEnabled, settleBeforeSnapshot, trackNetwork, waitForRecord
 import { dropVolatileIdCss, volatileIdDetectionEnabled } from "./volatileIds.js";
 import { captureErrorMarkers, errorMarkersOf, lastInteractionIndex, pageAlertTexts, type ErrorMarker } from "./hollowPassGuards.js";
 import {
-  currentFrontdoor, isFrontdoorRef, isSecondUserRef, openFrontdoor, recordPages, recordRefIndex, recordRefObject, type RecordPages,
+  currentFrontdoor, isFrontdoorRef, isSecondUserRef, openFrontdoor, personaFrontdoorSlug, recordPages, recordRefIndex, recordRefObject, type RecordPages,
   SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING,
 } from "./salesforceFrontdoor.js";
 import type { RunTokenContext } from "../text.js";
@@ -124,6 +124,9 @@ export async function runStepLive(
       if (isFrontdoorRef(u)) { await openFrontdoor(page); return; }
       // Phase C: the same browser signs in as the run's second user (the approver).
       if (isSecondUserRef(u)) { await openFrontdoor(page, currentFrontdoor()?.second ?? null); return; }
+      // PERSONAS on an org-connection run: this persona's own connection.
+      const personaSlugHere = personaFrontdoorSlug(u);
+      if (personaSlugHere) { await openFrontdoor(page, currentFrontdoor()?.personas?.[personaSlugHere] ?? null); return; }
       // Phase A: the record this flow created, as the spec's sfOpenRecord finds it.
       const object = recordRefObject(u);
       if (object) {

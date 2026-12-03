@@ -373,7 +373,27 @@ app.post("/api/runs", requireRole("tester"), async (req, res) => {
     const names = [...new Set((rawPersonas as string[]).map((n) => n.trim()))];
     const slugs = new Set(names.map(personaSlug));
     if (slugs.size !== names.length) return res.status(400).json({ error: "two personas have names that differ only in case or punctuation — rename one" });
-    if (names.length && sfFrontdoor) return res.status(400).json({ error: "a run signed in through a Salesforce org connection cannot use personas yet" });
+    if (names.length && sfFrontdoor) {
+      // An org-connection run: each persona signs in through ITS OWN connection to the same org
+      // (`options.sfPersonaConnections`: { "<persona name>": "<connection id>" }) — no password, no
+      // verification code. Checked like the run's own connection; a missing or foreign one is refused
+      // rather than ignored, since the test would act as the wrong person.
+      const rawMap = options.sfPersonaConnections;
+      if (!rawMap || typeof rawMap !== "object" || Array.isArray(rawMap)) {
+        return res.status(400).json({ error: "On a Salesforce org-connection run, each persona needs its own org connection: connect each user and pick it for that persona." });
+      }
+      const byPersona: Record<string, ReturnType<typeof frontdoorSessionFor>> = {};
+      for (const name of names) {
+        const id = (rawMap as Record<string, unknown>)[name];
+        if (typeof id !== "string" || !id) return res.status(400).json({ error: `Persona "${name}" has no org connection. Connect that user and pick it for "${name}".` });
+        const c = await restoreConnection(id, req.organisationId ?? null);
+        if (!c || new URL(c.instanceUrl).hostname !== sfFrontdoor.instanceHost) {
+          return res.status(400).json({ code: "sf-connection-expired", error: `Persona "${name}"'s org connection is unknown, expired, or for another org. Connect that user to the same org.` });
+        }
+        byPersona[personaSlug(name)] = frontdoorSessionFor(c);
+      }
+      sfFrontdoor = { ...sfFrontdoor, personas: byPersona };
+    }
     if (names.length) personas = names;
   }
 

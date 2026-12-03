@@ -1,5 +1,6 @@
 import type { IR, PersonaDef, Step } from "../schema/ir.js";
 import { isEnvValueRef, kindOfEnvVar, type CredentialKind } from "./credentials.js";
+import { isFrontdoorRef, isSecondUserRef, personaFrontdoorSlug } from "./salesforceFrontdoor.js";
 
 /**
  * Multiple personas in one test (PERSONAS_ENABLED; ASSIGNED_WORK_CHECKLIST section 15, Phase 1).
@@ -66,6 +67,12 @@ export function personaProblems(ir: Pick<IR, "steps" | "meta">): string | null {
       if (ref && !ref.endsWith(`__${slug}`)) {
         return `persona "${d.name}"'s login types ${ref.startsWith("TEST_PASSWORD") ? "a password" : "a username"} that belongs to ${ref.includes("__") ? "another persona" : "the default user"}`;
       }
+      // An org-connection persona signs in through ITS OWN connection — never the run's own, the
+      // approver's, or another persona's, which would make the whole block run as someone else.
+      const url = s.action === "navigate" ? s.target?.url : undefined;
+      const frontdoorSlug = personaFrontdoorSlug(url);
+      if (frontdoorSlug && frontdoorSlug !== slug) return `persona "${d.name}"'s login signs in through another persona's Salesforce org connection`;
+      if (isFrontdoorRef(url) || isSecondUserRef(url)) return `persona "${d.name}"'s login signs in through the run's own org connection, not its own`;
     }
   }
   let seenPersona = false;

@@ -48,6 +48,12 @@ export interface FrontdoorSession {
   apiPost?(path: string, body: unknown): Promise<any>;
   /** Phase C: a second user of the same org (the approver), signed in by SECOND_USER_REF. */
   second?: FrontdoorSession;
+  /**
+   * PERSONAS_ENABLED on an org-connection run: each persona's OWN connection to the same org, by
+   * persona slug (`MANAGER`). A persona's login block is one navigate to personaFrontdoorRef(slug), so
+   * every persona signs in through Salesforce's frontdoor — no password, no verification code.
+   */
+  personas?: Record<string, FrontdoorSession>;
 }
 
 /** The env name the generated spec reads the frontdoor URL from. */
@@ -69,6 +75,20 @@ export const SECOND_USER_ENV = "SF_FRONTDOOR_URL_2";
 export const SECOND_USER_REF = "${env:SF_FRONTDOOR_URL_2}";
 export function isSecondUserRef(u: unknown): boolean {
   return u === SECOND_USER_REF;
+}
+
+/**
+ * A persona's sign-in through its own org connection: `${env:SF_FRONTDOOR_URL__MANAGER}`. A CLOSED
+ * pattern (an upper-case slug of at most 30 characters, as persona credentials use), so a reference can
+ * never name any other environment variable. Minted per run by executor.ts; never written anywhere.
+ */
+export const PERSONA_FRONTDOOR_PREFIX = "SF_FRONTDOOR_URL__";
+export function personaFrontdoorEnv(slug: string): string { return `${PERSONA_FRONTDOOR_PREFIX}${slug}`; }
+export function personaFrontdoorRef(slug: string): string { return `\${env:${PERSONA_FRONTDOOR_PREFIX}${slug}}`; }
+/** The persona slug a navigate URL signs in as, or null. */
+export function personaFrontdoorSlug(u: unknown): string | null {
+  const m = /^\$\{env:SF_FRONTDOOR_URL__([A-Z][A-Z0-9_]{0,29})\}$/.exec(String(u ?? ""));
+  return m ? m[1] : null;
 }
 
 /**
