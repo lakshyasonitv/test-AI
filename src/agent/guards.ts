@@ -227,7 +227,7 @@ const SCREEN_KEY = new Function(`
   });
   var heads = Array.prototype.filter.call(document.querySelectorAll("h1,h2"), function (e) { return shown(e) && !e.closest(quiet); }).map(text);
   var main = document.querySelector("h1");
-  return { key: JSON.stringify([location.origin + at, head ? text(head) : "", fields, heads]), label: at + (main ? " " + text(main).slice(0, 80) : "") };
+  return { key: JSON.stringify([location.origin + at, head ? text(head) : "", fields, heads]), label: at.slice(0, 120) + (main ? " " + text(main).slice(0, 80) : "") };
 `) as () => { key: string; label: string };
 
 /** What screen this is: its address (digits as "#"), an open dialog's heading, its field names and its h1/h2 outside anything that changes by itself. */
@@ -243,7 +243,7 @@ const CONTAINER = new Function("el", 'return el.closest("article, li, [role=row]
 const DIGEST = new Function("box", `
   var text = function (e) { return (e.textContent || "").replace(/\\s+/g, " ").trim(); };
   var open = Array.prototype.filter.call(document.querySelectorAll('dialog[open], [role="dialog"], [aria-modal="true"]'), function (d) { return d.offsetParent !== null || getComputedStyle(d).position === "fixed"; }).length;
-  var live = Array.prototype.map.call(document.querySelectorAll("[aria-live]"), text).join("|");
+  var live = Array.prototype.filter.call(document.querySelectorAll("[aria-live]"), function (e) { return !e.closest("[data-tb-volatile]") && !e.querySelector("[data-tb-volatile]"); }).map(text).join("|");
   var nums = Array.prototype.map.call(document.querySelectorAll("header a, header button, nav a, nav button"), function (e) {
     return (((e.getAttribute("aria-label") || "") + " " + text(e)).match(/\\d+/g) || []).join(",");
   }).join("|");

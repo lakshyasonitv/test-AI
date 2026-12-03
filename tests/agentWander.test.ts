@@ -38,11 +38,15 @@ const BIG = `<h1>Long list</h1><ul>${Array.from({ length: 700 }, (_, i) => `<li>
 const FORM = `<h1>Applicant details</h1><form novalidate><label for="n">Full name</label><input id="n"><button type="submit">Next</button></form>`;
 
 const secret = "hunter2secret";
+const LONGSECRET = "S3cr3t-" + "k9".repeat(26);
+const CUT = `<h1>Basket</h1><input type="password" value="${LONGSECRET}" style="display:none">${Array.from({ length: 1500 }, () => `<p>${LONGSECRET} and some filler words here to fill</p>`).join("")}`;
+const TICK = `<h1>Basket</h1><div aria-live="polite" id="t">0</div><article><button type="button">+</button></article>
+<script>var k=0;setInterval(function(){document.getElementById("t").textContent=++k;},200);</script>`;
 const CAPS = `<h1>Basket</h1><section><div>NEAR${"n".repeat(400)}</div><div aria-disabled="true">Wrapper words</div><button type="button" disabled>${"X".repeat(300)}</button><article><button type="button">+</button></article></section>`;
 const ECHO = `<h1>Basket</h1><input type="password" value="${secret}" style="display:none"><p role="alert">Card ${secret} was declined</p><article><button type="button">+</button></article>`;
 const MODAL = `<h1>Shop</h1><div role="dialog" aria-modal="true"><h2>Cart</h2><ul>${Array.from({ length: 700 }, (_, i) => `<li>Item number ${i} with a long descriptive name</li>`).join("")}</ul><button type="button">Close</button></div>`;
 const PAGES: Record<string, string> = {
-  "/caps": CAPS, "/echo": ECHO, "/modal": MODAL,
+  "/caps": CAPS, "/cut": CUT, "/tick": TICK, "/echo": ECHO, "/modal": MODAL,
   "/wander": WANDER(true), "/twin": WANDER(false), "/stepper": STEPPER, "/dead": DEAD, "/cart": CART, "/flow": FLOW, "/big": BIG, "/form": FORM,
 };
 let server: Server;
@@ -65,8 +69,10 @@ afterAll(async () => {
 const checks: SuccessCheck[] = [{ type: "text_visible", text: "Order placed" }];
 const click = (name: string) => ({ action: "click", role: "button", name });
 type Replies = (turn: number, prompt: string) => unknown;
-/** `thinkMs` stands in for the model's think time: 600 where a 500 ms carousel must tick inside it, short elsewhere. */
-/** Runs the goal with the chooser's replies by turn number; every prompt is kept. */
+/**
+ * Runs the goal with the chooser's replies by turn number; every prompt is kept. `thinkMs` stands in for the
+ * model's think time: 600 where a 500 ms carousel or timer must tick inside it, short elsewhere.
+ */
 async function run(path: string, kind: "general" | "fill_form", replies: Replies, thinkMs = 50) {
   const prompts: string[] = [];
   const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: base + path, pdfTask: { goal: "Order a mango", record: "", kind, checks: kind === "general" ? checks : undefined } });
@@ -149,6 +155,14 @@ describe("clicks that work or change nothing", () => {
     } finally { await closeRecording(s); }
   }, 180_000);
 
+  it("a dead + next to a ticking live countdown still stops on the third click", async () => {
+    const { s } = await run("/tick", "general", () => click("+"), 600);
+    try {
+      stuck(s);
+      expect(s.trial!.stuckReason).toContain("Clicking + changed nothing twice");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
   for (let n = 1; n <= 3; n++) {
     it("a dead + button names itself in the feedback, then stops, never Passed (run " + n + ")", async () => {
       const { s, prompts } = await run("/dead", "general", () => click("+"));
@@ -208,6 +222,15 @@ describe("the stuck text is capped, button-only and never holds a secret", () =>
       expect(text).not.toContain(secret);
       expect(s.trial!.stuckReason).not.toContain(secret);
       expect(prompts.join("\n")).not.toContain(secret);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("a secret across the 16,000-character cut is redacted before the cut", async () => {
+    const { s, prompts } = await run("/cut", "general", () => ({ action: "stop" }));
+    try {
+      expect(prompts[0]).toContain("(page continues; scroll to see more)");
+      expect(prompts[0]).toContain("[hidden]");
+      expect(prompts[0]).not.toContain(LONGSECRET.slice(0, 10));
     } finally { await closeRecording(s); }
   }, 120_000);
 
