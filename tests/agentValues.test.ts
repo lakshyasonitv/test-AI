@@ -24,6 +24,45 @@ import type { SuccessCheck } from "../src/agent/checks.js";
 const pin = { label: "PIN code", purpose: "pin", type: "text" };
 const answer = (a: string) => [{ question: 'What should I type in "PIN code"?', answer: a }];
 
+describe("fieldValue: values named without quotes after the label", () => {
+  const goal = "Log in as standard_user, check out with first name Test, last name User and postal code 12345, and finish the order.";
+  const text = (label: string, purpose: string) => ({ label, purpose, type: "text" });
+  it("takes the words after each label, and a '/' part of the label", () => {
+    expect(fieldValue(goal, [], text("First Name", "first name"))).toBe("Test");
+    expect(fieldValue(goal, [], text("Last Name", "last name"))).toBe("User");
+    expect(fieldValue(goal, [], text("Zip/Postal Code", "postal code"))).toBe("12345");
+    const g2 = "first name Asha, last name Rao and postal code 560001";
+    expect([fieldValue(g2, [], text("First Name", "")), fieldValue(g2, [], text("Last Name", "")), fieldValue(g2, [], text("Zip/Postal Code", ""))]).toEqual(["Asha", "Rao", "560001"]);
+  });
+  it("still takes quoted values, and a bare Name box is not polluted", () => {
+    expect(fieldValue('Set First Name "Mira" now', [], text("First Name", "first name"))).toBe("Mira");
+    expect(fieldValue(goal, [], { ...text("Name", "name"), siblings: ["First Name", "Last Name"] })).not.toBe("Test");
+  });
+  it("a value stops at another field's label, even with no comma", () => {
+    const g = "first name Test last name User postal code 12345";
+    const sib = ["First Name", "Last Name", "Zip/Postal Code"];
+    const v = (label: string) => fieldValue(g, [], { ...text(label, ""), siblings: sib.filter(x => x !== label) });
+    expect([v("First Name"), v("Last Name"), v("Zip/Postal Code")]).toEqual(["Test", "User", "12345"]);
+  });
+  it("a short label does not take a longer phrase's value", () => {
+    expect(fieldValue("postal code 12345", [], { ...text("Code", ""), siblings: ["Zip/Postal Code"] })).not.toBe("12345");
+    expect(fieldValue("company name Acme", [], { ...text("Name", ""), siblings: ["Company Name"] })).not.toBe("Acme");
+    expect(fieldValue("first-name Test", [], text("Name", ""))).not.toBe("Test");
+  });
+  it("keeps an email or a decimal whole, and never types a word into an email box", () => {
+    expect(fieldValue("sign up with email jane@acme.io", [], text("Email", "email"))).toBe("jane@acme.io");
+    expect(fieldValue("price 12.50", [], text("Price", ""))).toBe("12.50");
+    expect(fieldValue("email address is jane@acme.io", [], { ...text("Email", "email"), type: "email" })).not.toBe("address");
+    expect(fieldValue("email address is jane@acme.io", [], { ...text("Email", "email"), type: "email" })).toMatch(/@/);
+  });
+  it("takes the first candidate that fits: zip code 12345 for the label Zip/Postal Code", () => {
+    expect(fieldValue("check out with zip code 12345", [], text("Zip/Postal Code", "postal code"))).toBe("12345");
+  });
+  it("a goal value that does not fit a digit field is not typed", () => {
+    expect(fieldValue("postal code soon", [], { ...text("Postal Code", "postal code"), maxLength: 6 })).toBeUndefined();
+  });
+});
+
 describe("fieldValue order", () => {
   it("the goal's quoted value beats the answer, which beats the placeholder", () => {
     const f = { ...pin, maxLength: 6, placeholder: "111111" };

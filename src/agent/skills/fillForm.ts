@@ -57,18 +57,38 @@ export const usableOptions = <T extends Opt>(options: T[]) =>
 
 const stopWords = /^(?:and|or|a|an|the|with|in|for|to|of|then|on|at|from|is|as|by|that|this|it|but|so|if|when)\b/i;
 
+const reEsc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+/** A label as it stands alone in the goal: not glued to a word or hyphen before it ("first-name"), a whole word after. */
+const labelSrc = (l: string) => "(?<![\\w-])" + reEsc(l) + "\\b";
+
+/** The wordings of one label: the whole label, each "/" part, and each earlier part with the last part's trailing words ("Zip/Postal Code": Zip Code). */
+export function labelParts(label: string): string[] {
+  const segs = label.split("/").map(p => p.trim());
+  const tail = segs.length > 1 ? segs.at(-1)!.split(/\s+/).slice(1).join(" ") : "";
+  return [...new Set([label.trim(), ...(tail ? segs.slice(0, -1).map(x => x + " " + tail) : []), ...segs])].filter(l => l.length >= 2);
+}
+
 /**
  * The values the goal names for ONE control: text in double quotes, and the words that follow the control's own
- * label ("State NCR", "city: Delhi"). A word elsewhere in the goal is not a value.
+ * label ("State NCR", "city: Delhi"). A word elsewhere in the goal is not a value. `others` are the other labels on the screen:
+ * a value stops where one starts, and a match inside a longer one of them ("postal code" for a "Code" box) is theirs.
  */
-function valuesNamed(goal: string, label: string): { quoted: string[]; after: string[] } {
+function valuesNamed(goal: string, label: string, others: string[] = []): { quoted: string[]; after: string[] } {
   const quoted = [...goal.matchAll(/["“”`]([^"“”`]{1,60})["“”`]/g)].map(m => m[1].trim()).filter(Boolean);
   const core = label.replace(/^\s*(?:select|choose|pick|please)\s+/i, "").replace(/[\s:*]+$/, "").trim();
   const after: string[] = [];
   if (core.length >= 2) {
-    const re = new RegExp("\\b" + core.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+") + "\\b[\\s:=-]*(?:(?:is|as|to)\\s+)?([^.,;\\n]*)", "gi");
+    const sibs = others.filter(o => o.toLowerCase() !== core.toLowerCase());
+    const own = new RegExp(labelSrc(core), "i");
+    const taken = sibs.filter(o => o.length > core.length && own.test(o))
+      .flatMap(o => [...goal.matchAll(new RegExp(labelSrc(o), "gi"))].map(m => [m.index, m.index + m[0].length]));
+    const stop = sibs.length ? new RegExp("(?<![\\w-])(?:" + sibs.map(reEsc).join("|") + ")\\b", "i") : undefined;
+    // A "." ends the value only before a space or the end ("jane@acme.io", "12.50" stay whole).
+    const re = new RegExp("(?<![\\w-])(" + reEsc(core) + ")\\b[\\s:=-]*(?:(?:is|as|to)\\s+)?((?:[^.,;\\n]|\\.(?!\\s|$))*)", "gi");
     for (const m of goal.matchAll(re)) {
-      const rest = m[1].trim();
+      if (taken.some(([x, y]) => m.index >= x && m.index + m[1].length <= y)) continue;
+      const cut = stop ? m[2].search(stop) : -1;
+      const rest = (cut < 0 ? m[2] : m[2].slice(0, cut)).trim();
       if (rest && !stopWords.test(rest)) after.push(rest);
     }
   }
@@ -105,21 +125,25 @@ export function chooseOption(options: Opt[], goal: string, answers: string[], la
 const digitLabel = /\bpin\b|pin ?code|pincode|post ?code|postal/i;
 const digitsOnly = (v: string) => /^(?:\d|\{\{phone\}\})+$/.test(v);
 
-type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string; secret?: boolean; patternFits?: (typed: string) => boolean };
+type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string; secret?: boolean; siblings?: string[]; patternFits?: (typed: string) => boolean };
 
 /**
- * The text for one typeable field, decided in code, never by the model: the value the goal quotes right after the field's label,
- * then the person's latest answer to a question naming the label, then (for a field with a digit format) a numeric placeholder,
- * then testData's value IF it fits the format. undefined: a digit-format field with nothing that fits, so the run asks.
+ * The text for one typeable field, decided in code, never by the model, in this order: the value the goal quotes after the field's
+ * label, then the plain words the goal puts after it (up to a stop word, a comma, or another field's label), then the person's latest
+ * answer to a question naming the label, then (for a field with a digit format) a numeric placeholder, then testData's value IF it
+ * fits the format. A goal value that does not fit a digit, email, number or url field is not typed.
+ * undefined: a digit-format field with nothing that fits, so the run asks.
  */
 export function fieldValue(goal: string, answers: { question: string; answer: string }[], f: FieldFacts): string | undefined {
   const word = (w: string, q: string) => !!w.trim() && new RegExp("(?<!\\w)" + w.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\w)", "i").test(q);
   const given = [...answers].reverse().find(a => word(f.label, a.question) || word(f.purpose, a.question));
   // A secret box (password, one-time code, card number or code) is never filled by code: only the person's own answer goes in.
   if (f.secret) return given?.answer;
-  const quoted = valuesNamed(goal, f.label).after.map(a => /^["“”`]([^"“”`]+)["“”`]/.exec(a)?.[1].trim()).find(Boolean);
+  const others = (f.siblings ?? []).flatMap(labelParts);
+  const named = labelParts(f.label).flatMap(l => valuesNamed(goal, l, others).after);
+  const quoted = named.map(a => /^["“”`]([^"“”`]+)["“”`]/.exec(a)?.[1].trim()).find(Boolean);
   if (quoted) return quoted;
-  if (given) return given.answer;
+  const plains = named.filter(a => !/^["“”`]/.test(a)).map(a => { const w = a.split(/\s+/), k = w.findIndex(x => stopWords.test(x)); return (k < 0 ? w : w.slice(0, k)).join(" "); });
   const digits = digitLabel.test(f.label + " " + f.purpose) || f.inputMode === "numeric" || /^\^?(?:\\d|\[0-9\]|\d)/.test(f.pattern ?? "");
   // Strict: all digits, inside minlength..maxlength, the whole of the pattern (anchored as the browser does), and exactly maxlength long when there is a length but no pattern.
   const phone = f.type === "tel" || /phone|mobile|\btel\b/i.test(f.label + " " + f.purpose); // a phone keeps today's "+1{{phone}}" unless a pattern or length rejects it
@@ -132,6 +156,10 @@ export function fieldValue(goal: string, answers: { question: string; answer: st
     if (f.pattern && f.patternFits) return f.patternFits(typed);
     return phone || !f.maxLength || typed.length === f.maxLength;
   };
+  const typeFits = (v: string) => f.type === "email" ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) : f.type === "number" ? /^-?\d+(?:\.\d+)?$/.test(v) : f.type === "url" ? /^https?:\/\/\S+$/i.test(v) : true;
+  const plain = plains.find(v => v && (!digits || fits(v)) && typeFits(v));
+  if (plain) return plain;
+  if (given) return given.answer;
   if (digits) {
     const num = /^(?:e\.?g\.?\s*)?(\d+)$/i.exec((f.placeholder ?? "").trim())?.[1];
     if (num && fits(num)) return num;
@@ -228,6 +256,7 @@ const describeField = (el: Element) => {
     type, required: input.required === true || el.getAttribute("aria-required") === "true",
     maxLength: input.maxLength > 0 ? input.maxLength : undefined, minLength: input.minLength > 0 ? input.minLength : undefined, min: input.min || undefined, max: input.max || undefined,
     locked: input.disabled === true || input.readOnly === true,
+    inForm: !!el.closest("form"),
     secret: (el as unknown as { __tbSecret?: boolean }).__tbSecret === true || type === "password"
       || /(^|\s)(current-password|new-password|one-time-code|cc-csc|cc-number)(\s|$)/i.test(el.getAttribute("autocomplete") || ""),
     group: input.name || el.closest("[role=radiogroup]")?.id || "",
@@ -348,6 +377,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         const names: string[] = [];
         const missing: string[] = [];
         const fileFields: string[] = [];
+        const unasked: string[] = [];
         const known = action.fields.every(x => f.plan.some(p => keyOf(p.role, p.name) === keyOf(x.role, x.name)));
         for (const field of action.fields) {
           const control = page.getByRole(field.role, { name: field.name, exact: true });
@@ -356,7 +386,10 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           if (info.type === "file") { fileFields.push(field.name); continue; }
           // A secret box is never asked for here: the answer would reach the action log, the model and the facts.
           if (info.type === "password" || info.secret || info.locked) { missing.push(field.name); continue; }
-          const facts: FieldFacts = { ...info, label: field.name, purpose: field.purpose };
+          // An optional list (select or combobox) outside any form that the goal never names ("Sort products") is not part of the task.
+          if (!info.required && !info.inForm && (info.type === "select" || field.role === "combobox") && !labelParts(field.name).some(l => valuesNamed(run.task.goal, l).after.length)) { unasked.push(field.name); continue; }
+          const siblings = [...action.fields.map(x => x.name), ...f.plan.map(p => p.name)].filter(n => n !== field.name);
+          const facts: FieldFacts = { ...info, label: field.name, purpose: field.purpose, siblings };
           const planned: FormPlanned = {
             role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group, facts,
             token: typeable.has(info.type) ? await pageFieldValue(page, run.task.goal, state.answers, facts) ?? "" : "",
@@ -368,6 +401,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         if (action.expect && !f.submits) f.expect = action.expect;
         if (known) { ctx.note("Those fields are already planned. " + next()); return "continue"; }
         const fileHint = fileFields.length ? " " + fileFields.join(", ") + " is a file input: use upload_input with its id from Native file inputs, never plan it." : "";
+        if (!names.length && unasked.length && !missing.length && !fileFields.length) { ctx.note(unasked.map(n => '"' + n + '"').join(", ") + " is not part of the goal. Do not plan it; go on with the next step."); return "continue"; }
         if (!names.length) { ctx.didNotResolve((fileHint || "None of the planned fields is a visible field on this screen. Plan the fields you can see.").trim()); return "continue"; }
         state.actions.push("Planned " + names.length + " field" + (names.length === 1 ? "" : "s") + ": " + names.join(", ") + ".");
         ctx.note("The plan is saved." + (missing.length ? " These are not fillable fields on this screen: " + missing.join(", ") + "." : "") + fileHint + " " + next());

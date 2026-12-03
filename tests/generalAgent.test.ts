@@ -108,7 +108,7 @@ function login() {
   app.innerHTML = '<h1>Shop login</h1><form id="lf"><label for="u">Username</label><input id="u"><label for="pw">Password</label><input id="pw" type="password"><button type="submit" id="go">Log in</button></form>';
   document.getElementById("lf").onsubmit = function (e) { e.preventDefault(); products(); };
 }
-function products() { history.pushState({}, "", "/inventory"); app.innerHTML = '<h1>Products</h1><p>Backpack $29.99</p><button class="add" hidden>Add to cart</button><button class="add">Add to cart</button><p>Bike light $9.99</p><button class="add">Add to cart</button> <a href="#" id="cart">Cart</a>';
+function products() { history.pushState({}, "", "/inventory"); app.innerHTML = '<h1>Products</h1><label for="so">Sort products</label><select id="so"><option>Name (A to Z)</option><option>Name (Z to A)</option></select><p>Backpack $29.99</p><button class="add" hidden>Add to cart</button><button class="add">Add to cart</button><p>Bike light $9.99</p><button class="add">Add to cart</button> <a href="#" id="cart">Cart</a>';
   document.querySelectorAll(".add")[1].onclick = function () { document.getElementById("cart").textContent = "Cart 1"; document.getElementById("cart").setAttribute("aria-label", "Cart 1"); };
   document.getElementById("cart").onclick = function (e) { e.preventDefault(); cart(); }; }
 function cart() { history.pushState({}, "", "/cart"); app.innerHTML = '<h1>Your cart</h1><p>Backpack $29.99</p><button id="co">Checkout</button>'; document.getElementById("co").onclick = info; }
@@ -409,16 +409,16 @@ describe("fixture (c): login, cart, checkout", () => {
     if (snap.includes('heading "Overview"') && p.submits < 2) return { action: "submit", role: "button", name: "Finish" };
     return { action: "done" };
   };
-  const go = async (twin: string) => {
-    const s = await start(base + "/shop" + (twin ? "?twin=" + twin : ""), "Log in, add the backpack, check out, see the thank you", checks);
-    await resumePdfTrial(s, withProposal([], steps));
+  const go = async (twin: string, goal = "Log in, add the backpack, check out, see the thank you", script = steps) => {
+    const s = await start(base + "/shop" + (twin ? "?twin=" + twin : ""), goal, checks);
+    await resumePdfTrial(s, withProposal([], script));
     await settled(s, (st) => st !== "running");
     // The login has a password: the run waits, a person signs in, then hands back.
     expect(s.trial!.status).toBe("waiting");
     // The person signs in on the live screen: clicks and typing come through handleInput and are saved as steps.
     const at = async (sel: string) => { const b = (await s.page.locator(sel).boundingBox())!; return { type: "click" as const, x: (b.x + b.width / 2) / VIEWPORT.width, y: (b.y + b.height / 2) / VIEWPORT.height }; };
     await handleInput(s, [await at("#u"), { type: "text", text: "demo_user" }, await at("#pw"), { type: "text", text: "demo_pass" }, await at("#go")]);
-    await resumePdfTrial(s, withProposal([], steps));
+    await resumePdfTrial(s, withProposal([], script));
     await settled(s);
     return s;
   };
@@ -431,6 +431,24 @@ describe("fixture (c): login, cart, checkout", () => {
       expect(s.trial!.checkResults.every((r) => r.met && r.evidence)).toBe(true);
       expect(s.trial!.replayGaps.join(" ")).not.toMatch(/by hand/);
       expect(recordingIr(await finalSteps(s), base + "/shop", undefined, personFillsOf(s)).steps.filter((x) => x.action === "fill").slice(0, 2).map((x) => x.value)).toEqual(["${env:TEST_USERNAME}", "${env:TEST_PASSWORD}"]);
+    } finally { await closeRecording(s); }
+  }, 240_000);
+
+  it("types the values the goal names without quotes, and never plans an unasked sort box outside the form", async () => {
+    let sortPlanned = 0; const prompts: string[] = [];
+    const withSort = (prompt: string) => {
+      prompts.push(prompt);
+      if (snapshotOf(prompt).includes('heading "Products"') && !sortPlanned) { sortPlanned++; return { action: "plan", fields: [{ role: "combobox", name: "Sort products", purpose: "sort" }] }; }
+      return steps(prompt);
+    };
+    const s = await go("", "Log in, add the backpack, check out with first name Test, last name User and zip code 12345, and finish the order.", withSort);
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed + s.trial!.actions.join("|")).toBe("passed");
+      const all = await finalSteps(s);
+      expect(all.filter((x) => x.action === "fill").slice(2).map((x) => x.value)).toEqual(["Test", "User", "12345"]);
+      expect(JSON.stringify(all)).not.toContain("Sort products");
+      expect(prompts.some((p) => p.includes("is not part of the goal. Do not plan it"))).toBe(true); // the model is told, not left to plan it again
+      expect(s.trial!.actions.join("|")).not.toContain("Sort products");
     } finally { await closeRecording(s); }
   }, 240_000);
 
@@ -700,6 +718,23 @@ describe("result offer: a run with no typed checks", () => {
       } finally { await closeRecording(s); }
     }, 240_000);
   }
+
+  it("a ticked answer while the state is polled still ends Passed, stores the ticks, and calls no model", async () => {
+    const choose = withProposal([], spaSteps());
+    const s = await run(choose, base + "/spa", "Buy the item");
+    try {
+      expect(s.trial!.question?.kind).toBe("confirm");
+      let polling = true, modelCalls = 0;
+      const poll = (async () => { while (polling) { await recordingState(s); await new Promise((r) => setTimeout(r, 100)); } })();
+      await answerTrial(s, "Confirm", false, async (p) => { modelCalls++; return choose(p); }, ["c1", "c2"]);
+      await settled(s);
+      polling = false; await poll;
+      expect(s.trial!.status, s.trial!.report?.observed).toBe("passed");
+      expect(s.trial!.answers.at(-1)).toMatchObject({ ticked: ["c1", "c2"] });
+      expect(modelCalls).toBe(0);
+      expect(s.trial!.actions.slice(-2)).toEqual(["Answered: Confirm", "Checked the result."]);
+    } finally { await closeRecording(s); }
+  }, 120_000);
 
   it("a bare Yes never passes", async () => {
     const choose = withProposal([], spaSteps());

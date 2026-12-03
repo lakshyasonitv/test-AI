@@ -42,7 +42,8 @@ function QuestionCard({ id, question, act }: { id: string; question: Question; a
   const offer = confirm ? question.candidates : undefined;
   const [ticked, setTicked] = useState<string[]>([]);
   const offerKey = offer?.map(c => c.id).join("|");
-  useEffect(() => setTicked([]), [offerKey]);
+  const tick = (id: string, on: boolean) => setTicked(prev => on ? [...new Set([...prev, id])] : prev.filter(t => t !== id));
+  useEffect(() => setTicked([]), [offerKey]); // only a really different candidate list clears the ticks
   const [sending, setSending] = useState(false);
   const canConfirm = ticked.some(t => offer?.find(c => c.id === t)?.kind !== "text");
   const sendTicks = (answer: string, ids: string[]) => { setSending(true); void act(() => answerTrial(id, answer, false, ids)).finally(() => setSending(false)); };
@@ -52,7 +53,7 @@ function QuestionCard({ id, question, act }: { id: string; question: Question; a
       <fieldset className="rx-ag-opts" disabled={sending}>
         <legend className="field-label">What proves the goal worked?</legend>
         {offer.map(c => <label key={c.id} className="rx-ag-check"><input type="checkbox" checked={ticked.includes(c.id)}
-          onChange={e => setTicked(e.target.checked ? [...ticked, c.id] : ticked.filter(t => t !== c.id))} /> {c.label}</label>)}
+          onChange={e => tick(c.id, e.target.checked)} /> {c.label}</label>)}
       </fieldset>
       {!!question.evidence?.length && <p className="rx-ag-hint">Also shown: {question.evidence.join(", ")}</p>}
       <div className="rx-ag-btns">
