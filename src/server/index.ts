@@ -3118,6 +3118,7 @@ export const BOOLEAN_ENV_FLAGS = [
   // ASSIGNED_WORK_CHECKLIST section 15: steps assigned to personas, each signed in by its own login
   // block. Off: no persona routes, no `personas` health field; a test without personas never changes.
   "PERSONAS_ENABLED",
+  "REPLAY_HEAL_ENABLED",
 ] as const;
 
 /** One malformed flag: the variable, and the value actually found (quoted, so empty is visible). */
