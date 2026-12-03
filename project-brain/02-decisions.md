@@ -196,3 +196,9 @@ Rejected: 20-char cap (still 8.2 s); worker thread with a timeout (more code, sa
 What: the Sprint 4 'Smarter with less' PRD (.factory/sprint4/prd.md, 16 ACs) is approved. The Foreman may run the baseline and after live bench runs (~500-700 calls each, Azure key, saucedemo + qa-practice).
 Why: the user said 'yes approved, you can run the scorecard runs'.
 
+
+## 2026-12-03 - Lite review line for Sprint 3a live-check bug fixes
+What: the bugs found in live checks are fixed in one developer round with tester + tech lead only; Security/Architect/Product Lead only if a fix touches secrets or the purchase guard.
+Why: the user said 3a has taken a full day; the full five-gate ladder on small fixes cost hours.
+Rejected: the full G1-G5 ladder per fix.
+

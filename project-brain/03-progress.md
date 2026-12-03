@@ -1,6 +1,6 @@
 ﻿# Progress - where we are
 
-*Update 2026-12-03: Sprint 3a: slice 3 passed G1-G3 (caf444f); slices 1 and 2 in G1. TD-217 logged (model ask can collect a PIN in plain text). Start here: journal/2026-12-03.md.*
+*Update 2026-12-03 (later): Sprint 3a merged locally (22868b4). Live-check bugs fixed on fix/s3a-live d81cce4 (goal values unquoted, unasked fields skipped, tick hardening); in G1/G2 (lite line). Then merge, restart, live checks. Sprint 4 approved, waits for 3a. Start here: journal/2026-12-03.md Session 3b.*
 
 *Update 2026-12-02 (evening): pushed 63f0fda (Sprint 2b + purchase guard). Sprint 3a building through lsfactory: slices 1 and 3 in worktrees, slice 2 next; slice 3 in G1 round 2.*
 
