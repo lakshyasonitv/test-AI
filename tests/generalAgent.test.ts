@@ -437,6 +437,20 @@ describe("fixture (c): login, cart, checkout", () => {
     } finally { await closeRecording(s); }
   }, 240_000);
 
+  it("keeps the shared-name hint after the model tries something else in between (live s5)", async () => {
+    let turn = 0;
+    const script = (prompt: string) => {
+      if (!snapshotOf(prompt).includes('heading "Products"') || snapshotOf(prompt).includes("Cart 1")) return steps(prompt);
+      turn++;
+      if (turn === 2) return { action: "scroll" };
+      return { action: "click", role: "button", name: "Add to cart", ...(prompt.includes("Names shared by several controls") ? { nth: 1 } : {}) };
+    };
+    const s = await go("", undefined, script);
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed + s.trial!.actions.join("|")).toBe("passed");
+    } finally { await closeRecording(s); }
+  }, 240_000);
+
   it("starts signed in: plans only the Sort list (twice), then clicks one of six same-named Add to cart buttons and finishes", async () => {
     let sortPlans = 0;
     const script = (prompt: string) => {

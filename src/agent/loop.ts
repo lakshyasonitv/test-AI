@@ -217,6 +217,8 @@ export async function runAgentTask(
   const nearBlockers = async () => { const now = await blockers(page, lastTarget); return now.length ? now : lastBlockers; };
   // Feedback written when the model's turn is over (a re-plan): shown on the next prompt.
   let carry = "";
+  // Names that several controls share, per address: the one-turn hint is lost once the model tries something else in between.
+  const shared = new Map<string, Map<string, number>>();
   let seenActions = 0;
   const nextStep = () => state.goalSteps?.find(step => !step.done);
   let prevKey = "";
@@ -315,6 +317,7 @@ export async function runAgentTask(
         "Progress: " + JSON.stringify({ actions: state.actions.slice(-8), ...parts.progress }),
         ...state.answers.slice(-5).map(a => "The person answered: " + a.answer + " (" + (a.question.startsWith("I'm stuck.") ? "you were stuck" : "your question: " + a.question) + ")"),
         state.handedBack ? "A person took control and changed the page. Continue from the current screen." : "",
+        shared.get(page.url())?.size ? "Names shared by several controls on this page (add nth, counting from 1 at the top): " + JSON.stringify(Object.fromEntries(shared.get(page.url())!)) : "",
         carry || ctx.feedback ? "Result of the last proposed action: " + [carry, ctx.feedback].filter(Boolean).join(" ") : "",
         // Skip links are a keyboard shortcut, not a control for the task: the model never sees them.
         "Current accessibility tree:\n" + tree.split("\n").filter(line => !/^\s*- (?:link|button) "Skip to\b/i.test(line)).join("\n"),
@@ -424,6 +427,7 @@ export async function runAgentTask(
         const pick = !!control.nth && count > 1;
         const target = pick ? shown.nth(control.nth! - 1) : count === 1 && total > 1 ? shown : named;
         if (pick ? control.nth! > count : !await isUniqueVisible(target)) {
+          if (count > 1) shared.set(page.url(), (shared.get(page.url()) ?? new Map()).set(control.name, count));
           ctx.didNotResolve(count > 1 ? count + " controls are named \"" + control.name + "\". Repeat the action with nth, a number from 1 to " + count + " counting from the top of the page." : noUniqueTarget(control.role, control.name));
           continue;
         }
