@@ -214,5 +214,6 @@
 
 - [ ] (2026-12-03) Sprint 3a: finish G3 slice 3, G1-G3 slices 1-2, G4, G5, merge 1->2->3, live done-check. Decide on the model 'ask' PIN leak (pre-existing).
 - [x] (2026-12-03) qa-practice 4/5 on fa64a49
-- [ ] (2026-12-03) Sprint 3a live: keepOpen fix commit, sabjimitra with the user (OTP), results table, show the user.
+- [x] (2026-12-03) Sprint 3a live done (closed by the user)
+- [ ] (2026-12-03) OTP sign-in safety fix, then Sprint 4 pre-work: scorecard merge + P2a, bench twins, full suite, live baseline
 - [ ] Backlog: saucedemo.com -> www redirect keeps the run "waiting for sign-in" (origin check); "Open Menu" wasted click; report "Expected"/"Check" text shows the model plan note; repeated "Planned N fields" lines; goal steps not ticked on form-only runs.

@@ -28,7 +28,7 @@ guided by a person when it is unsure, save the tests, and replay them with no AI
 | 2 | One goal box, any task, definite verdicts | Any goal runs; every run ends Passed or Failed with evidence; 3 public sites pass | done |
 | 2b | Replay without AI, fileeater, custom dropdowns | Saved saucedemo and qa-practice tests replay green with no AI; fileeater goal reaches a verdict; role-less dropdowns work | demo ready |
 | 3 | Agent scorecard | A results page with pass rate, false passes, AI calls | in progress |
-| 3a | End result works | Your real goals reach the right result: checks taken from the real result page you confirm once; no wandering; sabjimitra checkout (test-site switch on) and two public sites pass end to end | in progress |
+| 3a | End result works | Your real goals reach the right result: checks taken from the real result page you confirm once; no wandering; sabjimitra checkout (test-site switch on) and two public sites pass end to end | done 2026-12-03 |
 | 4 | Smarter with less | Scorecard shows fewer AI calls and turns for the same passes | planned |
 | 5 | Salesforce records | "Create a Case ... owner is TB Escalations" passes on the dev org | planned |
 | 6 | Salesforce flows and lookups | Discount screen flow, close-date error, lookup pass | planned |
@@ -280,3 +280,26 @@ regression replay with no AI, and the scorecard.
 - **2026-12-02:** Purchase guard merged (92e9e75) after two review rounds: the agent never places an order or payment on its own; per-project Test site switch (admin, saved exact host, in memory until migration 20261203120000 is applied). Known gaps (safe or rare): "1 item ₹336 →" style last buttons without a total word, totals >6 levels up; false stops on library fines totals, Salesforce "Amount" highlights (matters for Sprint 5), "Checkout (3 items)". Full suite 3730 passed.
 - **2026-12-03:** Sprint 4 planning started alongside Sprint 3a reviews (docs only, .factory/sprint4/prd.md by the Product Lead). Code for Sprint 4 waits for the 3a merge because both change loop.ts.
 - **2026-12-03:** Sprint 4 PRD approved by the user (Foreman may run both live scorecard runs). Architecture approved by the Product Lead after 4 doc edits: 3 slices (strict answer + effort + one chooser; narrower view; action cache). Building waits for the 3a merge and the scorecard merge (+ P2a purchase-guard check, 3a twins on the bench, baseline).
+
+- **2026-12-03:** Sprint 3a closed by the user.
+  - Live results, with no false pass anywhere:
+    - saucedemo: 6 passed (s3, s4, s6, s7, s8, s9) and 1 stuck that was fixed; replays 2/2.
+    - qa-practice: 4/5 on fa64a49, then qp16 passed on fe169df; replays 2/2.
+    - sabjimitra: 1/1 passed (order ₹368, heading "ऑर्डर मिल गया!"). The user typed the OTP, and the user cancels the test order.
+  - Fixes from the live runs:
+    - shared-name nth hint
+    - bracket labels
+    - radio guard
+    - radio group done
+    - SKILL plan wording
+    - roleless dropdown redirect and pick feedback
+    - invalid replies kept out of the stuck count
+    - keep confirmation open
+  - Safety bug found on sabjimitra: the agent filled seeded test data into an OTP login and pressed "Send OTP". The site rejected the number, so no SMS was sent. Fix in progress before Sprint 4.
+  - Backlog:
+    - Hindi label "पिनकोड" not matched to the goal's "PIN code"
+    - the OTP typed into the answer box is stored in the action log
+    - saucedemo.com → www redirect
+    - Open Menu waste
+    - "Expected" text in the report
+    - repeated "Planned" lines

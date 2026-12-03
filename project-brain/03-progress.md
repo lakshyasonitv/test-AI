@@ -1,6 +1,6 @@
 ﻿# Progress - where we are
 
-*Update 2026-12-03 (evening): Sprint 3a live checks. saucedemo is done (6 passed, replays 2/2). qa-practice reached 4/5 on fa64a49, replays 2/2. Fix in progress (keepOpen hook) for the agent clicking Close on the confirmation dialog. Waiting for the user to type the OTP for 5 sabjimitra runs. Local only, not pushed. Start here: journal/2026-12-03.md Session 7.*
+*Update 2026-12-03 (night): Sprint 3a DONE: saucedemo 6 passed, qa-practice 4/5 then qp16 passed, sabjimitra 1/1, no false pass. Local only, not pushed. Before Sprint 4: OTP safety fix (in progress), then the scorecard merge with the P2a check, bench twins, full suite and live baseline. Start here: journal/2026-12-03.md Session 8.*
 
 *Update 2026-12-02 (evening): pushed 63f0fda (Sprint 2b + purchase guard). Sprint 3a building through lsfactory: slices 1 and 3 in worktrees, slice 2 next; slice 3 in G1 round 2.*
 

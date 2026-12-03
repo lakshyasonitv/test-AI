@@ -18,8 +18,8 @@ export const unbuildableReason = (_err: VacuousAssertionError): string => UNBUIL
 // What the control that asks for the code says, as WHOLE TERMS only. Not a bare "code" (a pincode box:
 // "पिन कोड"), not "one-time" alone ("One-time purchase"), not "SMS" alone ("SMS alerts"). It only counts
 // on a button inside the same form as a lone phone box, so it is the second signal, never the first.
-const OTP_TERM = /(?<![\p{L}\p{N}])(?:otp|ओटीपी|one[\s-]?time[\s-]?(?:code|password|passcode|pin)|verification[\s-]?code)(?![\p{L}\p{N}])/iu;
-const PHONE_HINT = /(?<![\p{L}\p{N}])(?:phone|mobile|mob|मोबाइल|फ़ोन|फोन)(?![\p{L}\p{N}])/iu;
+export const OTP_TERM = /(?<![\p{L}\p{N}])(?:otp|ओटीपी|one[\s-]?time[\s-]?(?:code|password|passcode|pin)|verification[\s-]?code)(?![\p{L}\p{N}])/iu;
+export const PHONE_HINT = /(?<![\p{L}\p{N}])(?:phone|mobile|mob|मोबाइल|फ़ोन|फोन)(?![\p{L}\p{N}])/iu;
 const ENTRY_TYPES = new Set(["text", "email", "tel", "number", "search", "url", "password", "textarea"]);
 
 /**

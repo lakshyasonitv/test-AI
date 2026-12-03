@@ -6,6 +6,7 @@ import type { Skill } from "./skills.js";
 import { controlIdentity } from "./identity.js";
 import { installSecretWatch, markSecrets, redactDeep, redactSecrets, secretValuesOf } from "./secrets.js";
 import { waitForNetworkSettle, waitForScreenSettle } from "../stages/networkSettle.js";
+import { OTP_TERM, PHONE_HINT } from "../stages/otpLogin.js";
 import type { PdfTrialReport } from "../schema/pdfTrialReport.js";
 import type { TrialState } from "../stages/liveStoreTrial.js";
 
@@ -178,6 +179,28 @@ const OTP_WALL = new Function(`
   return false;
 `) as () => boolean;
 
+/**
+ * In the page: a visible phone box (type=tel, or named like one) whose form (else the page) shows OTP wording.
+ * Arg: the OTP and phone-name regex sources (otpLogin.ts), so the English and Hindi terms live in one place.
+ * A string body for the same reason as OTP_WALL.
+ */
+const OTP_SMS_SCREEN = new Function("src", `
+  var otp = new RegExp(src[0], "iu"), phone = new RegExp(src[1], "iu");
+  var shown = function (e) { var r = e.getBoundingClientRect(); var st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
+  var inputs = document.querySelectorAll("input");
+  for (var i = 0; i < inputs.length; i++) {
+    var el = inputs[i];
+    if (!shown(el)) continue;
+    var labels = Array.prototype.map.call(el.labels || [], function (l) { return l.textContent; }).join(" ");
+    var named = [el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.autocomplete, labels].join(" ");
+    if (el.type !== "tel" && !phone.test(named)) continue;
+    var scope = el.closest("form") || document.body;
+    var buttons = Array.prototype.map.call(scope.querySelectorAll('input[type="submit"], input[type="button"]'), function (b) { return b.value; }).join(" ");
+    if (otp.test(scope.innerText + " " + buttons)) return true;
+  }
+  return false;
+`) as (src: [string, string]) => boolean;
+
 export async function runAgentTask(
   page: Page,
   task: AgentTask,
@@ -193,7 +216,9 @@ export async function runAgentTask(
   const password = page.locator('input[type="password"]:visible');
   // A one-time-code box stops the run only when it is in the active form or an open dialog, never one elsewhere on the page.
   const codeBox = async () => await page.evaluate(OTP_WALL).catch(() => false);
-  const signInWall = async () => await password.count() > 0 || await codeBox();
+  // A screen that signs in by SMS code: a person types the number and the code, never the agent (a real SMS would go out).
+  const smsWall = async () => await page.evaluate(OTP_SMS_SCREEN, [OTP_TERM.source, PHONE_HINT.source] as [string, string]).catch(() => false);
+  const signInWall = async () => await password.count() > 0 || await codeBox() || await smsWall();
   const signedOut = async () => new URL(page.url()).origin !== origin || await signInWall();
   const waitForPerson = () => {
     state.status = "waiting";
@@ -390,6 +415,8 @@ export async function runAgentTask(
         wasInvalid = true;
         continue;
       }
+      // The screen may have turned into an SMS sign-in while the model thought: no fill of the phone box and no click on "send code".
+      if (await smsWall()) { waitForPerson(); return; }
       if (next.action === "plan" && next.fields.length) needPlan = false;
       invalid.ok();
       ctx.feedback = "";
