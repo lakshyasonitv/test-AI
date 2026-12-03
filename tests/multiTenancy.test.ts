@@ -342,6 +342,7 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "read org A's case report as PDF", method: "get", path: `/api/runs/${RUN_A}/report.pdf`, mounted: "GET /api/runs/:runId/report.pdf" },
   { name: "read org A's case report as Excel", method: "get", path: `/api/runs/${RUN_A}/report.xlsx`, mounted: "GET /api/runs/:runId/report.xlsx" },
   { name: "answer org A's credential prompt", method: "post", path: `/api/runs/${RUN_A}/credentials`, body: { skip: true }, mounted: "POST /api/runs/:runId/credentials" },
+  { name: "answer org A's verification-code prompt", method: "post", path: `/api/runs/${RUN_A}/otp`, body: { skip: true }, mounted: "POST /api/runs/:runId/otp" },
   { name: "answer org A's selection gate", method: "post", path: `/api/runs/${RUN_A}/case-selection`, body: { action: "done", selectedIndexes: [0] }, mounted: "POST /api/runs/:runId/case-selection" },
   { name: "rewrite org A's gate case", method: "post", path: `/api/runs/${RUN_A}/case-selection/rewrite`, body: { title: "t", steps: ["s"], instruction: "i" }, mounted: "POST /api/runs/:runId/case-selection/rewrite" },
   { name: "delete org A's run", method: "delete", path: `/api/runs/${RUN_A}`, mounted: "DELETE /api/runs/:runId" },
@@ -373,6 +374,7 @@ const LISTING_ROUTES: {
  */
 const EXEMPT: Record<string, string> = {
   "GET /api/health": "public by necessity — reports only whether env vars are set, never a value",
+  "POST /api/otp/wait": "called by a run's own Playwright child, which holds no user session: authorised by a random one-time token only that run's spec holds (otpPrompts.ts), mapped to exactly one run; 404 with OTP_PAUSE_ENABLED off; returns only the code the person typed for that run",
   "GET /api/auth/config": "public by necessity — the UI must learn where to authenticate before it holds a token",
   "POST /api/auth/signup": "public by necessity — an account that does not exist cannot present a token",
   "POST /api/salesforce/oauth/start": "names no existing resource; starts a sign-in bound to the caller's own organisation and user (req.organisationId), which only that organisation's runs may later use (D-63)",

@@ -48,6 +48,8 @@ import { proStoryPromptEnabled } from "./stages/storyPrompt.js";
 export type StageName =
   | "input" | "plan" | "discovery" | "testcases" | "credentials" | "ir"
   | "generate" | "execute" | "failure_analysis" | "heal"
+  // OTP_PAUSE_ENABLED: the run is paused for a verification code (otpPrompts.ts).
+  | "otp"
   | "suite" | "done" | "error";
 
 export interface StageEvent {

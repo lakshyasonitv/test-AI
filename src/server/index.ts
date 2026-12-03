@@ -16,6 +16,7 @@ import { hasTerminalAssertion } from "../stages/ir.js";
 import { WALK_CACHE_NS } from "../stages/liveExtend.js";
 import { Semaphore } from "./concurrency.js";
 import { askCredentials, settle } from "./pendingCredentials.js";
+import { cleanOtp, otpPauseEnabled, runIdForOtpToken, settleOtp, waitForOtp } from "../otpPrompts.js";
 import { CaseSelectionDecisionSchema } from "../schema/caseSelection.js";
 import { resolveCaseSelection, getPendingSelection } from "./pendingCaseSelection.js";
 import { getAllAcceptedCases, remainingCapacity, MAX_ACCUMULATED_CASES } from "./caseAccumulator.js";
@@ -206,7 +207,10 @@ app.get(["/app", "/app/*"], (_req, res) => {
 // in to their org: a top-level redirect from salesforce.com, which cannot carry a Testbench token.
 // What protects it is the one-time, 10-minute `state` bound to the organisation that started it;
 // it answers 403 unless SALESFORCE_OAUTH_ENABLED is on.
-const PUBLIC_API_PATHS = new Set(["/health", "/auth/config", "/auth/signup", "/salesforce/callback", "/jira/callback"]);
+// /otp/wait (OTP_PAUSE_ENABLED) is called by a run's own Playwright child, which has no user session: it
+// is protected instead by a one-time token only that run's spec holds (otpPrompts.ts), and answers 404
+// with the flag off.
+const PUBLIC_API_PATHS = new Set(["/health", "/auth/config", "/auth/signup", "/salesforce/callback", "/jira/callback", "/otp/wait"]);
 
 app.use("/api", (req, res, next) => {
   if (PUBLIC_API_PATHS.has(req.path)) return next();
@@ -589,6 +593,35 @@ app.post("/api/runs/:runId/credentials", requireRunRole("tester"), (req, res) =>
   // `secret: true` is what routes these away from the on-disk literal path.
   const answered = settle(runId, supplied ? { username, password, secret: true } : null);
   if (!answered) return res.status(409).json({ error: "this run is not waiting for credentials" });
+  res.status(204).end();
+});
+
+// OTP_PAUSE_ENABLED: a run's Playwright child reached a verification-code screen and asks for the code.
+// Authorised by the run's one-time token (x-otp-token), not a user session. Held open until the person
+// answers on the run page, skips, or the wait runs out; then {code} or 204. The code is never logged.
+app.post("/api/otp/wait", async (req, res) => {
+  if (!otpPauseEnabled()) return res.status(404).json({ error: "not found" });
+  const runId = runIdForOtpToken(req.header("x-otp-token") ?? undefined);
+  if (!runId) return res.status(403).json({ error: "unknown or expired token" });
+  const body = req.body ?? {};
+  const code = await waitForOtp(runId, {
+    host: typeof body.host === "string" ? body.host : undefined,
+    prompt: typeof body.prompt === "string" ? body.prompt : undefined,
+    caseTitle: typeof body.caseTitle === "string" ? body.caseTitle : undefined,
+  });
+  if (!code) return res.status(204).end();
+  res.json({ code });
+});
+
+// OTP_PAUSE_ENABLED: the person's answer to a paused run's "Enter the code" prompt. `{ skip: true }` or a
+// malformed code carries on without one. Like the credentials, the body is never logged or saved.
+app.post("/api/runs/:runId/otp", requireRunRole("tester"), (req, res) => {
+  if (!otpPauseEnabled()) return res.status(404).json({ error: "not found" });
+  const { runId } = req.params;
+  if (!RUN_ID.test(runId)) return res.status(400).json({ error: "invalid runId" });
+  const code = req.body?.skip ? null : cleanOtp(req.body?.code);
+  if (!req.body?.skip && !code) return res.status(400).json({ error: "type the code as it was sent: 3 to 12 letters or digits" });
+  if (!settleOtp(runId, code)) return res.status(409).json({ error: "this run is not waiting for a code" });
   res.status(204).end();
 });
 
@@ -3142,6 +3175,7 @@ export const BOOLEAN_ENV_FLAGS = [
   "LOGIN_BY_CODE_ENABLED",
   "HIDDEN_ACTION_CHECK_ENABLED",
   "FOCUSED_CASES_ENABLED",
+  "OTP_PAUSE_ENABLED",
 ] as const;
 
 /** One malformed flag: the variable, and the value actually found (quoted, so empty is visible). */

@@ -6,6 +6,7 @@ import { redactCredentials, type Credentials } from "./credentials.js";
 import { siteHost } from "../text.js";
 import { browserContextOptions } from "../browserLaunch.js";
 import { currentRunId } from "../runContext.js";
+import { otpEnvFor, otpPauseEnabled, otpWaitMs } from "../otpPrompts.js";
 import { FRONTDOOR_ENV, PERSONA_FRONTDOOR_PREFIX, SECOND_USER_ENV, currentFrontdoor, personaFrontdoorEnv, withoutFrontdoorSecret } from "./salesforceFrontdoor.js";
 
 /** Every Salesforce sign-in URL a run hands its child: the run's own, the approver's, each persona's. */
@@ -218,7 +219,10 @@ export function perTestTimeoutMs(specCode: string): number {
 
   const steps = (specCode.match(/test\.step\(/g) ?? []).length;
   const perStep = Number(process.env.PLAYWRIGHT_STEP_BUDGET_MS) || 6_000;
-  return Math.max(50_000, steps * perStep);
+  // OTP_PAUSE_ENABLED: a spec that can pause for a code gets the wait on top, so neither Playwright's
+  // timeout nor the kill backstop ends a test that is waiting for the person.
+  const otpBudget = specCode.includes("process.env.TB_OTP_URL") ? otpWaitMs() + 30_000 : 0;
+  return Math.max(50_000, steps * perStep) + otpBudget;
 }
 
 /**
@@ -386,6 +390,12 @@ export async function runSpec(
   // Phase C: the second user's (the approver's) sign-in, minted the same way, only when the spec uses it.
   if (frontdoor?.second && specCode.includes(`process.env.${SECOND_USER_ENV}`)) {
     secretEnv = { ...secretEnv, [SECOND_USER_ENV]: await frontdoor.second.mint() };
+  }
+  // OTP_PAUSE_ENABLED: the spec can ask the server for a verification code; it gets the loopback URL
+  // and a one-time token, in its secret env only, like the credentials.
+  if (otpPauseEnabled() && specCode.includes("process.env.TB_OTP_URL")) {
+    const runId = currentRunId();
+    if (runId) secretEnv = { ...secretEnv, ...otpEnvFor(runId, process.env.PORT ?? 3000) };
   }
   // PERSONAS on an org-connection run: each persona's own sign-in, minted only when the spec uses it.
   for (const [slug, session] of Object.entries(frontdoor?.personas ?? {})) {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, classic } from "../../lib/api";
 import { CredentialPrompt } from "./components/CredentialPrompt";
+import { OtpPrompt } from "./components/OtpPrompt";
 import { GatePanel } from "./components/GatePanel";
 import { Icon } from "./components/Icon";
 import { PHASES, applyEvent, authFetch, hideGate, newModel, verdictFor, type RunModel, type StageStatus, type Verdict } from "./model";
@@ -67,6 +68,7 @@ function RunView({ runId }: { runId: string }) {
   const bump = useCallback(() => setTick((t) => t + 1), []);
   const [stopped, setStopped] = useState<401 | 403 | 404 | null>(null);
   const [credAnswered, setCredAnswered] = useState<number | null>(null);
+  const [otpAnswered, setOtpAnswered] = useState<number | null>(null);
   const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
   const canSaveCase = useCanSaveCase();
@@ -130,6 +132,7 @@ function RunView({ runId }: { runId: string }) {
     : m.metaBase;
   const verdict: Verdict | null = m.verdictOverride ?? (t ? verdictFor(t.data, t.stage, t.error) : null);
   const credOpen = m.cred && m.cred.key !== credAnswered ? m.cred : null;
+  const otpOpen = m.otp && m.otp.key !== otpAnswered ? m.otp : null;
   const canSaveRun = m.finished && !m.isReplay && !suite;
   const test = t?.data?.test;
   const ir = t?.data?.ir;
@@ -232,6 +235,9 @@ function RunView({ runId }: { runId: string }) {
       {credOpen && (
         <CredentialPrompt key={credOpen.key} runId={runId} data={credOpen.data}
           onAnswered={() => setCredAnswered(credOpen.key)} />
+      )}
+      {otpOpen && !credOpen && (
+        <OtpPrompt key={otpOpen.key} runId={runId} data={otpOpen.data} onAnswered={() => setOtpAnswered(otpOpen.key)} />
       )}
 
       {zoom && <ScreenshotModal src={zoom.src} label={zoom.label} onClose={() => setZoom(null)} />}

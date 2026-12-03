@@ -48,6 +48,8 @@ export interface RunModel {
   metaBase: string;
   /** The open credential prompt (the `credentials` event's data), keyed by the event's position. */
   cred: { data: any; key: number } | null;
+  /** OTP_PAUSE_ENABLED: the run is paused for a verification code. */
+  otp: { data: any; key: number } | null;
   gate: GateRound | null;
   gateSeq: number;
   gateNotice: Notice | null;
@@ -69,7 +71,7 @@ export function newModel(): RunModel {
   const phases: Record<string, PhaseView> = {};
   for (const p of PHASES) phases[p.key] = { status: "pending", summary: "", details: null };
   return {
-    phaseStageStatus: {}, phases, prompt: "", metaBase: "", cred: null, gate: null, gateSeq: 0, gateNotice: null,
+    phaseStageStatus: {}, phases, prompt: "", metaBase: "", cred: null, otp: null, gate: null, gateSeq: 0, gateNotice: null,
     progress: { visible: false, items: [] }, terminal: null, finalVisible: false, verdictOverride: null,
     diagnosisText: "", usage: null, isReplay: false, finished: false, primaryHeals: 0, suiteHeals: 0, eventIndex: 0,
   };
@@ -210,6 +212,11 @@ export function applyEvent(m: RunModel, event: any, ctx: ApplyCtx): boolean {
 
   if (event.stage === "credentials") {
     m.cred = event.status === "started" ? { data: event.data, key: index } : null;
+    return false;
+  }
+
+  if (event.stage === "otp") {
+    m.otp = event.status === "started" ? { data: event.data, key: index } : null;
     return false;
   }
 

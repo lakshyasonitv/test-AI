@@ -9,6 +9,7 @@ import { isEnvValueRef } from "./credentials.js";
 import { personaDef, personaProblems, personasUsed, SESSION_RESET_CODE, startsPersonaBlock } from "./personas.js";
 import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, personaFrontdoorEnv, personaFrontdoorSlug, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
 import { hasRunToken, isNamedToggle, RESOLVE_RUN_TOKENS_JS, SHOWN_NUMBER_JS } from "../text.js";
+import { otpPauseEnabled } from "../otpPrompts.js";
 
 const q = (s: string) => JSON.stringify(s);
 
@@ -1628,14 +1629,58 @@ function personaLoginCode(ir: IR, name: string): string {
   if (!def) return "";
   const steps = def.login.map((s) => {
     const emitted = emitStep(s, ir.meta.baseUrl);
-    return s.action === "click"
+    const signed = s.action === "click"
       ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
       : emitted;
+    // OTP_PAUSE_ENABLED: a persona's own sign-in can ask for a code too.
+    return otpPauseEnabled() && (s.action === "click" || s.action === "press")
+      ? `${signed}\nawait answerOtpIfAsked(page, ${q(ir.meta.title)});` : signed;
   });
   return `// As ${name.replace(/[\r\n]/g, " ")}: this persona's own browser context, signed in on first use.\n`
     + `{ const persona = await openPersona(${q(name)}); page = persona.p; await page.bringToFront().catch(() => {});\n`
     + `  if (persona.fresh) {\n${steps.join("\n").split("\n").map((l) => "    " + l).join("\n")}\n  } }\n`;
 }
+
+/**
+ * OTP_PAUSE_ENABLED: after a click or an Enter, if the page now asks for a verification code (its text
+ * says so AND a code box is visible), the spec asks Testbench for the code — POST to TB_OTP_URL with
+ * the run's one-time token — waits while the person types it on the run page, then fills it (one box,
+ * or one character per box for split boxes) and submits. No code (skipped or timed out): it carries on,
+ * and the next step fails or the run ends Blocked, exactly as before. The code is never logged here.
+ * Both the text and the box must be there, so an ordinary page mentioning "code" is left alone.
+ */
+const OTP_HELPER = `const OTP_TEXT = /check your (email|phone|inbox)|verification code|verify (your|it's)|6[- ]digit|one[- ]time (code|password|passcode)|\\bOTP\\b|enter (the|your) code|security code|authentication code|two[- ]factor|2-?step|2fa/i;
+const OTP_BOX = 'input[autocomplete="one-time-code"], input[name*="otp" i], input[id*="otp" i], input[name*="code" i], input[id*="code" i], input[placeholder*="code" i], input[aria-label*="code" i], input[inputmode="numeric"], input[maxlength="1"]';
+async function answerOtpIfAsked(page, caseTitle) {
+  if (!process.env.TB_OTP_URL || !process.env.TB_OTP_TOKEN) return;
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
+  let text = "";
+  try { text = await page.locator("body").innerText({ timeout: 3000 }); } catch { return; }
+  if (!OTP_TEXT.test(text)) return;
+  const boxes = page.locator(OTP_BOX + " >> visible=true");
+  const count = await boxes.count().catch(() => 0);
+  if (!count) return;
+  const prompt = (text.split("\\n").find((l) => OTP_TEXT.test(l)) || "").trim().slice(0, 200);
+  let code = "";
+  try {
+    const res = await fetch(process.env.TB_OTP_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-otp-token": process.env.TB_OTP_TOKEN },
+      body: JSON.stringify({ host: new URL(page.url()).host, prompt, caseTitle }),
+    });
+    if (res.status === 200) code = String((await res.json()).code || "");
+  } catch { return; }
+  if (!code) return;
+  if (count > 1 && code.length === count) {
+    for (let i = 0; i < count; i++) await boxes.nth(i).fill(code[i], { timeout: 10000 });
+  } else {
+    await boxes.first().fill(code, { timeout: 10000 });
+  }
+  const submit = page.getByRole("button", { name: /verify|confirm|continue|submit|next|sign in|log in|done/i });
+  if (await submit.count().catch(() => 0)) await submit.first().click({ timeout: 10000 }).catch(() => {});
+  else await boxes.last().press("Enter").catch(() => {});
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
+}`;
 
 export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
   // A persona the test does not define, or a login block typing someone else's password, would run
@@ -1696,7 +1741,10 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
       const action = step.action === "click"
         ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
         : emitted;
-      const code = personaLogin + dismiss + reveal + action + saveThrough;
+      // OTP_PAUSE_ENABLED: off, nothing is added and the spec is byte-identical.
+      const otp = otpPauseEnabled() && (step.action === "click" || step.action === "press")
+        ? `\nawait answerOtpIfAsked(page, ${q(ir.meta.title)});` : "";
+      const code = personaLogin + dismiss + reveal + action + otp + saveThrough;
       const indented = code.split("\n").map((l) => "    " + l).join("\n");
       return `    await test.step(${q(label)}, async () => {\n${indented}\n      await shot(page, ${q(`${shotDir}/step-${i + 1}.png`)}${step.action === "assert" ? ", true" : ""});\n    });`;
     })
@@ -1785,6 +1833,7 @@ test.beforeEach(() => { test.info().annotations.push({ type: "run-tokens", descr
     // org confirms this user created during the run (salesforceCleanup.ts).
     body.includes(`process.env.${FRONTDOOR_ENV}`) ? SF_RECORDS_HELPER : "",
     body.includes("await sfReveal(") ? SF_REVEAL_HELPER : "",
+    body.includes("await answerOtpIfAsked(") ? OTP_HELPER : "",
     body.includes("await sfFieldShown(") ? SF_FIELD_SHOWN_HELPER : "",
     body.includes("await sfDismissDuplicates(") ? SF_DISMISS_DUPLICATES_HELPER : "",
     body.includes("await sfOpenRecord(") ? SF_OPEN_RECORD_HELPER : "",
