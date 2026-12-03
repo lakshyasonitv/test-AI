@@ -3,7 +3,7 @@ import { agentAction, controlRoles, describeActions, targetKinds, type AgentActi
 import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey } from "./guards.js";
 import { holdSubmit, PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion, type PurchaseHit } from "./purchaseGuard.js";
 import type { Skill } from "./skills.js";
-import { stableIdentity } from "./identity.js";
+import { controlIdentity } from "./identity.js";
 import { installSecretWatch, markSecrets, redactDeep, redactSecrets, secretValuesOf } from "./secrets.js";
 import { waitForNetworkSettle, waitForScreenSettle } from "../stages/networkSettle.js";
 import type { PdfTrialReport } from "../schema/pdfTrialReport.js";
@@ -451,7 +451,7 @@ export async function runAgentTask(
         }
 
         // A replay sees every exact role+name match, visible or not: more than one means it needs an address of its own.
-        ctx.identity = total > 1 ? { role: control.role, name: control.name, css: await stableIdentity(page, target, control.role, control.name) } : undefined;
+        ctx.identity = await controlIdentity(page, target, control.role, control.name, total);
         lastTarget = target;
         lastBlockers = await blockers(page, target);
         if (control.action === "search") {

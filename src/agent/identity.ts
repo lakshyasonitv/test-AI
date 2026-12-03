@@ -128,13 +128,40 @@ export async function stableTextIdentity(page: Page, handle: ElementHandle, text
   return findIdentity(page, handle, ` >> internal:text=${JSON.stringify(text)}s${ONE_VISIBLE}`, false);
 }
 
-async function findIdentity(page: Page, handle: ElementHandle, leaf: string, ownAddress: boolean): Promise<string | null> {
+/** `bare` is the leaf on its own (no container), tried after the control's own addresses and before the containers. */
+async function findIdentity(page: Page, handle: ElementHandle, leaf: string, ownAddress: boolean, bare?: string): Promise<string | null> {
   const facts = await handle.evaluate(readFacts).catch(() => null) as Facts | null;
   if (!facts) return null;
   let tried = 0;
-  for (const candidate of identityCandidates(facts, leaf, ownAddress)) {
+  for (const candidate of [...identityCandidates({ ...facts, ancestors: [] }, leaf, ownAddress), ...(bare ? [bare] : []), ...identityCandidates(facts, leaf, false)]) {
     if (++tried > maxTried) break;
     if (await resolvesToOnly(page, candidate, handle)) return candidate;
   }
   return null;
+}
+
+const regexEscape = (t: string) => t.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+// One source for what may change between runs: a currency amount (with its digits, separators, decimals) or a bracketed count "(3)". Every other digit stays exact ("iPhone 15" is not "iPhone 14").
+const NUM = String.raw`\d[\d,]*(?:\.\d+)?`;
+const PRICE = String.raw`(?:(?:[$€£¥₹]|Rs\.?|INR|USD)\s?${NUM}|${NUM}\s?(?:INR|USD|Rs\b)|\(\d+\))`;
+const hasAmount = (name: string) => new RegExp(PRICE).test(name);
+
+/** The name as a pattern: each amount or count matches any amount or count, the words stay exact. */
+const priceFreePattern = (name: string) =>
+  "/^" + name.split(new RegExp("(" + PRICE + ")")).map((part, i) => i % 2 ? PRICE : regexEscape(part)).join("") + "$/";
+
+/** Address of a control whose name holds a price or count, one that survives the price changing. null: nothing unique was found. */
+export async function priceFreeIdentity(page: Page, target: Locator, role: string, name: string): Promise<string | null> {
+  const handle = await target.elementHandle({ timeout: 2000 }).catch(() => null);
+  if (!handle) return null;
+  const bare = `internal:role=${role}[name=${priceFreePattern(name)}]${ONE_VISIBLE}`;
+  try { return await findIdentity(page, handle, " >> " + bare, true, bare); } finally { await handle.dispose().catch(() => {}); }
+}
+
+/** What the loop saves with a control's step: a price-free address when the name holds an amount, else a stable one when several controls share the name. */
+export async function controlIdentity(page: Page, target: Locator, role: string, name: string, total: number): Promise<{ role: string; name: string; css: string | null } | undefined> {
+  const priced = hasAmount(name) ? await priceFreeIdentity(page, target, role, name) : null;
+  if (priced) return { role, name, css: priced };
+  return total > 1 ? { role, name, css: await stableIdentity(page, target, role, name) } : undefined;
 }

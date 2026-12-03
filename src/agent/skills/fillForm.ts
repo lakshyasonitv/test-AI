@@ -6,6 +6,7 @@ import { playbookRules, skillFor } from "../skills.js";
 import type { PdfTrialReport } from "../../schema/pdfTrialReport.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 import { formFieldValue } from "../../stages/testData.js";
+import { rememberSecret } from "../secrets.js";
 import { newRunTokenContext, resolveRunTokens, type RunTokenContext } from "../../text.js";
 
 /**
@@ -101,6 +102,59 @@ export function chooseOption(options: Opt[], goal: string, answers: string[], la
   return usable[0] ? { option: usable[0] } : { ask: [] };
 }
 
+const digitLabel = /\bpin\b|pin ?code|pincode|post ?code|postal/i;
+const digitsOnly = (v: string) => /^(?:\d|\{\{phone\}\})+$/.test(v);
+
+type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string; secret?: boolean; patternFits?: (typed: string) => boolean };
+
+/**
+ * The text for one typeable field, decided in code, never by the model: the value the goal quotes right after the field's label,
+ * then the person's latest answer to a question naming the label, then (for a field with a digit format) a numeric placeholder,
+ * then testData's value IF it fits the format. undefined: a digit-format field with nothing that fits, so the run asks.
+ */
+export function fieldValue(goal: string, answers: { question: string; answer: string }[], f: FieldFacts): string | undefined {
+  const word = (w: string, q: string) => !!w.trim() && new RegExp("(?<!\\w)" + w.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\w)", "i").test(q);
+  const given = [...answers].reverse().find(a => word(f.label, a.question) || word(f.purpose, a.question));
+  // A secret box (password, one-time code, card number or code) is never filled by code: only the person's own answer goes in.
+  if (f.secret) return given?.answer;
+  const quoted = valuesNamed(goal, f.label).after.map(a => /^["“”`]([^"“”`]+)["“”`]/.exec(a)?.[1].trim()).find(Boolean);
+  if (quoted) return quoted;
+  if (given) return given.answer;
+  const digits = digitLabel.test(f.label + " " + f.purpose) || f.inputMode === "numeric" || /^\^?(?:\\d|\[0-9\]|\d)/.test(f.pattern ?? "");
+  // Strict: all digits, inside minlength..maxlength, the whole of the pattern (anchored as the browser does), and exactly maxlength long when there is a length but no pattern.
+  const phone = f.type === "tel" || /phone|mobile|\btel\b/i.test(f.label + " " + f.purpose); // a phone keeps today's "+1{{phone}}" unless a pattern or length rejects it
+  const fits = (v: string) => {
+    if (!digitsOnly(phone ? v.replace(/^\+/, "") : v)) return false;
+    const typed = v.replace(/\{\{phone\}\}/g, "0000000000");
+    if (f.maxLength && typed.length > f.maxLength) return false;
+    if (f.minLength && typed.length < f.minLength) return false;
+    // A site's pattern is never run in Node (a hostile one takes exponential time): the page decides it, see pageFieldValue.
+    if (f.pattern && f.patternFits) return f.patternFits(typed);
+    return phone || !f.maxLength || typed.length === f.maxLength;
+  };
+  if (digits) {
+    const num = /^(?:e\.?g\.?\s*)?(\d+)$/i.exec((f.placeholder ?? "").trim())?.[1];
+    if (num && fits(num)) return num;
+  }
+  const v = formFieldValue(f);
+  return !digits || fits(v) ? v : undefined;
+}
+
+/**
+ * fieldValue with the site's pattern checked by the browser, which already runs it for every person typing in that box.
+ * Only the values code makes are checked; a check slower than half a second counts as "does not fit", so the person is asked.
+ */
+export async function pageFieldValue(page: Page, goal: string, answers: { question: string; answer: string }[], f: FieldFacts) {
+  if (!f.pattern) return fieldValue(goal, answers, f);
+  const tried: string[] = [];
+  fieldValue(goal, answers, { ...f, patternFits: v => { tried.push(v); return false; } });
+  const ok = await Promise.race([
+    page.evaluate(([pattern, values]) => values.filter(v => { const i = document.createElement("input"); i.pattern = pattern; i.value = v; return !i.validity.patternMismatch; }), [f.pattern, tried] as const).catch(() => [] as string[]),
+    new Promise<string[]>(r => setTimeout(() => r([]), 500)),
+  ]);
+  return fieldValue(goal, answers, { ...f, patternFits: v => ok.includes(v) });
+}
+
 /** What the person answered during this run. */
 export const answersIn = (ctx: Ctx) => ctx.state.answers.map(a => a.answer);
 
@@ -112,7 +166,7 @@ export function askWhichOption(ctx: Ctx, name: string, labels: string[]) {
   ctx.state.detail = "";
 }
 
-export type FormPlanned = { role: string; name: string; purpose: string; kind: string; token: string; required: boolean; group?: string };
+export type FormPlanned = { role: string; name: string; purpose: string; kind: string; token: string; required: boolean; group?: string; facts: FieldFacts };
 /** Kept on the run, not in the handler: a pause for the file builds a new handler on resume. */
 export type FormRunState = {
   tokens: RunTokenContext;
@@ -172,9 +226,12 @@ const describeField = (el: Element) => {
   const type = tag === "textarea" || tag === "select" ? tag : (el.getAttribute("type") || (tag === "input" ? "text" : "other")).toLowerCase();
   return {
     type, required: input.required === true || el.getAttribute("aria-required") === "true",
-    maxLength: input.maxLength > 0 ? input.maxLength : undefined, min: input.min || undefined, max: input.max || undefined,
+    maxLength: input.maxLength > 0 ? input.maxLength : undefined, minLength: input.minLength > 0 ? input.minLength : undefined, min: input.min || undefined, max: input.max || undefined,
     locked: input.disabled === true || input.readOnly === true,
+    secret: (el as unknown as { __tbSecret?: boolean }).__tbSecret === true || type === "password"
+      || /(^|\s)(current-password|new-password|one-time-code|cc-csc|cc-number)(\s|$)/i.test(el.getAttribute("autocomplete") || ""),
     group: input.name || el.closest("[role=radiogroup]")?.id || "",
+    placeholder: el.getAttribute("placeholder") || undefined, inputMode: el.getAttribute("inputmode") || undefined, pattern: el.getAttribute("pattern") || undefined,
   };
 };
 const typeable = new Set(["text", "email", "tel", "url", "number", "search", "date", "time", "textarea", "other"]);
@@ -297,10 +354,12 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           if (!await isUniqueVisible(control)) { missing.push(field.name); continue; }
           const info = await control.evaluate(describeField);
           if (info.type === "file") { fileFields.push(field.name); continue; }
-          if (info.type === "password" || info.locked) { missing.push(field.name); continue; }
+          // A secret box is never asked for here: the answer would reach the action log, the model and the facts.
+          if (info.type === "password" || info.secret || info.locked) { missing.push(field.name); continue; }
+          const facts: FieldFacts = { ...info, label: field.name, purpose: field.purpose };
           const planned: FormPlanned = {
-            role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group,
-            token: typeable.has(info.type) ? formFieldValue({ type: info.type, label: field.name, purpose: field.purpose, maxLength: info.maxLength, min: info.min, max: info.max }) : "",
+            role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group, facts,
+            token: typeable.has(info.type) ? await pageFieldValue(page, run.task.goal, state.answers, facts) ?? "" : "",
           };
           f.plan = f.plan.filter(p => keyOf(p.role, p.name) !== keyOf(field.role, field.name)).concat(planned);
           names.push(field.name);
@@ -351,9 +410,20 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         if (!planned) { ctx.note('"' + control.name + '" is not in the plan. Send a plan that includes it first.'); return "continue"; }
         if (f.filled.includes(key)) { ctx.note('"' + control.name + '" is already filled. ' + next()); return "continue"; }
         if (control.action === "fill") {
+          if (!planned.token && typeable.has(planned.kind) ) planned.token = await pageFieldValue(page, run.task.goal, state.answers, planned.facts) ?? "";
+          if (!planned.token && typeable.has(planned.kind)) {
+            state.question = { kind: "ask", text: 'What should I type in "' + control.name + '"?', options: [] };
+            state.status = "needs_input";
+            state.detail = "";
+            return "return";
+          }
           if (!planned.token) { ctx.note('"' + control.name + '" is not a text field. Use select or check.'); return "continue"; }
           await target!.fill(resolveRunTokens(planned.token, f.tokens), { timeout: actionTimeout });
-          await ctx.emit({ kind: "fill", role: control.role, name: control.name, value: planned.token });
+          // A secret the person typed is hidden from every later text and never saved as a literal step (replay needs its own).
+          if (planned.facts.secret) {
+            rememberSecret(page, resolveRunTokens(planned.token, f.tokens));
+            await ctx.emit({ kind: "unrecorded", what: 'the secret box "' + control.name + '" was filled from the person\'s answer: a saved test cannot hold it' });
+          } else await ctx.emit({ kind: "fill", role: control.role, name: control.name, value: planned.token });
         } else if (control.action === "select") {
           const options = planned.kind === "select" ? await target!.evaluate((el: HTMLSelectElement) =>
             Array.from(el.options, o => ({ value: o.value, label: o.label || o.textContent || "", disabled: o.disabled }))) : [];
