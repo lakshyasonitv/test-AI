@@ -447,6 +447,17 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
       if (control.action === "fill" || control.action === "select" || control.action === "check") {
         if (!planned) { ctx.note('"' + control.name + '" is not in the plan. Send a plan that includes it first.'); return "continue"; }
         if (f.filled.includes(key)) { ctx.note('"' + control.name + '" is already filled. ' + next()); return "continue"; }
+        // One answer per radio group, and the goal's own choice wins: never tick "Male" over a goal's "gender Female".
+        if (planned.kind === "radio" && planned.group) {
+          const group = f.plan.filter(p => p.kind === "radio" && p.group === planned.group && p !== planned);
+          const inGoal = (n: string) => new RegExp("(?<!\\w)" + n.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\w)", "i").test(run.task.goal);
+          const other = group.find(p => f.filled.includes(keyOf(p.role, p.name))) ?? (inGoal(planned.name) ? undefined : group.find(p => inGoal(p.name)));
+          if (other) {
+            f.plan = f.plan.filter(p => p !== planned);
+            ctx.note('"' + other.name + '" is the choice for this group, so "' + control.name + '" stays unticked. ' + next());
+            return "continue";
+          }
+        }
         if (control.action === "fill") {
           if (!planned.token && typeable.has(planned.kind) ) planned.token = await pageFieldValue(page, run.task.goal, state.answers, planned.facts) ?? "";
           if (!planned.token && typeable.has(planned.kind)) {
