@@ -2824,12 +2824,14 @@ app.post("/api/recordings/:id/checks", requireRole("tester"), async (req,res) =>
 /** The person's answer to the agent's question. `remember` stores it as a proposed fact for the site. */
 app.post("/api/recordings/:id/answer", requireRole("tester"), async (req,res) => {
   const { answer, remember, ticked } = req.body ?? {};
-  const log = (result: string) => console.log(`[answer] recording ${req.params.id}: ${Array.isArray(ticked) ? ticked.length : 0} ticked ids received, ${result}`); // counts only, no values
+  const log = (result: string, id?: string) => console.log(`[answer] recording ${id ?? "unvalidated"}: ${Array.isArray(ticked) ? ticked.length : 0} ticked ids received, ${result}`); // counts only, no values
   const s = recordingFor(req,res);
-  if (!s) { log("rejected: no such recording"); return; }
-  if (typeof answer !== "string" || !answer.trim() || answer.length > 500) { log("rejected: no short `answer` text"); return res.status(400).json({error:"Send `answer`: a short piece of text."}); }
-  if (ticked !== undefined && !(Array.isArray(ticked) && ticked.length <= 4 && ticked.every(id => typeof id === "string" && /^c\d$/.test(id)))) { log("rejected: bad `ticked` ids"); return res.status(400).json({error:"Send `ticked` as up to 4 ids like c1."}); }
-  try { await answerTrial(s, answer, remember === true, undefined, ticked); log("accepted"); res.json(await recordingState(s)); } catch (err) { log("rejected: " + (err instanceof Error ? err.message : "error")); sendAccessError(res, err); }
+  if (!s) { log("rejected by recordingFor"); return; }
+  const id = req.params.id; // validated by recordingFor
+  const logged = (result: string) => log(result, id);
+  if (typeof answer !== "string" || !answer.trim() || answer.length > 500) { logged("rejected: no short `answer` text"); return res.status(400).json({error:"Send `answer`: a short piece of text."}); }
+  if (ticked !== undefined && !(Array.isArray(ticked) && ticked.length <= 4 && ticked.every(id => typeof id === "string" && /^c\d$/.test(id)))) { logged("rejected: bad `ticked` ids"); return res.status(400).json({error:"Send `ticked` as up to 4 ids like c1."}); }
+  try { await answerTrial(s, answer, remember === true, undefined, ticked); logged("accepted"); res.json(await recordingState(s)); } catch (err) { logged("rejected, status " + (err instanceof AccessError ? err.status : "error")); sendAccessError(res, err); }
 });
 
 /**
