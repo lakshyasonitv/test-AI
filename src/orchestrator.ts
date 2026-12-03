@@ -764,7 +764,7 @@ export async function runPipeline(
     // Single selection authority over the merged list — see finalizeCaseSelection's own doc
     // comment for why this branches on gateUsed.
     const scopedCases = [
-      ...finalizeCaseSelection(allCases, scope, thePlan.coverage, gateUsed, appModel.auth?.loginUrl),
+      ...finalizeCaseSelection(allCases, scope, thePlan.coverage, gateUsed, appModel.auth?.loginUrl, { model: appModel, request: prompt }),
       ...(dataRows ? rowCases(primary, dataRows) : []),
     ];
     insight("case-selection", () => ({

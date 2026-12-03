@@ -20,6 +20,7 @@ import { restoreDroppedValues } from "./requestValues.js";
 import { screenMapEnabled, loadScreenMap, screensForCases } from "./screenMap.js";
 import { looksLikeCompoundLoginCase } from "./credentials.js";
 import { llmCacheDimension } from "../llm/llmContext.js";
+import { filterToFocus, focusGuidance, focusPages, focusedCasesEnabled } from "./caseFocus.js";
 
 /**
  * The model returned zero usable test cases — either an empty array, all cases failed schema
@@ -241,8 +242,17 @@ export function finalizeCaseSelection(
   allCases: TestCase[], scope: ScopeFilter[], coverage: Coverage, gateUsed: boolean,
   /** `AppModel.auth.loginUrl` — lets selectCases cap login-page cases. Omitted disables the cap. */
   loginUrl?: string,
+  /** FOCUSED_CASES_ENABLED: the discovered model and the user's request, to keep extra cases on the
+   *  request's own pages (caseFocus.ts). Omitted, or the flag off: selection exactly as before. */
+  focusCtx?: { model: AppModel; request: string },
 ): TestCase[] {
-  const scoped = filterByScope(allCases, scope);
+  let scoped = filterByScope(allCases, scope);
+  // A person's own pick (the gate) is never second-guessed.
+  if (!gateUsed && focusCtx && focusedCasesEnabled()) {
+    const { kept, dropped } = filterToFocus(scoped, focusPages(focusCtx.model, focusCtx.request), loginUrl, focusCtx.request, focusCtx.model);
+    for (const d of dropped) console.log(`[testCases] focus: dropped "${d.title}" — ${d.reason}`);
+    scoped = kept;
+  }
   return gateUsed ? scoped : selectCases(scoped, budgetFor(coverage), loginUrl);
 }
 
@@ -431,7 +441,12 @@ export async function toTestCases(
   // A human QA engineer doesn't stop at the happy path. Pull the standard coverage
   // categories for whatever features discovery found, and require one case per category —
   // this is what turns "test the login" (one bare case before) into a real suite.
-  const concepts = [...new Set(appModel.pages.flatMap(pg => pg.concepts))];
+  // FOCUSED_CASES_ENABLED: the checklist comes from the pages the REQUEST names (caseFocus.ts), so
+  // "test the Admin area" is not handed a login and a search checklist. Flag off, or a request that
+  // names no page: every page, exactly as before.
+  const focus = focusedCasesEnabled() ? focusPages(appModel, [opts.sourcePrompt ?? "", extend?.latestPrompt ?? ""].join("\n")) : null;
+  const conceptPages = focus ? appModel.pages.filter((pg) => focus.has(pageKey(pg.url))) : appModel.pages;
+  const concepts = [...new Set(conceptPages.flatMap(pg => pg.concepts))];
 
   // Scope reaches the PROMPT now, not just a post-filter. Generating security cases and then
   // discarding them wasted a Gemini call and skewed the suite toward attack shapes even when
@@ -550,7 +565,9 @@ exactly one case (the plan's own literal ask) carries "fromPrompt": true:
     "expected": "An 'invalid credentials' error is shown and the user stays on the login page" } ]`;
   // "" unless this is a Salesforce run — then `system`, and the cache key that hashes it, differ.
   // PERSONAS_ENABLED: "" without personas, so the prompt and its key are byte-identical to before.
-  const system = baseSystem + salesforceGuidance("cases") + personaGuidanceForCases();
+  const system = baseSystem + salesforceGuidance("cases") + personaGuidanceForCases()
+    // FOCUSED_CASES_ENABLED: "" when off, so the prompt and its cache key are byte-identical.
+    + (focusedCasesEnabled() ? focusGuidance(appModel, focus) : "");
   const gapsLine = gaps.length
     ? `\nConcepts with NO checklist entry — apply the 5 reasoning dimensions above to these directly, do not just emit one generic case: ${gaps.join(", ")}\n`
     : "";

@@ -3121,6 +3121,7 @@ export const BOOLEAN_ENV_FLAGS = [
   "REPLAY_HEAL_ENABLED",
   "LOGIN_BY_CODE_ENABLED",
   "HIDDEN_ACTION_CHECK_ENABLED",
+  "FOCUSED_CASES_ENABLED",
 ] as const;
 
 /** One malformed flag: the variable, and the value actually found (quoted, so empty is visible). */
