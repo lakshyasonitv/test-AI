@@ -45,7 +45,6 @@ export function NewTestPage() {
 
   // ---------------------------------------------------------------- server-driven extras
   const [health, setHealth] = useState<Health | null>(null);
-  const [authRequired, setAuthRequired] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState("");
   const [projectFresh, setProjectFresh] = useState(false);
@@ -79,11 +78,12 @@ export function NewTestPage() {
 
   useEffect(() => {
     api<Health>("/api/health").then((h) => setHealth(h ?? {})).catch(() => setHealth({}));
-    api<{ authEnabled?: boolean }>("/api/auth/config").then((c) => setAuthRequired(!!c?.authEnabled)).catch(() => {});
   }, []);
 
-  const platformModel = health?.platformAdmins === true;
-  const showPicker = platformModel && authRequired;
+  // The Project picker is for everyone now, not only platform admins with sign-in on: POST /api/runs
+  // has always accepted an optional `projectId` and checks the caller may see that project
+  // (assertProjectVisible), so choosing one only files the run where the person meant it to go.
+  const showPicker = true;
   useEffect(() => {
     if (!showPicker) return;
     call<{ projects?: Project[] }>("/api/projects")
@@ -180,7 +180,7 @@ export function NewTestPage() {
         prompt: text, url: absoluteUrl, coverage,
         options: proOptions ? { ...baseOptions, ...proOptions } : baseOptions,
         // D-84: the project picked on New test; POST /api/runs already accepts an optional projectId.
-        ...(platformModel && projectId ? { projectId } : {}),
+        ...(projectId ? { projectId } : {}),
       }));
       if (!runId) throw new Error("Server didn't return a run id");
       // The run screen's warnings panel starts with everything intake already said.
