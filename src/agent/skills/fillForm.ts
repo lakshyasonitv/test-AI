@@ -403,7 +403,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         if (action.expect && !f.submits) f.expect = action.expect;
         if (known) { ctx.note("Those fields are already planned. " + next()); return "continue"; }
         const fileHint = fileFields.length ? " " + fileFields.join(", ") + " is a file input: use upload_input with its id from Native file inputs, never plan it." : "";
-        if (!names.length && unasked.length && !missing.length && !fileFields.length) { ctx.note(unasked.map(n => '"' + n + '"').join(", ") + " is not part of the goal and there is nothing to fill on this screen. Do not plan it; click the control for the next goal step instead."); return "continue"; }
+        if (!names.length && unasked.length && !missing.length && !fileFields.length) { ctx.note(unasked.map(n => '"' + n + '"').join(", ") + " is not part of the goal. Do not plan it; " + (f.plan.some(p => !f.filled.includes(keyOf(p.role, p.name))) ? next() : "there is nothing to fill on this screen, so click the control for the next goal step instead.")); return "continue"; }
         if (!names.length) { ctx.didNotResolve((fileHint || "None of the planned fields is a visible field on this screen. Plan the fields you can see.").trim()); return "continue"; }
         state.actions.push("Planned " + names.length + " field" + (names.length === 1 ? "" : "s") + ": " + names.join(", ") + ".");
         ctx.note("The plan is saved." + (missing.length ? " These are not fillable fields on this screen: " + missing.join(", ") + "." : "") + fileHint + " " + next());

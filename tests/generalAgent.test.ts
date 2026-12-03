@@ -466,7 +466,7 @@ describe("fixture (c): login, cart, checkout", () => {
       const all = await finalSteps(s);
       expect(all.filter((x) => x.action === "fill").slice(2).map((x) => x.value)).toEqual(["Test", "User", "12345"]);
       expect(JSON.stringify(all)).not.toContain("Sort products");
-      expect(prompts.some((p) => p.includes("is not part of the goal and there is nothing to fill"))).toBe(true); // the model is told, not left to plan it again
+      expect(prompts.some((p) => p.includes("is not part of the goal. Do not plan it"))).toBe(true); // the model is told, not left to plan it again
       expect(s.trial!.actions.join("|")).not.toContain("Sort products");
     } finally { await closeRecording(s); }
   }, 240_000);
