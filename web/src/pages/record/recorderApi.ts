@@ -9,7 +9,7 @@ export interface RecState {
   title: string;
   viewport: { width: number; height: number };
   frameSeq: number;
-  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"|"confirm"|"purchase"; text:string; options:string[]}; proposedChecks?:SuccessCheck[]; approvedChecks?:SuccessCheck[]; checkResults?:{check:string; met:boolean; evidence:string}[]; confirmedText?:string; pauseRequested?:boolean; testSiteHost?:string; memoryNote?:string; answers?:{question:string; answer:string}[]};
+  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"|"confirm"|"purchase"; text:string; options:string[]; candidates?:{id:string; kind:"url"|"heading"|"text"; label:string}[]; evidence?:string[]}; proposedChecks?:SuccessCheck[]; approvedChecks?:SuccessCheck[]; checkResults?:{check:string; met:boolean; evidence:string}[]; confirmedText?:string; pauseRequested?:boolean; testSiteHost?:string; memoryNote?:string; answers?:{question:string; answer:string; ticked?:string[]}[]; goalSteps?:{name:string; done:boolean}[]};
   checkMode: boolean;
   uploadMode: boolean;
   steps: { id: string; text: string }[];
@@ -39,7 +39,7 @@ export type RecInput =
 
 const base = (id: string) => `/api/recordings/${encodeURIComponent(id)}`;
 
-export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']; kind?:"fill_form"|"upload_file"|"general"|"auto"}) =>
+export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']; kind?:"fill_form"|"upload_file"|"general"|"auto"; checks?:SuccessCheck[]}) =>
   acctJson<{ recordingId: string }>("/api/recordings", jsonBody("POST", { projectId, url, demo, pdfTask }));
 /** "Test site: orders and payments here are not real" (src/agent/purchaseGuard.ts). Read by anyone on the project; only an admin can change it. */
 export interface TestSite { enabled: boolean; host: string; enabledBy: string | null; enabledAt: string | null }
@@ -52,7 +52,7 @@ export const supplyPdf = (id: string, file: File) => acctJson<RecState>(
 export const continueTrial = (id: string) => acctJson<RecState>(`${base(id)}/continue`, jsonBody("POST", {}));
 export const pauseTrial = (id: string) => acctJson<RecState>(`${base(id)}/pause`, jsonBody("POST", {}));
 export const handBack = (id: string) => acctJson<RecState>(`${base(id)}/handback`, jsonBody("POST", {}));
-export const answerTrial = (id: string, answer: string, remember = false) => acctJson<RecState>(`${base(id)}/answer`, jsonBody("POST", { answer, remember }));
+export const answerTrial = (id: string, answer: string, remember = false, ticked?: string[]) => acctJson<RecState>(`${base(id)}/answer`, jsonBody("POST", { answer, remember, ticked }));
 export const approveChecks = (id: string, checks: SuccessCheck[]) => acctJson<RecState>(`${base(id)}/checks`, jsonBody("POST", { checks }));
 export const getState = (id: string) => acctJson<RecState>(base(id));
 export const sendInput = (id: string, events: RecInput[]) => acctJson<RecState>(`${base(id)}/input`, jsonBody("POST", { events }));

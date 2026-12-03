@@ -44,11 +44,26 @@ function Row({ c, onChange, onRemove, i }: { c: SuccessCheck; onChange: (c: Succ
   </li>;
 }
 
+/** A check with an empty text, name or value cannot be sent. */
+export const incomplete = (c: SuccessCheck) => Object.values(c).some(v => typeof v === "string" && !v.trim());
+
+/** The check rows and the "Kind of check" / "Add check" control, up to 4. Used while a run waits for approval and in the start form. */
+export function CheckList({ list, onChange }: { list: SuccessCheck[]; onChange: (next: SuccessCheck[]) => void }) {
+  const [adding, setAdding] = useState<SuccessCheck["type"]>("text_visible");
+  return <>
+    {list.length > 0 && <ol className="rx-ag-chks">{list.map((c, i) => <Row key={i} i={i} c={c} onChange={n => onChange(list.map((x, j) => j === i ? n : x))} onRemove={() => onChange(list.filter((_, j) => j !== i))} />)}</ol>}
+    {list.length < 4 && <div className="rx-ag-btns" style={{ marginTop: 8 }}>
+      <label className="field"><span className="field-label">Kind of check</span>
+        <select className="team-select" value={adding} onChange={e => setAdding(e.target.value as SuccessCheck["type"])}>{TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></label>
+      <button type="button" className="dl-btn-inline" onClick={() => onChange([...list, blank(adding)])}>Add check</button>
+    </div>}
+  </>;
+}
+
 /** The left-column Success checks card. While the run waits for approval the person edits, adds and removes; after Start the list is frozen and shows what code found. */
 export function ChecksCard({ id, trial, act, error }: { id: string; trial: Trial; act: (fn: () => Promise<RecState>) => Promise<void>; error: string }) {
   const waiting = !!trial.proposedChecks && trial.status === "needs_input";
   const [draft, setDraft] = useState<SuccessCheck[] | null>(null);
-  const [adding, setAdding] = useState<SuccessCheck["type"]>("text_visible");
   const [problem, setProblem] = useState("");
   const list = draft ?? trial.proposedChecks ?? [];
   const results = trial.checkResults ?? [];
@@ -59,13 +74,8 @@ export function ChecksCard({ id, trial, act, error }: { id: string; trial: Trial
     return <section className="panel rx-ag-section" aria-label="Success checks">
       <h2>Success checks</h2>
       <p className="rx-ag-hint">The run passes only when every check is true. Edit them, then start.</p>
-      {list.length ? <ol className="rx-ag-chks">{list.map((c, i) => <Row key={i} i={i} c={c} onChange={n => change(list.map((x, j) => j === i ? n : x))} onRemove={() => change(list.filter((_, j) => j !== i))} />)}</ol>
-        : <p className="rx-ag-hint" role="status">No checks yet. Add at least one.</p>}
-      {list.length < 4 && <div className="rx-ag-btns" style={{ marginTop: 8 }}>
-        <label className="field"><span className="field-label">Kind of check</span>
-          <select className="team-select" value={adding} onChange={e => setAdding(e.target.value as SuccessCheck["type"])}>{TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></label>
-        <button type="button" className="dl-btn-inline" onClick={() => change([...list, blank(adding)])}>Add check</button>
-      </div>}
+      {!list.length && <p className="rx-ag-hint" role="status">No checks yet. Add at least one.</p>}
+      <CheckList list={list} onChange={change} />
       {(problem || error) && <p role="alert" className="team-error">{problem || error}</p>}
       <div className="rx-ag-btns" style={{ marginTop: 12 }}>
         <button type="button" className="run-btn rx-ag-cta" disabled={!list.length}
@@ -73,7 +83,7 @@ export function ChecksCard({ id, trial, act, error }: { id: string; trial: Trial
       </div>
     </section>;
   }
-  if (!approved.length && !results.length) return <section className="panel rx-ag-section" aria-label="Success checks"><h2>Success checks</h2><p className="rx-ag-hint">The agent writes the checks when you continue.</p></section>;
+  if (!approved.length && !results.length) return <section className="panel rx-ag-section" aria-label="Success checks"><h2>Success checks</h2><p className="rx-ag-hint">No checks typed. When the agent finishes, you tick what proves the goal worked.</p></section>;
   return <section className="panel rx-ag-section" aria-label="Success checks">
     <h2>Success checks</h2>
     <ul className="rx-ag-chks">
@@ -81,7 +91,6 @@ export function ChecksCard({ id, trial, act, error }: { id: string; trial: Trial
         const r = results.find(x => x.check === describe(c));
         return <li key={i}>{describe(c)}{r && <span className={r.met ? "rx-ag-met" : "rx-ag-unmet"}> {r.met ? "Passed" : "Not met"}</span>}{r && <small className="rx-ag-hint">{r.evidence}</small>}</li>;
       })}
-      {trial.confirmedText && <li>The text "{trial.confirmedText}" is visible<span className="rx-ag-met"> Passed</span><small className="rx-ag-hint">You confirmed this was the expected result.</small></li>}
     </ul>
   </section>;
 }

@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from "react";
 import { api } from "../../../lib/api";
 import { canDelete, useMe } from "../../../lib/useMe";
-import { getTestSite, setTestSite, type TestSite } from "../../record/recorderApi";
+import { getTestSite, setTestSite, type SuccessCheck, type TestSite } from "../../record/recorderApi";
+import { CheckList, incomplete } from "./ChecksCard";
 
 export type Verification = "record" | "acceptance" | "round_trip";
 /** The page's own reading of what code will choose (src/stages/salesforcePdfTrial.ts chooseTaskKind): a Salesforce address and a goal that attaches a file to a record. */
@@ -50,6 +51,7 @@ interface Props {
   goal: string; setGoal: (v: string) => void; record: string; setRecord: (v: string) => void;
   verification: Verification; setVerification: (v: Verification) => void;
   pdf: File | null; setPdf: (f: File | null) => void; salesforceEnabled: boolean;
+  checks: SuccessCheck[]; setChecks: (c: SuccessCheck[]) => void;
   onStart: () => void; onDemo?: () => void;
 }
 
@@ -85,6 +87,7 @@ export function AgentStartForm(p: Props) {
   const reason = !p.projectId ? "Choose a project above."
     : !p.startUrl.trim() ? "Enter the address to start at above."
     : !p.goal.trim() ? "Describe the goal to start."
+    : p.checks.some(incomplete) ? "Fill in or remove the check you added under I know what success looks like."
     : !form && p.verification === "record" && !p.record.trim() ? "Enter the record title or number to start." : "";
 
   return <div>
@@ -93,8 +96,13 @@ export function AgentStartForm(p: Props) {
         <label className="field-label" htmlFor="rxAgentGoal">Goal</label>
         <textarea id="rxAgentGoal" className="project-form-input" value={p.goal} onChange={e => p.setGoal(e.target.value)}
           placeholder="Fill in the applicant form, attach a PDF, submit it and check the site confirms." />
-        <p className="rx-ag-hint">Any goal on the site. The agent then writes success checks for you to approve before it runs.</p>
+        <p className="rx-ag-hint">Any goal on the site. When the agent finishes, you tick what proves it worked.</p>
       </div>
+      {form && <details className="rx-ag-group rx-ag-more">
+        <summary>I know what success looks like</summary>
+        <p className="rx-ag-hint">Add up to 4 checks. The agent looks for each one after it clicks or submits. A check that is not met is left out of the saved test.</p>
+        <CheckList list={p.checks} onChange={p.setChecks} />
+      </details>}
       {!form && <fieldset className="rx-ag-group rx-ag-opts">
         <legend className="field-label" style={{ padding: 0, marginBottom: 6 }}>How should it prove it worked?</legend>
         {OPTIONS.map(o => <label key={o.value} className="rx-ag-opt">

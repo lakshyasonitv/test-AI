@@ -108,7 +108,7 @@ export async function evaluateCheck(page: Page, raw: SuccessCheck, tokens: RunTo
         const hit = byWholeName(page, check).and(page.locator(":visible")).first();
         if (!await hit.isVisible()) return { check: label, met: false, evidence: "Not on the page." };
         // The name as the page spells it, so the saved test matches it exactly.
-        const matched = (await hit.ariaSnapshot().catch(() => "")).match(/"((?:[^"\\]|\\.)*)"/)?.[1];
+        const matched = (await hit.ariaSnapshot().catch(() => "")).match(nameAt)?.[1];
         return { check: label, met: true, matched, evidence: "Found the " + check.role + ' "' + (matched ?? check.name) + '".' };
       }
       case "url_contains": {
@@ -176,4 +176,105 @@ export function checkEvents(c: SuccessCheck, matched?: string): CheckEvent[] {
     case "element_text": return [{ kind: "verified", text: c.text, role: c.role, name: c.name }];
     case "count": return [{ kind: "verified_count", role: c.role, name: c.name, n: c.n }];
   }
+}
+
+/** One saved reading of the page. `aria` is the whole body's ariaSnapshot (not cut), `errs` is errorTexts(page). */
+export type Shot = { url: string; body: string; aria: string; errs: string[] };
+export type ResultCandidate = { id: string; kind: "url" | "heading" | "text"; label: string; check: SuccessCheck };
+export type CheckOffer = { question: string; candidates: ResultCandidate[]; evidence: string[] };
+
+/**
+ * Visible error texts on the page: role=alert, messages tied to aria-invalid fields, a field's own validation message when it
+ * holds a value (an empty required field is :invalid from the start and is not an error), and elements whose class or id names an error.
+ * A string body, not a function: tsx would wrap named inner functions in a helper the page does not have (TD-40).
+ */
+const ERROR_TEXTS = `(() => {
+  const out = [];
+  const clean = t => (t || "").replace(/\\s+/g, " ").trim().slice(0, 200);
+  const shown = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+  const add = t => { const s = clean(t); if (s && !out.includes(s)) out.push(s); };
+  for (const e of document.querySelectorAll("[role=alert]")) if (shown(e)) add(e.innerText);
+  for (const e of document.querySelectorAll("[aria-invalid=true]")) {
+    for (const id of (e.getAttribute("aria-errormessage") || e.getAttribute("aria-describedby") || "").split(/\\s+/)) {
+      const m = id && document.getElementById(id); if (m && shown(m)) add(m.innerText);
+    }
+  }
+  for (const e of document.querySelectorAll("input:invalid, select:invalid, textarea:invalid")) {
+    if (e.value && shown(e)) add(((e.labels && e.labels[0] && e.labels[0].innerText) || e.getAttribute("aria-label") || e.name || e.id || "Field") + ": " + e.validationMessage);
+  }
+  const named = e => /(^|[\\s_-])(error|err|invalid|danger|alert|warn)($|[\\s_-])/i.test(String(e.getAttribute("class") || "") + " " + e.id);
+  const all = [...document.querySelectorAll("[class], [id]")].filter(named);
+  for (const e of all) {
+    if (shown(e) && !all.some(o => o !== e && e.contains(o))) add(e.innerText);
+  }
+  return out;
+})()`;
+export async function errorTexts(page: Page): Promise<string[]> {
+  return await page.evaluate<string[]>(ERROR_TEXTS).catch(() => []);
+}
+
+const nameAt = /"((?:[^"\\]|\\.)*)"/;
+const ariaLines = (aria: string) => aria.split("\n").map(l => ({ indent: l.length - l.trimStart().length, text: l.trim().replace(/^- /, "") }));
+const roleLine = (text: string, role: string) => text.startsWith(role + " ") ? text.match(nameAt)?.[1] : undefined;
+const headings = (aria: string) => ariaLines(aria).map(l => roleLine(l.text, "heading")).filter((n): n is string => !!n);
+const count = (aria: string, clicked: string) => ariaLines(aria).filter(l => /^(button|link|tab|menuitem|option) /.test(l.text) && l.text.match(nameAt)?.[1] === clicked).length;
+const place = (url: string) => { try { const u = new URL(url); return { path: u.pathname, search: u.search, hash: u.hash }; } catch { return { path: url, search: "", hash: "" }; } };
+
+/**
+ * Pure. The page moved on since `before`: the address (path, query or hash) changed, or the clicked control's line appears fewer
+ * times, or a dialog or named region that was not there now holds a heading. New text next to a control that is still there is not moving on.
+ */
+export function movedOn(before: Shot, now: Shot, clicked?: string): boolean {
+  const a = place(before.url), b = place(now.url);
+  if (a.path !== b.path || a.search !== b.search || a.hash !== b.hash) return true;
+  if (clicked && count(now.aria, clicked) < count(before.aria, clicked)) return true;
+  const had = new Set(ariaLines(before.aria).map(l => l.text));
+  const lines = ariaLines(now.aria);
+  return lines.some((l, i) => {
+    if (!/^(dialog|region) /.test(l.text) || had.has(l.text)) return false;
+    for (const n of lines.slice(i + 1)) { if (n.indent <= l.indent) return false; if (/^heading /.test(n.text)) return true; }
+    return false;
+  });
+}
+
+const idLike = /[A-Za-z0-9-]*\d[A-Za-z0-9-]*/g;
+const digits = (s: string) => /\d/.test(s);
+export const clip = (s: string, n = 200) => s.replace(/\s+/g, " ").trim().slice(0, n);
+export const bodyLines = (body: string) => body.split("\n").map(l => clip(l, 100)).filter(l => l.length > 2);
+const newLines = (now: string, ...old: string[]) => bodyLines(now).filter(l => !old.some(o => o.includes(l)));
+
+/**
+ * Pure. What the person can tick as proof, built only from what is new in `now` against both `before` and `first`. A candidate that
+ * holds a digit (after this run's code becomes {{uid}}) is never offered, so order numbers and prices cannot become saved checks; id-like
+ * words go to `evidence`. Addresses and headings come first, at most 4 in all.
+ */
+export function resultCandidates(before: Shot, now: Shot, first: Shot, uid: string): { candidates: ResultCandidate[]; evidence: string[] } {
+  const tokens: RunTokenContext = { uid, phone: "" };
+  const keep = (s: string) => s.split(uid).join("{{uid}}");
+  const found: Omit<ResultCandidate, "id">[] = [];
+  const a = place(before.url), b = place(now.url);
+  const seg = b.path.split("/").filter(Boolean).filter(s => !a.path.split("/").includes(s)).at(-1);
+  const value = b.hash && b.hash !== a.hash ? b.hash : a.path !== b.path && seg ? "/" + seg : "";
+  if (value && !digits(value) && !value.includes(uid)) found.push({ kind: "url", label: 'Address contains "' + value + '"', check: { type: "url_contains", value } });
+  const known = new Set([...headings(before.aria), ...headings(first.aria)]);
+  const fresh = headings(now.aria).filter(h => !known.has(h) && h.length <= 100);
+  for (const h of fresh) found.push({ kind: "heading", label: 'Heading "' + keep(h) + '"', check: { type: "element_visible", role: "heading", name: keep(h) } });
+  const evidence: string[] = [];
+  const lines = newLines(now.body, before.body, first.body);
+  for (const l of lines) for (const w of l.match(idLike) ?? []) if (/[A-Za-z]/.test(w) && !w.includes(uid) && w.replace(/\D/g, "").length >= 3 && !evidence.includes('"' + w + '" shown')) evidence.push('"' + w + '" shown');
+  for (const l of lines.filter(l => !fresh.includes(l)).slice(0, 3)) found.push({ kind: "text", label: 'Text "' + keep(l) + '"', check: { type: "text_visible", text: keep(l) } });
+  const candidates = found
+    .filter(c => !digits(JSON.stringify(c.check).split("{{uid}}").join("")))
+    .filter(c => !heldIn(c.check, before, tokens) && !heldIn(c.check, first, tokens))
+    .slice(0, 4).map((c, i) => ({ ...c, id: "c" + (i + 1) }));
+  return { candidates, evidence: evidence.slice(0, 4) };
+}
+
+/** Pure. Whether a check held in a saved Shot: an address part, a heading (or other role) line, or body text. Other kinds are never offered. */
+export function heldIn(check: SuccessCheck, shot: Shot, tokens: RunTokenContext): boolean {
+  const c = resolve(check, tokens);
+  if (c.type === "url_contains") return shot.url.includes(c.value);
+  if (c.type === "text_visible") return shot.body.toLowerCase().includes(c.text.toLowerCase());
+  if (c.type === "element_visible") return ariaLines(shot.aria).some(l => roleLine(l.text, c.role)?.toLowerCase() === c.name.trim().toLowerCase());
+  return false;
 }

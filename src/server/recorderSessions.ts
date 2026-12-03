@@ -995,7 +995,7 @@ export function pauseTrial(s: Session): Promise<void> {
 }
 
 /** The person's answer to the agent's question (or "Stop the run" to a stuck run). */
-export function answerTrial(s: Session, answer: string, remember = false, choose?: Choose): Promise<void> {
+export function answerTrial(s: Session, answer: string, remember = false, choose?: Choose, ticked?: string[]): Promise<void> {
   return serial(s, async () => {
     const t = s.trial;
     const q = t?.question;
@@ -1006,12 +1006,16 @@ export function answerTrial(s: Session, answer: string, remember = false, choose
       // Only "Stop the run" or Take control (pauseTrial) answer this: the agent never goes on to place the order itself.
       throw new AccessError(400, 'Choose "Take control" to do it yourself, or "Stop the run".');
     }
+    // Ticks on an offer of result candidates: only shown ids, and a tick needs a heading or an address. No tick means none.
+    const picked = q.kind === "confirm" && q.candidates ? [...new Set(ticked ?? [])] : undefined;
+    if (picked?.some(id => !q.candidates!.some(c => c.id === id))) throw new AccessError(400, "Tick only the items shown.");
+    if (picked?.length && !picked.some(id => q.candidates!.find(c => c.id === id)!.kind !== "text")) throw new AccessError(400, "Tick at least one heading or address.");
     if (q.kind === "purchase") {
       t.stopRun = PURCHASE_STOP_REASON;
     } else if (q.kind === "stuck" && text === STOP_RUN) {
       t.stopRun = "Stopped by the person after the run got stuck. " + t.stuckReason;
     } else {
-      t.answers.push({ question: q.text, answer: text });
+      t.answers.push({ question: q.text, answer: text, ...(picked ? { ticked: picked } : {}) });
       t.actions.push("Answered: " + text.slice(0, 100));
       t.memoryNote = "";
       if (remember) {
