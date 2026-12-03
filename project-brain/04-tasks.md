@@ -213,3 +213,5 @@
 - [ ] Sprint 2: one goal box, approved success checks, definite verdicts; live on fileeater, qa-practice, saucedemo (in progress, agent/sprint2-any-goal)
 
 - [ ] (2026-12-03) Sprint 3a: finish G3 slice 3, G1-G3 slices 1-2, G4, G5, merge 1->2->3, live done-check. Decide on the model 'ask' PIN leak (pre-existing).
+- [ ] (2026-12-03) Sprint 3a live: qa-practice 5 runs on final code (>=4 pass), sabjimitra with the user (OTP), results table, show the user.
+- [ ] Backlog: saucedemo.com -> www redirect keeps the run "waiting for sign-in" (origin check); "Open Menu" wasted click; report "Expected"/"Check" text shows the model plan note; repeated "Planned N fields" lines; goal steps not ticked on form-only runs.

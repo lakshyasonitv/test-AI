@@ -1,6 +1,6 @@
 ﻿# Progress - where we are
 
-*Update 2026-12-03 (later): Sprint 3a + live fixes merged locally (208e3b2, not pushed). saucedemo on the new code stalls (skip rule + Add to cart refused); developer fixing. Then the live checks. Sprint 4 approved, waits. Start here: journal/2026-12-03.md Session 4.*
+*Update 2026-12-03 (evening): Sprint 3a live checks. saucedemo is done: s3, s4, s6, s7, s8 and s9 passed, replays 2/2. qa-practice: qp5, qp6 and qp8 passed, replays 2/2. qp7, qp9 and qp10 got stuck on custom State/City dropdowns, fixed step by step (8282013, c5c8179; the third fix is in progress: invalid replies stop feeding the same-screen stuck guard, plus a SKILL line). Local only, not pushed. Start here: journal/2026-12-03.md Session 6.*
 
 *Update 2026-12-02 (evening): pushed 63f0fda (Sprint 2b + purchase guard). Sprint 3a building through lsfactory: slices 1 and 3 in worktrees, slice 2 next; slice 3 in G1 round 2.*
 

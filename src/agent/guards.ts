@@ -124,7 +124,7 @@ export const formShows = (errors: string[]) => "The form shows: " + errors.map(e
  * Ends a run that is going nowhere (any skill). A screen's fingerprint is its screen key, visible
  * validation messages and the skill's own progress. The same proposal on the same fingerprint twice,
  * or three turns in a row that start where the last one did, stops the run. Scrolling and the turn
- * after an own click (ClickRepeats judges clicks) are not counted. `visit` and `acted` also track which
+ * after an own click (ClickRepeats judges clicks) or an invalid reply (InvalidReplies judges those) are not counted. `visit` and `acted` also track which
  * screens were reached, for the re-plan and the goal steps.
  */
 export class NoProgress {
@@ -138,7 +138,7 @@ export class NoProgress {
     throw new StuckError(errors.length ? formShows(errors) + " The page stopped changing, so the run stopped."
       : "The screen did not change after the same action was repeated, so the run stopped.");
   }
-  /** At the start of a turn. `afterScroll`: the previous turn only scrolled. */
+  /** At the start of a turn. `afterScroll`: the previous turn only scrolled, clicked or was an invalid reply. */
   turn(fingerprint: string, errors: string[], afterScroll: boolean): void {
     if (fingerprint !== this.last) this.streak = 0;
     else if (!afterScroll && ++this.streak >= 3) this.stop(errors);

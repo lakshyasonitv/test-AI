@@ -202,3 +202,14 @@ What: the bugs found in live checks are fixed in one developer round with tester
 Why: the user said 3a has taken a full day; the full five-gate ladder on small fixes cost hours.
 Rejected: the full G1-G5 ladder per fix.
 
+
+## 2026-12-03 - Custom (roleless) dropdowns are never planned
+What:
+- A plan that names only unpicked roleless dropdowns is redirected to pick (8282013).
+- After a pick, the feedback names the dropdowns still left. The chosen option's text no longer counts as a dropdown (c5c8179).
+- Invalid replies stop counting toward the same-screen stuck guard; InvalidReplies already caps them at 3 in a row.
+- The SKILL Locate rule says never to list clickable text with no role.
+Why: in live qa-practice runs qp7, qp9 and qp10, the model kept planning State/City with invented roles. The refusals and invalid replies used up the 3-turn same-screen limit just before the correct pick.
+Rejected:
+- Allowing a "pick" role in plan fields: it would widen the schema for one site's widget.
+- Raising the stuck limit: it would hide real loops.

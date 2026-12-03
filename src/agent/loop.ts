@@ -223,6 +223,7 @@ export async function runAgentTask(
   const nextStep = () => state.goalSteps?.find(step => !step.done);
   let prevKey = "";
   let scrolled = false;
+  let wasInvalid = false;
   let settledUrl = "";
   let hadControls = false;
   // A form run opens with a plan (code-enforced); a resumed run (turns > 0) already has one.
@@ -335,8 +336,9 @@ export async function runAgentTask(
       const actedLast = state.actions.length > seenActions && /^(Clicked|Submitted|Searched) /.test(state.actions.at(-1) ?? "");
       seenActions = state.actions.length;
       // A click is judged by ClickRepeats, so the turn after one is not counted as a repeated screen.
-      noProgress.turn(fingerprint, signals.errors, scrolled || actedLast);
+      noProgress.turn(fingerprint, signals.errors, scrolled || actedLast || wasInvalid);
       scrolled = false;
+      wasInvalid = false;
       if (actedLast) {
         // A click that worked and stayed on the same screen is capped by ClickRepeats, not counted here.
         const reached = noProgress.acted(screen.key, screen.label, !(worked && screen.key === prevKey));
@@ -360,6 +362,7 @@ export async function runAgentTask(
           ? "action: " + proposed.data.action + " is not available for this task"
           : proposed.error.issues.map(issue => (issue.path.join(".") || "response") + ": " + issue.message).join("; ").slice(0, 240);
         invalid.bad(ctx.feedback);
+        wasInvalid = true;
         state.detail = "The model returned an invalid action. Retrying with feedback.";
         continue;
       }
@@ -376,11 +379,13 @@ export async function runAgentTask(
       if (next.action === "plan" && !next.fields.length && !next.steps?.length) {
         ctx.feedback = "A plan needs fields or steps.";
         invalid.bad(ctx.feedback);
+        wasInvalid = true;
         continue;
       }
       if (needPlan && next.action !== "plan") {
         ctx.feedback = "Start with a plan of the form fields.";
         invalid.bad(ctx.feedback);
+        wasInvalid = true;
         continue;
       }
       if (next.action === "plan" && next.fields.length) needPlan = false;

@@ -405,6 +405,26 @@ describe("fixture (b): custom dropdown, radio group, date", () => {
     }, 240_000);
   }
 
+  it("does not stop as stuck after invalid replies on the same screen (live qa-practice qp10: roleless dropdown planned with role 'pick')", async () => {
+    let bad = 0;
+    const inner = steps("book");
+    const script = (prompt: string) => {
+      const p = progressOf(prompt);
+      const roleless = { action: "plan", fields: [{ role: "pick", name: "Country", purpose: "country" }] };
+      if (p.filled.length === 1 && bad < 4) {
+        bad++;
+        return bad === 3 ? { action: "plan", fields } : roleless;
+      }
+      return inner(prompt);
+    };
+    const s = await run(withProposal([], script), base + "/booking", "Book a stay in Canada on the basic plan", checks);
+    try {
+      expect(bad).toBe(4);
+      expect(s.trial!.stuckReason).toBeFalsy();
+      expect(s.trial!.status, s.trial!.report?.observed + s.trial!.actions.join("|")).toBe("passed");
+    } finally { await closeRecording(s); }
+  }, 240_000);
+
   it("submits once the group has its tick, though its sibling radio is planned and never touched (live qa-practice qp3)", async () => {
     const script = (prompt: string) => {
       const p = progressOf(prompt);
