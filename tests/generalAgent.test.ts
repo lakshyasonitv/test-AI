@@ -635,6 +635,10 @@ describe("result offer: pure helpers", () => {
     expect(path.candidates[0]).toMatchObject({ kind: "url", check: { type: "url_contains", value: "/checkout-complete.html" } });
     expect(resultCandidates(shot({ url: "http://x.test/c" }), shot({ url: "http://x.test/order/9" }), shot(), "u").candidates).toEqual([]);
     expect(resultCandidates(shot({ url: "http://x.test/c" }), shot({ url: "http://x.test/done-77ab12" }), shot(), "77ab12").candidates).toEqual([]);
+    // A new heading is offered at 100 characters, never at 101.
+    const long = (n: number) => resultCandidates(shot(), shot({ aria: '- heading "' + "h".repeat(n) + '"' }), shot(), "u").candidates;
+    expect(long(100)).toHaveLength(1);
+    expect(long(101)).toEqual([]);
     // A heading already on the first screen is never offered.
     const seen = resultCandidates(shot(), shot({ aria: '- heading "Order received!"' }), shot({ aria: '- heading "Order received!"' }), "u");
     expect(seen.candidates).toEqual([]);

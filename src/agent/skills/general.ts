@@ -2,7 +2,7 @@ import type { Page } from "playwright";
 import { actionTimeout, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
 import { answersIn, askWhichOption, chooseOption, errorWords, fillFormHandler, keyOf, newFormState, signalTexts } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
-import { checkEvents, describeCheck, echoed, errorTexts, evaluateCheck, heldIn, movedOn, resultCandidates, waitForChecks, type CheckOffer, type CheckResult, type SuccessCheck } from "../checks.js";
+import { bodyLines, checkEvents, clip, describeCheck, echoed, errorTexts, evaluateCheck, heldIn, movedOn, resultCandidates, waitForChecks, type CheckOffer, type ResultCandidate, type CheckResult, type SuccessCheck } from "../checks.js";
 import { StuckError, unsafeNamed } from "../guards.js";
 import { completesOrder, isSandboxUrl, isTestSiteUrl, purchaseGuard } from "../purchaseGuard.js";
 import { pickFromCustomDropdown, rolelessControls } from "../customDropdown.js";
@@ -20,8 +20,6 @@ import { hasRunToken, resolveRunTokens } from "../../text.js";
  */
 const quickMs = 2500;
 const wired = new WeakSet<Page>();
-const clip = (s: string, n = 200) => s.replace(/\s+/g, " ").trim().slice(0, n);
-const bodyLines = (body: string) => body.split("\n").map(l => clip(l, 100)).filter(l => l.length > 2);
 
 export function generalHandler(page: Page, run: PdfRun, startUrl: string): SkillHandler<any> {
   const base = fillFormHandler(page, run, startUrl);
@@ -168,11 +166,13 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     }
     // A check that names a run value, or an element that is there but shows something else, is contradicted: no question.
     if (results.some((r, i) => !r.met && (r.present || hasRunToken(JSON.stringify(checks()[i]))))) return fail(ctx, results, "Not met: " + unmet);
-    const offer = resultCandidates(t.act, now, t.first, f.tokens.uid);
+    const made = resultCandidates(t.act, now, t.first, f.tokens.uid);
+    const repeats = async (c: ResultCandidate) => c.kind !== "url" && await echoed(page, c.check.type === "element_visible" ? { type: "text_visible", text: c.check.name } : c.check, f.tokens);
+    const offer = { ...made, candidates: (await Promise.all(made.candidates.map(async c => await repeats(c) ? undefined : c))).filter(c => !!c) };
     if (!offer.candidates.some(c => c.kind !== "text")) {
       return typed ? fail(ctx, results, "Not met: " + unmet) : inconclusive("The page moved on, but showed no new heading or address that code can check.");
     }
-    run.confirm = { question: "The site now shows the items below. Tick the ones that prove the goal worked.", ...offer };
+    run.confirm = { question: "The site now shows the items below. Tick the ones that prove the goal worked.", ...offer, from: ctx.state.answers.length };
     ctx.state.checkResults = results;
     ask(ctx, run.confirm);
   };
@@ -186,7 +186,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
   /** The person's ticks. Decided in code, before any model call: a tick only counts if the check holds now and did not hold before the action or on the first screen. */
   const resolveConfirm = async (ctx: Ctx) => {
     const c = run.confirm!;
-    const answer = ctx.state.answers.filter(a => a.question === c.question).at(-1);
+    const answer = ctx.state.answers.slice(c.from).at(-1);
     if (!answer) return ask(ctx, c);
     run.confirm = undefined;
     const results = ctx.state.checkResults;

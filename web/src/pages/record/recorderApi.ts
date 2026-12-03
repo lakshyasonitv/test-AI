@@ -52,7 +52,7 @@ export const supplyPdf = (id: string, file: File) => acctJson<RecState>(
 export const continueTrial = (id: string) => acctJson<RecState>(`${base(id)}/continue`, jsonBody("POST", {}));
 export const pauseTrial = (id: string) => acctJson<RecState>(`${base(id)}/pause`, jsonBody("POST", {}));
 export const handBack = (id: string) => acctJson<RecState>(`${base(id)}/handback`, jsonBody("POST", {}));
-export const answerTrial = (id: string, answer: string, remember = false, ticked?: string[]) => acctJson<RecState>(`${base(id)}/answer`, jsonBody("POST", { answer, remember, ...(ticked ? { ticked } : {}) }));
+export const answerTrial = (id: string, answer: string, remember = false, ticked?: string[]) => acctJson<RecState>(`${base(id)}/answer`, jsonBody("POST", { answer, remember, ticked }));
 export const approveChecks = (id: string, checks: SuccessCheck[]) => acctJson<RecState>(`${base(id)}/checks`, jsonBody("POST", { checks }));
 export const getState = (id: string) => acctJson<RecState>(base(id));
 export const sendInput = (id: string, events: RecInput[]) => acctJson<RecState>(`${base(id)}/input`, jsonBody("POST", { events }));

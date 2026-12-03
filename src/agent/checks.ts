@@ -108,7 +108,7 @@ export async function evaluateCheck(page: Page, raw: SuccessCheck, tokens: RunTo
         const hit = byWholeName(page, check).and(page.locator(":visible")).first();
         if (!await hit.isVisible()) return { check: label, met: false, evidence: "Not on the page." };
         // The name as the page spells it, so the saved test matches it exactly.
-        const matched = (await hit.ariaSnapshot().catch(() => "")).match(/"((?:[^"\\]|\\.)*)"/)?.[1];
+        const matched = (await hit.ariaSnapshot().catch(() => "")).match(nameAt)?.[1];
         return { check: label, met: true, matched, evidence: "Found the " + check.role + ' "' + (matched ?? check.name) + '".' };
       }
       case "url_contains": {
@@ -239,7 +239,9 @@ export function movedOn(before: Shot, now: Shot, clicked?: string): boolean {
 
 const idLike = /[A-Za-z0-9-]*\d[A-Za-z0-9-]*/g;
 const digits = (s: string) => /\d/.test(s);
-const newLines = (now: string, ...old: string[]) => now.split("\n").map(l => l.replace(/\s+/g, " ").trim().slice(0, 100)).filter(l => l.length > 2 && !old.some(o => o.includes(l)));
+export const clip = (s: string, n = 200) => s.replace(/\s+/g, " ").trim().slice(0, n);
+export const bodyLines = (body: string) => body.split("\n").map(l => clip(l, 100)).filter(l => l.length > 2);
+const newLines = (now: string, ...old: string[]) => bodyLines(now).filter(l => !old.some(o => o.includes(l)));
 
 /**
  * Pure. What the person can tick as proof, built only from what is new in `now` against both `before` and `first`. A candidate that
@@ -255,7 +257,7 @@ export function resultCandidates(before: Shot, now: Shot, first: Shot, uid: stri
   const value = b.hash && b.hash !== a.hash ? b.hash : a.path !== b.path && seg ? "/" + seg : "";
   if (value && !digits(value) && !value.includes(uid)) found.push({ kind: "url", label: 'Address contains "' + value + '"', check: { type: "url_contains", value } });
   const known = new Set([...headings(before.aria), ...headings(first.aria)]);
-  const fresh = headings(now.aria).filter(h => !known.has(h));
+  const fresh = headings(now.aria).filter(h => !known.has(h) && h.length <= 100);
   for (const h of fresh) found.push({ kind: "heading", label: 'Heading "' + keep(h) + '"', check: { type: "element_visible", role: "heading", name: keep(h) } });
   const evidence: string[] = [];
   const lines = newLines(now.body, before.body, first.body);

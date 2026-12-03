@@ -100,7 +100,7 @@ export function AgentStartForm(p: Props) {
       </div>
       {form && <details className="rx-ag-group rx-ag-more">
         <summary>I know what success looks like</summary>
-        <p className="rx-ag-hint">Add up to 4 checks. The run passes only when every one is true after the agent clicks or submits.</p>
+        <p className="rx-ag-hint">Add up to 4 checks. The agent looks for each one after it clicks or submits. A check that is not met is left out of the saved test.</p>
         <CheckList list={p.checks} onChange={p.setChecks} />
       </details>}
       {!form && <fieldset className="rx-ag-group rx-ag-opts">

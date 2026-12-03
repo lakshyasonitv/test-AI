@@ -27,7 +27,7 @@ function describe(c: SuccessCheck) {
   }
 }
 
-export function Row({ c, onChange, onRemove, i }: { c: SuccessCheck; onChange: (c: SuccessCheck) => void; onRemove: () => void; i: number }) {
+function Row({ c, onChange, onRemove, i }: { c: SuccessCheck; onChange: (c: SuccessCheck) => void; onRemove: () => void; i: number }) {
   const field = (label: string, key: string, value: string | number, num = false) =>
     <label className="field rx-ag-chk-field"><span className="field-label">{label}</span>
       <input className="project-form-input" value={value} inputMode={num ? "numeric" : undefined}
