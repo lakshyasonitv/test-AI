@@ -3,6 +3,8 @@ import { ErrorNote } from "../../../components/ui";
 import { LiveScreen } from "../../record/components/LiveScreen";
 import { FileDrop } from "./AgentStartForm";
 import { ChecksCard } from "./ChecksCard";
+import { ExploreCoverage } from "./ExploreCoverage";
+import { ExploreView } from "./ExploreView";
 import { answerTrial, continueTrial, handBack, pauseTrial, supplyPdf, type RecState } from "../../record/recorderApi";
 import type { Suite } from "../../../lib/api";
 
@@ -91,6 +93,8 @@ export function AgentRunView(p: Props) {
   const general = state.taskKind === "general";
   const [chip, tone] = CHIPS[general && trial.proposedChecks && trial.status === "needs_input" ? "approve" : trial.status] ?? [trial.status, "run"];
   const { fillForm } = p;
+  const explore = trial.explore;
+  const [chipText, chipTone] = explore && trial.status === "passed" ? ["Explored", "ok"] : [chip, tone];
   const stageLabels = fillForm ? {
     locate_record_or_upload: "Fill in the form", submit_file: "Attach the file", confirm_upload: "Check the site confirms the submission",
     verify_saved_file: "Check the site confirms the submission",
@@ -104,7 +108,7 @@ export function AgentRunView(p: Props) {
     ? report.verification === "acceptance" ? "Passed. The form accepted the PDF." : report.verification === "round_trip" ? "Passed. The download matched the PDF." : "Passed. The PDF was saved."
     : report.verdict === "failed" ? (report.saved === "no" ? "Failed. The PDF was rejected." : "Failed. The upload check did not pass.") : "Inconclusive. The outcome could not be verified.";
   const row = (label: string, value?: ReactNode) => value ? <><dt>{label}</dt><dd>{value}</dd></> : null;
-  const canSave = salesforceTrial && trial.status === "passed" && state.steps.length > 1;
+  const canSave = !trial.explore && salesforceTrial && trial.status === "passed" && state.steps.length > 1;
   const gaps = trial.replayGaps ?? [];
   const answers = trial.answers ?? [];
   const finished = !!report;
@@ -132,7 +136,7 @@ export function AgentRunView(p: Props) {
       <aside className="rx-ag-left" aria-label="Test summary">
         <section className="panel rx-ag-section">
           <h1 className="rx-ag-title">{salesforceTrial ? "AI agent test" : "Demo store test"}</h1>
-          <span className={`rx-ag-chip ${tone}`} role="status">{chip}</span>
+          <span className={`rx-ag-chip ${chipTone}`} role="status">{chipText}</span>
           <dl className="rx-ag-dl rx-ag-summary">
             {row("Project", p.projectName || "Not set")}
             {row("Start address", <span className="rx-ag-url">{p.startUrl}</span>)}
@@ -141,8 +145,9 @@ export function AgentRunView(p: Props) {
               <br /><button type="button" className="rx-ag-link" disabled title="The goal cannot change during a run">Edit</button></dd></>}
           </dl>
         </section>
+        {explore && <ExploreCoverage summary={explore} />}
         {general && <ChecksCard id={id} trial={trial} act={act} error={p.error} />}
-        {salesforceTrial && !general && <section className="panel rx-ag-section" aria-label="Success checks">
+        {salesforceTrial && !general && !explore && <section className="panel rx-ag-section" aria-label="Success checks">
           <h2>Success checks</h2>
           <p className="rx-ag-hint">{fillForm ? "The site confirms the submission." : PROOF[p.verification] ?? p.verification}</p>
         </section>}
@@ -176,7 +181,7 @@ export function AgentRunView(p: Props) {
       <section className="rx-ag-center" aria-label="Live browser">
         <div className="rx-ag-bar">
           <input className="project-form-input rx-ag-addr" readOnly aria-label="Page address" value={state.url} />
-          <span className={`rx-ag-chip ${tone}`}>{chip}</span>
+          <span className={`rx-ag-chip ${chipTone}`}>{chipText}</span>
           {controls}
         </div>
         {trial.status === "ready" && <div className="rx-ag-callout">
@@ -199,7 +204,7 @@ export function AgentRunView(p: Props) {
       </section>
 
       <aside className="rx-ag-right" aria-label="Agent steps and conversation">
-        {(report || canSave) && <div className="rx-ag-top">
+        {explore ? <div className="rx-ag-top"><ExploreView summary={explore} /></div> : (report || canSave) && <div className="rx-ag-top">
           {report && <section className="panel rx-ag-section" aria-label={fillForm ? "Test result" : "PDF test result"}>
             <h2>Result</h2>
             <p className={`rx-ag-verdict ${report.verdict}`}>{verdict}</p>

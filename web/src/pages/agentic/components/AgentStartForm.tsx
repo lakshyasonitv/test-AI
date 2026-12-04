@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { api } from "../../../lib/api";
 import { canDelete, useMe } from "../../../lib/useMe";
-import { getTestSite, setTestSite, type SuccessCheck, type TestSite } from "../../record/recorderApi";
+import { getTestSite, setTestSite, type ExploreOptions, type SuccessCheck, type TestSite } from "../../record/recorderApi";
 import { CheckList, incomplete } from "./ChecksCard";
 
 export type Verification = "record" | "acceptance" | "round_trip";
@@ -52,12 +52,16 @@ interface Props {
   verification: Verification; setVerification: (v: Verification) => void;
   pdf: File | null; setPdf: (f: File | null) => void; salesforceEnabled: boolean;
   checks: SuccessCheck[]; setChecks: (c: SuccessCheck[]) => void;
-  onStart: () => void; onDemo?: () => void;
+  onStart: () => void; onExplore: (o: ExploreOptions) => void; onDemo?: () => void;
 }
 
 export function AgentStartForm(p: Props) {
   const [signIn, setSignIn] = useState<boolean | null>(null);
   const ids = useId();
+  // Held only in this component's state, sent with the start call, never written to storage.
+  const [minutes, setMinutes] = useState("");
+  const [user, setUser] = useState("");
+  const [pass, setPass] = useState("");
   const me = useMe();
   const isAdmin = canDelete(me);
   const startHost = (() => { try { return new URL(/^https?:/i.test(p.startUrl.trim()) ? p.startUrl.trim() : "https://" + p.startUrl.trim()).hostname.replace(/^www\./i, ""); } catch { return ""; } })();
@@ -131,10 +135,31 @@ export function AgentStartForm(p: Props) {
         : isAdmin && startHost ? "Off: the agent stops and asks before it places any order. Turning it on applies to " + startHost + " only." : "Off: the agent stops and asks before it places any order."}</p>
       {siteErr && <p role="alert" className="team-error">{siteErr}</p>}
     </div>}
+    {p.salesforceEnabled && <details className="rx-ag-group rx-ag-more">
+      <summary>Explore options</summary>
+      <label className="field" style={{ display: "block" }}>
+        <span className="field-label">Time budget in minutes (optional)</span>
+        <input className="project-form-input" type="number" min={1} max={30} value={minutes} placeholder="20" onChange={e => setMinutes(e.target.value)} />
+      </label>
+      <label className="field" style={{ display: "block", marginTop: 10 }}>
+        <span className="field-label">Test login: email or username (optional)</span>
+        <input className="project-form-input" autoComplete="off" value={user} onChange={e => setUser(e.target.value)} />
+      </label>
+      <label className="field" style={{ display: "block", marginTop: 10 }}>
+        <span className="field-label">Test login: password (optional)</span>
+        <input className="project-form-input" type="password" autoComplete="off" value={pass} onChange={e => setPass(e.target.value)} />
+      </label>
+      <p className="rx-ag-hint">Kept in memory for this run only. If you leave it empty, you sign in yourself in the live screen.</p>
+    </details>}
     <div className="rx-ag-actions">
       {p.salesforceEnabled && <button type="button" className="run-btn rx-ag-cta" disabled={p.busy || !!reason} aria-describedby="rxAgentWhy" onClick={p.onStart}>
         {p.busy ? "Starting…" : "Start agent test"}
       </button>}
+      {p.salesforceEnabled && <button type="button" className="dl-btn-inline" disabled={p.busy || !p.projectId || !p.startUrl.trim()} onClick={() => {
+        const m = Number(minutes);
+        p.onExplore({ ...(m > 0 ? { budget: { minutes: m } } : {}), ...(user.trim() && pass ? { login: { username: user.trim(), password: pass } } : {}) });
+        setPass("");
+      }}>Explore this site</button>}
       {p.onDemo && <button type="button" className="rx-ag-link" disabled={p.busy || !p.projectId} onClick={p.onDemo}>Try it on the demo store</button>}
     </div>
     <p id="rxAgentWhy" className="rx-ag-hint" role="status" style={{ marginTop: 6 }}>
