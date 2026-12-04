@@ -62,9 +62,16 @@ export const SCREEN_FACTS = new Function("quiet", `
   var dh = modal ? modal.querySelector("h1,h2,h3,[role=heading]") : null;
   var opener = Array.prototype.filter.call(document.querySelectorAll('[aria-expanded="true"][aria-haspopup], [aria-expanded="true"][aria-controls]'), shown)[0];
   var tab = Array.prototype.filter.call(document.querySelectorAll('[role=tab][aria-selected="true"]'), shown)[0];
-  var heads = Array.prototype.filter.call(document.querySelectorAll("h1,h2"), function (e) {
-    return shown(e) && !e.closest(quiet) && !e.closest('[role=tabpanel], dialog, [role=dialog], [aria-modal="true"], [role=menu]');
-  }).map(text);
+  var outside = function (e) { return shown(e) && !e.closest('[role=tabpanel], dialog, [role=dialog], [aria-modal="true"], [role=menu]'); };
+  var headsOf = function (sel, calm) {
+    return Array.prototype.filter.call(document.querySelectorAll(sel), function (e) { return outside(e) && !(calm && e.closest(quiet)); }).map(text).filter(Boolean);
+  };
+  // A heading is never empty: the h1 and h2 outside quiet regions; else the same ignoring them; else the step indicator; else any heading; else the page title.
+  var heads = headsOf("h1,h2", true);
+  if (!heads.length) heads = headsOf("h1,h2", false);
+  if (!heads.length) heads = Array.prototype.filter.call(document.querySelectorAll('[aria-current="step"], [role=tab][aria-selected="true"] , legend'), outside).slice(0, 1).map(text).filter(Boolean);
+  if (!heads.length) heads = headsOf("h3", false).slice(0, 1);
+  if (!heads.length) heads = [document.title || "page"];
   var fields = Array.prototype.filter.call(document.querySelectorAll(FIELD), function (e) { return shown(e) && !inChrome(e) && !e.closest(DIALOG); }).map(function (e) {
     var t = e.tagName.toLowerCase(), ty = (e.type || "").toLowerCase();
     var role = t === "select" ? "combobox" : ty === "checkbox" ? "checkbox" : ty === "radio" ? "radio" : ty === "number" ? "spinbutton" : ty === "search" ? "searchbox" : "textbox";

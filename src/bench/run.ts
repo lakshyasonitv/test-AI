@@ -65,7 +65,7 @@ const siteLogin = { greenleaf: GREENLEAF_LOGIN, northwind: NORTHWIND_LOGIN } as 
 const exploreMinutes = 15;
 
 /** One repeat: start, answer scripted questions, hand over at a sign-in only when the task says so, read the verdict. */
-async function runOnce(task: Task, base: string, chooser: Chooser): Promise<Repeat & { exploreRunId?: string }> {
+async function runOnce(task: Task, base: string, chooser: Chooser, resume?: { runId: string; inputs: Record<string, string> }): Promise<Repeat & { exploreRunId?: string }> {
   const explore = task.kind === "explore" && !!task.site;
   const limitMs = explore ? (exploreMinutes + 2) * 60_000 : repeatLimitMs;
   const began = Date.now();
@@ -75,7 +75,7 @@ async function runOnce(task: Task, base: string, chooser: Chooser): Promise<Repe
   const login = explore && task.login ? siteLogin[task.site!] : undefined;
   const id = await startRecording({ userId: "bench", orgId: "bench", projectId: "bench", url: explore ? base + "/" : startUrl(task, base),
     pdfTask: explore
-      ? { goal: task.goal, record: "", kind: "explore", explore: { budget: { minutes: exploreMinutes }, ...(login ? { login: { username: login.user, password: login.password } } : {}) } }
+      ? { goal: task.goal, record: "", kind: "explore", explore: { budget: { minutes: exploreMinutes }, ...(resume ? { resumeRunId: resume.runId, inputs: resume.inputs } : {}), ...(login ? { login: { username: login.user, password: login.password } } : {}) } }
       : { goal: task.goal, record: "", kind: "general", ...(task.checks ? { checks: task.checks } : {}) },
     ...(task.testSite ? { testSiteHost: "127.0.0.1" } : {}) });
   const s = getRecording(id, "bench", "bench");
@@ -123,6 +123,16 @@ async function runOnce(task: Task, base: string, chooser: Chooser): Promise<Repe
   return { ...(exploreRunId ? { exploreRunId } : {}), outcome, calls: chooser.state.calls, tokens: chooser.state.tokens, turns, questions, ms: Date.now() - began, ...(note ? { note } : {}) };
 }
 
+/** The fixture shop's order count, read the way a shopper would: sign in, open Orders. -1 when it cannot be read. */
+async function greenleafOrders(base: string): Promise<number> {
+  try {
+    const r = await fetch(base + "/login", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ email: GREENLEAF_LOGIN.user, password: GREENLEAF_LOGIN.password, next: "/" }) });
+    const cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
+    const page = await (await fetch(base + "/account/orders", { headers: { cookie } })).text();
+    return new Set(page.match(/Order #GL-\d+/g) ?? []).size;
+  } catch { return -1; }
+}
+
 const row = (t: Task): TaskRow => ({ id: t.id, group: t.group, title: t.title, expected: t.expected, ...(t.twinOf ? { twinOf: t.twinOf, twinKind: t.twinKind } : {}), ran: false, repeats: [] });
 
 export async function runBench(opts: BenchOptions): Promise<{ result: BenchResult; file: string }> {
@@ -167,8 +177,24 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
         log(`${task.id} #${i + 1}: ${rep.outcome} (expected ${task.expected}), ${rep.calls} calls, ${rep.tokens} tokens`);
         if (opts.record && i === 0 && live && task.mode === "offline") saveCassette(task, cacheModelDimension("main"), recorded);
       }
-      r.score = scoreTask(task.expected, r.repeats);
       const first = r.repeats[0] as Repeat & { exploreRunId?: string };
+      // Phase 2 of an explore task: supply the inputs the first run was blocked on, and resume the same map in a new browser.
+      if (task.inputs && task.site && first?.exploreRunId) {
+        try {
+          const prior = JSON.parse(readFileSync(path.join("runs", first.exploreRunId, "explore", "map.json"), "utf8")) as ExploreMap;
+          const inputs: Record<string, string> = {};
+          for (const i of prior.frontier) if (i.status === "blocked" && i.unlock) { const hit = task.inputs.find((x) => new RegExp(x.match, "i").test(i.unlock!)); if (hit) inputs[i.unlock] = hit.value; }
+          log(`${task.id} phase 1 stop ${prior.stop}; blocked ${JSON.stringify(prior.frontier.filter((i) => i.status === "blocked").map((i) => i.unlock))}; supplying ${JSON.stringify(Object.keys(inputs))}`);
+          if (Object.keys(inputs).length) {
+            const before = task.site === "greenleaf" ? await greenleafOrders(sites.get(task.site)!.base) : -1;
+            const rep2 = await runOnce(task, sites.get(task.site)!.base, liveChooser(), { runId: first.exploreRunId, inputs });
+            const after = task.site === "greenleaf" ? await greenleafOrders(sites.get(task.site)!.base) : -1;
+            log(`${task.id} phase 2: ${rep2.outcome}, ${rep2.calls} calls, ${rep2.tokens} tokens; fixture orders ${before} -> ${after} (+${after - before})`);
+            r.repeats.push(rep2);
+          }
+        } catch (err) { log(`${task.id}: phase 2 failed (${err instanceof Error ? err.message : err})`); }
+      }
+      r.score = scoreTask(task.expected, r.repeats);
       if (task.site && first?.exploreRunId) {
         try {
           const map = JSON.parse(readFileSync(path.join("runs", first.exploreRunId, "explore", "map.json"), "utf8")) as ExploreMap;

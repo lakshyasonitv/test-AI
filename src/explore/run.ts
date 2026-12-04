@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "playwright";
 import { runAgentTask, type Choose, type TrialEvent } from "../agent/loop.js";
-import { exploreSkill, exploreTask, ITEM_TURNS, type ExploreEnv } from "../agent/skills/explore.js";
+import { exploreSkill, exploreTask, itemCap, type ExploreEnv } from "../agent/skills/explore.js";
 import { redactDeep, rememberSecret, secretValuesOf } from "../agent/secrets.js";
 import { cacheModelDimension } from "../llm/client.js";
 import { loginOnPage, verifySession } from "../stages/hybridDiscovery.js";
@@ -13,7 +13,7 @@ import type { AuthStep } from "../schema/appModel.js";
 import type { Step } from "../schema/ir.js";
 import type { PdfRun } from "../stages/salesforcePdfTrial.js";
 import type { TrialState } from "../stages/liveStoreTrial.js";
-import { newMap, observe, summary, type FrontierItem, type Transition } from "./map.js";
+import { newMap, observe, reopen, summary, type ExploreMap, type FrontierItem, type Transition } from "./map.js";
 import { maskedShot, readFacts, type Ref } from "./page.js";
 
 /**
@@ -71,10 +71,10 @@ function wrap(page: Page, env: Engine, inner: Choose): Choose {
       code = true;
       item.tries++;
       raw = { action: "click", role: item.control.role, name: item.control.name, ...((item.control as { nth?: number }).nth ? { nth: (item.control as { nth?: number }).nth } : {}) };
-    } else if (item && item.turns >= ITEM_TURNS) {
+    } else if (item && item.turns >= itemCap(item)) {
       code = true;
       env.forceStuck = true;
-      raw = { action: "skip", why: `no progress after ${ITEM_TURNS} turns` };
+      raw = { action: "skip", why: `no progress after ${itemCap(item)} turns` };
     } else {
       if (item) { item.tries++; item.turns++; }
       map.used.calls++;
@@ -88,19 +88,67 @@ function wrap(page: Page, env: Engine, inner: Choose): Choose {
   };
 }
 
+/** The id shape makeRunId() makes: checked before it becomes part of a path. */
+const RUN_ID = /^[\dT-]+Z-[0-9a-f]{8}$/;
+const SECRET_INPUT = /card|password|secret|\bcvv\b|\bcvc\b|\bcode\b|\bpin\b|token/i;
+/** The highest number among the files of one evidence folder (shots, turns), so a resumed run goes on counting. */
+const lastNo = (dir: string) => { try { return Math.max(0, ...readdirSync(dir).map((f) => parseInt(f, 10) || 0)); } catch { return 0; } };
+
+/** Resume: the earlier map, with the budget and counters fresh, nothing current, and the blocked items whose input is supplied now open. */
+function resumeMap(id: string, budget: ExploreMap["budget"]): ExploreMap | undefined {
+  if (!RUN_ID.test(id)) return undefined;
+  try {
+    const m = JSON.parse(readFileSync(path.join("runs", id, "explore", "map.json"), "utf8")) as ExploreMap;
+    return { ...m, budget, stop: undefined, current: undefined, used: { ...m.used, turns: 0, calls: 0, ms: 0 } };
+  } catch { return undefined; }
+}
+
+/**
+ * Supplied inputs become the person's answers (a secret is hidden from every text first), and the map notes them as supplied.
+ * The values live in memory only: never in the map, a step, a turn file or the poll.
+ */
+function takeInputs(page: Page, state: TrialState, map: ExploreMap, inputs: Record<string, string>) {
+  for (const [name, value] of Object.entries(inputs)) {
+    const known = map.inputs.find((i) => i.name === name);
+    const secret = known?.secret ?? SECRET_INPUT.test(name);
+    if (secret) rememberSecret(page, value);
+    state.answers.push({ question: name, answer: value });
+    if (known) known.supplied = true; else map.inputs.push({ name, secret, supplied: true });
+  }
+}
+
+/** A live session: the person typed the missing inputs. The waiting items open again and the finished run may go on. False when no explore run is here. */
+export function supplyInputs(page: Page, run: PdfRun, state: TrialState, inputs: Record<string, string>): boolean {
+  const env = engines.get(run);
+  if (!env) return false;
+  takeInputs(page, state, env.map, inputs);
+  reopen(env.map, Object.keys(inputs));
+  env.map.stop = undefined;
+  env.map.used = { ...env.map.used, turns: 0, calls: 0 };
+  env.done = false;
+  env.started = Date.now();
+  state.report = undefined;
+  env.inputs = Object.keys(inputs);
+  env.save();
+  return true;
+}
+
 function makeEngine(page: Page, startUrl: string, state: TrialState, run: PdfRun): Engine {
   const ex = run.task.explore ?? {};
-  const runId = ex.runId ?? newRunId();
+  const budget = { turns: ex.budget?.turns ?? 150, minutes: ex.budget?.minutes ?? 20, calls: ex.budget?.calls ?? 80 };
+  const prior = ex.resumeRunId ? resumeMap(ex.resumeRunId, budget) : undefined;
+  const runId = prior?.runId ?? ex.runId ?? newRunId();
   const dir = path.join("runs", runId, "explore");
   mkdirSync(path.join(dir, "shots"), { recursive: true });
   mkdirSync(path.join(dir, "turns"), { recursive: true });
   const origin = new URL(startUrl).origin;
   let model = "";
   try { model = cacheModelDimension("main"); } catch { /* no model configured: a test run */ }
-  const map = newMap(runId, startUrl, {
-    scope: { origin, pathPrefix: ex.scope?.startsWith("/") ? ex.scope : "/" },
-    budget: { turns: ex.budget?.turns ?? 150, minutes: ex.budget?.minutes ?? 20, calls: ex.budget?.calls ?? 80 }, model,
-  });
+  const map = prior ?? newMap(runId, startUrl, { scope: { origin, pathPrefix: ex.scope?.startsWith("/") ? ex.scope : "/" }, budget, model });
+  const supplied = Object.keys(ex.inputs ?? {});
+  takeInputs(page, state, map, ex.inputs ?? {});
+  if (prior) reopen(map, supplied);
+  if (run.task.explore) delete run.task.explore.inputs;
   // The login stays in memory only, and is hidden from every text from now on.
   const login = ex.login;
   if (login) { rememberSecret(page, login.password); rememberSecret(page, login.username); }
@@ -109,8 +157,8 @@ function makeEngine(page: Page, startUrl: string, state: TrialState, run: PdfRun
   const env: Engine = {
     map, dir, started: Date.now(), testHost: state.testSiteHost, refs: new Map(), tree: "", carry: "", changed: [],
     mark: { steps: 0, actions: 0, turns: [], url: "", loads: 0, counts: "" }, pre: { steps: [], actions: [] },
-    loads: 0, committed: false, turnNo: 0, shotNo: 0, signedIn: false, noNew: new Set(), retried: new Set(), forceStuck: false, fresh: false, done: false,
-    inputs: Object.keys(ex.inputs ?? {}),
+    loads: 0, committed: false, turnNo: lastNo(path.join(dir, "turns")), shotNo: lastNo(path.join(dir, "shots")), signedIn: false, noNew: new Set(), retried: new Set(), forceStuck: false, fresh: false, done: false,
+    inputs: supplied,
     steps: () => run.steps?.() ?? [],
     save() {
       map.used.ms = Date.now() - env.started;

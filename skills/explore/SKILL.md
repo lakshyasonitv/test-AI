@@ -27,12 +27,15 @@ Code owns the map: it picks the next item, walks back to it, records every scree
 
 ## Act
 
-- For a form, first click its own continue or next button once, with nothing filled. Optional fields (a coupon, a note, a newsletter box) stay empty. (No deterministic check.)
-- When the screen then shows messages about fields, send plan with exactly the fields they name, each with its ref, then fill, select or check them one at a time and click continue again. Code makes every value from approved test data; never type a value yourself. (Backed by: unsafeNamed)
+- A form is explored in this order. Code records every change it causes, with a screenshot before and after. A form gets at most 16 turns. (No deterministic check.)
+- First toggle each choice once: tick each checkbox, choose each radio option and each select option one at a time (send plan with the choice first), to see which fields appear. Never untick and retick. (No deterministic check.)
+- Then click the step's own continue or next button once with nothing else filled, but only when it is a plain button; the page then shows messages. A real submit button with empty required fields is refused, so skip this for it. (Backed by: submitRefusal)
+- For a coupon, promo or other code-like field, enter one made-up value and press its own apply or check button once, to see its message. Do not look for a valid code. (No deterministic check.)
+- When messages name fields, send plan with exactly the fields they name (and any fields a choice revealed), each with its ref, then fill, select or check them one at a time and click continue again. Code makes every value from approved test data; never type a value yourself. Optional fields stay empty. (Backed by: unsafeNamed)
 - Continue with the form's own next or continue button using click. Use submit only for a real form submit button. (Backed by: submitRefusal)
-- Where a choice is offered, prefer the one that needs no secret (cash on delivery over a card). Never ask for a card number or a password. (No deterministic check.)
-- Use need only for a field that the screen says is required and that approved test data cannot fill (a card number, an account code). An optional field is never a need. Name the missing input. Use skip, never need, when something else blocks the goal, for example an empty cart or a missing earlier step, and say why. (No deterministic check.)
-- Never choose a control that places a real order or payment. Code stops it and marks the item blocked. (Backed by: unsafeNamed)
+- A secret box (a card number, a password, a code) is never planned: send fill with its ref and code uses the supplied test input, or marks the item blocked when none was supplied. If a screen needs a value you cannot make, send need with the input's name and why. An optional field is never a need. (No deterministic check.)
+- Use skip, never need, when something else blocks the goal, for example an empty cart or a missing earlier step, and say why. (No deterministic check.)
+- When a form ends in a button that places an order or payment, press it only after the form is filled; code stops it and marks the item blocked unless the person allowed it. (Backed by: unsafeNamed)
 
 ## Evidence
 

@@ -55,6 +55,8 @@ export const supplyPdf = (id: string, file: File) => acctJson<RecState>(
 export const continueTrial = (id: string) => acctJson<RecState>(`${base(id)}/continue`, jsonBody("POST", {}));
 export const pauseTrial = (id: string) => acctJson<RecState>(`${base(id)}/pause`, jsonBody("POST", {}));
 export const handBack = (id: string) => acctJson<RecState>(`${base(id)}/handback`, jsonBody("POST", {}));
+/** The test inputs an explore run was blocked on (a card number). The server never logs the values. */
+export const supplyExploreInputs = (id: string, inputs: Record<string, string>) => acctJson<RecState>(`${base(id)}/explore/inputs`, jsonBody("POST", { inputs }));
 export const answerTrial = (id: string, answer: string, remember = false, ticked?: string[]) => acctJson<RecState>(`${base(id)}/answer`, jsonBody("POST", { answer, remember, ticked }));
 export const approveChecks = (id: string, checks: SuccessCheck[]) => acctJson<RecState>(`${base(id)}/checks`, jsonBody("POST", { checks }));
 export const getState = (id: string) => acctJson<RecState>(base(id));

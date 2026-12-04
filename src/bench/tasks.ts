@@ -2,6 +2,7 @@ import type { SuccessCheck } from "../agent/checks.js";
 import type { Expected } from "./score.js";
 import type { PageName } from "./pages.js";
 import type { SiteName } from "./sites/index.js";
+import { GREENLEAF_SANDBOX_CARD } from "./sites/greenleaf/server.js";
 
 /**
  * The benchmark task set, in one file. Four groups:
@@ -43,6 +44,8 @@ export type Task = {
   kind?: "explore";
   testSite?: boolean;
   login?: boolean;
+  /** An explore task's second phase: after the first run, each blocked item whose unlock matches `match` gets `value`, and the run resumes. */
+  inputs?: { match: string; value: string }[];
   /** "offline" runs from recordings; "live" needs the real model and the network; "never" cannot run here. */
   mode: "offline" | "live" | "never";
   /** Why a row is not run, shown in the table. */
@@ -151,7 +154,7 @@ const lms: Task[] = [{ id: "lms", group: "lms", title: "LMS goals", goal: "", ex
 
 // Explore tasks need the real model (the recorded answers go stale with every agent change), so they run live only. Northwind is held out: never tuned.
 const explores: Task[] = [
-  { id: "explore-greenleaf", group: "fixture", title: "Explore: Greenleaf Grocer", goal: "Explore the site", expected: "passed", site: "greenleaf", kind: "explore", testSite: true, login: true, mode: "live", skip: liveOnly },
+  { id: "explore-greenleaf", group: "fixture", title: "Explore: Greenleaf Grocer", goal: "Explore the site", expected: "passed", site: "greenleaf", kind: "explore", testSite: true, login: true, inputs: [{ match: "card", value: GREENLEAF_SANDBOX_CARD }], mode: "live", skip: liveOnly },
   { id: "explore-northwind", group: "held-out", title: "Explore: Northwind Library (held out)", goal: "Explore the site", expected: "passed", site: "northwind", kind: "explore", testSite: true, login: true, mode: "live", skip: liveOnly },
 ];
 

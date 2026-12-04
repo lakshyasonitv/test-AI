@@ -186,7 +186,12 @@ function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Ste
 
 export function nextItem(map: ExploreMap, here: { entry: string; visible: Set<string> }): FrontierItem | undefined {
   const open = map.frontier.filter((i) => i.status === "open");
-  return open.find((i) => here.visible.has(i.key)) ?? open.find((i) => i.entry === here.entry && !i.via.length) ?? open[0];
+  // Links, menus, tabs and content buttons (Add to cart) first: a form often needs what they set up. Forms come when nothing else is left.
+  for (const list of [open.filter((i) => i.kind !== "form"), open.filter((i) => i.kind === "form")]) {
+    const hit = list.find((i) => here.visible.has(i.key)) ?? list.find((i) => i.entry === here.entry && !i.via.length) ?? list[0];
+    if (hit) return hit;
+  }
+  return undefined;
 }
 
 export function pathTo(map: ExploreMap, entryId: string): { short: { url: string; steps: Step[] }; full: Step[] } | { blockedBy: string } {
