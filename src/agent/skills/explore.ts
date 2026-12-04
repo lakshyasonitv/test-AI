@@ -4,7 +4,7 @@ import { fieldValue, fillFormHandler, keyOf, newFormState } from "./fillForm.js"
 import { playbookRules, skillFor } from "../skills.js";
 import { clickRefused, destructiveNamed, targetKey } from "../guards.js";
 import { holdSubmit, purchaseGuard } from "../purchaseGuard.js";
-import { coverage, nextItem, observe, pathTo, type ExploreMap, type FrontierItem, type MapEntry, type StopReason } from "../../explore/map.js";
+import { coverage, nextItem, observe, pathTo, type ExploreMap, type FieldFact, type FrontierItem, type MapEntry, type StopReason } from "../../explore/map.js";
 import { rememberSecret } from "../secrets.js";
 import { annotate, findText, maskedShot, readFacts, type Facts, type Ref } from "../../explore/page.js";
 import { runStepLive } from "../../stages/liveExtend.js";
@@ -21,6 +21,13 @@ import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 /** Model turns one item may take: a form needs its choices, a continue, a plan and each field, so it gets more than a widget. */
 export const itemCap = (i: { kind: string }) => (i.kind === "form" ? 16 : 8);
 export const SEGMENT_TURNS = 100;
+
+/** The first text-like secret box that a tick just revealed (not shown before, not filled) and that no supplied answer names. */
+export function revealedSecret(before: FieldFact[], now: FieldFact[], answers: { question: string }[]): FieldFact | undefined {
+  return now.find((f) => f.role !== "radio" && f.role !== "checkbox" && !f.filled && (f.secret || SECRET_BOX.test(f.name))
+    && !before.some((b) => b.role === f.role && b.name === f.name)
+    && !answers.some((a) => { const q = a.question.toLowerCase(), n = f.name.toLowerCase(); return q.includes(n) || n.includes(q); }));
+}
 
 /** What runExplore and the handler share for one explore run. Lives in memory; the map itself goes to disk. */
 export interface ExploreEnv {
@@ -347,22 +354,23 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         env.carry = `Region ${action.ref}:\n` + text.slice(0, 4000);
         return "continue";
       }
-      const need = (name: string, why: string) => {
+      const need = (name: string, why: string, lead?: { role: string; name: string }[]) => {
         if (!map.inputs.some((i) => i.name === name)) map.inputs.push({ name, secret: SECRET.test(name), supplied: false });
         // A way forward without the value: the needed field is not on screen now, or a radio option is still unticked (another branch to take).
         const fs = env.prev?.fields ?? [];
-        const onward = !fs.some((f) => f.name.toLowerCase() === name.toLowerCase()) || fs.some((f) => f.role === "radio" && !f.filled);
+        const onward = !fs.some((f) => f.name.toLowerCase() === name.toLowerCase()) || fs.some((f) => f.role === "radio" && !f.filled) || !!lead?.some((f) => f.role === "checkbox");
         if (!item || item.kind !== "form" || !onward) return leave("blocked", why || "needs a test input", name);
         const key = `B|${item.entry}|need|${name}`;
         // The same input asked for twice on this form: nothing new is left, so the item waits.
         if (map.frontier.some((i) => i.key === key)) return leave("blocked", why || "needs a test input", name);
         // Options ticked while the needed field is on screen lead into this branch (when it is hidden, the choice on screen needs nothing).
-        const leading = fs.some((f) => f.name.toLowerCase() === name.toLowerCase()) ? fs.filter((f) => f.role === "radio" && f.filled) : [];
+        const leading = lead ?? (fs.some((f) => f.name.toLowerCase() === name.toLowerCase()) ? fs.filter((f) => f.role === "radio" && f.filled) : []);
         for (const f of leading) blockedChoices.set(targetKey(f.role, f.name), name);
         map.frontier.push({ id: "i" + (map.frontier.length + 1), key, entry: item.entry, kind: "control", via: [], status: "blocked", code: false, tries: 0, turns: 0, why: why || "needs a test input", unlock: name,
           choices: leading.map((f) => f.name), label: leading.length ? `${leading.map((f) => f.name).join(", ")} needs ${name}` : `${name} needed` });
         for (const k of chosen.keys()) if (k.startsWith("radio|")) chosen.delete(k); // one final choice of an option that does not need the value
-        ctx.feedback = `Recorded: "${name}" needs a test input, so that branch waits for it. You may make one final choice of an option that does not need it: choose it, fill what the messages name, and press the form's continue or final button.`;
+        const untick = leading.some((f) => f.role === "checkbox") ? `Untick "${leading.find((f) => f.role === "checkbox")!.name}" and ` : "";
+        ctx.feedback = `Recorded: "${name}" needs a test input, so that branch waits for it. ${untick}You may make one final choice of an option that does not need it: choose it, fill what the messages name, and press the form's continue or final button.`;
         return "continue";
       };
       if (action.action === "need") {
@@ -425,6 +433,10 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         ctx.state.actions.push((want ? "Ticked " : "Unticked ") + action.name + ".");
         if (want) {
           tried.add(key);
+          // A choice that reveals a secret box nobody supplied a value for is recorded here, not left to the model's `need`.
+          const now = await readFacts(page);
+          const box = revealedSecret(env.prev?.fields ?? [], now.fields, ctx.state.answers);
+          if (box) { env.prev = now; return need(box.name, `"${box.name}" is a secret box and no test input was supplied`, [{ role: action.role, name: action.name }]); }
           const left = (env.prev?.fields ?? []).filter((f) => (f.role === "radio" || f.role === "checkbox") && !tried.has(targetKey(f.role, f.name))).map((f) => f.name);
           ctx.feedback = left.length ? `Ticked. Not tried yet: ${left.join(", ")}. Try each once, then continue.`
             : "Ticked. Every option has now been tried: leave the choice as it is, fill what the messages name, then press the form's continue or final button.";
