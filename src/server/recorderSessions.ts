@@ -46,7 +46,7 @@ interface Typing { handle: ElementHandle; target: Target; secret: boolean; otp: 
 import { PURCHASE_STOP_REASON } from "../agent/purchaseGuard.js";
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
-import { signingIn } from "../explore/run.js";
+import { signingIn, supplyInputs } from "../explore/run.js";
 import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
 import { proposeFact } from "../kb/projectMap.js";
 import { describeCheck, evaluateCheck, validateChecks } from "../agent/checks.js";
@@ -1033,6 +1033,16 @@ export function answerTrial(s: Session, answer: string, remember = false, choose
   });
 }
 
+/** An explore run that finished or paused with items waiting for a test input: the person typed them, so the items open again and the run goes on. */
+export function supplyExploreInputs(s: Session, inputs: Record<string, string>, choose?: Choose): Promise<void> {
+  return serial(s, async () => {
+    const t = s.trial;
+    if (!s.pdfRun || !t || s.pdfRun.task.kind !== "explore" || t.status === "running") throw new AccessError(409, "No explore run is waiting for inputs.");
+    if (!supplyInputs(s.page, s.pdfRun, t, inputs)) throw new AccessError(409, "No explore run is waiting for inputs.");
+    startTrialRun(s, choose);
+  });
+}
+
 export function resumePdfTrial(s: Session, choose?: Choose): Promise<void> {
   return serial(s, async () => {
     if (!s.pdfRun && s.trial?.status === "paused") {
@@ -1236,7 +1246,7 @@ export async function recordingState(s: Session) {
     viewport: VIEWPORT,
     frameSeq: s.frameSeq,
     // An explore run keeps its prompts and snapshots in the turn files, so the poll sends none of them.
-    ...(s.trial ? {trial: s.pdfRun?.task.kind === "explore" ? {...s.trial, status: signingIn(s.pdfRun, s.trial) ? "running" : s.trial.status, screens: [], modelTurns: s.trial.modelTurns.map(t => ({response: t.response}))} : s.trial} : {}),
+    ...(s.trial ? {trial: s.pdfRun?.task.kind === "explore" ? {...s.trial, status: signingIn(s.pdfRun, s.trial) ? "running" : s.trial.status, screens: [], answers: s.trial.answers.map(a => ({question: a.question, answer: ""})), modelTurns: s.trial.modelTurns.map(t => ({response: t.response}))} : s.trial} : {}),
     ...(s.pdfRun ? {taskKind: s.pdfRun.task.kind ?? "upload_file"} : {}),
     checkMode: s.checkMode,
     steps: stepsAsText(s.steps),

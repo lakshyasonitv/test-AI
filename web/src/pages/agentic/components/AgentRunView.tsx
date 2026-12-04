@@ -145,7 +145,7 @@ export function AgentRunView(p: Props) {
               <br /><button type="button" className="rx-ag-link" disabled title="The goal cannot change during a run">Edit</button></dd></>}
           </dl>
         </section>
-        {explore && <ExploreCoverage summary={explore} />}
+        {explore && <ExploreCoverage summary={explore} id={id} act={act} />}
         {general && <ChecksCard id={id} trial={trial} act={act} error={p.error} />}
         {salesforceTrial && !general && !explore && <section className="panel rx-ag-section" aria-label="Success checks">
           <h2>Success checks</h2>

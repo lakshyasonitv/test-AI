@@ -5,6 +5,7 @@ import { playbookRules, skillFor } from "../skills.js";
 import { clickRefused, targetKey, unsafeNamed } from "../guards.js";
 import { purchaseGuard } from "../purchaseGuard.js";
 import { coverage, nextItem, observe, pathTo, type ExploreMap, type FrontierItem, type MapEntry, type StopReason } from "../../explore/map.js";
+import { rememberSecret } from "../secrets.js";
 import { annotate, findText, maskedShot, readFacts, type Facts, type Ref } from "../../explore/page.js";
 import { runStepLive } from "../../stages/liveExtend.js";
 import { formatIrStep } from "../../stages/stepText.js";
@@ -17,7 +18,8 @@ import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
  * Per turn, `prepare` records what the last action did (observe), settles the item, picks the next one and walks back to it when needed;
  * the walk is never emitted, so it never becomes a step. `afterSnapshot` keeps the reference table for the tree the model sees.
  */
-export const ITEM_TURNS = 10;
+/** Model turns one item may take: a form needs its choices, a continue, a plan and each field, so it gets more than a widget. */
+export const itemCap = (i: { kind: string }) => (i.kind === "form" ? 16 : 8);
 export const SEGMENT_TURNS = 100;
 
 /** What runExplore and the handler share for one explore run. Lives in memory; the map itself goes to disk. */
@@ -40,6 +42,8 @@ export interface ExploreEnv {
   loads: number;
   committed: boolean;
   prev?: Facts;
+  /** The screen as the form item last left it: held in memory, written to shots/ only when a state is recorded after it. */
+  before?: Buffer;
   turnNo: number;
   shotNo: number;
   signedIn: boolean;
@@ -56,6 +60,9 @@ export interface ExploreEnv {
   writeShot(rel: string, bytes: Buffer): void;
 }
 
+/** Names of boxes that hold a secret: never code-made, never planned. (A PIN or postal code is not one.) */
+const SECRET_BOX = /card|password|\bcvv\b|\bcvc\b|security code|one-time/i;
+const SECRET = /card|password|secret|\bcvv\b|\bcvc\b|\bcode\b|\bpin\b|token/i;
 const sameHeads = (a: string[], b: string[]) => a.join("|") === b.join("|");
 const matches = (e: MapEntry, f: Facts) => (f.route === e.route && sameHeads(e.heads, f.heads)) || e.instances.includes(f.route);
 const ctlKey = (c: { role: string; name: string }) => c.role + "|" + c.name;
@@ -123,6 +130,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     const fromEntry = map.current;
     const known = entryOf(fromEntry);
     const statesBefore = map.entries.reduce((n, e) => n + e.states.length + e.controls.length, 0);
+    const knownStates = new Set(map.entries.flatMap((e) => e.states.map((s) => s.id)));
     const via = item && acted ? item.via : [];
     const steps = [...via, ...env.pre.steps, ...emitted];
     const actions = [...viaActions(via), ...env.pre.actions, ...ctx.state.actions.slice(env.mark.actions)];
@@ -136,8 +144,14 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     const entry = res.entry;
     if (res.isNew) entry.requiresSignIn = env.signedIn;
     const grew = map.entries.reduce((n, e) => n + e.states.length + e.controls.length, 0) > statesBefore;
-    if (!shotRel && acted && grew) { const s = entry.states.at(-1); if (s && !s.after) { shotRel = `shots/${++env.shotNo}.jpg`; s.after = shotRel; } }
+    // Every state this action added gets the screen before it (a form item's last look) and the screen after it.
+    const fresh = acted && !res.isNew ? entry.states.filter((s) => !knownStates.has(s.id)) : [];
+    if (!shotRel && fresh.length) shotRel = `shots/${++env.shotNo}.jpg`;
     if (shotRel) { const b = await maskedShot(page); if (b) env.writeShot(shotRel, b); else if (res.isNew) entry.shot = ""; }
+    if (shotRel) for (const s of fresh) {
+      s.after = shotRel;
+      if (env.before) { const rel = `shots/${++env.shotNo}.jpg`; env.writeShot(rel, env.before); s.before = rel; }
+    }
     if (res.transition) {
       res.transition.stepText = steps.map(formatIrStep);
       const was = new Set((env.prev?.controls ?? []).map(ctlKey)), now = new Set(f.controls.map(ctlKey));
@@ -153,7 +167,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     await prescreen(f);
     if (final && item) {
       const same = res.entry.id === item.entry && !res.isNew;
-      if (item.kind === "form" && same && item.turns < ITEM_TURNS) { item.status = "active"; item.into = undefined; }
+      if (item.kind === "form" && same && item.turns < itemCap(item)) { item.status = "active"; item.into = undefined; }
       else {
         env.active = undefined;
         if (same && item.kind !== "link" && !item.control?.expands && !["tab", "menuitem"].includes(item.control?.role ?? "") && !grew) env.noNew.add(item.id);
@@ -240,8 +254,9 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (key) clicked.add(key);
       }
       const item = env.active!;
-      if (env.steps().length > env.mark.steps) return; // already acted on this item: stay where the page is
-      if (item.entry === map.current && visibleNow(f, item)) return;
+      const look = async () => { env.before = item.kind === "form" ? (await maskedShot(page)) ?? undefined : undefined; };
+      if (env.steps().length > env.mark.steps) return look(); // already acted on this item: stay where the page is
+      if (item.entry === map.current && visibleNow(f, item)) return look();
       const entry = entryOf(item.entry)!;
       let at = f;
       if (!matches(entry, f)) {
@@ -254,6 +269,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         try { for (const s of item.via) { await runStepLive(page, s, map.scope.origin); await settlePage(page, true); } } catch { /* the click below fails and goes to the model */ }
       }
       env.prev = await readFacts(page);
+      await look();
     },
 
     async afterSnapshot(ctx, snapshot) {
@@ -277,7 +293,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       const entry = entryOf(item?.entry);
       const name = item?.control ? `${item.control.role} "${item.control.name}"` : "";
       const goal = !item ? "Choose done." : item.kind === "form"
-        ? `Explore the form on "${entry?.label}" (fields: ${(item.fields ?? []).join(", ")}). Click its continue button first; fill only the fields the screen's messages name, then continue to the next screen. Optional fields stay empty.`
+        ? `Explore the form on "${entry?.label}" (fields: ${(item.fields ?? []).join(", ")}). Follow the form rules: tick or choose each checkbox and radio once to see what it reveals, click the continue button once with nothing filled, fill only the fields the messages name (never optional ones), then continue to the next screen.`
         : `Explore: ${name}${item.via.length ? " (first open: " + viaActions(item.via).join(", ").replace(/Clicked /g, "") + ")" : ""} on "${entry?.label}". Use its ref, then choose done when you have seen what it does.`;
       const note = env.carry;
       env.carry = "";
@@ -309,9 +325,23 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         env.carry = `Region ${action.ref}:\n` + text.slice(0, 4000);
         return "continue";
       }
-      if (action.action === "need") {
-        if (!map.inputs.some((i) => i.name === action.input)) map.inputs.push({ name: action.input, secret: /card|password|secret|\bcvv\b|\bcode\b|\bpin\b|token/i.test(action.input), supplied: false });
-        return leave("blocked", action.why || "needs a test input", action.input);
+      const need = (name: string, why: string) => {
+        if (!map.inputs.some((i) => i.name === name)) map.inputs.push({ name, secret: SECRET.test(name), supplied: false });
+        return leave("blocked", why || "needs a test input", name);
+      };
+      if (action.action === "need") return need(action.input, action.why);
+      // A secret box (a card number) is never planned or code-made: it is filled only from an input the person supplied, else the item waits for it.
+      if (action.action === "fill" && target && (SECRET_BOX.test(action.name) || await target.evaluate((el: Element) => (el as { __tbSecret?: boolean }).__tbSecret === true || (el as HTMLInputElement).type === "password"))) {
+        const n = action.name.toLowerCase();
+        const given = [...ctx.state.answers].reverse().find((a) => { const q = a.question.toLowerCase(); return q.includes(n) || n.includes(q); });
+        if (!given) return need(action.name, `"${action.name}" is a secret box and no test input was supplied`);
+        await target.evaluate((el: Element) => { (el as { __tbSecret?: boolean }).__tbSecret = true; });
+        rememberSecret(page, given.answer);
+        await target.fill(given.answer, { timeout: actionTimeout });
+        await ctx.emit({ kind: "unrecorded", what: `the secret box "${action.name}" was filled from a supplied input: a saved test cannot hold it` });
+        ctx.state.actions.push("Filled " + action.name + " from a supplied input.");
+        ctx.feedback = "Filled. Click the form's own next or place-order button.";
+        return "continue";
       }
       if (action.action === "skip") {
         if (env.forceStuck) { env.forceStuck = false; return leave("stuck", action.why); }

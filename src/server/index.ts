@@ -146,7 +146,7 @@ import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
 import {
   closeRecording, currentSteps, finalSteps, getRecording, handleInput, handleUpload, latestFrame, recordingStartUrl,
-  answerTrial, personFillsOf, approveChecks, pauseTrial, recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
+  answerTrial, personFillsOf, approveChecks, pauseTrial, recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyExploreInputs, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
 } from "./recorderSessions.js";
 import { chooseTaskKind, isFormKind, isPdf, maxPdfBytes, pdfTask } from "../stages/salesforcePdfTrial.js";
 import { supportedFileType } from "../agent/skills/fillForm.js";
@@ -2738,9 +2738,12 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     // An explore run is a first-class run: its id is made here (never by the client) so /runs/:runId/explore/* is served under the run guard.
     if (task?.success && task.data.kind === "explore") {
       const exploreRunId = makeRunId();
-      task.data.explore = { ...task.data.explore, runId: exploreRunId };
-      recordRunStarted({ id: exploreRunId, organisation_id: req.organisationId!, started_by: userId, prompt: "Explore " + start, url: start, status: "incomplete", started_at: new Date().toISOString() });
-      recordRunProject(exploreRunId, projectId);
+      // Resume: the earlier run's own map, only when this person may view that run.
+      const resume = task.data.explore?.resumeRunId;
+      if (resume && (!RUN_ID.test(resume) || !(await canViewRun(userId, resume)))) return res.status(400).json({error:"That run cannot be resumed."});
+      task.data.explore = { ...task.data.explore, runId: resume ?? exploreRunId };
+      if (!resume) recordRunStarted({ id: exploreRunId, organisation_id: req.organisationId!, started_by: userId, prompt: "Explore " + start, url: start, status: "incomplete", started_at: new Date().toISOString() });
+      if (!resume) recordRunProject(exploreRunId, projectId);
     }
     const recordingId = await startRecording({
       userId, orgId: req.organisationId!, projectId, url: start, demo: demo && !task, pdfTask: task?.data,
@@ -2831,6 +2834,16 @@ app.post("/api/recordings/:id/checks", requireRole("tester"), async (req,res) =>
 });
 
 /** The person's answer to the agent's question. `remember` stores it as a proposed fact for the site. */
+// The test inputs an explore run was blocked on (a card number). Values are never logged or echoed: only a count is.
+app.post("/api/recordings/:id/explore/inputs", requireRole("tester"), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  const given = req.body?.inputs;
+  const entries = given && typeof given === "object" && !Array.isArray(given) ? Object.entries(given) : [];
+  if (!entries.length || entries.length > 10 || !entries.every(([k, v]) => k.length > 0 && k.length <= 100 && typeof v === "string" && v.length > 0 && v.length <= 200)) return res.status(400).json({error:"Send `inputs`: 1 to 10 names, each with a value of up to 200 characters."});
+  try { await supplyExploreInputs(s, Object.fromEntries(entries) as Record<string, string>); console.log(`[explore-inputs] recording ${req.params.id}: ${entries.length} input(s) supplied`); res.json(await recordingState(s)); } catch (err) { sendAccessError(res, err); }
+});
+
 app.post("/api/recordings/:id/answer", requireRole("tester"), async (req,res) => {
   const { answer, remember, ticked } = req.body ?? {};
   const log = (result: string, id?: string) => console.log(`[answer] recording ${id ?? "unvalidated"}: ${Array.isArray(ticked) ? ticked.length : 0} ticked ids received, ${result}`); // counts only, no values
