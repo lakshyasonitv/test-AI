@@ -45,6 +45,10 @@ export function ExploreCoverage({ summary: s, id, act }: { summary: ExploreSumma
         ? <Unlock key={b.item} id={id} label={b.label} unlock={b.unlock} act={act} />
         : <li key={b.item}><b>{b.label}</b><span>To unlock: {b.unlock || "an answer from you"}</span></li>)}</ul>
     </>}
+    {!!c.stuck?.length && <>
+      <h3 className="rx-ag-sub">Could not finish ({c.stuck.length})</h3>
+      <ul className="rx-ag-list">{c.stuck.map((r, i) => <li key={i}><b>{r.label}</b><span>{r.why}</span></li>)}</ul>
+    </>}
     {!!c.refused.length && <>
       <h3 className="rx-ag-sub">Not tried on purpose ({c.refused.length})</h3>
       <ul className="rx-ag-list">{c.refused.map((r, i) => <li key={i}><b>{r.label}</b><span>{r.why}</span></li>)}</ul>

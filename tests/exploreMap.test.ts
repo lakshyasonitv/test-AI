@@ -128,3 +128,9 @@ it("classifies a same-URL step by its most specific heading", () => {
   expect(one(["Reserve a room", "Pick a time slot"])).toEqual(["slot"]);
   expect(one(["Reserve a room", "Choose a room"])).toEqual(["room"]);
 });
+
+it("names stuck items in coverage with their reason", () => {
+  const map = fresh();
+  map.frontier.push({ id: "i1", key: "C|s1|main|button|save", entry: "s1", kind: "control", via: [], status: "stuck", code: false, tries: 0, turns: 0, control: ctl("button", "Save draft", "main"), why: "no progress after 8 turns" });
+  expect(coverage(map).stuck).toEqual([{ label: "Save draft", why: "no progress after 8 turns" }]);
+});

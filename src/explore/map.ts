@@ -77,7 +77,7 @@ export interface ExploreMap {
   entries: MapEntry[]; transitions: Transition[]; frontier: FrontierItem[];
 }
 export interface Coverage { entries: number; transitions: number; inferred: number; byStatus: Record<ItemStatus, number>;
-  blocked: { entry: string; item: string; label: string; unlock: string }[]; refused: { label: string; why: string }[]; stop?: StopReason }
+  blocked: { entry: string; item: string; label: string; unlock: string }[]; refused: { label: string; why: string }[]; stuck: { label: string; why: string }[]; stop?: StopReason }
 export interface ExploreSummary { runId: string; scope: string; role: string; budget: ExploreMap["budget"]; used: ExploreMap["used"];
   stop?: StopReason; current?: string; coverage: Coverage;
   entries: { id: string; label: string; route: string; kind: MapEntry["kind"]; instances: number; from: string | null; blocked: number }[] }
@@ -238,6 +238,7 @@ export function coverage(map: ExploreMap): Coverage {
     entries: map.entries.length, transitions: map.transitions.length, inferred: map.transitions.filter((t) => t.inferred).length, byStatus,
     blocked: map.frontier.filter((i) => i.status === "blocked").map((i) => ({ entry: i.entry, item: i.id, label: label(i), unlock: i.unlock ?? "" })),
     refused: map.frontier.filter((i) => i.status === "refused").map((i) => ({ label: label(i), why: i.why ?? "" })),
+    stuck: map.frontier.filter((i) => i.status === "stuck").map((i) => ({ label: label(i), why: i.why ?? "" })),
     stop: map.stop,
   };
 }
