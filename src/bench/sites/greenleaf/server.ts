@@ -44,7 +44,8 @@ function layout(title: string, body: string, scripts = ""): string {
 const crumbs = (...items: [string, string?][]): string =>
   `<nav aria-label="Breadcrumb"><p>${items.map(([t, href]) => (href ? `<a href="${href}">${esc(t)}</a>` : esc(t))).join(" / ")}</p></nav>`;
 
-export function greenleaf(): Handler {
+/** `broken: "coupon"` makes the valid code answer {ok:false}, so a test that expects a discount must fail. */
+export function greenleaf(opts: { broken?: "coupon" } = {}): Handler {
   const sessions = new Map<string, string>();
   const orders: { id: string; email: string; lines: { name: string; qty: number }[]; total: number; payment: string }[] = [];
   let nextOrder = 1001;
@@ -116,7 +117,7 @@ export function greenleaf(): Handler {
     }
     if (path === "/api/pin") return json(res, { ok: url.searchParams.get("pin") === GREENLEAF_KNOWN_PIN });
     if (path === "/api/coupon") {
-      return json(res, url.searchParams.get("code") === GREENLEAF_COUPON ? { ok: true, percent: 10 } : { ok: false });
+      return json(res, url.searchParams.get("code") === GREENLEAF_COUPON && opts.broken !== "coupon" ? { ok: true, percent: 10 } : { ok: false });
     }
     if (path === "/account/orders") {
       if (guard()) return;

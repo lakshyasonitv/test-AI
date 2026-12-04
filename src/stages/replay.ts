@@ -175,10 +175,12 @@ export async function runReplay(
     signInBlocked?: string;
     /** The project's "Test site" host: a saved test may place orders there (purchaseGuard.ts). */
     testSiteHost?: string;
+    /** Record a video on passing cases too (explore case runs). Absent: the config default, failures only. */
+    videoOnPass?: boolean;
   },
   onEvent: OnEvent = () => { },
 ): Promise<ReplayOutcome> {
-  const { runId, cases, label, creds, suiteId, signInBlocked, testSiteHost } = opts;
+  const { runId, cases, label, creds, suiteId, signInBlocked, testSiteHost, videoOnPass } = opts;
   const runDir = path.join("runs", runId);
   mkdirSync(runDir, { recursive: true });
 
@@ -305,7 +307,7 @@ export async function runReplay(
         });
 
         emit("execute", "started", { caseId, title: c.title });
-        const result = await runSpec(spec, caseDir, credentialEnvVars(creds));
+        const result = await runSpec(spec, caseDir, { ...credentialEnvVars(creds), ...(videoOnPass ? { PLAYWRIGHT_VIDEO: "on" } : {}) });
         emit("execute", "completed", { caseId, title: c.title, passed: result.passed });
 
         const resultPath = path.join(caseDir, "05-result.json");

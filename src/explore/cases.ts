@@ -1,0 +1,104 @@
+/** Selected suggestions -> IR cases -> runReplay (0 model calls). Run files only, no database, no library. */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { IR, Step, Target } from "../schema/ir.js";
+import { makeRunId, type StageEvent } from "../orchestrator.js";
+import type { Credentials } from "../stages/credentials.js";
+import { appendAction, recordingIr, type RecordedAction } from "../stages/recorder.js";
+import { runReplay, type ReplayCase } from "../stages/replay.js";
+import type { ExploreMap } from "./map.js";
+import { suggest, type Suggestion } from "./suggest.js";
+
+/** Inputs a suggestion still needs. A blank value counts as missing. */
+export const unmetNeeds = (s: Suggestion, inputs: Record<string, string>): string[] =>
+  s.needs.filter((n) => !inputs[n.name]?.trim()).map((n) => n.name);
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** A recorded step as the action appendAction takes. Credential refs pass through untouched. */
+function asAction(st: Step, rebase: (u: string) => string): RecordedAction {
+  const t = st.target ?? {};
+  switch (st.action) {
+    case "navigate": return { kind: "navigate", url: rebase(t.url ?? "") };
+    case "click": return { kind: "click", target: t };
+    case "fill": return { kind: "fill", target: t, value: st.value ?? "", secret: false };
+    case "check": return { kind: "check", target: t, checked: st.value !== "false" };
+    case "select": return { kind: "select", target: t, value: st.value ?? "" };
+    case "press": return { kind: "press", key: st.value ?? "" };
+    default: throw new Error(`a recorded ${st.action} step cannot be replayed`);
+  }
+}
+
+export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, string>, baseUrl?: string): IR {
+  const missing = unmetNeeds(s, inputs);
+  if (missing.length) throw new Error(`needs ${missing.join(", ")}`);
+  if (!s.expect && !s.needs.some((n) => /^(expected|message)/.test(n.name))) throw new Error("no expected outcome");
+  const rebase = (u: string) => (baseUrl ? baseUrl + new URL(u).pathname + new URL(u).search : u);
+  const entry = (id: string) => map.entries.find((e) => e.id === id);
+  const pathSteps = (id: string): Step[] => {
+    const t = map.transitions.find((x) => x.id === entry(id)?.from);
+    return t ? [...pathSteps(t.from), ...t.steps] : [];
+  };
+  /** Durable locator: a recorded step's target first (it carries css when names collide), else the control or field the map saw. */
+  const locate = (name: string): Target => {
+    const rec = map.transitions.flatMap((t) => t.steps).find((x) => x.target?.role && x.target.name && same(x.target.name, name));
+    const seen = [...(entry(s.path)?.fields ?? []), ...(entry(s.path)?.controls ?? [])].find((x) => same(x.name, name));
+    const t = rec?.target ?? (seen && { role: seen.role, name: seen.name });
+    if (!t) throw new Error(`no recorded locator for "${name}"`);
+    return t;
+  };
+  const from = map.transitions.find((t) => t.id === s.evidence.transitions[0]);
+  // Steps that only repeat the action lines of one transition are replaced by that transition's recorded steps.
+  const wholly = from && s.steps.length > 0 && s.steps.every((x) => x.click && from.actions.includes(x.click));
+  if (wholly && !from.steps.length) throw new Error("no durable steps were recorded for this action");
+  const own: RecordedAction[] = wholly ? from.steps.map((x) => asAction(x, rebase)) : s.steps.map((x): RecordedAction =>
+    x.fill ? { kind: "fill", target: locate(x.fill.field), secret: false, value: typeof x.fill.value === "string" ? x.fill.value : inputs[x.fill.value.input] }
+      : x.check ? { kind: "check", target: locate(x.check) } : { kind: "click", target: locate(x.click ?? "") });
+
+  const e = entry(s.path);
+  const login = e?.requiresSignIn ? map.signIn : undefined;
+  if (e?.requiresSignIn && !login?.steps.length) throw new Error("needs sign-in steps");
+  const text = s.expect?.type === "text_visible" ? s.expect.text : inputs[s.needs.find((n) => /^(expected|message)/.test(n.name))?.name ?? ""];
+  const end: RecordedAction = s.expect?.type === "element_visible" ? { kind: "assert_visible", target: { role: s.expect.role, name: s.expect.name } }
+    : s.expect?.type === "url_contains" ? { kind: "assert_url", value: s.expect.value } : { kind: "assert_text", text };
+  const all: RecordedAction[] = [
+    ...(login ? [{ kind: "navigate", url: rebase(login.loginUrl) } as RecordedAction, ...login.steps.map((x) => asAction(x, rebase))] : []),
+    ...(map.setup.at(-1)?.steps ?? []).map((x) => asAction(x, rebase)),
+    { kind: "navigate", url: rebase(map.startUrl) },
+    ...pathSteps(s.path).map((x) => asAction(x, rebase)),
+    ...own, end,
+  ];
+  return recordingIr(all.reduce(appendAction as (a: Step[], b: RecordedAction) => Step[], []), rebase(map.startUrl), s.title);
+}
+
+export async function runExploreCases(o: {
+  exploreRunId: string; ids: string[]; inputs: Record<string, string>; creds?: Credentials; testSiteHost?: string;
+  replay: boolean; baseUrl?: string; onEvent?: (e: StageEvent) => void;
+}) {
+  const dir = path.join("runs", o.exploreRunId, "explore");
+  const file = path.join(dir, "cases.json");
+  const blocked: { id: string; needs: string[] }[] = [];
+  let cases: ReplayCase[] = [];
+  if (o.replay) cases = JSON.parse(readFileSync(file, "utf8"));
+  else {
+    const map = JSON.parse(readFileSync(path.join(dir, "map.json"), "utf8")) as ExploreMap;
+    const secrets: string[] = [];
+    for (const s of suggest(map).filter((x) => o.ids.includes(x.id))) {
+      const needs = unmetNeeds(s, o.inputs);
+      if (!needs.length) {
+        try { cases.push({ id: s.id, title: s.title, ir: caseIr(map, s, o.inputs, o.baseUrl) }); secrets.push(...s.needs.filter((n) => n.secret).map((n) => o.inputs[n.name])); continue; }
+        catch (err: any) { needs.push(err.message); }
+      }
+      blocked.push({ id: s.id, needs });
+    }
+    mkdirSync(dir, { recursive: true });
+    // Secret input values are never written to cases.json; they are asked again on each run.
+    const clean = (ir: IR): IR => ({ ...ir, steps: ir.steps.map((x) => (x.value && secrets.includes(x.value) ? { ...x, value: "" } : x)) });
+    writeFileSync(file, JSON.stringify(cases.map((c) => ({ ...c, ir: clean(c.ir) })), null, 2));
+  }
+  if (!cases.length) return { runId: "", blocked, done: Promise.resolve(null) };
+  const runId = makeRunId();
+  const label = `${o.replay ? "Replayed" : "Ran"} ${cases.length} explored case${cases.length === 1 ? "" : "s"}`;
+  const done = runReplay({ runId, cases, label, creds: o.creds, testSiteHost: o.testSiteHost, videoOnPass: true }, o.onEvent);
+  return { runId, blocked, done };
+}
