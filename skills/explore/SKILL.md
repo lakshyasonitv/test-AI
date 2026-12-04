@@ -27,7 +27,7 @@ Code owns the map: it picks the next item, walks back to it, records every scree
 
 ## Act
 
-- A form is explored in this order. Code records every change it causes, with a screenshot before and after. Keep a form to as few turns as you can. (No deterministic check.)
+- A form is explored in this order. Code records every change it causes, with a screenshot before and after. A form gets at most 16 turns. (No deterministic check.)
 - First toggle each choice once: tick each checkbox, choose each radio option and each select option one at a time (send plan with the choice first), to see which fields appear. Never untick and retick. (No deterministic check.)
 - Then click the step's own continue or next button once with nothing else filled, but only when it is a plain button; the page then shows messages. A real submit button with empty required fields is refused, so skip this for it. (Backed by: submitRefusal)
 - For a coupon, promo or other code-like field, enter one made-up value and press its own apply or check button once, to see its message. Do not look for a valid code. (No deterministic check.)
