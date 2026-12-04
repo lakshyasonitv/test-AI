@@ -1,0 +1,63 @@
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { newMap, observe, type ControlFact, type ScreenFacts, type FieldFact } from "../src/explore/map.js";
+import { scoreMap } from "../src/explore/score.js";
+
+const O = "http://x";
+const ctl = (role: string, name: string, region: ControlFact["region"], extra: Partial<ControlFact> = {}): ControlFact => ({ role, name, region, ...extra });
+const link = (name: string, path: string, region: ControlFact["region"] = "main") => ctl("link", name, region, { href: O + path });
+const fld = (name: string): FieldFact => ({ role: "textbox", name, required: false, filled: false });
+const chrome = [ctl("button", "Account", "chrome", { expands: true }), link("Fruits", "/c/fruits", "chrome"), link("Dairy", "/c/dairy", "chrome"), link("Cart", "/checkout", "chrome")];
+const page = (path: string, heads: string[], controls: ControlFact[] = [], o: Partial<ScreenFacts> = {}): ScreenFacts =>
+  ({ url: O + path, route: O + path, heads, dialog: "", menu: "", tab: "", fields: [], controls: [...chrome, ...controls], errors: [], signInWall: false, ...o });
+const prod = ["Decrease quantity", "Increase quantity", "Add to cart", "Check PIN"].map((n) => ctl("button", n, "main"));
+
+it("builds the Greenleaf map and scores it from expected-map.json", () => {
+  const map = newMap("r", O + "/", { scope: { origin: O, pathPrefix: "/" }, budget: { turns: 1, minutes: 1, calls: 1 }, model: "m" });
+  const at = (name: string) => map.frontier.find((i) => i.control?.name === name)?.id;
+  const go = (f: ScreenFacts, item?: string, o: { loaded?: boolean; commits?: boolean } = {}) =>
+    observe(map, f, { item, steps: [], actions: [], turns: [], commits: !!o.commits, urlLoaded: o.loaded ?? true, shot: () => "shots/1.jpg" });
+  go(page("/", ["Greenleaf"]));
+  go(page("/", ["Greenleaf"], [], { menu: "Account", controls: [...chrome, ctl("menuitem", "Orders", "menu", { href: O + "/account/orders" }), ctl("menuitem", "Addresses", "menu", { href: O + "/account/addresses" })] }), at("Account"), { loaded: false });
+  go(page("/account/orders", ["Orders"], [ctl("button", "Browse", "main")]), at("Orders"));
+  go(page("/account/addresses", ["Addresses"], [ctl("button", "Add", "main")]), at("Addresses"));
+  go(page("/c/fruits", ["Fruits"], [link("Citrus", "/c/fruits/citrus")]), at("Fruits"));
+  go(page("/c/fruits/citrus", ["Citrus"], [link("Oranges, 1 kg", "/p/orange-#kg")]), at("Citrus"));
+  go(page("/p/orange-#kg", ["Oranges"], prod), at("Oranges, 1 kg"));
+  go(page("/c/dairy", ["Dairy"], [link("Next page", "/c/dairy"), link("Milk", "/p/milk"), link("Curd", "/p/curd"), link("Cheese", "/p/cheese")]), at("Dairy"));
+  go(page("/c/dairy", ["Dairy"]));                       // ?page=2: same route, same heads
+  go(page("/p/milk", ["Milk"], prod), at("Milk"));
+  go(page("/search", ["Search"], [link("Oranges", "/p/orange-#kg"), link("Milk", "/p/milk")]));
+  const co = (h: string, fields: FieldFact[] = [], controls: ControlFact[] = [], o: Partial<ScreenFacts> = {}) =>
+    page("/checkout", ["Checkout", h], controls, { fields, ...o });
+  go(co("Cart", [fld("Coupon code")], [ctl("button", "Continue", "main", { group: "f" })]), at("Cart"));
+  const days = [1, 2, 3].map((d) => ctl("button", `Day ${d}`, "main"));
+  const dFields = ["Full name", "Street", "City", "Different person?"].map(fld);
+  const deliv = (extra: FieldFact[] = [], controls: ControlFact[] = days) => co("Delivery", [...dFields, ...extra], [ctl("button", "Next month", "main"), ...controls]);
+  go(deliv(), undefined);
+  go(deliv([fld("Recipient name"), fld("Recipient phone")]));
+  const n = map.entries.length;
+  go(deliv([fld("Recipient name"), fld("Recipient phone")], [...days, ctl("button", "Day 31", "main")]), at("Next month"));
+  go(deliv([fld("Recipient name"), fld("Recipient phone")], [...days, ctl("button", "Day 31", "main")]), at("Next month"));
+  expect(map.entries.length).toBe(n);
+  go(co("Payment", [fld("Card number")], [ctl("button", "Place order", "main", { group: "f" })]));
+  go(co("Confirmation"), undefined, { commits: true });
+
+  const byRoute = (p: string) => map.entries.filter((e) => e.route === O + p);
+  expect(byRoute("/checkout").length).toBe(4);
+  const delivery = byRoute("/checkout").find((e) => e.heads[1] === "Delivery")!;
+  expect(delivery.states.some((s) => s.kind === "reveal")).toBe(true);
+  expect(delivery.fields.find((f) => f.name === "Recipient name")?.revealedBy).toBeTruthy();
+  expect(byRoute("/c/dairy").length).toBe(1);
+  const product = map.entries.filter((e) => e.route.includes("/p/"));
+  expect(product.length).toBe(1);
+  expect([product[0].template, product[0].instances.length]).toEqual(["/p/*", 1]);
+  expect(map.frontier.filter((i) => i.key.includes("|day #")).length).toBe(1);
+  for (const p of ["/account/orders", "/account/addresses", "/search"]) expect(byRoute(p).length).toBe(1);
+
+  const s = scoreMap(map, JSON.parse(readFileSync("src/bench/sites/greenleaf/expected-map.json", "utf8")));
+  expect(s.duplicates).toBe(0);
+  expect(s.unsupported).toEqual([]);
+  expect(s.hardPaths.sameUrl).toBe("4/4");
+  expect(s.hardPaths.menuOnly).toBe("reached");
+});
