@@ -72,7 +72,7 @@ const viaActions = (via: Step[]) => via.map((s) => "Clicked " + (s.target?.name 
 
 export function coverageSentence(map: ExploreMap): string {
   const c = coverage(map);
-  const parts = [`Explored ${c.entries} screens and ${c.transitions} transitions (${c.inferred} inferred from a template).`];
+  const parts = [`Explored ${c.entries} screens and ${c.transitions} transitions (${c.inferred} seen as links, not clicked).`];
   if (c.blocked.length) parts.push(`Blocked: ${c.blocked.slice(0, 6).map((b) => `${b.label} (needs ${b.unlock})`).join("; ")}.`);
   if (c.refused.length) parts.push(`Refused: ${c.refused.slice(0, 6).map((r) => r.label).join(", ")}.`);
   if (c.byStatus.stuck) parts.push(`${c.byStatus.stuck} stuck.`);
