@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { coverage, newMap, observe, type ControlFact, type ScreenFacts, type FieldFact } from "../src/explore/map.js";
 import { scoreMap } from "../src/explore/score.js";
 
@@ -133,4 +133,35 @@ it("names stuck items in coverage with their reason", () => {
   const map = fresh();
   map.frontier.push({ id: "i1", key: "C|s1|main|button|save", entry: "s1", kind: "control", via: [], status: "stuck", code: false, tries: 0, turns: 0, control: ctl("button", "Save draft", "main"), why: "no progress after 8 turns" });
   expect(coverage(map).stuck).toEqual([{ label: "Save draft", why: "no progress after 8 turns" }]);
+});
+
+describe("control-less sibling record pages", () => {
+  const rec = (path: string, o: Partial<ScreenFacts>) => page(path, ["Record"], [], o);
+  const shape = "h1,p,dl,p";
+  const setup = () => {
+    const map = fresh();
+    see(map, page("/lib/books", ["Books"], [link("Alpha", "/lib/books/alpha"), link("Beta", "/lib/books/beta")]));
+    return map;
+  };
+  const open = (map: ReturnType<typeof fresh>, f: ScreenFacts, name: string) => see(map, f, map.frontier.find((i) => i.control?.name === name)?.id);
+
+  it("groups two siblings with the same shape and labels", () => {
+    const map = setup();
+    open(map, rec("/lib/books/alpha", { shape, labels: ["Author", "Year"] }), "Alpha");
+    open(map, rec("/lib/books/beta", { shape, labels: ["Author", "Year"] }), "Beta");
+    expect(map.entries.filter((e) => e.route.includes("/lib/books/")).length).toBe(1);
+    expect(map.entries.find((e) => e.route.endsWith("/alpha"))!.instances.length).toBe(1);
+  });
+  it("keeps siblings with different shapes apart", () => {
+    const map = setup();
+    open(map, rec("/lib/books/alpha", { shape: "h1,ul,ul", labels: [] }), "Alpha");
+    open(map, rec("/lib/books/beta", { shape: "h1,form,p", labels: [] }), "Beta");
+    expect(map.entries.filter((e) => e.route.includes("/lib/books/")).length).toBe(2);
+  });
+  it("never groups pages that are not siblings", () => {
+    const map = setup();
+    open(map, rec("/lib/books/alpha", { shape, labels: ["Author"] }), "Alpha");
+    see(map, rec("/lib/films/gamma", { shape, labels: ["Author"] }), map.frontier.find((i) => i.control?.name === "Beta")?.id);
+    expect(map.entries.filter((e) => /\/(books|films)\/(alpha|gamma)/.test(e.route)).length).toBe(2);
+  });
 });

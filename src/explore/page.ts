@@ -99,13 +99,22 @@ export const SCREEN_FACTS = new Function("quiet", `
     }).length;
     controls.push(c);
   });
+  // The shape of the main content: block element kinds in order (repeats collapsed, capped), and the texts of its term and column labels.
+  var root = document.querySelector("main, [role=main]") || document.body;
+  var inMain = function (e) { return shown(e) && !inChrome(e) && !e.closest(DIALOG); };
+  var shape = [];
+  Array.prototype.forEach.call(root.querySelectorAll("h1,h2,h3,h4,h5,h6,p,dl,table,ul,ol,form,img,figure,article,section"), function (e) {
+    var k = e.tagName.toLowerCase();
+    if (inMain(e) && shape[shape.length - 1] !== k && shape.length < 40) shape.push(k);
+  });
+  var labels = Array.prototype.filter.call(root.querySelectorAll("dt, th"), inMain).map(function (e) { return text(e).slice(0, 60); }).filter(Boolean).slice(0, 40);
   var counts = Array.prototype.map.call(document.querySelectorAll("header a, header button, nav a, nav button"), function (e) {
     return (((e.getAttribute("aria-label") || "") + " " + text(e)).match(/\\d+/g) || []).join(",");
   }).join("|");
   return {
     url: location.href, route: norm(location.href) || location.origin, heads: heads,
     dialog: dh ? text(dh) : modal ? "dialog" : "", menu: opener ? (opener.getAttribute("aria-label") || text(opener)) : "", tab: tab ? text(tab) : "",
-    fields: fields, controls: controls, counts: counts,
+    fields: fields, controls: controls, counts: counts, shape: shape.join(","), labels: labels,
     signInWall: Array.prototype.some.call(document.querySelectorAll("input[type=password]"), shown)
   };
 `) as (quiet: string) => Omit<Facts, "errors">;

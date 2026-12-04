@@ -12,6 +12,8 @@ export interface ScreenFacts {
   fields: FieldFact[]; controls: ControlFact[];
   errors: string[];
   signInWall: boolean;
+  /** Block element kinds of the main content, in order (repeats collapsed), and the texts of its dt and th elements. */
+  shape?: string; labels?: string[];
 }
 export interface FieldFact { role: string; name: string; required: boolean; options?: string[]; filled: boolean; error?: string; secret?: boolean }
 export interface ControlFact extends ScreenMapControl {
@@ -27,6 +29,7 @@ export interface MapEntry {
   instances: string[];
   template?: string;
   fields: (FieldFact & { revealedBy?: string })[];
+  shape?: string; labels?: string[];
   controls: ControlFact[];
   states: ScreenState[];
   reach: { url: string; steps: Step[] };
@@ -116,7 +119,11 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
     const mine = sig(facts.controls, facts.fields);
     const hit = map.entries.find((e) => segs(e.route).length >= 2 && parentOf(e.route) === parentOf(facts.route)
       && mine.size >= 3 && sig(e.controls, e.fields).size >= 3 && jaccard(mine, sig(e.controls, e.fields)) >= 0.8);
-    if (hit) { entry = hit; instance = true; hit.instances.push(facts.route); hit.template = parentOf(facts.route) + "/*"; }
+    // Control-less record pages: the same content shape and the same term labels make siblings of one template.
+    const alike = (e: MapEntry) => !!facts.shape && facts.shape.split(",").length >= 3 && e.shape === facts.shape
+      && ((!e.labels?.length && !facts.labels?.length) || jaccard(new Set(e.labels), new Set(facts.labels)) >= 0.8);
+    const twin = hit ?? map.entries.find((e) => segs(e.route).length >= 2 && parentOf(e.route) === parentOf(facts.route) && alike(e));
+    if (twin) { entry = twin; instance = true; twin.instances.push(facts.route); twin.template = parentOf(facts.route) + "/*"; }
   }
   if (!entry) {
     isNew = true;
@@ -125,7 +132,7 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
     entry = {
       id: "s" + (map.entries.length + 1),
       label: facts.heads.length ? facts.heads.slice(0, 2).join(" · ") : facts.route,
-      route: facts.route, heads: facts.heads, kind, instances: [], fields: [...facts.fields], controls: [...facts.controls], states: [],
+      route: facts.route, heads: facts.heads, shape: facts.shape, labels: facts.labels, kind, instances: [], fields: [...facts.fields], controls: [...facts.controls], states: [],
       reach: last.urlLoaded || !prev ? { url: facts.url, steps: [] } : { url: prev.reach.url, steps: [...prev.reach.steps, ...last.steps] },
       from: null, requiresSignIn: false, shot: last.shot(), depth: prev ? prev.depth + 1 : 0,
     };
