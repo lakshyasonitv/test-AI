@@ -111,3 +111,9 @@ it("turns a form's Back button into a code item, leaving month arrows and Contin
   const items = map.frontier.filter((i) => i.kind === "control" && i.control?.region === "main");
   expect(items.map((i) => [i.control!.name, i.code])).toEqual([["Back", true]]);
 });
+
+it("labels a blocked branch item with its readable label", () => {
+  const map = fresh();
+  map.frontier.push({ id: "i1", key: "B|s1|need|Card number", entry: "s1", kind: "control", via: [], status: "blocked", code: false, tries: 0, turns: 0, unlock: "Card number", label: "Test card needs Card number" });
+  expect(coverage(map).blocked[0].label).toBe("Test card needs Card number");
+});

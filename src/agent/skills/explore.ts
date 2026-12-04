@@ -356,9 +356,11 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         const key = `B|${item.entry}|need|${name}`;
         // The same input asked for twice on this form: nothing new is left, so the item waits.
         if (map.frontier.some((i) => i.key === key)) return leave("blocked", why || "needs a test input", name);
-        map.frontier.push({ id: "i" + (map.frontier.length + 1), key, entry: item.entry, kind: "control", via: [], status: "blocked", code: false, tries: 0, turns: 0, why: why || "needs a test input", unlock: name });
         // Options ticked while the needed field is on screen lead into this branch (when it is hidden, the choice on screen needs nothing).
-        if (fs.some((f) => f.name.toLowerCase() === name.toLowerCase())) for (const f of fs) if (f.role === "radio" && f.filled) blockedChoices.set(targetKey(f.role, f.name), name);
+        const leading = fs.some((f) => f.name.toLowerCase() === name.toLowerCase()) ? fs.filter((f) => f.role === "radio" && f.filled) : [];
+        for (const f of leading) blockedChoices.set(targetKey(f.role, f.name), name);
+        map.frontier.push({ id: "i" + (map.frontier.length + 1), key, entry: item.entry, kind: "control", via: [], status: "blocked", code: false, tries: 0, turns: 0, why: why || "needs a test input", unlock: name,
+          label: leading.length ? `${leading.map((f) => f.name).join(", ")} needs ${name}` : `${name} needed` });
         for (const k of chosen.keys()) if (k.startsWith("radio|")) chosen.delete(k); // one final choice of an option that does not need the value
         ctx.feedback = `Recorded: "${name}" needs a test input, so that branch waits for it. You may make one final choice of an option that does not need it: choose it, fill what the messages name, and press the form's continue or final button.`;
         return "continue";

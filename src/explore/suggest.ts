@@ -64,7 +64,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
   }
   for (const i of map.frontier.filter((x): x is FrontierItem => x.status === "blocked" && !!x.unlock)) {
     const target = entry(i.into ?? "");
-    const label = i.control?.name ?? i.fields?.join(", ") ?? i.key;
+    const label = i.label ?? i.control?.name ?? i.fields?.join(", ") ?? i.key;
     add({ id: `blocked:${i.id}`, kind: "normal", title: `${label} on ${entry(i.entry)?.label ?? i.entry}`, entries: [i.entry, ...(target ? [target.id] : [])], path: i.entry,
       steps: [{ click: label }], expect: head(target), needs: [{ name: i.unlock!, why: i.why ?? "needed to get past this step", secret: /card|cvv|password|otp/i.test(i.unlock!) }, ...(head(target) ? [] : needsText)] });
   }

@@ -56,7 +56,7 @@ export type ItemStatus = "open" | "active" | "done" | "collapsed" | "blocked" | 
 export interface FrontierItem {
   id: string; key: string; entry: string;
   kind: "link" | "control" | "form";
-  control?: ControlFact; fields?: string[];
+  control?: ControlFact; fields?: string[]; /** Readable name for an item that has neither a control nor fields (a blocked branch). */ label?: string;
   via: Step[];
   status: ItemStatus; why?: string; unlock?: string; into?: string;
   code: boolean;
@@ -233,7 +233,7 @@ export function reopen(map: ExploreMap, supplied: string[]): number {
 export function coverage(map: ExploreMap): Coverage {
   const byStatus = Object.fromEntries(["open", "active", "done", "collapsed", "blocked", "refused", "skipped", "stuck", "out_of_scope"].map((s) => [s, 0])) as Record<ItemStatus, number>;
   for (const i of map.frontier) byStatus[i.status]++;
-  const label = (i: FrontierItem) => i.control?.name ?? i.fields?.join(", ") ?? i.key;
+  const label = (i: FrontierItem) => i.label ?? i.control?.name ?? i.fields?.join(", ") ?? i.key;
   return {
     entries: map.entries.length, transitions: map.transitions.length, inferred: map.transitions.filter((t) => t.inferred).length, byStatus,
     blocked: map.frontier.filter((i) => i.status === "blocked").map((i) => ({ entry: i.entry, item: i.id, label: label(i), unlock: i.unlock ?? "" })),
