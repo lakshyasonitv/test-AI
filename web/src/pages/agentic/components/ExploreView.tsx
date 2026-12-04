@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ExploreMap, ExploreSummary, MapEntry } from "../../../../../src/explore/map";
+import { ExploreCases } from "./ExploreCases";
 import { fetchExploreFile } from "../../record/recorderApi";
 
 interface Turn { n: number; code: boolean; prompt?: string; reply?: unknown; action?: unknown }
@@ -76,5 +77,6 @@ export function ExploreView({ summary }: { summary: ExploreSummary }) {
       </button>)}
     </div>)}
     {sel && (entry && map ? <Detail key={entry.id} map={map} e={entry} /> : <p className="rx-ag-hint">Loading…</p>)}
+    {map && <ExploreCases map={map} onPick={setSel} />}
   </section>;
 }
