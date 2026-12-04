@@ -46,7 +46,10 @@ function rewrite(raw: unknown, refs: Map<string, Ref>, env: ExploreEnv): unknown
     const t = refs.get(o.ref);
     if (!t) return null;
     const { ref: _ref, ...rest } = o;
-    return { ...rest, role: t.role, name: t.name, ...(t.nth ? { nth: t.nth } : {}) };
+    // The element behind the ref decides what the action is: a click on a tickbox or radio is a tick, and a radio cannot be unticked.
+    const tick = t.role === "checkbox" || t.role === "radio";
+    const action = tick && ["click", "select", "check"].includes(String(o.action)) ? "check" : tick && o.action === "uncheck" && t.role === "radio" ? "check" : o.action;
+    return { ...rest, action, role: t.role, name: t.name, ...(t.nth ? { nth: t.nth } : {}) };
   };
   if (typeof r.action === "string" && TARGET.has(r.action)) {
     const x = resolve(r);
