@@ -48,7 +48,7 @@ export const actionSchemas = [
   z.object({ action: z.literal("done") }),
   // Explore skill (explore.ts): read-only lookups and the two ways to leave an item. None names a page element for the loop to act on.
   z.object({ action: z.literal("find"), text: z.string().trim().min(1).max(120) }),
-  z.object({ action: z.literal("inspect"), ref: z.string().regex(/^ed{1,4}$/) }),
+  z.object({ action: z.literal("inspect"), ref: z.string().regex(/^e\d{1,4}$/) }),
   z.object({ action: z.literal("need"), input: z.string().trim().min(1).max(80), why: z.string().trim().max(200).default("") }),
   z.object({ action: z.literal("skip"), why: z.string().trim().min(1).max(200) }),
   // Allowed for every skill: the loop owns it. The question and options are shown to a person; page text never fills them.

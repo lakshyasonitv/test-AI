@@ -75,6 +75,8 @@ describe("repeat guards", () => {
 
 describe("action union", () => {
   it("accepts the kinds the PDF trial always had and refuses others", () => {
+    expect(agentAction.safeParse({ action: "inspect", ref: "e12" }).success).toBe(true);
+    expect(agentAction.safeParse({ action: "inspect", ref: "ed" }).success).toBe(false);
     expect(agentAction.safeParse({ action: "reopen" }).success).toBe(true);
     expect(agentAction.safeParse({ action: "upload_input", id: "file-1" }).success).toBe(true);
     expect(agentAction.safeParse({ action: "upload_input", id: "x" }).success).toBe(false);
