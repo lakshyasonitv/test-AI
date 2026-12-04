@@ -1,9 +1,9 @@
 import type { Page } from "playwright";
 import { actionTimeout, settlePage, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
-import { fieldValue, fillFormHandler, newFormState } from "./fillForm.js";
+import { fieldValue, fillFormHandler, keyOf, newFormState } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
 import { clickRefused, destructiveNamed, targetKey } from "../guards.js";
-import { purchaseGuard } from "../purchaseGuard.js";
+import { holdSubmit, purchaseGuard } from "../purchaseGuard.js";
 import { coverage, nextItem, observe, pathTo, type ExploreMap, type FrontierItem, type MapEntry, type StopReason } from "../../explore/map.js";
 import { rememberSecret } from "../secrets.js";
 import { annotate, findText, maskedShot, readFacts, type Facts, type Ref } from "../../explore/page.js";
@@ -386,6 +386,10 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         }
         const key = targetKey(action.role, action.name);
         const n = (chosen.get(key) ?? 0) + 1;
+        if (want && action.role === "checkbox" && n > 1) {
+          ctx.feedback = `You already ticked "${action.name}" once and saw what it reveals. Leave it, fill what the messages name, and click the step's continue button.`;
+          return "continue";
+        }
         if (want && n > 2) {
           ctx.feedback = `Options already tried: ${[...chosen.keys()].join(", ")}. Leave the choice as it is, fill the fields it revealed, then click the step's continue, next or final button.`;
           return "continue";
@@ -403,7 +407,25 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (p && !p.token && !p.facts.secret) p.token = "123456".slice(0, p.facts.maxLength ?? 6);
       }
       if (action.action === "submit" && destructiveNamed(action.name)) { ctx.note(`Skipped "${action.name}" because its name suggests it changes data.`); return "continue"; }
-      return base.act(ctx, action, target, files);
+      const out = await base.act(ctx, action, target, files);
+      if (action.action !== "plan" || item?.kind !== "form" || out !== "continue" || !run.form) return out;
+      // One turn fills the whole plan: each plain text field goes through the same fill a model's own fill takes (values, steps and recording stay the same).
+      const done: string[] = [];
+      for (const p of run.form.plan) {
+        if (run.form.filled.includes(keyOf(p.role, p.name)) || !p.token || p.facts.secret || SECRET_BOX.test(p.name)) continue;
+        const t = page.getByRole(p.role as "textbox", { name: p.name, exact: true }).first();
+        // A change handler can submit the form by itself: where that would place an order, the submit is held and the run asks.
+        const held = await holdSubmit(page.url(), t, p.name, env.testHost);
+        let res: Awaited<ReturnType<typeof base.act>>;
+        try { res = await base.act(ctx, { action: "fill", role: p.role, name: p.name } as unknown as typeof action, t, files); } catch { break; } finally {
+          const attempted = await held?.release() ?? null;
+          if (attempted) { ctx.purchase(attempted); return "return"; }
+        }
+        if (res !== "continue" || !run.form.filled.includes(keyOf(p.role, p.name))) break;
+        done.push(p.name);
+      }
+      if (done.length) ctx.feedback = `Code filled: ${done.join(", ")}. Click the step's continue/next button (or the final button).`;
+      return out;
     },
 
     report(verdict, saved, source, observed) {

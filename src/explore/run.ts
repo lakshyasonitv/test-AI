@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Page } from "playwright";
 import { runAgentTask, type Choose, type TrialEvent } from "../agent/loop.js";
 import { exploreSkill, exploreTask, itemCap, type ExploreEnv } from "../agent/skills/explore.js";
+import { skillFor } from "../agent/skills.js";
 import { redactDeep, rememberSecret, secretValuesOf } from "../agent/secrets.js";
 import { cacheModelDimension } from "../llm/client.js";
 import { loginOnPage, verifySession } from "../stages/hybridDiscovery.js";
@@ -38,9 +39,19 @@ const engines = new WeakMap<PdfRun, Engine>();
 const TARGET = new Set(["click", "fill", "select", "check", "uncheck", "submit", "search"]);
 
 /** The model's `ref` becomes the role, name and nth the loop resolves and guards. An unknown ref never gets a guessed target. */
-function rewrite(raw: unknown, refs: Map<string, Ref>, env: ExploreEnv): unknown {
+export function rewrite(raw: unknown, refs: Map<string, Ref>, env: Pick<ExploreEnv, "carry">): unknown {
   if (!raw || typeof raw !== "object") return raw;
-  const r = { ...(raw as Record<string, unknown>) };
+  let r = { ...(raw as Record<string, unknown>) };
+  // {"fill":{...}} or {"fill":[...]}: no action key, one key that names a tool.
+  const keys = Object.keys(r);
+  if (typeof r.action !== "string" && keys.length === 1 && skillFor("explore").tools.includes(keys[0])) {
+    const v = r[keys[0]];
+    r = Array.isArray(v) ? { action: keys[0], fields: v } : { action: keys[0], ...(v && typeof v === "object" ? v as Record<string, unknown> : {}) };
+  }
+  // A batch fill is a plan: code makes every value, so a typed one is dropped.
+  if (r.action === "fill" && Array.isArray(r.fields)) {
+    r = { action: "plan", fields: r.fields.map((f) => { const { value: _v, ...rest } = (f ?? {}) as Record<string, unknown>; return { purpose: "", ...rest }; }) };
+  }
   const resolve = (o: Record<string, unknown>) => {
     if (typeof o.ref !== "string") return o;
     const t = refs.get(o.ref);
