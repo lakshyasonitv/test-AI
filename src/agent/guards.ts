@@ -17,6 +17,9 @@ const destructive = /\b(delete|remove|publish|sign[ -]?out|log[ -]?out|clear|res
 /** True when a control name deletes, removes, publishes or leaves; order and payment words are the purchase guard's to judge. */
 export const destructiveNamed = (text: string): boolean => destructive.test(text);
 
+/** True when the whole name says "go back a step" ("Back", "‹ Back", "Previous step", "Back to cart"), not "Previous month" or "Feedback". */
+export const backNamed = (text: string): boolean => /^(go\s+)?(back|previous)(\s+(step|page)|\s+to\b.*)?$/i.test(text.trim().replace(/^[^\p{L}\p{N}]+/u, ""));
+
 /** A click is refused for a role that is not navigation, or a name that could change data. */
 export function clickRefused(role: string, name: string): boolean {
   return !navigationRole.has(role) || unsafeName.test(name);

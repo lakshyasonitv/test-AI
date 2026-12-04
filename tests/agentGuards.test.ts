@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agentAction, describeActions } from "../src/agent/actions.js";
 import {
-  assertLinkInOrigin, assertSearchControl, clickRefusal, clickRefused, FailureTracker, InvalidReplies, isUniqueVisible, leavesOrigin, tickState,
+  assertLinkInOrigin, assertSearchControl, clickRefusal, clickRefused, FailureTracker, InvalidReplies, isUniqueVisible, leavesOrigin, tickState, backNamed,
 } from "../src/agent/guards.js";
 
 const origin = "https://app.example.com";
@@ -105,4 +105,9 @@ describe("tickState", () => {
       '- textbox "Name": on',
     ]);
   });
+});
+
+it("backNamed accepts only names that step back", () => {
+  for (const n of ["Back", "Go back", "Previous", "Previous step", "Back to cart", "‹ Back", "← Back"]) expect(backNamed(n), n).toBe(true);
+  for (const n of ["Previous month", "Next month", "Back up my data", "Feedback", "Continue"]) expect(backNamed(n), n).toBe(false);
 });

@@ -2,6 +2,7 @@
 import type { Step } from "../schema/ir.js";
 import type { ScreenMapControl } from "../stages/screenMap.js";
 import { labelOverlap } from "../stages/screens.js";
+import { backNamed } from "../agent/guards.js";
 
 /** What page.ts reads in one evaluate. */
 export interface ScreenFacts {
@@ -152,8 +153,24 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
     if (newCtl.length) { if (!newFields.length && !facts.menu && !facts.dialog) state("change", newCtl.map((c) => c.name)); entry.controls.push(...newCtl); }
   }
   if (!instance) addItems(map, entry, facts, itemRef ? last.steps : []);
+  // A screen that now exists may be the target of links other screens already showed: back-fill their edges.
+  if (isNew || instance) for (const e of map.entries) if (e !== entry) linkEdges(map, e);
   map.current = entry.id;
   return { entry, isNew, transition };
+}
+
+const knownEntry = (map: ExploreMap, href: string) => map.entries.find((e) => e.route === href || e.instances.includes(href))
+  ?? map.entries.find((e) => e.template && e.template === parentOf(href) + "/*" && segs(href).length >= 2);
+
+/** One inferred edge from a screen to every known screen its own (non-header) links lead to, unless an edge already joins them. */
+function linkEdges(map: ExploreMap, entry: MapEntry) {
+  for (const c of entry.controls) {
+    if (c.role !== "link" || c.region === "chrome" || !c.href) continue;
+    const to = knownEntry(map, c.href);
+    if (!to || to === entry || map.transitions.some((t) => t.from === entry.id && t.to === to.id)) continue;
+    map.transitions.push({ id: "t" + (map.transitions.length + 1), from: entry.id, to: to.id, item: "", actions: [`Link ${c.name}`],
+      steps: [], stepText: [], observed: [], turns: [], commits: false, inferred: true });
+  }
 }
 
 function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Step[]) {
@@ -170,20 +187,17 @@ function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Ste
     const hidden = c.region === "menu" || c.region === "dialog" ? via : [];
     if (c.role === "link") {
       if (!c.href || !c.href.startsWith(prefix)) { add(`L|out|${c.name}`, "link", { control: c, status: "out_of_scope", why: "outside the site scope" }); continue; }
-      const known = map.entries.find((e) => e.route === c.href || e.instances.includes(c.href!))
-        ?? map.entries.find((e) => e.template && e.template === parentOf(c.href!) + "/*" && segs(c.href!).length >= 2);
-      const inferred = known && known.route !== c.href && !known.instances.includes(c.href);
+      const known = knownEntry(map, c.href);
       add(`L|${c.href}`, "link", { control: c, via: hidden, code: true, ...(known ? { status: "collapsed", into: known.id } : {}) });
-      if (inferred && !map.transitions.some((t) => t.inferred && t.from === entry.id && t.to === known!.id)) {
-        map.transitions.push({ id: "t" + (map.transitions.length + 1), from: entry.id, to: known!.id, item: "", actions: [`Link ${c.name}`],
-          steps: [], stepText: [], observed: [], turns: [], commits: false, inferred: true });
-      }
       continue;
     }
-    if (c.group && formFields) continue;
+    // A button that steps back in a multi-step form is its own item; every other grouped control belongs to the form.
+    const back = c.role === "button" && backNamed(c.name);
+    if (c.group && formFields && !back) continue;
     const key = c.region === "chrome" ? `C|${tkey(c.role, c.name)}` : `C|${entry.id}|${c.region}|${tkey(c.role, c.name)}`;
-    add(key, "control", { control: c, via: hidden, code: !!c.expands || c.role === "tab" || c.role === "menuitem" || (c.role === "button" && !c.group) });
+    add(key, "control", { control: c, via: hidden, code: !!c.expands || c.role === "tab" || c.role === "menuitem" || (c.role === "button" && (!c.group || back)) });
   }
+  linkEdges(map, entry);
 }
 
 export function nextItem(map: ExploreMap, here: { entry: string; visible: Set<string> }): FrontierItem | undefined {

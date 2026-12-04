@@ -79,3 +79,35 @@ it("lists a blocked branch item in coverage with its unlock", () => {
   map.frontier.push({ id: "i1", key: "B|s1|need|Card number", entry: "s1", kind: "control", via: [], status: "blocked", code: false, tries: 0, turns: 0, why: "secret", unlock: "Card number" });
   expect(coverage(map).blocked).toEqual([{ entry: "s1", item: "i1", label: "B|s1|need|Card number", unlock: "Card number" }]);
 });
+
+const fresh = () => newMap("r", O + "/", { scope: { origin: O, pathPrefix: "/" }, budget: { turns: 1, minutes: 1, calls: 1 }, model: "m" });
+const see = (map: ReturnType<typeof fresh>, f: ScreenFacts, item?: string) =>
+  observe(map, f, { item, steps: [], actions: [], turns: [], commits: false, urlLoaded: true, shot: () => "shots/1.jpg" });
+const edges = (map: ReturnType<typeof fresh>, from: string, to: string) => map.transitions.filter((t) => t.from === from && t.to === to);
+
+it("back-fills an inferred edge when a linked screen is found later", () => {
+  const map = fresh();
+  see(map, page("/a", ["A"], [link("X page", "/x")]));
+  see(map, page("/b", ["B"], [link("Go", "/x")]));
+  see(map, page("/x", ["X"]), map.frontier.find((i) => i.control?.name === "Go")?.id);
+  const a = map.entries.find((e) => e.route === O + "/a")!, x = map.entries.find((e) => e.route === O + "/x")!;
+  expect(edges(map, a.id, x.id).map((t) => t.inferred)).toEqual([true]);
+});
+
+it("adds no edge for a header link, and one edge for an exact-route link seen twice", () => {
+  const map = fresh();
+  see(map, page("/c/fruits", ["Fruits"]));
+  see(map, page("/c/dairy", ["Dairy"], [link("Fruits again", "/c/fruits")]));
+  see(map, page("/c/dairy", ["Dairy"], [link("Fruits again", "/c/fruits")]));
+  const fruits = map.entries.find((e) => e.route === O + "/c/fruits")!, dairy = map.entries.find((e) => e.route === O + "/c/dairy")!;
+  expect(edges(map, dairy.id, fruits.id).length).toBe(1);
+  expect(edges(map, fruits.id, dairy.id).length).toBe(0); // Fruits only has the header link to Dairy
+});
+
+it("turns a form's Back button into a code item, leaving month arrows and Continue in the form", () => {
+  const map = fresh();
+  const g = (n: string) => ctl("button", n, "main", { group: "f" });
+  see(map, page("/checkout", ["Delivery"], [g("Back"), g("Previous month"), g("Continue")], { fields: [fld("Street")] }));
+  const items = map.frontier.filter((i) => i.kind === "control" && i.control?.region === "main");
+  expect(items.map((i) => [i.control!.name, i.code])).toEqual([["Back", true]]);
+});
