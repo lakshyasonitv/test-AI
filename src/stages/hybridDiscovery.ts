@@ -1153,6 +1153,10 @@ export async function loginOnPage(page: Page, creds: Credentials): Promise<AuthS
       const t = el.getAttribute("type");
       if (t && !/["\\]/.test(t)) attempts.push(`${tag}[type="${t}"]`);
 
+      // Inside the login form, a selector scoped to that form survives extra buttons elsewhere on the page.
+      const own = form && el.closest("form") === form ? 'form:has(input[type="password"]) ' : "";
+      if (own) { if (t && !/["\\]/.test(t)) attempts.push(`${own}${tag}[type="${t}"]`); attempts.push(own + tag); }
+
       let chosen: string | null = null;
       for (const s of attempts) {
         // Uniqueness is the whole point: a selector matching two nodes is not replayable.
@@ -1162,8 +1166,8 @@ export async function loginOnPage(page: Page, creds: Credentials): Promise<AuthS
         // Unique by construction, so no uniqueness check (and `>> nth=` is Playwright selector
         // syntax, not CSS — querySelectorAll cannot evaluate it anyway). Positional and therefore
         // the most brittle option, which is exactly why it is last.
-        const sameTag = Array.from(document.querySelectorAll(tag));
-        chosen = `${tag} >> nth=${sameTag.indexOf(el)}`;
+        const sameTag = Array.from((own ? form! : document).querySelectorAll(tag));
+        chosen = `${own}${tag} >> nth=${sameTag.indexOf(el)}`;
       }
       selectors.push(chosen);
     }
