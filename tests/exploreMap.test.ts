@@ -171,3 +171,15 @@ describe("control-less sibling record pages", () => {
     expect(map.entries.filter((e) => /\/(books|films)\/(alpha|gamma)/.test(e.route)).length).toBe(2);
   });
 });
+
+it("tries the setup chain and then the full path for a same-URL step", async () => {
+  const { attemptPlans } = await import("../src/agent/skills/explore.js");
+  const st = (id: string) => ({ id, action: "click" }) as never;
+  const map = { startUrl: O + "/", setup: [{ steps: [st("add")], at: "s1" }] };
+  const plans = attemptPlans(map, { short: { url: O + "/checkout", steps: [] }, full: [st("cart"), st("next")] });
+  expect(plans.map((p) => p.map((w) => `${w.url}:${w.steps.length}`))).toEqual([
+    [`${O}/checkout:0`], [`${O}/:2`], [`${O}/:1`, `${O}/checkout:0`], [`${O}/:1`, `${O}/:2`],
+  ]);
+  // No setup, and a short path that is the start page: the full path adds nothing new.
+  expect(attemptPlans({ startUrl: O + "/", setup: [] }, { short: { url: O + "/", steps: [] }, full: [] })).toHaveLength(1);
+});

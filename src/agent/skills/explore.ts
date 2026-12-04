@@ -35,6 +35,19 @@ export function carryExtra(env: Pick<ExploreEnv, "refs" | "extra" | "extraLeft">
   if ((env.extraLeft ?? 0) > 0) { env.extraLeft!--; for (const [k, v] of env.extra) env.refs.set(k, v); } else env.extra = undefined;
 }
 
+/**
+ * The ways to get back to a screen, each a list of walks: its short path; the full path from the start; the setup chain and then the short
+ * path; the setup chain and then the full path (a same-URL step is not reached by the short path once the setup's effect, a cart, is gone).
+ * An attempt identical to an earlier one is left out.
+ */
+export function attemptPlans(map: Pick<ExploreMap, "startUrl" | "setup">, p: { short: { url: string; steps: Step[] }; full: Step[] }): { url: string; steps: Step[] }[][] {
+  const short = { url: p.short.url, steps: p.short.steps }, full = { url: map.startUrl, steps: p.full };
+  const setup = map.setup.at(-1);
+  const first = setup ? { url: map.startUrl, steps: setup.steps } : undefined;
+  const all = [[short], [full], ...(first ? [[first, short], [first, full]] : [])];
+  return all.filter((a, i) => all.findIndex((b) => JSON.stringify(b) === JSON.stringify(a)) === i);
+}
+
 /** The goal of a blocked branch that is open again because its input was supplied (it has no control of its own). */
 export const branchGoal = (item: Pick<FrontierItem, "unlock" | "choices">, entryLabel?: string) =>
   `Finish the branch that waited for "${item.unlock}" on "${entryLabel}": ${item.choices?.length ? `choose ${item.choices.join(", ")}, ` : ""}fill "${item.unlock}" with fill and its ref (code uses the supplied test input), fill only what messages name, then press the form's final or continue button once.`;
@@ -239,11 +252,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       item.status = "blocked"; item.unlock = `reaching it again needs repeating: ${(t?.actions ?? []).join(", ")}`;
       return false;
     }
-    const attempts: (() => Promise<void>)[] = [() => walk(p.short.url, p.short.steps), () => walk(map.startUrl, p.full)];
-    const setup = map.setup.at(-1);
-    if (setup) attempts.push(async () => { await walk(map.startUrl, setup.steps); await walk(p.short.url, p.short.steps); });
-    for (const go of attempts) {
-      try { await go(); } catch { /* try the next way */ }
+    for (const plan of attemptPlans(map, p)) {
+      try { for (const w of plan) await walk(w.url, w.steps); } catch { /* try the next way */ }
       if (await ctx.signedOut()) return "waiting";
       if (matches(e, await readFacts(page))) { map.current = e.id; return true; }
     }
