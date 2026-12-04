@@ -1,45 +1,45 @@
 {
  "task": "intake-missing",
  "hash": "ae7ab096350811c9",
+ "agent": "d5844f2cf281f639",
  "model": "azure:main",
- "recordedAt": "2026-12-02T09:18:32.182Z",
+ "recordedAt": "2026-12-04T04:42:03.166Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number\"}]}",
-   "tokens": 1054
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill form\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number\"}]}",
+   "tokens": 1403
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
-   "tokens": 945
+   "tokens": 1219
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Email address\"}",
-   "tokens": 948
+   "tokens": 1222
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
-   "tokens": 961
+   "tokens": 1172
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
-   "tokens": 979
+   "tokens": 1254
   },
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"attach supporting document\"}]}",
-   "tokens": 1201
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"description or label for the file to attach\"}]}",
+   "tokens": 1744
   },
   {
    "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1090
+   "tokens": 1492
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 963
+   "tokens": 1243
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 995
+   "tokens": 1275
   }
- ],
- "agent": "09251124755d5143"
+ ]
 }

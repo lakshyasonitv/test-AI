@@ -1,0 +1,29 @@
+{
+ "task": "delivery-nopin",
+ "hash": "8baa79f5c232db80",
+ "agent": "d5844f2cf281f639",
+ "model": "azure:main",
+ "recordedAt": "2026-12-04T04:54:58.605Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Fill PIN code\",\"Save address\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"PIN code\",\"purpose\":\"postal PIN code for the delivery address\"}]}",
+   "tokens": 1321
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"PIN code\"}",
+   "tokens": 1147
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"PIN code\"}",
+   "tokens": 1175
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Save address\"}",
+   "tokens": 1152
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Save address\"}",
+   "tokens": 1226
+  }
+ ]
+}

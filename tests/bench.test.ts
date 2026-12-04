@@ -115,8 +115,7 @@ describe("cassettes", () => {
   });
   it("has a recording for every offline fixture task", () => {
     // The Sprint 3a tasks wait for the Foreman's `npm run bench -- --live --record` (Sprint 4 P2); until then they report "no recording". Delete this list after that run.
-    const awaiting = /^(spa|delivery|basket)(-|$)/;
-    for (const t of tasks.filter((x) => x.mode === "offline" && !awaiting.test(x.id))) expect(loadCassette(t), t.id).not.toBeNull();
+    for (const t of tasks.filter((x) => x.mode === "offline")) expect(loadCassette(t), t.id).not.toBeNull();
   });
 });
 

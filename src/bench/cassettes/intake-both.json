@@ -1,41 +1,49 @@
 {
  "task": "intake-both",
  "hash": "abd178a71140fc65",
+ "agent": "d5844f2cf281f639",
  "model": "azure:main",
- "recordedAt": "2026-12-02T09:20:49.084Z",
+ "recordedAt": "2026-12-04T04:44:17.489Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant full name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number\"}]}",
-   "tokens": 991
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill form\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
+   "tokens": 1338
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
-   "tokens": 945
+   "tokens": 1219
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Email address\"}",
-   "tokens": 1012
+   "tokens": 1222
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
-   "tokens": 898
+   "tokens": 1235
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
-   "tokens": 980
+   "tokens": 1253
   },
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"attach supporting document\"}]}",
-   "tokens": 1393
+   "content": "{\"action\":\"plan\",\"fields\":[]}",
+   "tokens": 1779
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"attach file\",\"submit\"],\"fields\":[]}",
+   "tokens": 1737
+  },
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"to display the chosen supporting document file name or description (attach file)\"}]}",
+   "tokens": 1953
   },
   {
    "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1090
+   "tokens": 1236
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 966
+   "tokens": 1365
   }
- ],
- "agent": "09251124755d5143"
+ ]
 }

@@ -1,0 +1,29 @@
+{
+ "task": "spa-hindi",
+ "hash": "ab643179659151c1",
+ "agent": "d5844f2cf281f639",
+ "model": "azure:main",
+ "recordedAt": "2026-12-04T04:53:06.720Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Go to cart\"}",
+   "tokens": 1104
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
+   "tokens": 1106
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Confirm\"}",
+   "tokens": 1109
+  },
+  {
+   "content": "{\"action\":\"ask\",\"question\":\"The screen asks for a 6-digit PIN and shows a button labeled \\\"Confirm\\\" which may complete payment. Proceed to click Confirm or stop?\",\"options\":[\"Click Confirm (proceed)\",\"Do not click (cancel)\"]}",
+   "tokens": 1424
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1159
+  }
+ ]
+}

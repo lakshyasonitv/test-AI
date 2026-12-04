@@ -1,41 +1,41 @@
 {
  "task": "booking-missing",
  "hash": "9707f6673bdc2314",
+ "agent": "d5844f2cf281f639",
  "model": "azure:main",
- "recordedAt": "2026-12-02T09:23:41.881Z",
+ "recordedAt": "2026-12-04T04:46:32.703Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"booking start date\"},{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"plan option Basic\"},{\"role\":\"radio\",\"name\":\"Premium\",\"purpose\":\"plan option Premium\"}]}",
-   "tokens": 1079
-  },
-  {
-   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
-   "tokens": 1023
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Select plan\",\"Click Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"select the country to stay in (choose Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
+   "tokens": 1793
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
-   "tokens": 1030
+   "tokens": 1218
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 1280
-  },
-  {
-   "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Premium\"}",
-   "tokens": 1107
+   "tokens": 1209
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 993
+   "tokens": 1233
   },
   {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1022
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Select plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select basic plan\"}]}",
+   "tokens": 1688
   },
   {
-   "content": "{\"action\":\"done\"}",
-   "tokens": 926
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1242
+  },
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}],\"steps\":[\"Choose Country\",\"Choose Plan\",\"Book\"]}",
+   "tokens": 1713
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1245
   }
- ],
- "agent": "09251124755d5143"
+ ]
 }

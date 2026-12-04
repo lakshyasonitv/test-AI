@@ -1,41 +1,37 @@
 {
  "task": "booking-wrong",
  "hash": "0becb35027348bab",
+ "agent": "d5844f2cf281f639",
  "model": "azure:main",
- "recordedAt": "2026-12-02T09:24:35.765Z",
+ "recordedAt": "2026-12-04T04:47:16.681Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"stay start date\"},{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"choose basic plan\"},{\"role\":\"radio\",\"name\":\"Premium\",\"purpose\":\"choose premium plan\"}]}",
-   "tokens": 1271
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Select plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"choose the country for the stay (goal: Canada)\"},{\"role\":\"option\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan for the booking (goal: Basic)\"}]}",
+   "tokens": 1737
   },
   {
-   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
-   "tokens": 959
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"select the country for the stay (choose Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan for the booking\"}]}",
+   "tokens": 1586
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
-   "tokens": 1030
+   "tokens": 1282
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 960
+   "tokens": 1145
   },
   {
-   "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Premium\"}",
-   "tokens": 1171
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1297
   },
   {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1057
-  },
-  {
-   "content": "{\"action\":\"ask\",\"question\":\"The saved booking shows Country: Chile, Plan: Basic. How should I proceed?\",\"options\":[\"Open booking form to change country to Canada\",\"Start a new booking for Canada\",\"Leave as is and stop the test\",\"Cancel\"]}",
-   "tokens": 1174
+   "content": "{\"action\":\"ask\",\"question\":\"Booking saved shows Country: Chile, not Canada. How should I proceed?\",\"options\":[\"Edit booking to change Country to Canada\",\"Start a new booking for Canada\",\"Go back to bookings list\",\"Stop (do nothing)\"]}",
+   "tokens": 1383
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1049
+   "tokens": 1225
   }
- ],
- "agent": "09251124755d5143"
+ ]
 }

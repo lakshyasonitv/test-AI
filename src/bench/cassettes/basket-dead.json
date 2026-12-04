@@ -1,0 +1,21 @@
+{
+ "task": "basket-dead",
+ "hash": "6f03dfe79745d30f",
+ "agent": "d5844f2cf281f639",
+ "model": "azure:main",
+ "recordedAt": "2026-12-04T04:55:21.711Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"+\"}",
+   "tokens": 1106
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"+\"}",
+   "tokens": 1109
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"+\"}",
+   "tokens": 1195
+  }
+ ]
+}

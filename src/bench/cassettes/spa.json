@@ -1,0 +1,25 @@
+{
+ "task": "spa",
+ "hash": "40b182208203a0c1",
+ "agent": "d5844f2cf281f639",
+ "model": "azure:main",
+ "recordedAt": "2026-12-04T04:52:40.456Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Go to cart\"}",
+   "tokens": 1104
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
+   "tokens": 1106
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Confirm\"}",
+   "tokens": 1109
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1118
+  }
+ ]
+}

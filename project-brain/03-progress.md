@@ -1,6 +1,6 @@
 ﻿# Progress - where we are
 
-*Update 2026-12-03 (night): Sprint 3a DONE: saucedemo 6 passed, qa-practice 4/5 then qp16 passed, sabjimitra 1/1, no false pass. Local only, not pushed. Before Sprint 4: OTP safety fix (in progress), then the scorecard merge with the P2a check, bench twins, full suite and live baseline. Start here: journal/2026-12-03.md Session 8.*
+*Update 2026-12-04: Sprint 3a done. Sprint 4 pre-work: OTP wall fix (bb696f6), scorecard merged (6a1ab1b), bench 3a tasks (0558091), full suite green apart from the stale cassettes. Live re-record running (settings come from ../test-AI/.env). Then the baseline and slices 1-3. Local only, not pushed. Start here: journal/2026-12-04.md.*
 
 *Update 2026-12-02 (evening): pushed 63f0fda (Sprint 2b + purchase guard). Sprint 3a building through lsfactory: slices 1 and 3 in worktrees, slice 2 next; slice 3 in G1 round 2.*
 

@@ -1,49 +1,53 @@
 {
  "task": "shop-error",
  "hash": "4f56dde1ead53dc7",
+ "agent": "d5844f2cf281f639",
  "model": "azure:main",
- "recordedAt": "2026-12-02T09:28:10.559Z",
+ "recordedAt": "2026-12-04T04:51:27.982Z",
  "calls": [
   {
-   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\"}",
-   "tokens": 1085
-  },
-  {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
-   "tokens": 1064
+   "tokens": 1619
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
-   "tokens": 964
+   "tokens": 1302
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
-   "tokens": 939
+   "tokens": 1149
   },
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"given name\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"family name\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal code\"}]}",
-   "tokens": 1076
+   "content": "{\"action\":\"plan\",\"steps\":[\"Log in\",\"Add backpack\",\"Checkout\",\"Complete\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"customer first name for shipping/billing\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"customer last name for shipping/billing\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal code for shipping/address validation\"}]}",
+   "tokens": 1441
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
-   "tokens": 971
+   "tokens": 1245
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Last name\"}",
-   "tokens": 1036
+   "tokens": 1246
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
-   "tokens": 915
+   "tokens": 1189
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
-   "tokens": 931
+   "tokens": 1269
   },
   {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Finish\"}",
-   "tokens": 994
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",
+   "tokens": 1204
+  },
+  {
+   "content": "{\"action\":\"ask\",\"question\":\"Payment failed. Do you want to retry finishing the order (attempt payment again) or stop?\",\"options\":[\"Retry Finish\",\"Stop\"]}",
+   "tokens": 1507
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1303
   }
- ],
- "agent": "09251124755d5143"
+ ]
 }

@@ -1,33 +1,37 @@
 {
  "task": "booking",
  "hash": "d29ed9bf7c5567fa",
+ "agent": "d5844f2cf281f639",
  "model": "azure:main",
- "recordedAt": "2026-12-02T09:22:55.791Z",
+ "recordedAt": "2026-12-04T04:45:59.905Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"start date of the stay\"},{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country selection\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"},{\"role\":\"radio\",\"name\":\"Premium\",\"purpose\":\"select the Premium plan\"}],\"expect\":[\"All visible inputs are planned\"]}",
-   "tokens": 1157
-  },
-  {
-   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
-   "tokens": 959
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country to book the stay in (e.g. Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan for the booking\"}]}",
+   "tokens": 1670
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
-   "tokens": 966
+   "tokens": 1282
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 1280
+   "tokens": 1209
   },
   {
-   "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Premium\"}",
-   "tokens": 1171
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
+   "tokens": 1234
+  },
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"booking start date\"},{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
+   "tokens": 1971
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
+   "tokens": 1249
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1057
+   "tokens": 1392
   }
- ],
- "agent": "09251124755d5143"
+ ]
 }

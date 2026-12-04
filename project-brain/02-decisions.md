@@ -220,3 +220,8 @@ Why: in qa-practice qp11 and qp14 the model closed the "Thanks for submitting" d
 Rejected:
 - Capturing the confirmation before the close: the checks run on the live page.
 - Refusing without a cap: a goal could really need to close the dialog.
+
+## 2026-12-04 - An SMS/OTP sign-in is a person-only wall
+What: a visible phone box (type=tel, or named mobile/phone/मोबाइल) whose form or page shows OTP wording (otpLogin.ts OTP_TERM) is treated like a password wall. The run pauses for the person, and the screen is checked again after each model reply.
+Why: on sabjimitra the agent typed seeded test data into the OTP login and pressed "Send OTP". With a valid-looking number, a real SMS would have gone to a stranger.
+Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages.

@@ -1,49 +1,49 @@
 {
  "task": "shop-wrong",
  "hash": "547f928ec90fbf92",
+ "agent": "d5844f2cf281f639",
  "model": "azure:main",
- "recordedAt": "2026-12-02T09:27:30.927Z",
+ "recordedAt": "2026-12-04T04:50:41.031Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
-   "tokens": 1153
+   "tokens": 1619
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
-   "tokens": 1028
+   "tokens": 1174
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
-   "tokens": 875
+   "tokens": 1149
   },
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"applicant first name\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"applicant last name\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"applicant postal or ZIP code\"}]}",
-   "tokens": 1084
+   "content": "{\"action\":\"plan\",\"steps\":[\"Cart\",\"Your information\",\"Overview\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"customer given name for shipping and billing\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"customer family name for shipping and billing\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal / ZIP code for shipping and billing\"}]}",
+   "tokens": 1504
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
-   "tokens": 971
+   "tokens": 1245
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Last name\"}",
-   "tokens": 1036
+   "tokens": 1246
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
-   "tokens": 1043
+   "tokens": 1253
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
-   "tokens": 995
+   "tokens": 1269
   },
   {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Finish\"}",
-   "tokens": 1058
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",
+   "tokens": 1268
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 891
+   "tokens": 1256
   }
- ],
- "agent": "09251124755d5143"
+ ]
 }

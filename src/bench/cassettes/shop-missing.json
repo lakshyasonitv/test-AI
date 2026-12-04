@@ -1,53 +1,61 @@
 {
  "task": "shop-missing",
  "hash": "ae133ccdfd552b3d",
+ "agent": "d5844f2cf281f639",
  "model": "azure:main",
- "recordedAt": "2026-12-02T09:26:33.180Z",
+ "recordedAt": "2026-12-04T04:49:50.532Z",
  "calls": [
   {
-   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\"}",
-   "tokens": 1149
-  },
-  {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
-   "tokens": 1256
+   "tokens": 1491
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
-   "tokens": 964
+   "tokens": 1174
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
-   "tokens": 939
+   "tokens": 1149
   },
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"applicant first name\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"applicant last name\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"applicant postal code\"}],\"expect\":[\"A form with fields First name, Last name and Zip code is present\"]}",
-   "tokens": 1036
+   "content": "{\"action\":\"plan\",\"steps\":[\"login\",\"add_to_cart\",\"checkout\",\"complete\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"customer first name for shipping/contact\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"customer last name for shipping/contact\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal code for shipping/address validation\"}]}",
+   "tokens": 1439
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
-   "tokens": 971
+   "tokens": 1245
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Last name\"}",
-   "tokens": 972
+   "tokens": 1246
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
-   "tokens": 979
+   "tokens": 1253
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
-   "tokens": 995
+   "tokens": 1269
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",
-   "tokens": 1058
+   "tokens": 1204
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",
-   "tokens": 992
+   "tokens": 1202
+  },
+  {
+   "content": "{\"action\":\"ask\",\"question\":\"Click the visible \\\"Finish\\\" button again to complete the order?\",\"options\":[\"Yes, click Finish\",\"No, do not click\"]}",
+   "tokens": 1435
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Finish\"}",
+   "tokens": 1452
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1288
   }
- ],
- "agent": "09251124755d5143"
+ ]
 }

@@ -1,33 +1,57 @@
 {
  "task": "booking-error",
  "hash": "b2e569cdec25e3a9",
+ "agent": "d5844f2cf281f639",
  "model": "azure:main",
- "recordedAt": "2026-12-02T09:25:04.790Z",
+ "recordedAt": "2026-12-04T04:48:22.491Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"start date of stay\"},{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"select destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"choose the Basic plan\"},{\"role\":\"radio\",\"name\":\"Premium\",\"purpose\":\"choose the Premium plan\"}]}",
-   "tokens": 1083
-  },
-  {
-   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
-   "tokens": 959
+   "content": "{\"action\":\"plan\",\"steps\":[\"choose country\",\"choose plan\",\"submit booking\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"choose country for the stay\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
+   "tokens": 1596
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
-   "tokens": 966
+   "tokens": 1218
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 1024
+   "tokens": 1337
   },
   {
-   "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Premium\"}",
-   "tokens": 1299
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1297
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose dates\",\"Choose country\",\"Choose plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
+   "tokens": 1847
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1121
+   "tokens": 1326
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
+   "tokens": 1468
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Set start date\",\"Book\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"booking start date\"},{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
+   "tokens": 1705
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
+   "tokens": 1288
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1367
+  },
+  {
+   "content": "{\"action\":\"ask\",\"question\":\"The booking failed. Do you want to retry submitting the form, change the Start date, or stop?\",\"options\":[\"Retry submission\",\"Change Start date\",\"Stop\"]}",
+   "tokens": 1926
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1556
   }
- ],
- "agent": "09251124755d5143"
+ ]
 }
