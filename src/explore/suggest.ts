@@ -58,7 +58,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
         steps: stepsWith("INVALID-CODE"), expect: bad ? { type: "text_visible", text: bad.errors[0] } : null,
         needs: bad ? [] : [{ name: "message for an invalid code", why: "no rejection message was observed", secret: false }] });
       add({ id: `coupon-valid:${e.id}:${f.name}`, kind: "edge", title: `Valid ${f.name}`, entries: [e.id], path: e.id, steps: stepsWith({ input: "valid coupon code" }), expect: null,
-        needs: [{ name: "valid coupon code", why: "the exploration could not know a working code", secret: false },
+        needs: [{ name: "valid coupon code", why: "the exploration could not know a working code", secret: true },
           { name: "expected discount text", why: "the discount shown is the pass condition", secret: false }] });
     }
   }

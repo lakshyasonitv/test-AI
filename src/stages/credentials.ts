@@ -345,7 +345,10 @@ const ENV_VAR: Record<CredentialKind, "TEST_USERNAME" | "TEST_PASSWORD"> = {
   username: "TEST_USERNAME",
   password: "TEST_PASSWORD",
 };
-export type CredentialEnvVar = (typeof ENV_VAR)[CredentialKind];
+/** A secret test INPUT (a card number, a gift code) in a saved case: one more fixed name, supplied at run time like the login. */
+export const SECRET_INPUT_ENV = "TEST_SECRET_INPUT";
+export const SECRET_INPUT_REF = ENV_VALUE_PREFIX + SECRET_INPUT_ENV + ENV_VALUE_SUFFIX;
+export type CredentialEnvVar = (typeof ENV_VAR)[CredentialKind] | typeof SECRET_INPUT_ENV;
 
 /** The sentinel for a credential kind, so a step's value can be an env reference rather than
  *  the literal. Exported for `ir.ts`'s login prefix, which sets these directly instead of going
@@ -455,7 +458,7 @@ export function restoreCredentialRefs(
 export function isEnvValueRef(value: string | undefined): CredentialEnvVar | null {
   if (!value?.startsWith(ENV_VALUE_PREFIX) || !value.endsWith(ENV_VALUE_SUFFIX)) return null;
   const name = value.slice(ENV_VALUE_PREFIX.length, -ENV_VALUE_SUFFIX.length);
-  return name === "TEST_USERNAME" || name === "TEST_PASSWORD" ? name : null;
+  return name === "TEST_USERNAME" || name === "TEST_PASSWORD" || name === SECRET_INPUT_ENV ? name : null;
 }
 
 /** The env vars to inject into the Playwright child process — empty unless the run has

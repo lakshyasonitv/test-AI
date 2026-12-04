@@ -125,7 +125,7 @@ import { proposeRewrite, proposeStepTranslation, consumeRewriteAttempt, nlStepsE
 import {
   cancelJob, createJob, emitJobEvent, getJob, isCancelled, jobEvents, subscribeJob,
 } from "./regroundJobs.js";
-import { deleteRunRow, fetchRunsFromDb, getServiceClient, isDbEnabled, recordRunCases, recordRunProject, recordRunStarted, recordRunStatus } from "../db.js";
+import { deleteRunRow, fetchRunScopes, fetchRunsFromDb, getServiceClient, isDbEnabled, recordRunCases, recordRunProject, recordRunStarted, recordRunStatus } from "../db.js";
 import { summariseRun } from "../runStore.js";
 
 import { isAllowedEntryUrl, orgDiscoveryCacheEnabled, savedDiscoveriesFor } from "../stages/hybridDiscovery.js";
@@ -157,6 +157,7 @@ import { IR as IRSchema } from "../schema/ir.js";
 import { saveTestAsset, testAssetEnabled, testAssetMaxBytes } from "../testAssetStore.js";
 import { registerMapRoutes } from "./mapRoutes.js";
 import { registerBenchRoutes } from "./benchRoutes.js";
+import { runExploreCases } from "../explore/cases.js";
 import { agentSettings, testSiteHostFor, testSiteSetting } from "../kb/projectMap.js";
 
 /** runId shape from makeRunId(). No "/", "." or ".." so it can never escape runs/. */
@@ -2991,6 +2992,37 @@ app.post("/api/replay", requireRole("tester"), (req, res) => startReplay(req, re
  *  - credentials come from the environment first (nobody is there to type them).
  */
 app.post("/api/replay/unattended", requireRole("tester"), (req, res) => startReplay(req, res, true));
+
+/** Run the picked suggestions (or, with /replay, the saved cases.json as saved) in the background: a new run, 0 model calls. */
+const exploreCases = (replay: boolean): express.RequestHandler => async (req, res) => {
+  const exploreRunId = req.params.runId;
+  if (!RUN_ID.test(exploreRunId) || !(await canAccessRun(req, exploreRunId))) return res.sendStatus(403);
+  const { ids, inputs, creds, secret } = req.body ?? {};
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const projectId = (await fetchRunScopes([exploreRunId]))?.get(exploreRunId)?.projectId ?? undefined;
+    const out = await runExploreCases({
+      exploreRunId, replay, secret: typeof secret === "string" ? secret : undefined, ids: Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : [], inputs: inputs && typeof inputs === "object" ? inputs : {},
+      creds: creds?.username && creds?.password ? { username: String(creds.username), password: String(creds.password), secret: true } : undefined,
+      ...(projectId ? await testSiteHostFor(req.organisationId!, projectId, JSON.parse(readFileSync(path.join(RUNS_DIR, exploreRunId, "explore", "map.json"), "utf8")).startUrl) : {}),
+      onEvent: (event) => {
+        record(event);
+        if (event.stage === "done" || event.stage === "error") {
+          recordRunStatus(event.runId, summariseRun(event.runId).status);
+          uploadRunArtifactsSoon(event.runId);
+        }
+      },
+    });
+    if (out.runId) {
+      recordRunStarted({ id: out.runId, organisation_id: req.organisationId!, started_by: userId, prompt: (replay ? "Replayed" : "Ran") + " explored cases", url: null, status: "incomplete", started_at: new Date().toISOString() });
+      if (projectId) recordRunProject(out.runId, projectId);
+      out.done.catch((err) => console.error("[explore] case run failed:", err?.message ?? err));
+    }
+    res.status(202).json({ runId: out.runId, blocked: out.blocked });
+  } catch (err) { sendAccessError(res, err); }
+};
+app.post("/api/explore/:runId/cases", requireRole("tester"), exploreCases(false));
+app.post("/api/explore/:runId/cases/replay", requireRole("tester"), exploreCases(true));
 
 async function startReplay(req: express.Request, res: express.Response, unattended: boolean) {
   const { suiteId, caseIds, label } = req.body ?? {};

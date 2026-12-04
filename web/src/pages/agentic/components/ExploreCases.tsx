@@ -1,14 +1,23 @@
 import { useState } from "react";
 import type { ExploreMap } from "../../../../../src/explore/map";
 import { suggest } from "../../../../../src/explore/suggest";
+import { replayExploreCases, runExploreCases, type ExploreCaseRun } from "../../record/recorderApi";
 
 const GROUPS = [["normal", "Normal"], ["validation", "Validation"], ["edge", "Edge"]] as const;
 
-/** Suggested cases from the map: evidence chips, expected outcome, inputs for what is missing. Running comes in slice 7. */
+/** Suggested cases from the map: evidence chips, expected outcome, inputs for what is missing. Selected cases run in the background and report on the run page. */
 export function ExploreCases({ map, onPick }: { map: ExploreMap; onPick: (entryId: string) => void }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [inputs, setInputs] = useState<Record<string, string>>({});
+  const [login, setLogin] = useState({ username: "", password: "" });
+  const [res, setRes] = useState<ExploreCaseRun | null>(null);
+  const [err, setErr] = useState("");
   const all = suggest(map);
+  const creds = login.username && login.password ? { username: login.username, password: login.password } : undefined;
+  const start = (go: () => Promise<ExploreCaseRun>) => { setErr(""); go().then(setRes, (e) => setErr(String(e?.message ?? e))); };
+  // A case with a need that has no value yet is not run: it is listed apart.
+  const missing = (s: (typeof all)[number]) => s.needs.some((n) => !inputs[n.name]?.trim());
+  const ready = all.filter((s) => picked.has(s.id) && !missing(s));
   const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (!n.delete(id)) n.add(id); return n; });
   const label = (id: string) => map.entries.find((e) => e.id === id)?.label ?? id;
   return <section className="panel rx-ag-section" aria-label="Suggested cases">
@@ -24,6 +33,12 @@ export function ExploreCases({ map, onPick }: { map: ExploreMap; onPick: (entryI
           <input type={n.secret ? "password" : "text"} value={inputs[n.name] ?? ""} onChange={(e) => setInputs({ ...inputs, [n.name]: e.target.value })} /></label>)}
       </li>)}</ul>
     </div>; })}
-    <button type="button" disabled title="Running selected cases arrives in the next slice">Run selected ({picked.size})</button>
+    <label className="rx-ag-hint">Test login, for cases that sign in <input aria-label="Test username" value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value })} /> <input aria-label="Test password" type="password" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} /></label>
+    <button type="button" disabled={!ready.length} onClick={() => start(() => runExploreCases(map.runId, { ids: ready.map((s) => s.id), inputs, creds }))}>Run selected ({ready.length})</button>{" "}
+    <button type="button" onClick={() => start(() => replayExploreCases(map.runId, { creds, secret: inputs[all.filter((s) => picked.has(s.id)).flatMap((s) => s.needs).find((n) => n.secret && inputs[n.name])?.name ?? ""] }))}>Replay saved cases (no AI)</button>
+    {err && <p role="alert" className="rx-ag-unmet">{err}</p>}
+    {res?.runId && <p role="status">Started: <a href={`#/runs/${res.runId}`}>open the run for steps, verdicts, screenshots and video</a></p>}
+    {(() => { const waiting = all.filter((s) => picked.has(s.id) && missing(s)).map((s) => ({ id: s.id, needs: s.needs.filter((n) => !inputs[n.name]?.trim()).map((n) => n.name) })); const list = [...waiting, ...(res?.blocked ?? [])];
+      return list.length > 0 && <div><h3>Needs input, not run</h3><ul className="rx-ag-list">{list.map((b) => <li key={b.id}><b>{all.find((s) => s.id === b.id)?.title ?? b.id}</b> <span className="rx-ag-hint">needs {b.needs.join(", ")}</span></li>)}</ul></div>; })()}
   </section>;
 }

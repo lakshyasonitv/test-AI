@@ -175,10 +175,14 @@ export async function runReplay(
     signInBlocked?: string;
     /** The project's "Test site" host: a saved test may place orders there (purchaseGuard.ts). */
     testSiteHost?: string;
+    /** Record a video on passing cases too (explore case runs). Absent: the config default, failures only. */
+    videoOnPass?: boolean;
+    /** The value of a secret test input, held in memory and given to the test as TEST_SECRET_INPUT. Never written to a file. */
+    secretInput?: string;
   },
   onEvent: OnEvent = () => { },
 ): Promise<ReplayOutcome> {
-  const { runId, cases, label, creds, suiteId, signInBlocked, testSiteHost } = opts;
+  const { runId, cases, label, creds, suiteId, signInBlocked, testSiteHost, videoOnPass, secretInput } = opts;
   const runDir = path.join("runs", runId);
   mkdirSync(runDir, { recursive: true });
 
@@ -305,7 +309,7 @@ export async function runReplay(
         });
 
         emit("execute", "started", { caseId, title: c.title });
-        const result = await runSpec(spec, caseDir, credentialEnvVars(creds));
+        const result = await runSpec(spec, caseDir, { ...credentialEnvVars(creds), ...(secretInput ? { TEST_SECRET_INPUT: secretInput } : {}), ...(videoOnPass ? { PLAYWRIGHT_VIDEO: "on" } : {}) });
         emit("execute", "completed", { caseId, title: c.title, passed: result.passed });
 
         const resultPath = path.join(caseDir, "05-result.json");

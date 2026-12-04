@@ -100,6 +100,14 @@ export async function fetchFrame(id: string, after: number): Promise<{ url: stri
   return { url: URL.createObjectURL(await res.blob()), seq };
 }
 
+/** Run the picked suggested cases in the background (a new run, no model calls). `blocked` lists cases missing input; those are not run. */
+export interface ExploreCaseRun { runId: string; blocked: { id: string; needs: string[] }[] }
+export const runExploreCases = (runId: string, body: { ids: string[]; inputs: Record<string, string>; creds?: { username: string; password: string } }) =>
+  acctJson<ExploreCaseRun>(`/api/explore/${encodeURIComponent(runId)}/cases`, jsonBody("POST", body));
+/** Re-run the saved cases exactly as saved, with the AI off. */
+export const replayExploreCases = (runId: string, body: { secret?: string; creds?: { username: string; password: string } }) =>
+  acctJson<ExploreCaseRun>(`/api/explore/${encodeURIComponent(runId)}/cases/replay`, jsonBody("POST", body));
+
 /** A file the explorer wrote under runs/<runId>/explore/ (map.json, turns/<n>.json), through the guarded run route. */
 export const fetchExploreFile = async <T,>(runId: string, rel: string): Promise<T> => {
   const res = await acctFetch(`/runs/${encodeURIComponent(runId)}/explore/${rel}`);
