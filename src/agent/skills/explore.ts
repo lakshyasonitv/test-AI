@@ -434,6 +434,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (want) {
           tried.add(key);
           // A choice that reveals a secret box nobody supplied a value for is recorded here, not left to the model's `need`.
+          await settlePage(page, true);
           const now = await readFacts(page);
           const box = revealedSecret(env.prev?.fields ?? [], now.fields, ctx.state.answers);
           if (box) { env.prev = now; return need(box.name, `"${box.name}" is a secret box and no test input was supplied`, [{ role: action.role, name: action.name }]); }
