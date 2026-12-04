@@ -91,6 +91,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
   /** Choices ever ticked on this item (never reset by a blocked branch), and the options that lead into a branch waiting for an input. */
   let tried = new Set<string>();
   let blockedChoices = new Map<string, string>();
+  let warned = false;
   const entryOf = (id?: string) => map.entries.find((e) => e.id === id);
 
   const finish = (ctx: Ctx, stop: StopReason) => {
@@ -228,8 +229,19 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     return false;
   }
 
+  /** A form's continue or final button is held back once while choices on screen are untried (a blocked branch counts as tried). */
+  const untriedHold = () => {
+    if (warned || env.active?.kind !== "form") return "";
+    const left = (env.prev?.fields ?? []).filter((f) => (f.role === "radio" || f.role === "checkbox") && !tried.has(targetKey(f.role, f.name)) && !blockedChoices.has(targetKey(f.role, f.name))).map((f) => f.name);
+    if (!left.length) return "";
+    warned = true;
+    return `Not tried yet: ${left.join(", ")}. Tick each once to see what it reveals, then continue.`;
+  };
   return {
     ...base,
+    async keepOpen(_ctx, target) {
+      return await target.evaluate((el: Element) => el.matches('button,[role=button],input[type=submit],input[type=button]')) ? untriedHold() : "";
+    },
     explores: true,
     planRequired: false,
     limitMessage: "The explore segment reached its turn limit.",
@@ -255,7 +267,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         env.pre = { steps: [], actions: [] };
         env.committed = false;
         env.carry = "";
-        if (item.kind === "form") { run.form = newFormState(); chosen = new Map(); tried = new Set(); blockedChoices = new Map(); }
+        if (item.kind === "form") { run.form = newFormState(); chosen = new Map(); tried = new Set(); blockedChoices = new Map(); warned = false; }
         const key = item.control ? targetKey(item.control.role, item.control.name) : "";
         if (item.kind === "form" || (key && clicked.has(key))) env.fresh = true;
         if (key) clicked.add(key);
@@ -422,6 +434,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         const p = run.form?.plan.find((x) => x.role === action.role && x.name === action.name);
         if (p && !p.token && !p.facts.secret) p.token = "123456".slice(0, p.facts.maxLength ?? 6);
       }
+      if (action.action === "submit") { const hold = untriedHold(); if (hold) { ctx.feedback = hold; return "continue"; } }
       if (action.action === "submit" && destructiveNamed(action.name)) { ctx.note(`Skipped "${action.name}" because its name suggests it changes data.`); return "continue"; }
       const out = await base.act(ctx, action, target, files);
       if (action.action !== "plan" || item?.kind !== "form" || out !== "continue" || !run.form) return out;
