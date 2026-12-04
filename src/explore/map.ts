@@ -120,7 +120,8 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
     const hit = map.entries.find((e) => segs(e.route).length >= 2 && parentOf(e.route) === parentOf(facts.route)
       && mine.size >= 3 && sig(e.controls, e.fields).size >= 3 && jaccard(mine, sig(e.controls, e.fields)) >= 0.8);
     // Control-less record pages: the same content shape and the same term labels make siblings of one template.
-    const alike = (e: MapEntry) => !!facts.shape && facts.shape.split(",").length >= 3 && e.shape === facts.shape
+    const bare = sig(facts.controls, facts.fields).size === 0; // only pages with no main control or field: listings share a layout but differ in links
+    const alike = (e: MapEntry) => bare && sig(e.controls, e.fields).size === 0 && !!facts.shape && facts.shape.split(",").length >= 3 && e.shape === facts.shape
       && ((!e.labels?.length && !facts.labels?.length) || jaccard(new Set(e.labels), new Set(facts.labels)) >= 0.8);
     const twin = hit ?? map.entries.find((e) => segs(e.route).length >= 2 && parentOf(e.route) === parentOf(facts.route) && alike(e));
     if (twin) { entry = twin; instance = true; twin.instances.push(facts.route); twin.template = parentOf(facts.route) + "/*"; }

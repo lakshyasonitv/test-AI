@@ -152,6 +152,12 @@ describe("control-less sibling record pages", () => {
     expect(map.entries.filter((e) => e.route.includes("/lib/books/")).length).toBe(1);
     expect(map.entries.find((e) => e.route.endsWith("/alpha"))!.instances.length).toBe(1);
   });
+  it("keeps sibling listings apart when each has its own main links", () => {
+    const map = setup();
+    open(map, page("/lib/books/alpha", ["List"], [link("One", "/lib/one"), link("Two", "/lib/two")], { shape, labels: [] }), "Alpha");
+    open(map, page("/lib/books/beta", ["List"], [link("Three", "/lib/three"), link("Four", "/lib/four")], { shape, labels: [] }), "Beta");
+    expect(map.entries.filter((e) => e.route.includes("/lib/books/")).length).toBe(2);
+  });
   it("keeps siblings with different shapes apart", () => {
     const map = setup();
     open(map, rec("/lib/books/alpha", { shape: "h1,ul,ul", labels: [] }), "Alpha");
