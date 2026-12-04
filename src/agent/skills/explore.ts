@@ -88,6 +88,9 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
   const clicked = new Set<string>();
   /** Choices made on the active form item, by role and name: an option is ticked at most twice (one look, one final choice). */
   let chosen = new Map<string, number>();
+  /** Choices ever ticked on this item (never reset by a blocked branch), and the options that lead into a branch waiting for an input. */
+  let tried = new Set<string>();
+  let blockedChoices = new Map<string, string>();
   const entryOf = (id?: string) => map.entries.find((e) => e.id === id);
 
   const finish = (ctx: Ctx, stop: StopReason) => {
@@ -252,7 +255,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         env.pre = { steps: [], actions: [] };
         env.committed = false;
         env.carry = "";
-        if (item.kind === "form") { run.form = newFormState(); chosen = new Map(); }
+        if (item.kind === "form") { run.form = newFormState(); chosen = new Map(); tried = new Set(); blockedChoices = new Map(); }
         const key = item.control ? targetKey(item.control.role, item.control.name) : "";
         if (item.kind === "form" || (key && clicked.has(key))) env.fresh = true;
         if (key) clicked.add(key);
@@ -342,6 +345,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         // The same input asked for twice on this form: nothing new is left, so the item waits.
         if (map.frontier.some((i) => i.key === key)) return leave("blocked", why || "needs a test input", name);
         map.frontier.push({ id: "i" + (map.frontier.length + 1), key, entry: item.entry, kind: "control", via: [], status: "blocked", code: false, tries: 0, turns: 0, why: why || "needs a test input", unlock: name });
+        // Options ticked while the needed field is on screen lead into this branch (when it is hidden, the choice on screen needs nothing).
+        if (fs.some((f) => f.name.toLowerCase() === name.toLowerCase())) for (const f of fs) if (f.role === "radio" && f.filled) blockedChoices.set(targetKey(f.role, f.name), name);
         for (const k of chosen.keys()) if (k.startsWith("radio|")) chosen.delete(k); // one final choice of an option that does not need the value
         ctx.feedback = `Recorded: "${name}" needs a test input, so that branch waits for it. You may make one final choice of an option that does not need it: choose it, fill what the messages name, and press the form's continue or final button.`;
         return "continue";
@@ -387,6 +392,11 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         }
         const key = targetKey(action.role, action.name);
         const n = (chosen.get(key) ?? 0) + 1;
+        const via = want ? blockedChoices.get(key) : undefined;
+        if (via) {
+          ctx.feedback = `"${action.name}" leads to the branch that waits for "${via}". Keep another option and press the form's continue or final button.`;
+          return "continue";
+        }
         if (want && action.role === "checkbox" && n > 1) {
           ctx.feedback = `You already ticked "${action.name}" once and saw what it reveals. Leave it, fill what the messages name, and click the step's continue button.`;
           return "continue";
@@ -399,7 +409,12 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (want) await target.check({ timeout: actionTimeout }); else await target.uncheck({ timeout: actionTimeout });
         await ctx.emit({ kind: "check", role: action.role, name: action.name, ...(want ? {} : { checked: false }) });
         ctx.state.actions.push((want ? "Ticked " : "Unticked ") + action.name + ".");
-        if (want) ctx.feedback = "Ticked. Try the group's other options once each, then continue.";
+        if (want) {
+          tried.add(key);
+          const left = (env.prev?.fields ?? []).filter((f) => (f.role === "radio" || f.role === "checkbox") && !tried.has(targetKey(f.role, f.name))).map((f) => f.name);
+          ctx.feedback = left.length ? `Ticked. Not tried yet: ${left.join(", ")}. Try each once, then continue.`
+            : "Ticked. Every option has now been tried: leave the choice as it is, fill what the messages name, then press the form's continue or final button.";
+        }
         return "continue";
       }
       if (action.action === "fill") {
