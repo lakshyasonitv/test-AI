@@ -42,15 +42,29 @@ const TARGET = new Set(["click", "fill", "select", "check", "uncheck", "submit",
 export function rewrite(raw: unknown, refs: Map<string, Ref>, env: Pick<ExploreEnv, "carry">): unknown {
   if (!raw || typeof raw !== "object") return raw;
   let r = { ...(raw as Record<string, unknown>) };
+  let multi = false;
+  const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+  // A reply that packs several steps is reduced to its first concrete step: one action per turn, every action through its guards.
+  const steps = Array.isArray(r.steps) ? r.steps.filter((x) => isObj(x) && typeof x.action === "string") : [];
+  if (r.action === "sequence" || (steps.length && !(r.action === "plan" && Array.isArray(r.fields) && r.fields.length))) {
+    if (steps.length) { r = { ...(steps[0] as Record<string, unknown>) }; multi = true; }
+  } else if (r.action === "plan" && isObj(r.plan) && Array.isArray(r.plan.fields) && !Array.isArray(r.fields)) {
+    const { plan, ...rest } = r; r = { ...rest, fields: plan.fields as unknown[] };
+  }
+  if (r.action === "plan" && Array.isArray(r.steps) && r.steps.some((x) => typeof x !== "string")) delete r.steps; // action objects are not goal steps
   // {"fill":{...}} or {"fill":[...]}: no action key, one key that names a tool.
   const keys = Object.keys(r);
   const tool = typeof r.action === "string" ? undefined : keys.find((k) => skillFor("explore").tools.includes(k));
   if (tool) {
     // Several tool keys in one reply: the first is done, the rest are dropped.
-    if (keys.filter((k) => skillFor("explore").tools.includes(k)).length > 1) env.carry = `One action per reply: did ${tool} only; send the next action now.`;
+    if (keys.filter((k) => skillFor("explore").tools.includes(k)).length > 1) multi = true;
     const v = r[tool];
-    r = Array.isArray(v) ? { action: tool, fields: v } : { action: tool, ...(v && typeof v === "object" ? v as Record<string, unknown> : {}) };
+    if (Array.isArray(v) && v.length > 1) multi = true;
+    // A list of targets under check, uncheck, click or select is its first target; a list under fill is a batch.
+    r = Array.isArray(v) ? (["check", "uncheck", "click", "select", "submit"].includes(tool) ? { action: tool, ...(isObj(v[0]) ? v[0] : {}) } : { action: tool, fields: v })
+      : { action: tool, ...(isObj(v) ? v : {}) };
   }
+  if (multi) env.carry = `One action per reply: did ${String(r.action)}${r.ref || r.name ? " " + String(r.ref ?? r.name) : ""} only; send the next action now.`;
   // A batch fill is a plan: code makes every value, so a typed one is dropped.
   if (r.action === "fill" && Array.isArray(r.fields)) {
     r = { action: "plan", fields: r.fields.map((f) => { const { value: _v, ...rest } = (f ?? {}) as Record<string, unknown>; return { purpose: "", ...rest }; }) };
