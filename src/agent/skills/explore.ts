@@ -334,7 +334,16 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       }
       const need = (name: string, why: string) => {
         if (!map.inputs.some((i) => i.name === name)) map.inputs.push({ name, secret: SECRET.test(name), supplied: false });
-        return leave("blocked", why || "needs a test input", name);
+        // A way forward without the value: the needed field is not on screen now, or a radio option is still unticked (another branch to take).
+        const fs = env.prev?.fields ?? [];
+        const onward = !fs.some((f) => f.name.toLowerCase() === name.toLowerCase()) || fs.some((f) => f.role === "radio" && !f.filled);
+        if (!item || item.kind !== "form" || !onward) return leave("blocked", why || "needs a test input", name);
+        const key = `B|${item.entry}|need|${name}`;
+        if (!map.frontier.some((i) => i.key === key)) {
+          map.frontier.push({ id: "i" + (map.frontier.length + 1), key, entry: item.entry, kind: "control", via: [], status: "blocked", code: false, tries: 0, turns: 0, why: why || "needs a test input", unlock: name });
+        }
+        ctx.feedback = `Recorded: "${name}" needs a test input, so that branch waits for it. Choose an option that does not need it, fill what the messages name, and press the form's continue or final button.`;
+        return "continue";
       };
       if (action.action === "need") {
         // Code makes the value for an ordinary field (name, street, city, PIN): a `need` for it is refused, and the item stays open.

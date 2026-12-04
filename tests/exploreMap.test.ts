@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { newMap, observe, type ControlFact, type ScreenFacts, type FieldFact } from "../src/explore/map.js";
+import { coverage, newMap, observe, type ControlFact, type ScreenFacts, type FieldFact } from "../src/explore/map.js";
 import { scoreMap } from "../src/explore/score.js";
 
 const O = "http://x";
@@ -72,4 +72,10 @@ it("keeps one form item per screen when a choice reveals more fields", () => {
   const forms = map.frontier.filter((i) => i.kind === "form");
   expect(forms.length).toBe(1);
   expect(forms[0].fields).toEqual(["Card number", "Name"]);
+});
+
+it("lists a blocked branch item in coverage with its unlock", () => {
+  const map = newMap("r", O + "/", { scope: { origin: O, pathPrefix: "/" }, budget: { turns: 1, minutes: 1, calls: 1 }, model: "m" });
+  map.frontier.push({ id: "i1", key: "B|s1|need|Card number", entry: "s1", kind: "control", via: [], status: "blocked", code: false, tries: 0, turns: 0, why: "secret", unlock: "Card number" });
+  expect(coverage(map).blocked).toEqual([{ entry: "s1", item: "i1", label: "B|s1|need|Card number", unlock: "Card number" }]);
 });
