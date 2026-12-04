@@ -178,7 +178,8 @@ const FIND = new Function("needle", `
     return (own || text(e)).slice(0, 160);
   };
   var list = document.querySelectorAll("a,button,[role],input:not([type=hidden]),select,textarea,h1,h2,h3,h4,p,li,td,th,span");
-  var hits = [];
+  var hits = [], meta = new Map(), used = new Set();
+  var IN = { button: 1, link: 1, tab: 1, menuitem: 1, option: 1, textbox: 1, combobox: 1, searchbox: 1, spinbutton: 1, checkbox: 1, radio: 1 };
   for (var i = 0; i < list.length; i++) {
     var e = list[i];
     if (!shown(e)) continue;
@@ -186,11 +187,19 @@ const FIND = new Function("needle", `
     if (!name) continue;
     var role = roleOf(e), k = role + "|" + name;
     seen[k] = (seen[k] || 0) + 1;
+    meta.set(e, { role: role, name: name, nth: seen[k], key: k });
     if (name.toLowerCase().indexOf(n) < 0) continue;
     if (Array.prototype.some.call(e.children, function (c) { return shown(c) && text(c).toLowerCase().indexOf(n) >= 0; })) continue;
     var h = null;
     for (var a = e; a && !h; a = a.parentElement) { var p = a.previousElementSibling; while (p && !h) { if (/^h[1-6]$/i.test(p.tagName)) h = p; p = p.previousElementSibling; } }
-    hits.push({ role: role, name: name, nth: seen[k], key: k, heading: h ? text(h).slice(0, 80) : "" });
+    var m = meta.get(e);
+    // The innermost text (a span in a button) is reported as the control around it, once.
+    if (!IN[role]) {
+      var up = e.closest("a[href], button, [role]") || (e.closest("label") && e.closest("label").control);
+      var um = up && meta.get(up);
+      if (um && IN[um.role]) { if (used.has(up)) continue; used.add(up); m = um; }
+    } else used.add(e);
+    hits.push({ role: m.role, name: m.name, nth: m.nth, key: m.key, heading: h ? text(h).slice(0, 80) : "" });
   }
   hits.forEach(function (x) { x.total = seen[x.key]; });
   return hits;

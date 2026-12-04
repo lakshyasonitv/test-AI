@@ -52,3 +52,23 @@ it("gives a control past the tree's cut a reference that resolves, and counts th
   expect(many.length).toBe(11);
   expect(many.at(-1)).toMatch(/^\(390 more matched/);
 });
+
+it("reports a button that wraps a span as the button, with a ref that clicks it", async () => {
+  await page.setContent(`<main><button onclick="window.last='wrapped'"><span>Add to basket</span></button><a href="#x"><i>Open</i> <b>basket page</b></a></main>`);
+  const refs = await refsFor();
+  const out = await findText(page, "Add to basket", refs);
+  expect(out).toHaveLength(1);
+  expect(out[0]).toMatch(/^\[e\d+\] button "Add to basket"/);
+  expect(await click(refs as never, /^\[(e\d+)\]/.exec(out[0])![1])).toBe("wrapped");
+});
+
+it("drops the references a find handed out after the turn that reads them", async () => {
+  const { carryExtra } = await import("../src/agent/skills/explore.js");
+  const env = { refs: new Map(), extra: new Map([["e1001", { role: "button", name: "X" }]]), extraLeft: 1 } as never as Parameters<typeof carryExtra>[0];
+  carryExtra(env);
+  expect(env.refs.has("e1001")).toBe(true);
+  env.refs.clear();
+  carryExtra(env);
+  expect(env.refs.has("e1001")).toBe(false);
+  expect(env.extra).toBeUndefined();
+});

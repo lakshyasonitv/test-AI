@@ -29,6 +29,12 @@ export function revealedSecret(before: FieldFact[], now: FieldFact[], answers: {
     && !answers.some((a) => { const q = a.question.toLowerCase(), n = f.name.toLowerCase(); return q.includes(n) || n.includes(q); }));
 }
 
+/** References a find handed out past the tree's cut live for the one turn that reads the result, then go: on another screen they would point at another control. */
+export function carryExtra(env: Pick<ExploreEnv, "refs" | "extra" | "extraLeft">) {
+  if (!env.extra?.size) return;
+  if ((env.extraLeft ?? 0) > 0) { env.extraLeft!--; for (const [k, v] of env.extra) env.refs.set(k, v); } else env.extra = undefined;
+}
+
 /** The goal of a blocked branch that is open again because its input was supplied (it has no control of its own). */
 export const branchGoal = (item: Pick<FrontierItem, "unlock" | "choices">, entryLabel?: string) =>
   `Finish the branch that waited for "${item.unlock}" on "${entryLabel}": ${item.choices?.length ? `choose ${item.choices.join(", ")}, ` : ""}fill "${item.unlock}" with fill and its ref (code uses the supplied test input), fill only what messages name, then press the form's final or continue button once.`;
@@ -44,6 +50,8 @@ export interface ExploreEnv {
   refs: Map<string, Ref>;
   /** References a find gave to controls past the tree's cut: kept across the next snapshot. */
   extra?: Map<string, Ref>;
+  /** Snapshots the extra references may still be added to: one, the turn that reads the find result. */
+  extraLeft?: number;
   tree: string;
   /** Shown once on the next prompt: a find result, a region, a refused reference. */
   carry: string;
@@ -307,8 +315,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     async afterSnapshot(ctx, snapshot) {
       if (env.done) return true;
       const a = annotate(snapshot);
-          env.refs = a.refs;
-      for (const [k, v] of env.extra ?? []) env.refs.set(k, v); // references a find handed out past the tree's cut
+      env.refs = a.refs;
+      carryExtra(env);
       const f = env.prev;
       env.tree = (f?.dialog ? `A dialog is open (${f.dialog}); use it or close it before the page.\n` : "") + a.tree;
       map.used.tokens = ctx.state.tokens;
@@ -352,7 +360,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (item) { item.status = status; item.why = why; if (unlock) item.unlock = unlock; if (status === "skipped" || status === "stuck") env.noNew.add(item.id); env.active = undefined; }
         return "continue" as const;
       };
-      if (action.action === "find") { env.extra = new Map(); env.carry = "Found: " + JSON.stringify(await findText(page, action.text, env.refs, env.extra)); return "continue"; }
+      if (action.action === "find") { env.extra = new Map(); env.extraLeft = 1; env.carry = "Found: " + JSON.stringify(await findText(page, action.text, env.refs, env.extra)); return "continue"; }
       if (action.action === "inspect") {
         const r = env.refs.get(action.ref);
         if (!r) { env.carry = `ref ${action.ref} expired; read the tree again.`; return "continue"; }
