@@ -1,13 +1,13 @@
 {
  "task": "intake-missing",
  "hash": "ae7ab096350811c9",
- "agent": "d5844f2cf281f639",
+ "agent": "2035e56c8500c122",
  "model": "azure:main",
- "recordedAt": "2026-12-04T04:42:03.166Z",
+ "recordedAt": "2026-12-04T20:52:37.813Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"fill form\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number\"}]}",
-   "tokens": 1403
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill form\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
+   "tokens": 1402
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
@@ -19,27 +19,31 @@
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
-   "tokens": 1172
+   "tokens": 1235
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
-   "tokens": 1254
+   "tokens": 1253
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"description or label for the file to attach\"}]}",
-   "tokens": 1744
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"shows the selected file name / attach supporting document\"}]}",
+   "tokens": 1809
   },
   {
    "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1492
+   "tokens": 1940
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"path to the uploaded supporting file\"}]}",
+   "tokens": 1515
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 1243
+   "tokens": 1394
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1275
+   "tokens": 1205
   }
  ]
 }

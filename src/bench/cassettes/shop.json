@@ -1,45 +1,49 @@
 {
  "task": "shop",
  "hash": "4e4dcd9590efed7e",
- "agent": "d5844f2cf281f639",
+ "agent": "2035e56c8500c122",
  "model": "azure:main",
- "recordedAt": "2026-12-04T04:48:54.859Z",
+ "recordedAt": "2026-12-04T20:59:06.748Z",
  "calls": [
   {
-   "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart\"}",
-   "tokens": 1229
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
+   "tokens": 1619
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
+   "tokens": 1302
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
-   "tokens": 1142
+   "tokens": 1149
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Log in\",\"Add backpack to cart\",\"Checkout information\",\"See thank you\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"buyer given name required for shipping/billing\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"buyer family name required for shipping/billing\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal code required for shipping/address verification\"}]}",
-   "tokens": 1506
+   "content": "{\"action\":\"plan\",\"steps\":[\"Login\",\"Add backpack to cart\",\"Checkout - Your information\",\"Complete order\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"customer first name for shipping and billing\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"customer last name for shipping and billing\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal code for shipping and billing\"}]}",
+   "tokens": 1382
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
-   "tokens": 1238
+   "tokens": 1245
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Last name\"}",
-   "tokens": 1239
-  },
-  {
-   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
    "tokens": 1246
   },
   {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
+   "tokens": 1189
+  },
+  {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
-   "tokens": 1198
+   "tokens": 1269
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",
-   "tokens": 1197
+   "tokens": 1204
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1190
+   "tokens": 1128
   }
  ]
 }

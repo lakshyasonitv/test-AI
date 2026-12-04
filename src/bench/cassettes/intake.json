@@ -1,17 +1,17 @@
 {
  "task": "intake",
  "hash": "a5073922ae612519",
- "agent": "d5844f2cf281f639",
+ "agent": "2035e56c8500c122",
  "model": "azure:main",
- "recordedAt": "2026-12-04T04:41:16.986Z",
+ "recordedAt": "2026-12-04T20:51:41.300Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email address\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number\"}],\"steps\":[\"Applicant details\",\"Attach file\",\"Submit\"]}",
-   "tokens": 1468
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill name\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
+   "tokens": 1338
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
-   "tokens": 1219
+   "tokens": 1283
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Email address\"}",
@@ -26,20 +26,16 @@
    "tokens": 1253
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"description of the supporting document\"}]}",
-   "tokens": 1741
-  },
-  {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"displays the chosen file name for the supporting document\"}]}",
-   "tokens": 1903
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit application\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"name or description of the supporting document\"}]}",
+   "tokens": 1616
   },
   {
    "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1428
+   "tokens": 1492
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 1429
+   "tokens": 1368
   }
  ]
 }

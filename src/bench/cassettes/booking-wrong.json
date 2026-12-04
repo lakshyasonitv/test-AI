@@ -1,37 +1,33 @@
 {
  "task": "booking-wrong",
  "hash": "0becb35027348bab",
- "agent": "d5844f2cf281f639",
+ "agent": "2035e56c8500c122",
  "model": "azure:main",
- "recordedAt": "2026-12-04T04:47:16.681Z",
+ "recordedAt": "2026-12-04T20:57:40.194Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Select plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"choose the country for the stay (goal: Canada)\"},{\"role\":\"option\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan for the booking (goal: Basic)\"}]}",
-   "tokens": 1737
-  },
-  {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"select the country for the stay (choose Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan for the booking\"}]}",
-   "tokens": 1586
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Submit\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"Choose a country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"Select the Basic plan option\"}]}",
+   "tokens": 1666
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
-   "tokens": 1282
+   "tokens": 1290
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 1145
+   "tokens": 1217
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1297
+   "tokens": 1237
   },
   {
-   "content": "{\"action\":\"ask\",\"question\":\"Booking saved shows Country: Chile, not Canada. How should I proceed?\",\"options\":[\"Edit booking to change Country to Canada\",\"Start a new booking for Canada\",\"Go back to bookings list\",\"Stop (do nothing)\"]}",
-   "tokens": 1383
+   "content": "{\"action\":\"ask\",\"question\":\"The confirmation shows Country: Chile but the goal requires Canada. How should I proceed?\",\"options\":[\"Edit booking to change country to Canada\",\"Start over and book again for Canada\",\"Accept Chile and finish (keep as is)\",\"Cancel the run\"]}",
+   "tokens": 1452
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1225
+   "tokens": 1229
   }
  ]
 }

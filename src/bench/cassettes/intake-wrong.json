@@ -1,13 +1,13 @@
 {
  "task": "intake-wrong",
  "hash": "fbabdc778f1396b1",
- "agent": "d5844f2cf281f639",
+ "agent": "2035e56c8500c122",
  "model": "azure:main",
- "recordedAt": "2026-12-04T04:43:00.113Z",
+ "recordedAt": "2026-12-04T20:53:28.663Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"fill details\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant full name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email for contact and confirmation\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number for contact\"}]}",
-   "tokens": 1410
+   "content": "{\"action\":\"plan\",\"steps\":[\"Applicant details\",\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
+   "tokens": 1466
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
@@ -15,39 +15,31 @@
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Email address\"}",
-   "tokens": 1158
+   "tokens": 1222
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
-   "tokens": 1235
+   "tokens": 1236
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
-   "tokens": 1253
+   "tokens": 1254
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Fill application\",\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"displays the selected file name for upload (linked to the native file input)\"}]}",
-   "tokens": 1627
-  },
-  {
-   "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1492
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"display or enter the name or details of the supporting document (file)\"}]}",
+   "tokens": 1558
   },
   {
    "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1495
-  },
-  {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Fill application\",\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"path to the attached supporting document file\"}]}",
-   "tokens": 1602
+   "tokens": 1364
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 1333
+   "tokens": 1307
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1161
+   "tokens": 1291
   }
  ]
 }

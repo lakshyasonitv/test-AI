@@ -1,13 +1,13 @@
 {
  "task": "intake-reworded",
  "hash": "3c6a58409b5551b7",
- "agent": "d5844f2cf281f639",
+ "agent": "2035e56c8500c122",
  "model": "azure:main",
- "recordedAt": "2026-12-04T04:45:31.028Z",
+ "recordedAt": "2026-12-04T21:07:59.237Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"fill application\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
-   "tokens": 1383
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill details\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email contact\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone contact\"}]}",
+   "tokens": 1385
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
@@ -19,27 +19,27 @@
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
-   "tokens": 1216
+   "tokens": 1217
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
-   "tokens": 1234
+   "tokens": 1235
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit application\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"field to show or enter the filename or descriptor for the supporting file\"}]}",
-   "tokens": 1603
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"display or enter the filename of the supporting document to be attached\"}]}",
+   "tokens": 1601
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"display or enter the filename for the file to attach\"}]}",
-   "tokens": 1628
+   "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
+   "tokens": 1281
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Fill application\",\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"attach the required supporting file (native file input)\"}]}",
-   "tokens": 1887
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
+   "tokens": 1285
   },
   {
-   "content": "{\"action\":\"plan\",\"fields\":[]}",
-   "tokens": 1789
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1144
   }
  ]
 }
