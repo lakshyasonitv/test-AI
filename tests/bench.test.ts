@@ -275,3 +275,16 @@ describe("scores without numbers, comparisons and the exit code", () => {
     expect(exitCode("offline", { falsePasses: 0, unreached: 0 })).toBe(0);
   });
 });
+
+describe("phase 2 verdict", () => {
+  it("fails when an item that was given an input did not finish", async () => {
+    const { phase2Verdict } = await import("../src/bench/run.js");
+    const item = (id: string, status: string, why?: string) => ({ id, key: id, entry: "s1", kind: "control", via: [], status, code: false, tries: 0, turns: 0, unlock: "Card number", ...(why ? { why } : {}) });
+    const map = (...items: unknown[]) => ({ frontier: items }) as never;
+    expect(phase2Verdict(map(item("i1", "done")), { "Card number": "x" }).failed).toBeUndefined();
+    const bad = phase2Verdict(map(item("i1", "stuck", "path no longer leads here")), { "Card number": "x" });
+    expect(bad.failed).toBe('"Card number" item ended stuck: path no longer leads here');
+    expect(bad.lines).toEqual(['input "Card number": item i1 ended stuck (path no longer leads here)']);
+    expect(phase2Verdict(map(item("i1", "stuck")), {}).failed).toBeUndefined();
+  });
+});

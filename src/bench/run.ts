@@ -135,6 +135,14 @@ async function greenleafOrders(base: string): Promise<number> {
 
 const row = (t: Task): TaskRow => ({ id: t.id, group: t.group, title: t.title, expected: t.expected, ...(t.twinOf ? { twinOf: t.twinOf, twinKind: t.twinKind } : {}), ran: false, repeats: [] });
 
+/** Phase 2 judged from the map it left: every item that was given an input must have ended "done", else the resume did nothing. */
+export function phase2Verdict(map: Pick<ExploreMap, "frontier">, inputs: Record<string, string>): { lines: string[]; failed?: string } {
+  const given = map.frontier.filter((i) => i.unlock && i.unlock in inputs);
+  const lines = given.map((i) => `input "${i.unlock}": item ${i.id} ended ${i.status}${i.why ? ` (${i.why})` : ""}`);
+  const bad = given.find((i) => i.status !== "done");
+  return { lines, ...(bad ? { failed: `"${bad.unlock}" item ended ${bad.status}: ${bad.why ?? "no reason recorded"}` } : {}) };
+}
+
 export async function runBench(opts: BenchOptions): Promise<{ result: BenchResult; file: string }> {
   const log = opts.log ?? (() => {});
   const repeats = opts.repeats ?? (opts.record ? 1 : 3);
@@ -190,6 +198,11 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
             const rep2 = await runOnce(task, sites.get(task.site)!.base, liveChooser(), { runId: first.exploreRunId, inputs });
             const after = task.site === "greenleaf" ? await greenleafOrders(sites.get(task.site)!.base) : -1;
             log(`${task.id} phase 2: ${rep2.outcome}, ${rep2.calls} calls, ${rep2.tokens} tokens; fixture orders ${before} -> ${after} (+${after - before})`);
+            if (rep2.exploreRunId) {
+              const verdict = phase2Verdict(JSON.parse(readFileSync(path.join("runs", rep2.exploreRunId, "explore", "map.json"), "utf8")) as ExploreMap, inputs);
+              for (const l of verdict.lines) log(`${task.id} phase 2 ${l}`);
+              if (verdict.failed) { rep2.outcome = "failed"; rep2.note = verdict.failed; }
+            }
             r.repeats.push(rep2);
           }
         } catch (err) { log(`${task.id}: phase 2 failed (${err instanceof Error ? err.message : err})`); }
