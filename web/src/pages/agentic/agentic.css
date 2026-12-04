@@ -133,3 +133,17 @@
 .rx-ag-sc-bad th, .rx-ag-sc-bad td { background: var(--failed-bg); }
 .rx-ag-sc-change { color: var(--muted); min-width: 140px; }
 .rx-ag-sc tfoot th, .rx-ag-sc tfoot td { font-weight: 600; border-top: 1px solid rgba(18, 20, 24, .2); }
+
+/* Explore: coverage card and site map */
+.rx-ag-sub { margin: 12px 0 4px; font-size: .72rem; font-weight: 600; color: var(--muted); }
+.rx-ag-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: .78rem; line-height: 1.45; }
+.rx-ag-list li { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.rx-ag-list span { color: var(--muted); }
+.rx-ag-route { margin-bottom: 8px; }
+.rx-ag-entry { display: block; width: 100%; min-height: 36px; padding: 6px 10px; margin-top: 4px; text-align: left; font: inherit; font-size: .78rem; border: 1px solid rgba(18, 20, 24, .14); border-radius: 8px; background: none; cursor: pointer; }
+.rx-ag-entry:hover { background: var(--surface-hover); }
+.rx-ag-entry[aria-pressed="true"] { border-color: var(--accent); background: rgba(var(--accent-rgb), .06); }
+.rx-ag-entry:focus-visible { outline: none; box-shadow: var(--rx-ring); }
+.rx-ag-entry small { color: var(--muted); }
+.rx-ag-shot { display: block; max-width: 100%; margin-top: 6px; border: 1px solid rgba(18, 20, 24, .14); border-radius: 8px; }
+.rx-ag-detail-box { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line-soft); }

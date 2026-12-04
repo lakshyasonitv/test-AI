@@ -1,5 +1,6 @@
 import { acctFetch, acctJson, jsonBody } from "../../lib/session";
 import type { PdfTrialReport } from "../../../../src/schema/pdfTrialReport";
+import type { ExploreSummary } from "../../../../src/explore/map";
 
 /** What GET /api/recordings/:id (and every input call) answers. */
 export interface RecState {
@@ -9,7 +10,7 @@ export interface RecState {
   title: string;
   viewport: { width: number; height: number };
   frameSeq: number;
-  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"|"confirm"|"purchase"; text:string; options:string[]; candidates?:{id:string; kind:"url"|"heading"|"text"; label:string}[]; evidence?:string[]}; proposedChecks?:SuccessCheck[]; approvedChecks?:SuccessCheck[]; checkResults?:{check:string; met:boolean; evidence:string}[]; confirmedText?:string; pauseRequested?:boolean; testSiteHost?:string; memoryNote?:string; answers?:{question:string; answer:string; ticked?:string[]}[]; goalSteps?:{name:string; done:boolean}[]};
+  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"|"confirm"|"purchase"; text:string; options:string[]; candidates?:{id:string; kind:"url"|"heading"|"text"; label:string}[]; evidence?:string[]}; proposedChecks?:SuccessCheck[]; approvedChecks?:SuccessCheck[]; checkResults?:{check:string; met:boolean; evidence:string}[]; confirmedText?:string; pauseRequested?:boolean; testSiteHost?:string; memoryNote?:string; answers?:{question:string; answer:string; ticked?:string[]}[]; goalSteps?:{name:string; done:boolean}[]; explore?:ExploreSummary};
   checkMode: boolean;
   uploadMode: boolean;
   steps: { id: string; text: string }[];
@@ -39,7 +40,9 @@ export type RecInput =
 
 const base = (id: string) => `/api/recordings/${encodeURIComponent(id)}`;
 
-export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']; kind?:"fill_form"|"upload_file"|"general"|"auto"; checks?:SuccessCheck[]}) =>
+/** Explore options. The login is sent once for this run and kept in memory on the server; the browser never stores it. */
+export interface ExploreOptions { budget?: { minutes: number }; login?: { username: string; password: string } }
+export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']; kind?:"fill_form"|"upload_file"|"general"|"auto"|"explore"; checks?:SuccessCheck[]; explore?:ExploreOptions}) =>
   acctJson<{ recordingId: string }>("/api/recordings", jsonBody("POST", { projectId, url, demo, pdfTask }));
 /** "Test site: orders and payments here are not real" (src/agent/purchaseGuard.ts). Read by anyone on the project; only an admin can change it. */
 export interface TestSite { enabled: boolean; host: string; enabledBy: string | null; enabledAt: string | null }
@@ -94,3 +97,10 @@ export async function fetchFrame(id: string, after: number): Promise<{ url: stri
   const seq = Number(res.headers.get("X-Frame-Seq") ?? after + 1);
   return { url: URL.createObjectURL(await res.blob()), seq };
 }
+
+/** A file the explorer wrote under runs/<runId>/explore/ (map.json, turns/<n>.json), through the guarded run route. */
+export const fetchExploreFile = async <T,>(runId: string, rel: string): Promise<T> => {
+  const res = await acctFetch(`/runs/${encodeURIComponent(runId)}/explore/${rel}`);
+  if (!res.ok) throw new Error(`${rel}: ${res.status}`);
+  return res.json() as Promise<T>;
+};

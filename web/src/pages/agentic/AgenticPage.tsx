@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Project, type Suite } from "../../lib/api";
 import { ErrorNote } from "../../components/ui";
 import { loadHealth } from "../../lib/identity";
-import { continueTrial, getState, saveRecording, startRecording, stopRecording, supplyPdf, type RecState, type SuccessCheck } from "../record/recorderApi";
+import { continueTrial, getState, type ExploreOptions, saveRecording, startRecording, stopRecording, supplyPdf, type RecState, type SuccessCheck } from "../record/recorderApi";
 import { AgentStartForm, attachesToRecord, type Verification } from "./components/AgentStartForm";
 import { AgentRunView } from "./components/AgentRunView";
 import "../record/record.css"; // the shared two-column layout and live screen
@@ -66,10 +66,10 @@ export function AgenticPage({ projectId: fromRoute }: { projectId: string }) {
     return () => window.removeEventListener("beforeunload", bye);
   }, [id]);
 
-  const start = async (demo = false, salesforce = false) => {
+  const start = async (demo = false, salesforce = false, explore?: ExploreOptions) => {
     setBusy(true); setError("");
     try {
-      const { recordingId } = await startRecording(projectId, startUrl, demo, salesforce ? (attachesToRecord(startUrl, goal) ? { goal, record, verification, kind: "auto" } : { goal, record: "", kind: "auto", ...(checks.length ? { checks } : {}) }) : undefined);
+      const { recordingId } = await startRecording(projectId, startUrl, demo, explore ? { goal: "Explore the site", record: "", kind: "explore", explore } : salesforce ? (attachesToRecord(startUrl, goal) ? { goal, record, verification, kind: "auto" } : { goal, record: "", kind: "auto", ...(checks.length ? { checks } : {}) }) : undefined);
       setSalesforceTrial(salesforce);
       setId(recordingId);
       setPdf(null);
@@ -134,7 +134,7 @@ export function AgenticPage({ projectId: fromRoute }: { projectId: string }) {
         {salesforceEnabled || trialEnabled
           ? <AgentStartForm projectId={projectId} startUrl={startUrl} busy={busy} salesforceEnabled={salesforceEnabled}
               goal={goal} setGoal={setGoal} record={record} setRecord={setRecord} verification={verification} setVerification={setVerification}
-              pdf={pdf} setPdf={setPdf} checks={checks} setChecks={setChecks} onStart={() => void start(false, true)} onDemo={trialEnabled ? () => void start(true) : undefined} />
+              pdf={pdf} setPdf={setPdf} checks={checks} setChecks={setChecks} onStart={() => void start(false, true)} onExplore={(o) => void start(false, true, o)} onDemo={trialEnabled ? () => void start(true) : undefined} />
           : <p className="rx-ag-hint" style={{ marginTop: 16 }}>Agentic testing is not turned on for this server.</p>}
         {error && <ErrorNote error={error} />}
       </div>
