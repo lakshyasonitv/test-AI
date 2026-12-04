@@ -44,9 +44,12 @@ export function rewrite(raw: unknown, refs: Map<string, Ref>, env: Pick<ExploreE
   let r = { ...(raw as Record<string, unknown>) };
   // {"fill":{...}} or {"fill":[...]}: no action key, one key that names a tool.
   const keys = Object.keys(r);
-  if (typeof r.action !== "string" && keys.length === 1 && skillFor("explore").tools.includes(keys[0])) {
-    const v = r[keys[0]];
-    r = Array.isArray(v) ? { action: keys[0], fields: v } : { action: keys[0], ...(v && typeof v === "object" ? v as Record<string, unknown> : {}) };
+  const tool = typeof r.action === "string" ? undefined : keys.find((k) => skillFor("explore").tools.includes(k));
+  if (tool) {
+    // Several tool keys in one reply: the first is done, the rest are dropped.
+    if (keys.filter((k) => skillFor("explore").tools.includes(k)).length > 1) env.carry = `One action per reply: did ${tool} only; send the next action now.`;
+    const v = r[tool];
+    r = Array.isArray(v) ? { action: tool, fields: v } : { action: tool, ...(v && typeof v === "object" ? v as Record<string, unknown> : {}) };
   }
   // A batch fill is a plan: code makes every value, so a typed one is dropped.
   if (r.action === "fill" && Array.isArray(r.fields)) {

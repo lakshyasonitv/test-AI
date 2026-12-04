@@ -22,3 +22,9 @@ it("leaves other replies unchanged", () => {
   expect(rewrite({ action: "click", role: "button", name: "Next" }, refs, env)).toEqual({ action: "click", role: "button", name: "Next" });
   expect(rewrite({ foo: 1 }, refs, env)).toEqual({ foo: 1 });
 });
+
+it("takes the first tool key when a reply holds several", () => {
+  const e = { carry: "" };
+  expect(rewrite({ check: { ref: "e8" }, submit: { role: "button", name: "Place order" } }, refs, e)).toEqual({ action: "check", role: "checkbox", name: "Gift" });
+  expect(e.carry).toBe("One action per reply: did check only; send the next action now.");
+});
