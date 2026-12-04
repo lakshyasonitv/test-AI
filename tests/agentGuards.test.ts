@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agentAction, describeActions } from "../src/agent/actions.js";
 import {
-  assertLinkInOrigin, assertSearchControl, clickRefusal, clickRefused, FailureTracker, InvalidReplies, isUniqueVisible, leavesOrigin,
+  assertLinkInOrigin, assertSearchControl, clickRefusal, clickRefused, FailureTracker, InvalidReplies, isUniqueVisible, leavesOrigin, tickState,
 } from "../src/agent/guards.js";
 
 const origin = "https://app.example.com";
@@ -83,5 +83,26 @@ describe("action union", () => {
   it("describes the allowed kinds in the order the prompt always used", () => {
     expect(describeActions(["click", "search", "scroll", "upload", "upload_input", "reopen", "stop"])).toBe(
       "click (role, name), search (role, name, query, optional submit boolean), scroll (optional heading name), upload (role, name), upload_input (id), reopen, or stop");
+  });
+});
+
+describe("tickState", () => {
+  it("marks unticked boxes, drops the default value, leaves other lines alone", () => {
+    const input = [
+      '- checkbox "Gift wrap": on',
+      '- checkbox "Newsletter" [checked]: on',
+      '  - radio "Test card" [checked]: on',
+      '  - radio "Cash" : cod',
+      '- checkbox "Terms" [disabled]: on',
+      '- textbox "Name": on',
+    ].join("\n");
+    expect(tickState(input).split("\n")).toEqual([
+      '- checkbox "Gift wrap" [not checked]',
+      '- checkbox "Newsletter" [checked]',
+      '  - radio "Test card" [checked]',
+      '  - radio "Cash" [not checked] : cod',
+      '- checkbox "Terms" [not checked] [disabled]',
+      '- textbox "Name": on',
+    ]);
   });
 });

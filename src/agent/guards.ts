@@ -320,3 +320,9 @@ export async function blockers(page: Page, near?: Locator): Promise<string[]> {
     return scope ? await scope.evaluate(BLOCKERS) : [];
   } catch { return []; }
 }
+
+/** Playwright writes `: on` (the input's default value) after every checkbox and radio, which reads as "ticked". Drop it and mark an unticked box `[not checked]`. */
+export function tickState(snapshot: string): string {
+  return snapshot.replace(/^(\s*- (?:checkbox|radio|switch|menuitemcheckbox|menuitemradio) "(?:[^"\\]|\\.)*")(.*)$/gm, (_m, head: string, tail: string) =>
+    head + (/\[checked(?:=mixed)?\]/.test(tail) ? "" : " [not checked]") + tail.replace(/: on\s*$/, ""));
+}

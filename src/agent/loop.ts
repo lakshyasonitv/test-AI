@@ -1,6 +1,6 @@
 import type { ElementHandle, Locator, Page } from "playwright";
 import { agentAction, controlRoles, describeActions, targetKinds, type AgentAction } from "./actions.js";
-import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey } from "./guards.js";
+import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState } from "./guards.js";
 import { holdSubmit, PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion, type PurchaseHit } from "./purchaseGuard.js";
 import type { Skill } from "./skills.js";
 import { controlIdentity } from "./identity.js";
@@ -318,12 +318,12 @@ export async function runAgentTask(
         pending = null;
       }
       const hidden = await markSecrets(page);
-      const whole = await page.locator("body").ariaSnapshot({ timeout: actionTimeout });
+      const whole = tickState(await page.locator("body").ariaSnapshot({ timeout: actionTimeout }));
       const hiddenWhole = redactSecrets(whole, hidden);
       const snapshot = hiddenWhole.slice(0, 16000) + (hiddenWhole.length > 16000 ? "\n(page continues; scroll to see more)" : "");
       // An open modal dialog is shown first, the page after it: code refuses any control behind the dialog.
       const modal = await modalScope(page);
-      const inside = modal ? redactSecrets(await modal.ariaSnapshot({ timeout: actionTimeout }), hidden) : "";
+      const inside = modal ? redactSecrets(tickState(await modal.ariaSnapshot({ timeout: actionTimeout })), hidden) : "";
       const tree = modal ? "A dialog is open; close it to reach the page\n" + inside.slice(0, 8000) + (inside.length > 8000 ? "\n(dialog continues)" : "")
         + "\n(the page behind the dialog, not reachable until it is closed)\n" + snapshot : snapshot;
       hadControls = /^\s*- (?:button|textbox|combobox|checkbox|radio|link|searchbox|spinbutton)\b/m.test(snapshot);
