@@ -351,6 +351,14 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (item) { item.status = "done"; env.active = undefined; }
         return "continue";
       }
+      // A choice group is explored by trying each option: the fill-form base keeps one tick per group, so options are ticked here, no plan needed.
+      if ((action.action === "check" || action.action === "select") && action.role === "radio" && target) {
+        await target.check({ timeout: actionTimeout });
+        await ctx.emit({ kind: "check", role: action.role, name: action.name });
+        ctx.state.actions.push("Ticked " + action.name + ".");
+        ctx.feedback = "Ticked. Try the group's other options once each, then continue.";
+        return "continue";
+      }
       if (action.action === "uncheck") {
         await target!.uncheck({ timeout: actionTimeout });
         await ctx.emit({ kind: "check", role: action.role, name: action.name, checked: false });
