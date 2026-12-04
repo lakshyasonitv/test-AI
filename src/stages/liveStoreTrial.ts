@@ -3,6 +3,7 @@ import { z } from "zod";
 import { llm } from "../llm/client.js";
 import type { PdfTrialReport } from "../schema/pdfTrialReport.js";
 import type { CheckResult, SuccessCheck } from "../agent/checks.js";
+import type { ExploreSummary } from "../explore/map.js";
 import { PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion } from "../agent/purchaseGuard.js";
 
 export const storeUrl = "https://testbench-store.invalid/";
@@ -50,7 +51,9 @@ export function trialState() {
     checkResults: [] as CheckResult[],
     confirmedText: "",
     // What happened to an answer marked "Remember for this site".
-    memoryNote: "" };
+    memoryNote: "",
+    // An explore run: the small summary the 1-second poll carries (the map itself is on disk).
+    explore: undefined as ExploreSummary | undefined };
 }
 export type TrialState = ReturnType<typeof trialState>;
 const decision = z.object({ button: z.string().min(1), followups: z.array(z.object({

@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { Score } from "../explore/score.js";
 import { delta, type Delta, type Expected, type Repeat, type TaskScore } from "./score.js";
 
 /** One scorecard run, saved as runs/bench/<timestamp>.json. Counts and short notes only: no prompts, no page snapshots (rule 5). */
@@ -10,6 +11,8 @@ export type TaskRow = {
   skip?: string;
   repeats: Repeat[];
   score?: TaskScore;
+  /** An explore task: the map score against the site's expected-map.json, and what the run cost. */
+  explore?: { runId: string; score: Score; stop?: string; calls: number; tokens: number; ms: number };
 };
 export type BenchResult = {
   version: 1;

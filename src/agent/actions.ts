@@ -46,6 +46,11 @@ export const actionSchemas = [
   z.object({ action: z.literal("pick"), label: z.string().trim().min(1).max(120) }),
   z.object({ action: z.literal("navigate"), url: z.string().trim().min(1).max(500) }),
   z.object({ action: z.literal("done") }),
+  // Explore skill (explore.ts): read-only lookups and the two ways to leave an item. None names a page element for the loop to act on.
+  z.object({ action: z.literal("find"), text: z.string().trim().min(1).max(120) }),
+  z.object({ action: z.literal("inspect"), ref: z.string().regex(/^ed{1,4}$/) }),
+  z.object({ action: z.literal("need"), input: z.string().trim().min(1).max(80), why: z.string().trim().max(200).default("") }),
+  z.object({ action: z.literal("skip"), why: z.string().trim().min(1).max(200) }),
   // Allowed for every skill: the loop owns it. The question and options are shown to a person; page text never fills them.
   z.object({ action: z.literal("ask"), question: z.string().trim().min(1).max(300), options: z.array(z.string().trim().min(1).max(80)).max(4).default([]) }),
   z.object({ action: z.literal("stop") }),
@@ -75,6 +80,10 @@ export const actionHelp: Record<ActionKind, string> = {
   pick: "pick (label: the visible label or placeholder text of a dropdown that has no role)",
   navigate: "navigate (url on the same site)",
   done: "done (the goal is finished)",
+  find: "find (text: look for visible elements whose text or name contains it)",
+  inspect: "inspect (ref: read one region of the tree in full)",
+  need: "need (input: the name of a missing test input, why)",
+  skip: "skip (why: leave this item, it is unsafe, out of scope or blocked by something else)",
   ask: "ask (question, optional options of up to 4 short choices)",
   stop: "stop",
 };

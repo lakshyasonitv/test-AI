@@ -105,6 +105,8 @@ export type PromptParts = {
   observed: string[];
   /** Shown as "Progress: <JSON>" after the loop's recent actions. */
   progress: Record<string, unknown>;
+  /** Replaces the accessibility tree text in the prompt (the explore skill sends the tree with a [eN] reference on each control). */
+  tree?: string;
 };
 
 export type ActOutcome = "return" | "continue" | "next";
@@ -114,6 +116,8 @@ export interface SkillHandler<Observed = unknown> {
   limitMessage: string;
   /** False: the run need not open with a plan of form fields (a general goal may start on a page with none). */
   planRequired?: boolean;
+  /** True: the run revisits known screens by design, so NoProgress (turn, acted, proposed) and the goal steps are not used. The handler caps its own items. */
+  explores?: boolean;
   /** True: a "stop" from the model counts as "done" (the general skill, once the form was submitted). */
   stopMeansDone?(): boolean;
   /** Called first each turn: set the report's stage. */
@@ -348,7 +352,7 @@ export async function runAgentTask(
         shared.get(page.url())?.size ? "Names shared by several controls on this page (add nth, counting from 1 at the top): " + JSON.stringify(Object.fromEntries(shared.get(page.url())!)) : "",
         carry || ctx.feedback ? "Result of the last proposed action: " + [carry, ctx.feedback].filter(Boolean).join(" ") : "",
         // Skip links are a keyboard shortcut, not a control for the task: the model never sees them.
-        "Current accessibility tree:\n" + tree.split("\n").filter(line => !/^\s*- (?:link|button) "Skip to\b/i.test(line)).join("\n"),
+        "Current accessibility tree:\n" + (parts.tree ?? tree).split("\n").filter(line => !/^\s*- (?:link|button) "Skip to\b/i.test(line)).join("\n"),
       ].join("\n"), hidden);
       const modelTurn: { prompt: string; response?: unknown } = { prompt };
       state.modelTurns.push(modelTurn);
@@ -363,10 +367,10 @@ export async function runAgentTask(
       const actedLast = state.actions.length > seenActions && /^(Clicked|Submitted|Searched) /.test(state.actions.at(-1) ?? "");
       seenActions = state.actions.length;
       // A click is judged by ClickRepeats, so the turn after one is not counted as a repeated screen.
-      noProgress.turn(fingerprint, signals.errors, scrolled || actedLast || wasInvalid);
+      if (!handler.explores) noProgress.turn(fingerprint, signals.errors, scrolled || actedLast || wasInvalid);
       scrolled = false;
       wasInvalid = false;
-      if (actedLast) {
+      if (handler.explores) { /* revisits are expected: no new-screen count, no goal steps */ } else if (actedLast) {
         // A click that worked and stayed on the same screen is capped by ClickRepeats, not counted here.
         const reached = noProgress.acted(screen.key, screen.label, !(worked && screen.key === prevKey));
         if (reached === "replan") {
@@ -424,7 +428,7 @@ export async function runAgentTask(
         if (next.steps?.length && !state.goalSteps) state.goalSteps = next.steps.map(name => ({ name, done: false }));
         if (!next.fields.length) { ctx.note("The goal steps are saved. Continue with the first step."); continue; }
       }
-      if (next.action !== "scroll" && next.action !== "click") noProgress.proposed(fingerprint, next, signals.errors);
+      if (!handler.explores && next.action !== "scroll" && next.action !== "click") noProgress.proposed(fingerprint, next, signals.errors);
       ctx.didNotResolve = reason => {
         ctx.note(reason);
         failures.failed(page.url(), screen.key, next);

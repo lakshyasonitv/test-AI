@@ -46,6 +46,7 @@ interface Typing { handle: ElementHandle; target: Target; secret: boolean; otp: 
 import { PURCHASE_STOP_REASON } from "../agent/purchaseGuard.js";
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
+import { signingIn } from "../explore/run.js";
 import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
 import { proposeFact } from "../kb/projectMap.js";
 import { describeCheck, evaluateCheck, validateChecks } from "../agent/checks.js";
@@ -138,6 +139,7 @@ export async function startRecording(opts: {
       createdAt: Date.now(), lastActive: Date.now(), busy: Promise.resolve(), closed: false,
     };
     sessions.set(id, s);
+    if (s.pdfRun) s.pdfRun.steps = () => s.steps;
     wirePage(s, page);
     context.on("page", (p) => { void adoptPopup(s, p); });
     await startScreencast(s);
@@ -1233,7 +1235,8 @@ export async function recordingState(s: Session) {
     title: await s.page.title().catch(() => ""),
     viewport: VIEWPORT,
     frameSeq: s.frameSeq,
-    ...(s.trial ? {trial:s.trial} : {}),
+    // An explore run keeps its prompts and snapshots in the turn files, so the poll sends none of them.
+    ...(s.trial ? {trial: s.pdfRun?.task.kind === "explore" ? {...s.trial, status: signingIn(s.pdfRun, s.trial) ? "running" : s.trial.status, screens: [], modelTurns: s.trial.modelTurns.map(t => ({response: t.response}))} : s.trial} : {}),
     ...(s.pdfRun ? {taskKind: s.pdfRun.task.kind ?? "upload_file"} : {}),
     checkMode: s.checkMode,
     steps: stepsAsText(s.steps),

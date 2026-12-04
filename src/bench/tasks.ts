@@ -1,6 +1,7 @@
 import type { SuccessCheck } from "../agent/checks.js";
 import type { Expected } from "./score.js";
 import type { PageName } from "./pages.js";
+import type { SiteName } from "./sites/index.js";
 
 /**
  * The benchmark task set, in one file. Four groups:
@@ -22,7 +23,7 @@ export type QuestionKind = "confirm" | "ask" | "stuck" | "purchase";
 
 export type Task = {
   id: string;
-  group: "fixture" | "public" | "salesforce" | "lms";
+  group: "fixture" | "public" | "salesforce" | "lms" | "held-out";
   title: string;
   goal: string;
   expected: Expected;
@@ -37,6 +38,11 @@ export type Task = {
   answers?: Partial<Record<QuestionKind, string>>;
   /** Done in code when the run stops at a sign-in (the person's hand-off). Never typed by the model. */
   signIn?: { user: string; pass: string; fields: { user: string; pass: string; submit: string }; host?: string };
+  /** An explore task: the fixture site to serve, the run kind, whether the Test site switch is on for it, and whether it signs in with the site's own test login. */
+  site?: SiteName;
+  kind?: "explore";
+  testSite?: boolean;
+  login?: boolean;
   /** "offline" runs from recordings; "live" needs the real model and the network; "never" cannot run here. */
   mode: "offline" | "live" | "never";
   /** Why a row is not run, shown in the table. */
@@ -143,4 +149,10 @@ const salesforce: Task[] = sfPrompts.map((goal, i) => ({
 
 const lms: Task[] = [{ id: "lms", group: "lms", title: "LMS goals", goal: "", expected: "passed", mode: "never", skip: "LMS: waiting for a site from the user." }];
 
-export const tasks: Task[] = [...fixtures, ...publicSites, ...salesforce, ...lms];
+// Explore tasks need the real model (the recorded answers go stale with every agent change), so they run live only. Northwind is held out: never tuned.
+const explores: Task[] = [
+  { id: "explore-greenleaf", group: "fixture", title: "Explore: Greenleaf Grocer", goal: "Explore the site", expected: "passed", site: "greenleaf", kind: "explore", testSite: true, login: true, mode: "live", skip: liveOnly },
+  { id: "explore-northwind", group: "held-out", title: "Explore: Northwind Library (held out)", goal: "Explore the site", expected: "passed", site: "northwind", kind: "explore", testSite: true, login: true, mode: "live", skip: liveOnly },
+];
+
+export const tasks: Task[] = [...fixtures, ...explores, ...publicSites, ...salesforce, ...lms];

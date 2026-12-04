@@ -2704,7 +2704,7 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     const host = (() => { try { return new URL(normaliseStartUrl(url) ?? "").hostname; } catch { return ""; } })();
     task.data.kind = chooseTaskKind(task.data.goal, isSalesforceHost(host));
   }
-  if (task && (!task.success || (!isFormKind(task.data.kind) && (task.data.verification ?? "record") === "record" && !task.data.record))) {
+  if (task && (!task.success || (!isFormKind(task.data.kind) && task.data.kind !== "explore" && (task.data.verification ?? "record") === "record" && !task.data.record))) {
     return res.status(400).json({error:"Enter a goal and a visible record identifier for record tests."});
   }
   const start = demo ? storeUrl : normaliseStartUrl(url);
@@ -2726,7 +2726,7 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     let signInNotice: string | undefined;
     // Only a record test on a Salesforce address signs in this way (acceptance and round-trip tests do not).
     const startHost = (() => { try { return new URL(start).hostname; } catch { return ""; } })();
-    if (task?.success && !isFormKind(task.data.kind) && (task.data.verification ?? "record") === "record" && isSalesforceHost(startHost) && salesforceOAuthEnabled()) {
+    if (task?.success && !isFormKind(task.data.kind) && task.data.kind !== "explore" && (task.data.verification ?? "record") === "record" && isSalesforceHost(startHost) && salesforceOAuthEnabled()) {
       const bound = await boundProjectSignIn(req.organisationId!, projectId);
       if (bound) {
         const conn = await restoreConnection(bound.salesforceConnectionId, req.organisationId ?? null);
@@ -2734,6 +2734,13 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
         else if (!connectionMatchesUrl(conn, start)) signInNotice = "The project's Salesforce connection is for another org than this address, so sign in by hand.";
         else signIn = frontdoorSessionFor(conn);
       }
+    }
+    // An explore run is a first-class run: its id is made here (never by the client) so /runs/:runId/explore/* is served under the run guard.
+    if (task?.success && task.data.kind === "explore") {
+      const exploreRunId = makeRunId();
+      task.data.explore = { ...task.data.explore, runId: exploreRunId };
+      recordRunStarted({ id: exploreRunId, organisation_id: req.organisationId!, started_by: userId, prompt: "Explore " + start, url: start, status: "incomplete", started_at: new Date().toISOString() });
+      recordRunProject(exploreRunId, projectId);
     }
     const recordingId = await startRecording({
       userId, orgId: req.organisationId!, projectId, url: start, demo: demo && !task, pdfTask: task?.data,
