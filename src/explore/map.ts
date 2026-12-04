@@ -57,6 +57,8 @@ export interface FrontierItem {
   id: string; key: string; entry: string;
   kind: "link" | "control" | "form";
   control?: ControlFact; fields?: string[]; /** Readable name for an item that has neither a control nor fields (a blocked branch). */ label?: string;
+  /** For a blocked branch: the options that were ticked when the input was asked for. */
+  choices?: string[];
   via: Step[];
   status: ItemStatus; why?: string; unlock?: string; into?: string;
   code: boolean;

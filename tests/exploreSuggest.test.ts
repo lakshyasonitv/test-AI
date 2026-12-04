@@ -25,3 +25,12 @@ it("suggests cases from map evidence, with the missing inputs named", () => {
     if (!s.expect) expect(s.needs.length).toBeGreaterThan(0);
   }
 });
+
+it("a blocked branch case ticks its choices, then fills the needed input", () => {
+  const m = JSON.parse(JSON.stringify(map)) as ExploreMap;
+  m.frontier.push({ id: "ib", key: "B|s1|need|Card number", entry: m.entries[0].id, kind: "control", via: [], status: "blocked", code: false, tries: 0, turns: 0,
+    unlock: "Card number", label: "Test card needs Card number", choices: ["Test card"] });
+  const s = suggest(m).find((x) => x.id === "blocked:ib")!;
+  expect(s.steps).toEqual([{ check: "Test card" }, { fill: { field: "Card number", value: { input: "Card number" } } }]);
+  expect(s.needs[0].name).toBe("Card number");
+});
