@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { answerTrial, closeRecording, getRecording, resumePdfTrial, startRecording, supplyTrialPdf } from "../server/recorderSessions.js";
@@ -9,6 +9,12 @@ import { serveFixtures } from "./pages.js";
 import { scoreTask, totals, type Outcome, type Repeat } from "./score.js";
 import { tasks as allTasks, type Task } from "./tasks.js";
 import { saveResult, type BenchResult, type TaskRow } from "./results.js";
+import { serveSite, type SiteName } from "./sites/index.js";
+import { GREENLEAF_LOGIN } from "./sites/greenleaf/server.js";
+import { NORTHWIND_LOGIN } from "./sites/northwind/server.js";
+import { scoreMap, type Expected as ExpectedMap } from "../explore/score.js";
+import type { ExploreMap } from "../explore/map.js";
+import { signingIn } from "../explore/run.js";
 
 /**
  * The scorecard runner. For each task it runs the real general agent in a real Chromium, with the
@@ -54,22 +60,33 @@ function liveChooser(record?: Recorded[]): Chooser {
 
 const startUrl = (task: Task, base: string) => !task.where ? "" : "url" in task.where ? task.where.url : base + "/" + task.where.page + (task.where.query ?? "");
 
+const siteLogin = { greenleaf: GREENLEAF_LOGIN, northwind: NORTHWIND_LOGIN } as const;
+/** The explore budget in the bench: minutes, with turns and calls at their defaults. The repeat's time limit is this plus a margin. */
+const exploreMinutes = 15;
+
 /** One repeat: start, answer scripted questions, hand over at a sign-in only when the task says so, read the verdict. */
-async function runOnce(task: Task, base: string, chooser: Chooser): Promise<Repeat> {
+async function runOnce(task: Task, base: string, chooser: Chooser): Promise<Repeat & { exploreRunId?: string }> {
+  const explore = task.kind === "explore" && !!task.site;
+  const limitMs = explore ? (exploreMinutes + 2) * 60_000 : repeatLimitMs;
   const began = Date.now();
   let questions = 0;
   let outcome: Outcome = "error";
   let note = "";
-  const id = await startRecording({ userId: "bench", orgId: "bench", projectId: "bench", url: startUrl(task, base),
-    pdfTask: { goal: task.goal, record: "", kind: "general", ...(task.checks ? { checks: task.checks } : {}) } });
+  const login = explore && task.login ? siteLogin[task.site!] : undefined;
+  const id = await startRecording({ userId: "bench", orgId: "bench", projectId: "bench", url: explore ? base + "/" : startUrl(task, base),
+    pdfTask: explore
+      ? { goal: task.goal, record: "", kind: "explore", explore: { budget: { minutes: exploreMinutes }, ...(login ? { login: { username: login.user, password: login.password } } : {}) } }
+      : { goal: task.goal, record: "", kind: "general", ...(task.checks ? { checks: task.checks } : {}) },
+    ...(task.testSite ? { testSiteHost: "127.0.0.1" } : {}) });
   const s = getRecording(id, "bench", "bench");
   let turns = 0;
+  let exploreRunId: string | undefined;
   try {
     if (task.file) await supplyTrialPdf(s, pdf);
     await resumePdfTrial(s, chooser.choose);
     let signedIn = false;
     for (;;) {
-      while (s.trial!.status === "running" && Date.now() - began < repeatLimitMs) await sleep(100);
+      while ((s.trial!.status === "running" || signingIn(s.pdfRun, s.trial)) && Date.now() - began < limitMs) await sleep(100);
       const trial = s.trial!;
       turns = s.pdfRun?.turns ?? 0;
       if (chooser.state.missing) { outcome = "no_recording"; note = "There is no recording for this task."; break; }
@@ -102,8 +119,8 @@ async function runOnce(task: Task, base: string, chooser: Chooser): Promise<Repe
   } catch (err) {
     outcome = chooser.state.missing ? "no_recording" : chooser.state.pastEnd ? "stale" : "error";
     note = outcome === "stale" ? STALE : short(err instanceof Error ? err.message : String(err));
-  } finally { await closeRecording(s); }
-  return { outcome, calls: chooser.state.calls, tokens: chooser.state.tokens, turns, questions, ms: Date.now() - began, ...(note ? { note } : {}) };
+  } finally { exploreRunId = s.trial?.explore?.runId; await closeRecording(s); }
+  return { ...(exploreRunId ? { exploreRunId } : {}), outcome, calls: chooser.state.calls, tokens: chooser.state.tokens, turns, questions, ms: Date.now() - began, ...(note ? { note } : {}) };
 }
 
 const row = (t: Task): TaskRow => ({ id: t.id, group: t.group, title: t.title, expected: t.expected, ...(t.twinOf ? { twinOf: t.twinOf, twinKind: t.twinKind } : {}), ran: false, repeats: [] });
@@ -120,6 +137,8 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
   process.env.TEST_ASSET_UPLOAD_ENABLED = "true";
   process.env.TESTBENCH_ASSET_DIR = assets;
   const fixtures = await serveFixtures();
+  const sites = new Map<SiteName, Awaited<ReturnType<typeof serveSite>>>();
+  for (const t of picked) if (t.site && !sites.has(t.site) && !(t.mode === "live" && !live)) sites.set(t.site, await serveSite(t.site));
   const models = new Set<string>();
   const fingerprint = agentFingerprint();
   const rows: TaskRow[] = [];
@@ -133,14 +152,15 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
       const outOfDate = !!cassette && isStale(cassette, fingerprint);
       if (cassette) models.add(cassette.model);
       r.ran = true;
-      for (let i = 0; i < repeats; i++) {
+      // An explore run is one full exploration: never repeated three times.
+      for (let i = 0; i < (task.kind === "explore" ? 1 : repeats); i++) {
         const recorded: Recorded[] = [];
         const chooser = live ? liveChooser(opts.record && i === 0 && task.mode === "offline" ? recorded : undefined) : replayer(cassette);
         // Answers recorded under another agent are not run at all: they would only look like a result.
         const none = { calls: 0, tokens: 0, turns: 0, questions: 0, ms: 0 };
         const rep: Repeat = !live && !cassette ? { outcome: "no_recording", ...none, note: "There is no recording for this task." }
           : outOfDate ? { outcome: "stale", ...none, note: STALE }
-          : await runOnce(task, fixtures.base, chooser);
+          : await runOnce(task, task.site ? sites.get(task.site)!.base : fixtures.base, chooser);
         // A run that stops with recorded answers unused no longer asks what was recorded.
         if (cassette && !outOfDate && rep.outcome !== "no_recording" && rep.outcome !== "stale" && chooser.state.calls < cassette.calls.length) { rep.outcome = "stale"; rep.note = STALE; }
         r.repeats.push(rep);
@@ -148,9 +168,20 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
         if (opts.record && i === 0 && live && task.mode === "offline") saveCassette(task, cacheModelDimension("main"), recorded);
       }
       r.score = scoreTask(task.expected, r.repeats);
+      const first = r.repeats[0] as Repeat & { exploreRunId?: string };
+      if (task.site && first?.exploreRunId) {
+        try {
+          const map = JSON.parse(readFileSync(path.join("runs", first.exploreRunId, "explore", "map.json"), "utf8")) as ExploreMap;
+          const expected = JSON.parse(readFileSync(new URL(`./sites/${task.site}/expected-map.json`, import.meta.url), "utf8")) as ExpectedMap;
+          const score = scoreMap(map, expected);
+          r.explore = { runId: first.exploreRunId, score, stop: map.stop, calls: first.calls, tokens: first.tokens, ms: first.ms };
+          log(`${task.id} map: screens ${score.screens.found}/${score.screens.expected} [${score.screens.which.join(",")}], transitions ${score.transitions.found}/${score.transitions.expected} (${score.transitions.inferred} inferred), duplicates ${score.duplicates}, unsupported ${JSON.stringify(score.unsupported)}, traps ${JSON.stringify(score.traps)}, hard paths ${JSON.stringify(score.hardPaths)}, stop ${map.stop}, ${first.calls} calls, ${first.tokens} tokens, ${(first.ms / 1000).toFixed(0)}s, run ${first.exploreRunId}`);
+        } catch (err) { log(`${task.id}: no map to score (${err instanceof Error ? err.message : err})`); }
+      }
     }
   } finally {
     await fixtures.close();
+    for (const site of sites.values()) await site.close();
     for (const [k, v] of Object.entries({ RECORDER_ALLOW_PRIVATE_NETWORK: saved.allow, TEST_ASSET_UPLOAD_ENABLED: saved.upload, TESTBENCH_ASSET_DIR: saved.dir })) {
       if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }

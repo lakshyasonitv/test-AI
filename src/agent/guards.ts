@@ -215,10 +215,13 @@ export async function modalScope(page: Page): Promise<Locator | null> {
   return await found.count().catch(() => 0) ? found : null;
 }
 
+/** Regions that change by themselves (live text, timers, carousels): neither the screen key nor the explore facts read headings from them. */
+export const QUIET_REGIONS = '[aria-live],[role="marquee"],[role="timer"],[role="status"],[aria-roledescription="carousel"],[data-tb-volatile]';
+
 const SCREEN_KEY = new Function(`
   var shown = function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
   var text = function (e) { return (e.textContent || "").replace(/\\s+/g, " ").trim(); };
-  var quiet = '[aria-live],[role="marquee"],[role="timer"],[role="status"],[aria-roledescription="carousel"],[data-tb-volatile]';
+  var quiet = '${QUIET_REGIONS}';
   var at = (location.pathname + location.hash).replace(/\\d+/g, "#");
   var modal = document.querySelector('dialog:modal, [aria-modal="true"]');
   var head = modal && shown(modal) ? modal.querySelector("h1,h2,h3,[role=heading]") : null;

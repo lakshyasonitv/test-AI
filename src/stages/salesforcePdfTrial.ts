@@ -8,6 +8,8 @@ import { newRunTokenContext } from "../text.js";
 import { uploadFileSkill, uploadFileTask } from "../agent/skills/uploadFile.js";
 import { fillFormSkill, fillFormTask, type FormRunState } from "../agent/skills/fillForm.js";
 import type { TrialState } from "./liveStoreTrial.js";
+import type { Step } from "../schema/ir.js";
+import { runExplore } from "../explore/run.js";
 
 export const maxPdfBytes = 10 * 1024 * 1024;
 export const isPdf = (bytes: Buffer) => bytes.subarray(0, 5).toString() === "%PDF-";
@@ -20,11 +22,23 @@ export const pdfTask = z.object({
    * verdict rules, kept for API callers); absent or "upload_file" attaches a file to a record as before. "auto" lets code
    * choose between "general" and "upload_file" from the goal and the address (chooseTaskKind): the page never asks.
    */
-  kind: z.enum(["upload_file", "fill_form", "general", "auto"]).optional(),
+  kind: z.enum(["upload_file", "fill_form", "general", "auto", "explore"]).optional(),
   /** General runs only: checks that are already approved, so the run does not wait for approval (API callers, replays). */
   checks: successChecks.optional(),
   /** General runs only: ask the model for checks at turn 0 and wait for approval. Absent: the run starts at once and the person ticks the result at the end. */
   proposeChecks: z.boolean().optional(),
+  /**
+   * Explore runs only (src/explore/run.ts). `login` is the test login a person typed for this run: kept in memory only, never stored, logged or shown.
+   * `runId` is set by the server, never by the client. `resumeRunId` is reserved for resume.
+   */
+  explore: z.object({
+    budget: z.object({ turns: z.number().int().positive().max(500), minutes: z.number().positive().max(30), calls: z.number().int().positive().max(500) }).partial().optional(),
+    scope: z.string().max(200).optional(),
+    resumeRunId: z.string().max(80).optional(),
+    login: z.object({ username: z.string().min(1).max(200), password: z.string().min(1).max(200) }).optional(),
+    inputs: z.record(z.string().max(500)).optional(),
+    runId: z.string().max(80).optional(),
+  }).optional(),
 });
 /** The kinds that fill in forms and take any accepted file type (not a Salesforce PDF). */
 export const isFormKind = (kind: PdfTask["kind"]) => kind === "fill_form" || kind === "general";
@@ -54,6 +68,8 @@ export type PdfRun = {
     /** The screen before the agent's last own click or submit, and the name of that control. */
     act?: Shot & { signals: string[]; clicked?: string } };
   turns: number;
+  /** The session's recorded steps, read live (set by recorderSessions). The explore run slices it to get each transition's steps. */
+  steps?: () => Step[];
 };
 
 export type { TrialEvent };
@@ -75,6 +91,7 @@ export async function runPdfTrial(
   },
   onEvent: (event: TrialEvent) => void | Promise<void> = () => {},
 ) {
+  if (run.task.kind === "explore") { await runExplore(page, startUrl, state, run, choose, onEvent); return; }
   if (run.task.kind === "general") {
     if (!run.checks && run.task.checks) {
       // Checks sent with the request get the same refusal as approved ones: one that is already true proves nothing.

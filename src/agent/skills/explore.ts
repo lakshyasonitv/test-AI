@@ -1,0 +1,353 @@
+import type { Page } from "playwright";
+import { actionTimeout, settlePage, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
+import { fillFormHandler, newFormState } from "./fillForm.js";
+import { playbookRules, skillFor } from "../skills.js";
+import { clickRefused, targetKey, unsafeNamed } from "../guards.js";
+import { purchaseGuard } from "../purchaseGuard.js";
+import { coverage, nextItem, observe, pathTo, type ExploreMap, type FrontierItem, type MapEntry, type StopReason } from "../../explore/map.js";
+import { annotate, findText, maskedShot, readFacts, type Facts, type Ref } from "../../explore/page.js";
+import { runStepLive } from "../../stages/liveExtend.js";
+import { formatIrStep } from "../../stages/stepText.js";
+import type { Step } from "../../schema/ir.js";
+import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
+
+/**
+ * The explore skill: code owns the map, the frontier, backtracking and the item states; the model only handles what code could not
+ * (forms, widgets). Everything the loop does stays: this handler is the fill-form base with `explores: true`. Playbook: skills/explore/SKILL.md.
+ * Per turn, `prepare` records what the last action did (observe), settles the item, picks the next one and walks back to it when needed;
+ * the walk is never emitted, so it never becomes a step. `afterSnapshot` keeps the reference table for the tree the model sees.
+ */
+export const ITEM_TURNS = 10;
+export const SEGMENT_TURNS = 100;
+
+/** What runExplore and the handler share for one explore run. Lives in memory; the map itself goes to disk. */
+export interface ExploreEnv {
+  map: ExploreMap;
+  /** The run folder: runs/<id>/explore */
+  dir: string;
+  started: number;
+  testHost: string;
+  active?: FrontierItem;
+  refs: Map<string, Ref>;
+  tree: string;
+  /** Shown once on the next prompt: a find result, a region, a refused reference. */
+  carry: string;
+  changed: string[];
+  /** Where the active item began: the first step, action, document load and header counts. */
+  mark: { steps: number; actions: number; turns: number[]; url: string; loads: number; counts: string };
+  /** Steps and actions that happened before a sign-in wall and belong to the same transition. */
+  pre: { steps: Step[]; actions: string[] };
+  loads: number;
+  committed: boolean;
+  prev?: Facts;
+  turnNo: number;
+  shotNo: number;
+  signedIn: boolean;
+  noNew: Set<string>;
+  retried: Set<string>;
+  forceStuck: boolean;
+  /** Set when an item starts that the loop's own click counters (ClickRepeats) could misjudge: the segment ends once so the next one counts from zero. */
+  fresh: boolean;
+  done: boolean;
+  /** Names of the test inputs the person supplied (never values). */
+  inputs: string[];
+  steps(): Step[];
+  save(): void;
+  writeShot(rel: string, bytes: Buffer): void;
+}
+
+const sameHeads = (a: string[], b: string[]) => a.join("|") === b.join("|");
+const matches = (e: MapEntry, f: Facts) => (f.route === e.route && sameHeads(e.heads, f.heads)) || e.instances.includes(f.route);
+const ctlKey = (c: { role: string; name: string }) => c.role + "|" + c.name;
+const viaActions = (via: Step[]) => via.map((s) => "Clicked " + (s.target?.name ?? s.target?.text ?? "element"));
+
+export function coverageSentence(map: ExploreMap): string {
+  const c = coverage(map);
+  const parts = [`Explored ${c.entries} screens and ${c.transitions} transitions (${c.inferred} inferred from a template).`];
+  if (c.blocked.length) parts.push(`Blocked: ${c.blocked.slice(0, 6).map((b) => `${b.label} (needs ${b.unlock})`).join("; ")}.`);
+  if (c.refused.length) parts.push(`Refused: ${c.refused.slice(0, 6).map((r) => r.label).join(", ")}.`);
+  if (c.byStatus.stuck) parts.push(`${c.byStatus.stuck} stuck.`);
+  if (c.byStatus.open + c.byStatus.active) parts.push(`${c.byStatus.open + c.byStatus.active} not reached.`);
+  parts.push(`Stop reason: ${map.stop ?? "running"}.`);
+  return parts.join(" ");
+}
+
+export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: ExploreEnv): SkillHandler<any> {
+  const base = fillFormHandler(page, run, startUrl);
+  const map = env.map;
+  /** Controls already clicked in this segment: the loop counts a click that changed nothing per control, across items. */
+  const clicked = new Set<string>();
+  const entryOf = (id?: string) => map.entries.find((e) => e.id === id);
+
+  const finish = (ctx: Ctx, stop: StopReason) => {
+    map.stop = stop;
+    env.active = undefined;
+    env.done = true;
+    env.save();
+    ctx.finish(stop === "complete" ? "passed" : "inconclusive", "unverified", stop === "complete" ? "application" : "runner", coverageSentence(map));
+  };
+
+  const budgetStop = (): StopReason | undefined => {
+    const b = map.budget;
+    if (map.used.turns >= b.turns) return "budget_turns";
+    if (Date.now() - env.started >= b.minutes * 60_000) return "budget_time";
+    if (map.used.calls >= b.calls) return "budget_calls";
+    return undefined;
+  };
+
+  const visibleNow = (f: Facts, i: FrontierItem) => {
+    if (i.kind === "form") { const e = entryOf(i.entry); return !!e && i.entry === map.current && matches(e, f); }
+    const c = i.control;
+    return !!c && f.controls.some((x) => x.role === c.role && x.name === c.name && x.region === c.region && (x.href ?? "") === (c.href ?? ""));
+  };
+
+  /** Items code can now see are refused or blocked before anyone is pointed at them. */
+  async function prescreen(f: Facts) {
+    for (const i of map.frontier) {
+      if (i.status !== "open" || !i.control) continue;
+      if (clickRefused(i.control.role, i.control.name)) { i.status = "refused"; i.why = "name suggests it changes data"; continue; }
+      const hit = await purchaseGuard(f.url, null, i.control.name, false, env.testHost, i.control.href);
+      if (hit) { i.status = "blocked"; i.unlock = `Turn on Test site for ${new URL(f.url).host} (orders here are real)`; i.why = "would place a real order"; }
+    }
+  }
+
+  /** Reads what the last action did and settles the item. Runs at the start of the next turn, before anything moves the page. */
+  async function record(f: Facts, ctx: Ctx) {
+    const item = env.active;
+    const emitted = env.steps().slice(env.mark.steps);
+    const acted = !!item && (emitted.length > 0 || env.pre.steps.length > 0);
+    const first = !map.entries.length;
+    if (!acted && !first && env.prev && env.prev.route === f.route && sameHeads(env.prev.heads, f.heads)) { env.prev = f; return; }
+    const final = acted && (item!.kind !== "form" || (emitted.at(-1) ?? env.pre.steps.at(-1))?.action === "click");
+    const before = new Set(map.frontier.map((i) => i.id));
+    const fromEntry = map.current;
+    const known = entryOf(fromEntry);
+    const statesBefore = map.entries.reduce((n, e) => n + e.states.length + e.controls.length, 0);
+    const via = item && acted ? item.via : [];
+    const steps = [...via, ...env.pre.steps, ...emitted];
+    const actions = [...viaActions(via), ...env.pre.actions, ...ctx.state.actions.slice(env.mark.actions)];
+    let shotRel = "";
+    const clean = acted ? f : { ...f, tab: "", dialog: "", menu: "", errors: [] };
+    const res = observe(map, clean, {
+      item: final ? item!.id : undefined, steps, actions, turns: env.mark.turns, commits: env.committed,
+      urlLoaded: !acted || env.loads > env.mark.loads || f.url !== env.mark.url,
+      shot: () => (shotRel = `shots/${++env.shotNo}.jpg`),
+    });
+    const entry = res.entry;
+    if (res.isNew) entry.requiresSignIn = env.signedIn;
+    const grew = map.entries.reduce((n, e) => n + e.states.length + e.controls.length, 0) > statesBefore;
+    if (!shotRel && acted && grew) { const s = entry.states.at(-1); if (s && !s.after) { shotRel = `shots/${++env.shotNo}.jpg`; s.after = shotRel; } }
+    if (shotRel) { const b = await maskedShot(page); if (b) env.writeShot(shotRel, b); else if (res.isNew) entry.shot = ""; }
+    if (res.transition) {
+      res.transition.stepText = steps.map(formatIrStep);
+      const was = new Set((env.prev?.controls ?? []).map(ctlKey)), now = new Set(f.controls.map(ctlKey));
+      res.transition.observed = [
+        ...[...now].filter((k) => !was.has(k)).slice(0, 6).map((k) => "+ " + k.replace("|", " ")),
+        ...[...was].filter((k) => !now.has(k)).slice(0, 6).map((k) => "- " + k.replace("|", " ")),
+        ...f.errors.map((e) => "Message: " + e),
+      ];
+      env.changed = res.transition.observed;
+    } else env.changed = [];
+    // Items first shown by a state (a menu, a tab, a dialog) need the action that showed them.
+    if (acted && !res.isNew && res.entry.id === item!.entry) for (const i of map.frontier) if (!before.has(i.id) && i.status !== "out_of_scope") i.via = [...item!.via, ...env.pre.steps, ...emitted];
+    await prescreen(f);
+    if (final && item) {
+      const same = res.entry.id === item.entry && !res.isNew;
+      if (item.kind === "form" && same && item.turns < ITEM_TURNS) { item.status = "active"; item.into = undefined; }
+      else {
+        env.active = undefined;
+        if (same && item.kind !== "link" && !item.control?.expands && !["tab", "menuitem"].includes(item.control?.role ?? "") && !grew) env.noNew.add(item.id);
+        // A click that changed the header counts (a cart badge) and stayed here is a setup action.
+        if (same && f.counts !== env.mark.counts && !env.committed && known) {
+          const p = pathTo(map, entry.id);
+          if (!("blockedBy" in p)) map.setup.push({ steps: [...p.full, ...steps], at: entry.id });
+        }
+      }
+    }
+    env.committed = false;
+    if (final) env.pre = { steps: [], actions: [] };
+    env.prev = f;
+  }
+
+  async function pick(f: Facts): Promise<FrontierItem | undefined> {
+    const visible = new Set<string>();
+    // Only items of the screen the run is on: an item is acted on from the screen it was first seen on, so its transition starts there.
+    for (const i of map.frontier) if (i.status === "open" && i.entry === map.current && visibleNow(f, i)) visible.add(i.key);
+    let item = nextItem(map, { entry: map.current ?? "", visible });
+    if (!item && map.setup.length) {
+      // Second pass: what ended without reaching a new screen is tried once more now that setup actions exist.
+      for (const i of map.frontier) if (env.noNew.has(i.id) && !env.retried.has(i.id) && ["done", "stuck", "skipped", "active"].includes(i.status)) { i.status = "open"; i.into = undefined; env.retried.add(i.id); }
+      item = nextItem(map, { entry: map.current ?? "", visible });
+    }
+    return item;
+  }
+
+  async function walk(url: string, steps: Step[]) {
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15_000 });
+    await settlePage(page);
+    for (const s of steps) { await runStepLive(page, s, map.scope.origin); await settlePage(page, true); }
+  }
+
+  /** Gets the page to the entry the item lives on: its short path, then the full path, then the setup chain and the short path. */
+  async function goTo(e: MapEntry, ctx: Ctx, item: FrontierItem): Promise<boolean | "waiting"> {
+    const p = pathTo(map, e.id);
+    if ("blockedBy" in p) {
+      const t = map.transitions.find((x) => x.id === p.blockedBy);
+      item.status = "blocked"; item.unlock = `reaching it again needs repeating: ${(t?.actions ?? []).join(", ")}`;
+      return false;
+    }
+    const attempts: (() => Promise<void>)[] = [() => walk(p.short.url, p.short.steps), () => walk(map.startUrl, p.full)];
+    const setup = map.setup.at(-1);
+    if (setup) attempts.push(async () => { await walk(map.startUrl, setup.steps); await walk(p.short.url, p.short.steps); });
+    for (const go of attempts) {
+      try { await go(); } catch { /* try the next way */ }
+      if (await ctx.signedOut()) return "waiting";
+      if (matches(e, await readFacts(page))) { map.current = e.id; return true; }
+    }
+    return false;
+  }
+
+  return {
+    ...base,
+    explores: true,
+    planRequired: false,
+    limitMessage: "The explore segment reached its turn limit.",
+    begin() { base.begin(); map.used.turns++; },
+
+    async prepare(ctx) {
+      if (env.done) return;
+      await settlePage(page, true);
+      if (await ctx.signedOut()) return "waiting";
+      const f = await readFacts(page);
+      await record(f, ctx);
+      map.used.ms = Date.now() - env.started;
+      const why = budgetStop();
+      if (why) return finish(ctx, why);
+      if (!env.active) {
+        const known = map.entries.find((e) => matches(e, f));
+        if (known) map.current = known.id;
+        const item = await pick(f);
+        if (!item) return finish(ctx, "complete");
+        item.status = "active"; item.tries = 0; item.turns = 0;
+        env.active = item;
+        env.mark = { steps: env.steps().length, actions: ctx.state.actions.length, turns: [], url: f.url, loads: env.loads, counts: f.counts };
+        env.pre = { steps: [], actions: [] };
+        env.committed = false;
+        env.carry = "";
+        if (item.kind === "form") run.form = newFormState();
+        const key = item.control ? targetKey(item.control.role, item.control.name) : "";
+        if (item.kind === "form" || (key && clicked.has(key))) env.fresh = true;
+        if (key) clicked.add(key);
+      }
+      const item = env.active!;
+      if (env.steps().length > env.mark.steps) return; // already acted on this item: stay where the page is
+      if (item.entry === map.current && visibleNow(f, item)) return;
+      const entry = entryOf(item.entry)!;
+      let at = f;
+      if (!matches(entry, f)) {
+        const ok = await goTo(entry, ctx, item);
+        if (ok === "waiting") return "waiting";
+        if (!ok) { if (item.status === "active") { item.status = "stuck"; item.why = "path no longer leads here"; } env.active = undefined; return; }
+        at = await readFacts(page);
+      }
+      if (item.via.length && !visibleNow(at, item)) {
+        try { for (const s of item.via) { await runStepLive(page, s, map.scope.origin); await settlePage(page, true); } } catch { /* the click below fails and goes to the model */ }
+      }
+      env.prev = await readFacts(page);
+    },
+
+    async afterSnapshot(ctx, snapshot) {
+      if (env.done) return true;
+      const a = annotate(snapshot);
+      env.refs = a.refs;
+      const f = env.prev;
+      env.tree = (f?.dialog ? `A dialog is open (${f.dialog}); use it or close it before the page.\n` : "") + a.tree;
+      map.used.tokens = ctx.state.tokens;
+      env.save();
+      // A segment ends here, not as a verdict: runExplore starts the next one.
+      if (env.fresh) { env.fresh = false; map.used.turns--; return true; }
+      return ctx.task.turns >= SEGMENT_TURNS - 1;
+    },
+
+    async observe() { return []; },
+
+    prompt() {
+      const pb = skillFor("explore");
+      const item = env.active;
+      const entry = entryOf(item?.entry);
+      const name = item?.control ? `${item.control.role} "${item.control.name}"` : "";
+      const goal = !item ? "Choose done." : item.kind === "form"
+        ? `Explore the form on "${entry?.label}" (fields: ${(item.fields ?? []).join(", ")}). Click its continue button first; fill only the fields the screen's messages name, then continue to the next screen. Optional fields stay empty.`
+        : `Explore: ${name}${item.via.length ? " (first open: " + viaActions(item.via).join(", ").replace(/Clicked /g, "") + ")" : ""} on "${entry?.label}". Use its ref, then choose done when you have seen what it does.`;
+      const note = env.carry;
+      env.carry = "";
+      return {
+        locate: playbookRules(pb, "Locate"), navigate: playbookRules(pb, "Navigate"), act: playbookRules(pb, "Act"),
+        observed: [
+          "Current goal: " + goal,
+          env.inputs.length ? "Test inputs you may use (names only): " + JSON.stringify(env.inputs) : "No test inputs were supplied.",
+          env.changed.length ? "Changed after your last action: " + env.changed.join("; ") : "",
+          note,
+        ].filter(Boolean),
+        progress: { item: item?.id, screens: map.entries.length },
+        tree: env.tree,
+      };
+    },
+
+    async act(ctx, action, target, files) {
+      const item = env.active;
+      const leave = (status: FrontierItem["status"], why: string, unlock?: string) => {
+        if (item) { item.status = status; item.why = why; if (unlock) item.unlock = unlock; if (status === "skipped" || status === "stuck") env.noNew.add(item.id); env.active = undefined; }
+        return "continue" as const;
+      };
+      if (action.action === "find") { env.carry = "Found: " + JSON.stringify(await findText(page, action.text, env.refs)); return "continue"; }
+      if (action.action === "inspect") {
+        const r = env.refs.get(action.ref);
+        if (!r) { env.carry = `ref ${action.ref} expired; read the tree again.`; return "continue"; }
+        const loc = page.getByRole(r.role as "button", { name: r.name, exact: true }).nth((r.nth ?? 1) - 1);
+        const text = await loc.ariaSnapshot({ timeout: actionTimeout }).catch(() => "");
+        env.carry = `Region ${action.ref}:\n` + text.slice(0, 4000);
+        return "continue";
+      }
+      if (action.action === "need") {
+        if (!map.inputs.some((i) => i.name === action.input)) map.inputs.push({ name: action.input, secret: /card|password|secret|\bcvv\b|\bcode\b|\bpin\b|token/i.test(action.input), supplied: false });
+        return leave("blocked", action.why || "needs a test input", action.input);
+      }
+      if (action.action === "skip") {
+        if (env.forceStuck) { env.forceStuck = false; return leave("stuck", action.why); }
+        return leave("skipped", action.why);
+      }
+      if (action.action === "done") {
+        if (item) { item.status = "done"; env.active = undefined; }
+        return "continue";
+      }
+      if (action.action === "uncheck") {
+        await target!.uncheck({ timeout: actionTimeout });
+        await ctx.emit({ kind: "check", role: action.role, name: action.name, checked: false });
+        ctx.state.actions.push("Unticked " + action.name + ".");
+        return "continue";
+      }
+      if (action.action === "fill") {
+        // A digit-format field (PIN, postal code) that approved test data cannot fill gets a plain code-made number; a secret box never does.
+        const p = run.form?.plan.find((x) => x.role === action.role && x.name === action.name);
+        if (p && !p.token && !p.facts.secret) p.token = "123456".slice(0, p.facts.maxLength ?? 6);
+      }
+      if (action.action === "submit" && unsafeNamed(action.name)) { ctx.note(`Skipped "${action.name}" because its name suggests it changes data.`); return "continue"; }
+      return base.act(ctx, action, target, files);
+    },
+
+    report(verdict, saved, source, observed) {
+      return { ...base.report(verdict, saved, source, observed), expected: "Every reachable screen is recorded with the action that reached it." };
+    },
+  };
+}
+
+export function exploreSkill(page: Page, run: PdfRun, startUrl: string, env: ExploreEnv): AgentSkill {
+  return { ...skillFor("explore"), handler: exploreHandler(page, run, startUrl, env) };
+}
+
+/** A fresh task per segment: its turn count starts at 0 while the budget counts turns across segments. */
+export function exploreTask(startUrl: string): AgentTask {
+  return { kind: "explore", goal: "Map every screen of the site", startUrl, scope: "explore task", brief: { goal: "Map every screen of the site, each with the action that reached it." }, turns: 0 };
+}
+
