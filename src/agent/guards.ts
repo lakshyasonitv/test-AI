@@ -12,7 +12,7 @@ const unsafeName = /\b(delete|remove|send|publish|pay|sign[ -]?out|log[ -]?out|c
 /** True when words (a control name, an option, a path with its dashes turned to spaces) name something that could change data or leave the site. */
 export const unsafeNamed = (text: string): boolean => unsafeName.test(text);
 
-const destructive = /(delete|remove|publish|sign[ -]?out|log[ -]?out|clear|reset|archive|cancel|unsubscribe|deactivate)/i;
+const destructive = /\b(delete|remove|publish|sign[ -]?out|log[ -]?out|clear|reset|archive|cancel|unsubscribe|deactivate)\b/i;
 
 /** True when a control name deletes, removes, publishes or leaves; order and payment words are the purchase guard's to judge. */
 export const destructiveNamed = (text: string): boolean => destructive.test(text);
