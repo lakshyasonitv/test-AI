@@ -658,7 +658,7 @@ const hybridKey = (url: string) => `${url}${strategySuffix()}`;
 
 export function isPrivateOrLoopbackHost(hostname: string): boolean {
   const h = hostname.toLowerCase().trim();
-  if (h === "localhost" || h === "0.0.0.0") return true;
+  if (h === "localhost" || h === "localhost." || h.endsWith(".localhost") || h.endsWith(".localhost.") || h === "0.0.0.0") return true; // *.localhost resolves to loopback
   if (h.startsWith("127.")) return true; // whole 127.0.0.0/8 is loopback, not just 127.0.0.1
   if (h === "::1" || h === "[::1]") return true; // Node's URL keeps the brackets in .hostname
   if (h.startsWith("169.254.")) return true; // IMDS / link-local
@@ -677,7 +677,8 @@ export function isAllowedEntryUrl(urlStr: string): { ok: boolean; reason?: strin
     if (u.protocol !== "http:" && u.protocol !== "https:") {
       return { ok: false, reason: `URL scheme "${u.protocol}" is not allowed. Use http:// or https://` };
     }
-    if (isPrivateOrLoopbackHost(u.hostname)) {
+    // Read at call time; dev/fixture use only (same flag the recorder honours).
+    if (process.env.RECORDER_ALLOW_PRIVATE_NETWORK !== "true" && isPrivateOrLoopbackHost(u.hostname)) {
       return { ok: false, reason: `Access to private/loopback host "${u.hostname}" is restricted` };
     }
     return { ok: true };
