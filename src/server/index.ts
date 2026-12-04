@@ -3176,6 +3176,7 @@ export const BOOLEAN_ENV_FLAGS = [
   "HIDDEN_ACTION_CHECK_ENABLED",
   "FOCUSED_CASES_ENABLED",
   "OTP_PAUSE_ENABLED",
+  "ASSERTION_LIVE_VERIFY_ENABLED",
 ] as const;
 
 /** One malformed flag: the variable, and the value actually found (quoted, so empty is visible). */

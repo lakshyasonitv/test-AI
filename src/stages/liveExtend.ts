@@ -366,6 +366,9 @@ export interface ReplayResult {
   /** TD-162: what the page itself marks as an error at capture time (`captureErrorMarkers`). Only a
    *  replay asked for `errorSignals` reads it; optional for the same cached-forever reason. */
   errorMarkers?: ErrorMarker[];
+  /** The page's <title> at capture time. Read by ASSERTION_LIVE_VERIFY (title_* checks). Optional for
+   *  the same cached-forever reason as `pageTextRaw`: an older entry has none, and the check skips it. */
+  title?: string;
 }
 
 /** Options for a replay. Each one changes what is captured, so each one used is a cache-key part. */
@@ -795,13 +798,23 @@ async function replayAndSnapshot(
     // cached under runs/_cache and its pageModel ends up inside 04-ir.json, both of which the
     // server exposes as static files. No-op for the public demo accounts.
     const result = redactCredentials<ReplayResult>(
-      { reachedUrl, pageModel, pageText, pageTextRaw, ...(tab !== undefined ? { tab } : {}),
+      { reachedUrl, pageModel, pageText, pageTextRaw, title, ...(tab !== undefined ? { tab } : {}),
         ...(errorMarkers !== undefined ? { errorMarkers } : {}) }, creds);
     if (isCacheableResult(result)) llmCacheSet(cacheKey, result, WALK_CACHE_NS);
     return result;
   } finally {
     await browser.close();
   }
+}
+
+/**
+ * ASSERTION_LIVE_VERIFY_ENABLED (assertionVerify.ts): the page as it stands after `prefix`, read from the
+ * same cached walk every other check here uses. Additive: a thin export of the private walk.
+ */
+export function snapshotAfter(
+  model: AppModel, prefix: Step[], creds?: Credentials, policy: CredentialPolicy = "full", options: ReplayOptions = {},
+): Promise<ReplayResult> {
+  return replayAndSnapshot(model, prefix, creds, policy, options);
 }
 
 /**

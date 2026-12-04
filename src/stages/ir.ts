@@ -1,5 +1,6 @@
 import { assignPersonas, personaProblems, stripModelLogin } from "./personas.js";
 import { enforceLoginByCode, loginByCodeEnabled } from "./loginByCode.js";
+import { assertionLiveVerifyEnabled, verifyAssertionsLive } from "./assertionVerify.js";
 import { currentRunPersonas, personaCacheDimension, personaGuidanceForIr } from "../runPersonas.js";
 import { llm, providerFor, cacheModelDimension } from "../llm/client.js";
 import { LlmBudget } from "../llm/llmBudget.js";
@@ -3617,6 +3618,14 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
         reject("contradicts-case", contradiction.message);
         lastContradiction = { ir: parsed.data, ...contradiction };
         continue;
+      }
+      // ASSERTION_LIVE_VERIFY_ENABLED (A4): every check tried on the real page. Last, so every guard
+      // above has already judged the IR; it only keeps, re-spells or removes asserts, never adds one.
+      if (assertionLiveVerifyEnabled()) {
+        const checked = await verifyAssertionsLive(parsed.data, currentModel, creds, credPolicy,
+          refuseErrors ? { errorSignals: true } : {});
+        console.log(`[ir] live assertion check: ${checked.kept} held, ${checked.corrected} re-spelled, ${checked.dropped.length} removed, ${checked.unchecked} not checkable`);
+        parsed.data = checked.ir;
       }
       console.log("[ir] all steps grounded, returning");
       return { ir: finalize(parsed.data), updatedAppModel: currentModel };

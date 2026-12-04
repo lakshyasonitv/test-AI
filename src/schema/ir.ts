@@ -157,6 +157,11 @@ export const IR = z.object({
      */
     truncationKind: z.string().optional(),
     /**
+     * ASSERTION_LIVE_VERIFY_ENABLED: checks `toIR` removed because the real page, walked live up to
+     * that point, never showed what they expect (assertionVerify.ts). Set by code, never the model.
+     */
+    assertionsDropped: z.array(z.object({ stepId: z.string(), assertion: z.string(), expected: z.string() })).optional(),
+    /**
      * D-65: set by `toIR` (never by the model — it strips any it is given) on a ticked Salesforce
      * run with SALESFORCE_FIXED_LOGIN on, when the IR starts with the recorded login (`auth-*`).
      * `generateSpec` then runs that login block as ONE fixed Salesforce login routine. Absent
