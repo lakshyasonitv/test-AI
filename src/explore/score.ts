@@ -31,7 +31,12 @@ function classify(e: Ent, x: Expected): { screen: string | null; trap: string | 
   if (trap) return { screen: trap.sameScreen, trap: trap.id };
   const same = x.screens.filter((s) => s.route === e.path);
   if (same.length) {
-    const byHead = same.find((s) => s.sameUrlStep && e.heads.some((h) => h.toLowerCase().includes(s.sameUrlStep!.toLowerCase())));
+    // The last heading is the most specific ("Pick a time slot" under "Reserve a room"): the first head, from the last, that names a step decides.
+    let byHead: (typeof same)[number] | undefined;
+    for (const h of [...e.heads].reverse()) {
+      byHead = same.find((s) => s.sameUrlStep && h.toLowerCase().includes(s.sameUrlStep.toLowerCase()));
+      if (byHead) break;
+    }
     return { screen: (byHead ?? same.find((s) => !s.sameUrlStep) ?? (e.heads.length ? null : same[0]))?.id ?? null, trap: null };
   }
   const siblings = x.screens.filter((s) => parts(s.route).length === parts(e.path).length && parts(s.route).slice(0, -1).join("/") === parts(e.path).slice(0, -1).join("/"));

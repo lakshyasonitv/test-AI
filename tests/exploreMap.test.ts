@@ -117,3 +117,14 @@ it("labels a blocked branch item with its readable label", () => {
   map.frontier.push({ id: "i1", key: "B|s1|need|Card number", entry: "s1", kind: "control", via: [], status: "blocked", code: false, tries: 0, turns: 0, unlock: "Card number", label: "Test card needs Card number" });
   expect(coverage(map).blocked[0].label).toBe("Test card needs Card number");
 });
+
+it("classifies a same-URL step by its most specific heading", () => {
+  const expected = { screens: [{ id: "room", route: "/reserve", sameUrlStep: "Room" }, { id: "slot", route: "/reserve", sameUrlStep: "Time slot" }], transitions: [], traps: [] };
+  const one = (heads: string[]) => {
+    const map = fresh();
+    see(map, page("/reserve", heads));
+    return scoreMap(map, expected).screens.which;
+  };
+  expect(one(["Reserve a room", "Pick a time slot"])).toEqual(["slot"]);
+  expect(one(["Reserve a room", "Choose a room"])).toEqual(["room"]);
+});
