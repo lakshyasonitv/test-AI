@@ -105,7 +105,7 @@ export interface ExploreCaseRun { runId: string; blocked: { id: string; needs: s
 export const runExploreCases = (runId: string, body: { ids: string[]; inputs: Record<string, string>; creds?: { username: string; password: string } }) =>
   acctJson<ExploreCaseRun>(`/api/explore/${encodeURIComponent(runId)}/cases`, jsonBody("POST", body));
 /** Re-run the saved cases exactly as saved, with the AI off. */
-export const replayExploreCases = (runId: string, body: { creds?: { username: string; password: string } }) =>
+export const replayExploreCases = (runId: string, body: { secret?: string; creds?: { username: string; password: string } }) =>
   acctJson<ExploreCaseRun>(`/api/explore/${encodeURIComponent(runId)}/cases/replay`, jsonBody("POST", body));
 
 /** A file the explorer wrote under runs/<runId>/explore/ (map.json, turns/<n>.json), through the guarded run route. */

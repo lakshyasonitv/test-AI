@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { IR, Step, Target } from "../schema/ir.js";
 import { makeRunId, type StageEvent } from "../orchestrator.js";
-import type { Credentials } from "../stages/credentials.js";
+import { SECRET_INPUT_REF, type Credentials } from "../stages/credentials.js";
 import { appendAction, recordingIr, type RecordedAction } from "../stages/recorder.js";
 import { runReplay, type ReplayCase } from "../stages/replay.js";
 import type { ExploreMap } from "./map.js";
@@ -13,6 +13,7 @@ import { suggest, type Suggestion } from "./suggest.js";
 export const unmetNeeds = (s: Suggestion, inputs: Record<string, string>): string[] =>
   s.needs.filter((n) => !inputs[n.name]?.trim()).map((n) => n.name);
 
+const secretNeed = (s: Suggestion, name: string) => s.needs.some((n) => n.name === name && n.secret);
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** A recorded step as the action appendAction takes. Credential refs pass through untouched. */
@@ -52,7 +53,7 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
   const wholly = from && s.steps.length > 0 && s.steps.every((x) => x.click && from.actions.includes(x.click));
   if (wholly && !from.steps.length) throw new Error("no durable steps were recorded for this action");
   const own: RecordedAction[] = wholly ? from.steps.map((x) => asAction(x, rebase)) : s.steps.map((x): RecordedAction =>
-    x.fill ? { kind: "fill", target: locate(x.fill.field), secret: false, value: typeof x.fill.value === "string" ? x.fill.value : inputs[x.fill.value.input] }
+    x.fill ? { kind: "fill", target: locate(x.fill.field), secret: false, value: typeof x.fill.value === "string" ? x.fill.value : secretNeed(s, x.fill.value.input) ? SECRET_INPUT_REF : inputs[x.fill.value.input] }
       : x.check ? { kind: "check", target: locate(x.check) } : { kind: "click", target: locate(x.click ?? "") });
 
   const e = entry(s.path);
@@ -73,32 +74,36 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
 
 export async function runExploreCases(o: {
   exploreRunId: string; ids: string[]; inputs: Record<string, string>; creds?: Credentials; testSiteHost?: string;
-  replay: boolean; baseUrl?: string; onEvent?: (e: StageEvent) => void;
+  replay: boolean; /** replay only: the secret input value, asked again */ secret?: string; baseUrl?: string; onEvent?: (e: StageEvent) => void;
 }) {
   const dir = path.join("runs", o.exploreRunId, "explore");
   const file = path.join(dir, "cases.json");
   const blocked: { id: string; needs: string[] }[] = [];
   let cases: ReplayCase[] = [];
+  let secret = o.secret;
   if (o.replay) cases = JSON.parse(readFileSync(file, "utf8"));
   else {
     const map = JSON.parse(readFileSync(path.join(dir, "map.json"), "utf8")) as ExploreMap;
-    const secrets: string[] = [];
     for (const s of suggest(map).filter((x) => o.ids.includes(x.id))) {
       const needs = unmetNeeds(s, o.inputs);
       if (!needs.length) {
-        try { cases.push({ id: s.id, title: s.title, ir: caseIr(map, s, o.inputs, o.baseUrl) }); secrets.push(...s.needs.filter((n) => n.secret).map((n) => o.inputs[n.name])); continue; }
-        catch (err: any) { needs.push(err.message); }
+        try {
+          const mine = s.needs.filter((n) => n.secret).map((n) => o.inputs[n.name]);
+          if (mine.length > 1 || (mine.length && secret && mine[0] !== secret)) throw new Error("one secret input per run");
+          cases.push({ id: s.id, title: s.title, ir: caseIr(map, s, o.inputs, o.baseUrl) });
+          secret = mine[0] ?? secret;
+          continue;
+        } catch (err: any) { needs.push(err.message); }
       }
       blocked.push({ id: s.id, needs });
     }
     mkdirSync(dir, { recursive: true });
-    // Secret input values are never written to cases.json; they are asked again on each run.
-    const clean = (ir: IR): IR => ({ ...ir, steps: ir.steps.map((x) => (x.value && secrets.includes(x.value) ? { ...x, value: "" } : x)) });
-    writeFileSync(file, JSON.stringify(cases.map((c) => ({ ...c, ir: clean(c.ir) })), null, 2));
+    // A secret input is a ${env:...} reference in the saved steps; its value lives in memory and is asked again on replay.
+    writeFileSync(file, JSON.stringify(cases, null, 2));
   }
   if (!cases.length) return { runId: "", blocked, done: Promise.resolve(null) };
   const runId = makeRunId();
   const label = `${o.replay ? "Replayed" : "Ran"} ${cases.length} explored case${cases.length === 1 ? "" : "s"}`;
-  const done = runReplay({ runId, cases, label, creds: o.creds, testSiteHost: o.testSiteHost, videoOnPass: true }, o.onEvent);
+  const done = runReplay({ runId, cases, label, creds: o.creds, testSiteHost: o.testSiteHost, videoOnPass: true, secretInput: secret }, o.onEvent);
   return { runId, blocked, done };
 }

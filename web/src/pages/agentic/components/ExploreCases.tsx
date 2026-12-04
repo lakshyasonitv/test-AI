@@ -35,7 +35,7 @@ export function ExploreCases({ map, onPick }: { map: ExploreMap; onPick: (entryI
     </div>; })}
     <label className="rx-ag-hint">Test login, for cases that sign in <input aria-label="Test username" value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value })} /> <input aria-label="Test password" type="password" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} /></label>
     <button type="button" disabled={!ready.length} onClick={() => start(() => runExploreCases(map.runId, { ids: ready.map((s) => s.id), inputs, creds }))}>Run selected ({ready.length})</button>{" "}
-    <button type="button" onClick={() => start(() => replayExploreCases(map.runId, { creds }))}>Replay saved cases (no AI)</button>
+    <button type="button" onClick={() => start(() => replayExploreCases(map.runId, { creds, secret: inputs[all.filter((s) => picked.has(s.id)).flatMap((s) => s.needs).find((n) => n.secret && inputs[n.name])?.name ?? ""] }))}>Replay saved cases (no AI)</button>
     {err && <p role="alert" className="rx-ag-unmet">{err}</p>}
     {res?.runId && <p role="status">Started: <a href={`#/runs/${res.runId}`}>open the run for steps, verdicts, screenshots and video</a></p>}
     {(() => { const waiting = all.filter((s) => picked.has(s.id) && missing(s)).map((s) => ({ id: s.id, needs: s.needs.filter((n) => !inputs[n.name]?.trim()).map((n) => n.name) })); const list = [...waiting, ...(res?.blocked ?? [])];
