@@ -34,3 +34,10 @@ it("a blocked branch case ticks its choices, then fills the needed input", () =>
   expect(s.steps).toEqual([{ check: "Test card" }, { fill: { field: "Card number", value: { input: "Card number" } } }]);
   expect(s.needs[0].name).toBe("Card number");
 });
+
+it("a blocked item with no choices is only the fill of the needed input", () => {
+  const m = JSON.parse(JSON.stringify(map)) as ExploreMap;
+  m.frontier.push({ id: "ic", key: "F|s1|x", entry: m.entries[0].id, kind: "form", via: [], status: "blocked", code: false, tries: 0, turns: 0, fields: ["Library card number"], unlock: "Library card number" });
+  const s = suggest(m).find((x) => x.id === "blocked:ic")!;
+  expect(s.steps).toEqual([{ fill: { field: "Library card number", value: { input: "Library card number" } } }]);
+});
