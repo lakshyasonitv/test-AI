@@ -163,7 +163,9 @@ function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Ste
   };
   const prefix = map.scope.origin + map.scope.pathPrefix;
   const formFields = facts.fields.length && facts.controls.some((c) => c.group) ? fieldNames(facts.fields).sort() : null;
-  if (formFields) add(`F|${entry.id}|${formFields.join(",")}`, "form", { fields: formFields });
+  const form = formFields && map.frontier.find((i) => i.kind === "form" && i.entry === entry.id);
+  if (form) form.fields = [...new Set([...(form.fields ?? []), ...formFields!])].sort(); // a field a choice reveals belongs to the same form
+  else if (formFields) add(`F|${entry.id}|${formFields.join(",")}`, "form", { fields: formFields });
   for (const c of facts.controls) {
     const hidden = c.region === "menu" || c.region === "dialog" ? via : [];
     if (c.role === "link") {

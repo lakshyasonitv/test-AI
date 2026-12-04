@@ -61,3 +61,15 @@ it("builds the Greenleaf map and scores it from expected-map.json", () => {
   expect(s.hardPaths.sameUrl).toBe("4/4");
   expect(s.hardPaths.menuOnly).toBe("reached");
 });
+
+it("keeps one form item per screen when a choice reveals more fields", () => {
+  const map = newMap("r", O + "/", { scope: { origin: O, pathPrefix: "/" }, budget: { turns: 1, minutes: 1, calls: 1 }, model: "m" });
+  const radios = [ctl("radio", "Test card", "main", { group: "pay" }), ctl("radio", "Cash on delivery", "main", { group: "pay" })];
+  const pay = (fields: FieldFact[]) => page("/pay", ["Payment"], radios, { fields });
+  const go = (f: ScreenFacts) => observe(map, f, { steps: [], actions: [], turns: [], commits: false, urlLoaded: true, shot: () => "shots/1.jpg" });
+  go(pay([fld("Name")]));
+  go(pay([fld("Name"), fld("Card number")]));
+  const forms = map.frontier.filter((i) => i.kind === "form");
+  expect(forms.length).toBe(1);
+  expect(forms[0].fields).toEqual(["Card number", "Name"]);
+});

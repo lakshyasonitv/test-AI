@@ -2,7 +2,7 @@ import type { Page } from "playwright";
 import { actionTimeout, settlePage, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
 import { fieldValue, fillFormHandler, newFormState } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
-import { clickRefused, targetKey, unsafeNamed } from "../guards.js";
+import { clickRefused, destructiveNamed, targetKey } from "../guards.js";
 import { purchaseGuard } from "../purchaseGuard.js";
 import { coverage, nextItem, observe, pathTo, type ExploreMap, type FrontierItem, type MapEntry, type StopReason } from "../../explore/map.js";
 import { rememberSecret } from "../secrets.js";
@@ -86,6 +86,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
   const map = env.map;
   /** Controls already clicked in this segment: the loop counts a click that changed nothing per control, across items. */
   const clicked = new Set<string>();
+  /** Choices made on the active form item, by role and name: an option is ticked at most twice (one look, one final choice). */
+  let chosen = new Map<string, number>();
   const entryOf = (id?: string) => map.entries.find((e) => e.id === id);
 
   const finish = (ctx: Ctx, stop: StopReason) => {
@@ -250,7 +252,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         env.pre = { steps: [], actions: [] };
         env.committed = false;
         env.carry = "";
-        if (item.kind === "form") run.form = newFormState();
+        if (item.kind === "form") { run.form = newFormState(); chosen = new Map(); }
         const key = item.control ? targetKey(item.control.role, item.control.name) : "";
         if (item.kind === "form" || (key && clicked.has(key))) env.fresh = true;
         if (key) clicked.add(key);
@@ -304,6 +306,9 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         observed: [
           "Current goal: " + goal,
           env.inputs.length ? "Test inputs you may use (names only): " + JSON.stringify(env.inputs) : "No test inputs were supplied.",
+          env.testHost
+            ? `Test site is on for ${env.testHost}: orders and payments there are test ones; code lets a form's final button through.`
+            : "Test site is off: code holds a form's final order or payment button and asks the person; still press it when the form is filled.",
           env.changed.length ? "Changed after your last action: " + env.changed.join("; ") : "",
           note,
         ].filter(Boolean),
@@ -364,17 +369,23 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         return "continue";
       }
       // A choice group is explored by trying each option: the fill-form base keeps one tick per group, so options are ticked here, no plan needed.
-      if (action.action === "check" && (action.role === "radio" || action.role === "checkbox") && target) {
-        await target.check({ timeout: actionTimeout });
-        await ctx.emit({ kind: "check", role: action.role, name: action.name });
-        ctx.state.actions.push("Ticked " + action.name + ".");
-        ctx.feedback = "Ticked. Try the group's other options once each, then continue.";
-        return "continue";
-      }
-      if (action.action === "uncheck") {
-        await target!.uncheck({ timeout: actionTimeout });
-        await ctx.emit({ kind: "check", role: action.role, name: action.name, checked: false });
-        ctx.state.actions.push("Unticked " + action.name + ".");
+      if (((action.action === "check" && (action.role === "radio" || action.role === "checkbox")) || action.action === "uncheck") && target) {
+        const want = action.action === "check";
+        if (await target.isChecked() === want) {
+          ctx.feedback = `"${action.name}" is already ${want ? "ticked" : "unticked"}; this changes nothing. Fill the fields the choice revealed, or click the step's continue button.`;
+          return "continue";
+        }
+        const key = targetKey(action.role, action.name);
+        const n = (chosen.get(key) ?? 0) + 1;
+        if (want && n > 2) {
+          ctx.feedback = `Options already tried: ${[...chosen.keys()].join(", ")}. Leave the choice as it is, fill the fields it revealed, then click the step's continue, next or final button.`;
+          return "continue";
+        }
+        if (want) chosen.set(key, n);
+        if (want) await target.check({ timeout: actionTimeout }); else await target.uncheck({ timeout: actionTimeout });
+        await ctx.emit({ kind: "check", role: action.role, name: action.name, ...(want ? {} : { checked: false }) });
+        ctx.state.actions.push((want ? "Ticked " : "Unticked ") + action.name + ".");
+        if (want) ctx.feedback = "Ticked. Try the group's other options once each, then continue.";
         return "continue";
       }
       if (action.action === "fill") {
@@ -382,7 +393,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         const p = run.form?.plan.find((x) => x.role === action.role && x.name === action.name);
         if (p && !p.token && !p.facts.secret) p.token = "123456".slice(0, p.facts.maxLength ?? 6);
       }
-      if (action.action === "submit" && unsafeNamed(action.name)) { ctx.note(`Skipped "${action.name}" because its name suggests it changes data.`); return "continue"; }
+      if (action.action === "submit" && destructiveNamed(action.name)) { ctx.note(`Skipped "${action.name}" because its name suggests it changes data.`); return "continue"; }
       return base.act(ctx, action, target, files);
     },
 

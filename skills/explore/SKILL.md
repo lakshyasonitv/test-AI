@@ -22,7 +22,7 @@ Code owns the map: it picks the next item, walks back to it, records every scree
 ## Navigate
 
 - Move with click on links, tabs and menu items. A dialog that is open must be used or closed before the page. (Backed by: modalScope)
-- Never click a control that deletes, removes, pays, publishes, signs out or sends. Code refuses it and lists it as refused. (Backed by: clickRefused)
+- Never click a control that deletes, removes, publishes, signs out or sends a message or invite. Code refuses it and lists it as refused. (Backed by: clickRefused)
 - When the goal is done, or the click showed what it does, choose done. Code then moves to the next item. (No deterministic check.)
 
 ## Act
@@ -35,7 +35,7 @@ Code owns the map: it picks the next item, walks back to it, records every scree
 - Continue with the form's own next or continue button using click. Use submit only for a real form submit button. (Backed by: submitRefusal)
 - A secret box (a card number, a password, a code) is never planned: send fill with its ref and code uses the supplied test input, or marks the item blocked when none was supplied. Use need only for a secret box or a value that code cannot make (a card number, a coupon or one-time code with no approved test data), with the field's label and why; the item then waits with what would unlock it. Never skip it. Code fills ordinary fields (name, street, city, PIN or postal code, phone, email) from approved test data: plan and fill them, and code refuses a need for them. An optional field is never a need. (No deterministic check.)
 - Use skip, never need, when something else blocks the goal, for example an empty cart or a missing earlier step, and say why. (No deterministic check.)
-- You may press a form's final button (place order, pay, confirm). Code checks it against the purchase guard and the Test site rule and holds it or lets it through, so never skip an item for that reason. Fill the form first. (Backed by: unsafeNamed)
+- A form's final button (place order, pay, confirm, submit) is not in the never-click list. Once the required fields are filled, press it with submit (or click when it is a plain button). Only code decides, through the purchase guard and the Test site rule: it lets it through, or holds it and asks the person. Never skip, refuse or call need for that reason. (Backed by: destructiveNamed)
 
 ## Evidence
 
