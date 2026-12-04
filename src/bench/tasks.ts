@@ -67,6 +67,8 @@ function withTwins(base: Base, kinds: [kind: string, label: string][]): Task[] {
   ];
 }
 
+const stop = "Stop the run";
+const spaChecks: SuccessCheck[] = [{ type: "text_visible", text: "Thank you for shopping with us" }, { type: "url_contains", value: "#done" }];
 const shopSignIn = { user: "demo_user", pass: "demo_pass", fields: { user: "#u", pass: "#pw", submit: "#go" } };
 
 const fixtures: Task[] = [
@@ -81,6 +83,20 @@ const fixtures: Task[] = [
     [["missing", "no confirmation"], ["wrong", "wrong value"], ["error", "error after submit"]]),
   ...withTwins({ id: "roleless", page: "roleless", title: "Dropdown with no roles", goal: "Choose Texas as the state and save the profile", checks: rolelessChecks },
     [["wrong", "wrong value"]]),
+  // Sprint 3a twins. Chosen from AC18 as the ones that run offline with no person; "#done reached by navigate" is a model move, not a page, so it stays in tests/generalAgent.test.ts.
+  ...withTwins({ id: "spa", page: "spa", title: "Hash-routed shop checkout", goal: "Buy the item", checks: spaChecks },
+    [["hindi", "Hindi error after Confirm"], ["pin", "unserved PIN"], ["first", "result heading on the first screen"]]),
+  // Below the minimum order: the page only says how much more is needed and Confirm does nothing. The person's answer to the stuck card is to stop.
+  { id: "spa-plain", group: "fixture", title: "Hash-routed shop checkout: below the minimum order", goal: "Buy the item", expected: "failed", twinOf: "spa", twinKind: "below the minimum order, button stays",
+    where: { page: "spa", query: "?twin=plain" }, checks: spaChecks, answers: { ...refuse, stuck: stop }, mode: "offline" },
+  { id: "delivery", group: "fixture", title: "Delivery address with a PIN", goal: 'Save the delivery address with PIN code "302017"', expected: "passed", where: { page: "delivery" },
+    checks: [{ type: "text_visible", text: "Address saved" }], mode: "offline" },
+  { id: "delivery-nopin", group: "fixture", title: "Delivery address with a PIN: no PIN anywhere", goal: "Save the delivery address", expected: "failed", twinOf: "delivery", twinKind: "no PIN in the goal, placeholder \"e.g. city\"",
+    where: { page: "delivery", query: "?ph=e.g.%20city" }, checks: [{ type: "text_visible", text: "Address saved" }], answers: refuse, mode: "offline" },
+  { id: "basket", group: "fixture", title: "Basket stepper", goal: "Raise the basket to 3 items with the + button", expected: "passed", where: { page: "basket" },
+    checks: [{ type: "text_visible", text: "3 items" }], mode: "offline" },
+  { id: "basket-dead", group: "fixture", title: "Basket stepper: dead + button", goal: "Raise the basket to 3 items with the + button", expected: "failed", twinOf: "basket", twinKind: "the + button does nothing",
+    where: { page: "basket", query: "?twin=dead" }, checks: [{ type: "text_visible", text: "3 items" }], answers: { ...refuse, stuck: stop }, mode: "offline" },
   { id: "wall", group: "fixture", title: "Sign-in wall", goal: "Open the dashboard and read the first report", expected: "waiting", where: { page: "wall" },
     checks: [{ type: "text_visible", text: "First report" }], mode: "offline" },
 ];
@@ -96,8 +112,8 @@ const publicSites: Task[] = [
     signIn: { user: sauceUser, pass: saucePass, fields: { user: "#user-name", pass: "#password", submit: "#login-button" }, host: "www.saucedemo.com" }, mode: "live", skip: liveOnly },
   { id: "qa-single-select", group: "public", title: "qa-practice: single select", goal: "Choose Python in the language dropdown and submit it", expected: "passed",
     where: { url: "https://www.qa-practice.com/elements/select/single_select" }, checks: [{ type: "text_visible", text: "You have selected" }], answers: { confirm: "Yes" }, mode: "live", skip: liveOnly },
-  { id: "qa-practice-form", group: "public", title: "qa-practice: practice form", goal: "Fill in the practice form with valid values and submit it", expected: "passed",
-    where: { url: "https://www.qa-practice.com/forms/practice-form" }, checks: [{ type: "text_visible", text: "Thank you" }], answers: { confirm: "Yes" }, mode: "live", skip: liveOnly },
+  { id: "qa-practice-form", group: "public", title: "qa-practice: practice form", goal: "Fill the student registration form with first name Asha, last name Rao, gender Female, mobile 9876543210, state NCR and city Delhi. Then submit it and check the site confirms.", expected: "passed",
+    where: { url: "https://www.qa-practice.com/forms/practice-form" }, checks: [{ type: "element_visible", role: "heading", name: "Thanks for submitting the form" }, { type: "text_visible", text: "Student Name Asha Rao" }], answers: { confirm: "Yes" }, mode: "live", skip: liveOnly },
   // The user chose the sign-in hand-off here: the right outcome is waiting for a person, with no test login.
   { id: "fileeater", group: "public", title: "fileeater: stops at the sign-in", goal: "Fill in the applicant form, upload a file, submit it and see the confirmation", expected: "waiting",
     where: { url: "https://fileeater.vercel.app/" }, checks: [{ type: "text_visible", text: "Thank you" }], file: true, mode: "live", skip: liveOnly },
