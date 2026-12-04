@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { actionTimeout, settlePage, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
-import { fillFormHandler, newFormState } from "./fillForm.js";
+import { fieldValue, fillFormHandler, newFormState } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
 import { clickRefused, targetKey, unsafeNamed } from "../guards.js";
 import { purchaseGuard } from "../purchaseGuard.js";
@@ -61,6 +61,8 @@ export interface ExploreEnv {
 }
 
 /** Names of boxes that hold a secret: never code-made, never planned. (A PIN or postal code is not one.) */
+/** A field whose value is not ours to invent: a coupon, a one-time code. Only these (and secret boxes) may be a need. */
+const CODE_LIKE = /coupon|promo|voucher|\botp\b|one-time|verification|invite|referral/i;
 const SECRET_BOX = /card|password|\bcvv\b|\bcvc\b|security code|one-time/i;
 const SECRET = /card|password|secret|\bcvv\b|\bcvc\b|\bcode\b|\bpin\b|token/i;
 const sameHeads = (a: string[], b: string[]) => a.join("|") === b.join("|");
@@ -329,7 +331,17 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (!map.inputs.some((i) => i.name === name)) map.inputs.push({ name, secret: SECRET.test(name), supplied: false });
         return leave("blocked", why || "needs a test input", name);
       };
-      if (action.action === "need") return need(action.input, action.why);
+      if (action.action === "need") {
+        // Code makes the value for an ordinary field (name, street, city, PIN): a `need` for it is refused, and the item stays open.
+        const asked = action.input.toLowerCase();
+        const fillable = (env.prev?.fields ?? []).filter((f) => {
+          const n = f.name.toLowerCase();
+          if (!n || !(asked.includes(n) || n.includes(asked)) || f.secret || SECRET_BOX.test(f.name) || CODE_LIKE.test(f.name)) return false;
+          return fieldValue(run.task.goal, ctx.state.answers, { label: f.name, purpose: "", type: f.role === "textbox" ? "text" : f.role }) !== undefined || /\bpin\b|post|zip/i.test(f.name);
+        });
+        if (fillable.length) { ctx.note(`Code fills ${fillable.map((f) => f.name).join(", ")}: plan it instead.`); return "continue"; }
+        return need(action.input, action.why);
+      }
       // A secret box (a card number) is never planned or code-made: it is filled only from an input the person supplied, else the item waits for it.
       if (action.action === "fill" && target && (SECRET_BOX.test(action.name) || await target.evaluate((el: Element) => (el as { __tbSecret?: boolean }).__tbSecret === true || (el as HTMLInputElement).type === "password"))) {
         const n = action.name.toLowerCase();
