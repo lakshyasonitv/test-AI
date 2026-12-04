@@ -42,6 +42,8 @@ export interface ExploreEnv {
   testHost: string;
   active?: FrontierItem;
   refs: Map<string, Ref>;
+  /** References a find gave to controls past the tree's cut: kept across the next snapshot. */
+  extra?: Map<string, Ref>;
   tree: string;
   /** Shown once on the next prompt: a find result, a region, a refused reference. */
   carry: string;
@@ -305,7 +307,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     async afterSnapshot(ctx, snapshot) {
       if (env.done) return true;
       const a = annotate(snapshot);
-      env.refs = a.refs;
+          env.refs = a.refs;
+      for (const [k, v] of env.extra ?? []) env.refs.set(k, v); // references a find handed out past the tree's cut
       const f = env.prev;
       env.tree = (f?.dialog ? `A dialog is open (${f.dialog}); use it or close it before the page.\n` : "") + a.tree;
       map.used.tokens = ctx.state.tokens;
@@ -349,7 +352,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (item) { item.status = status; item.why = why; if (unlock) item.unlock = unlock; if (status === "skipped" || status === "stuck") env.noNew.add(item.id); env.active = undefined; }
         return "continue" as const;
       };
-      if (action.action === "find") { env.carry = "Found: " + JSON.stringify(await findText(page, action.text, env.refs)); return "continue"; }
+      if (action.action === "find") { env.extra = new Map(); env.carry = "Found: " + JSON.stringify(await findText(page, action.text, env.refs, env.extra)); return "continue"; }
       if (action.action === "inspect") {
         const r = env.refs.get(action.ref);
         if (!r) { env.carry = `ref ${action.ref} expired; read the tree again.`; return "continue"; }

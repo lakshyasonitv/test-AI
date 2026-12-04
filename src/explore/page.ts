@@ -165,32 +165,54 @@ export function annotate(snapshot: string): { tree: string; refs: Map<string, Re
 const FIND = new Function("needle", `
   var shown = function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
   var text = function (e) { return (e.textContent || "").replace(/\\s+/g, " ").trim(); };
-  var n = needle.toLowerCase(), out = [];
+  var n = needle.toLowerCase(), out = [], seen = {};
   var roleOf = function (e) {
-    var r = e.getAttribute("role"), t = e.tagName.toLowerCase();
-    return r || (t === "a" ? "link" : t === "button" ? "button" : /^h[1-6]$/.test(t) ? "heading" : t === "input" ? "textbox" : t === "select" ? "combobox" : "text");
+    var r = e.getAttribute("role"), t = e.tagName.toLowerCase(), ty = (e.type || "").toLowerCase();
+    if (r) return r;
+    if (t === "input") return ty === "checkbox" ? "checkbox" : ty === "radio" ? "radio" : /^(submit|button|image|reset)$/.test(ty) ? "button" : ty === "number" ? "spinbutton" : ty === "search" ? "searchbox" : "textbox";
+    return t === "a" ? "link" : t === "button" ? "button" : /^h[1-6]$/.test(t) ? "heading" : t === "select" ? "combobox" : t === "textarea" ? "textbox" : "text";
   };
-  var list = document.querySelectorAll("a,button,[role],input,select,textarea,h1,h2,h3,h4,label,p,li,td,th,span");
-  for (var i = 0; i < list.length && out.length < 10; i++) {
+  var nameOf = function (e) {
+    var t = e.tagName.toLowerCase();
+    var own = e.getAttribute("aria-label") || (t === "input" && /^(submit|button|image|reset)$/i.test(e.type) ? e.value : "") || (e.labels && e.labels[0] ? text(e.labels[0]) : "") || (t === "input" || t === "textarea" ? e.getAttribute("placeholder") || "" : "");
+    return (own || text(e)).slice(0, 160);
+  };
+  var list = document.querySelectorAll("a,button,[role],input:not([type=hidden]),select,textarea,h1,h2,h3,h4,p,li,td,th,span");
+  var hits = [];
+  for (var i = 0; i < list.length; i++) {
     var e = list[i];
     if (!shown(e)) continue;
-    var name = (e.getAttribute("aria-label") || text(e)).slice(0, 160);
-    if (!name || name.toLowerCase().indexOf(n) < 0) continue;
+    var name = nameOf(e);
+    if (!name) continue;
+    var role = roleOf(e), k = role + "|" + name;
+    seen[k] = (seen[k] || 0) + 1;
+    if (name.toLowerCase().indexOf(n) < 0) continue;
     if (Array.prototype.some.call(e.children, function (c) { return shown(c) && text(c).toLowerCase().indexOf(n) >= 0; })) continue;
     var h = null;
     for (var a = e; a && !h; a = a.parentElement) { var p = a.previousElementSibling; while (p && !h) { if (/^h[1-6]$/i.test(p.tagName)) h = p; p = p.previousElementSibling; } }
-    out.push({ role: roleOf(e), name: name, heading: h ? text(h).slice(0, 80) : "" });
+    hits.push({ role: role, name: name, nth: seen[k], key: k, heading: h ? text(h).slice(0, 80) : "" });
   }
-  return out;
-`) as (needle: string) => { role: string; name: string; heading: string }[];
+  hits.forEach(function (x) { x.total = seen[x.key]; });
+  return hits;
+`) as (needle: string) => { role: string; name: string; nth: number; total: number; heading: string }[];
 
-/** Visible elements whose text or name contains `text`, at most 10, each with its reference when the tree has one. */
-export async function findText(page: Page, text: string, refs: Map<string, Ref>): Promise<string[]> {
+/**
+ * Visible elements whose text or name contains `text`: at most 10 listed, the rest counted. Each control gets the reference the tree gave
+ * it, or (past the tree's cut) a new one kept in `extra` (numbered from 1001, so it never meets a tree reference) and added to `refs`.
+ */
+export async function findText(page: Page, text: string, refs: Map<string, Ref>, extra: Map<string, Ref> = new Map()): Promise<string[]> {
   const hits = await page.evaluate(FIND, text).catch(() => []);
-  return hits.map((h) => {
-    const ref = [...refs].find(([, r]) => r.role === h.role && r.name === h.name)?.[0];
+  const lines = hits.slice(0, 10).map((h) => {
+    let ref: string | undefined;
+    if (INTERACTIVE.has(h.role)) {
+      const want: Ref = { role: h.role, name: h.name, ...(h.total > 1 ? { nth: h.nth } : {}) };
+      ref = [...refs].find(([, r]) => r.role === want.role && r.name === want.name && r.nth === want.nth)?.[0];
+      if (!ref) { ref = "e" + (1001 + extra.size); extra.set(ref, want); refs.set(ref, want); }
+    }
     return (ref ? "[" + ref + "] " : "") + h.role + ' "' + h.name.slice(0, 100) + '"' + (h.heading ? ' under "' + h.heading + '"' : "");
   });
+  if (hits.length > 10) lines.push(`(${hits.length - 10} more matched; narrow the text)`);
+  return lines;
 }
 
 const MARK = new Function(`
