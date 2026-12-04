@@ -29,6 +29,10 @@ export function revealedSecret(before: FieldFact[], now: FieldFact[], answers: {
     && !answers.some((a) => { const q = a.question.toLowerCase(), n = f.name.toLowerCase(); return q.includes(n) || n.includes(q); }));
 }
 
+/** The goal of a blocked branch that is open again because its input was supplied (it has no control of its own). */
+export const branchGoal = (item: Pick<FrontierItem, "unlock" | "choices">, entryLabel?: string) =>
+  `Finish the branch that waited for "${item.unlock}" on "${entryLabel}": ${item.choices?.length ? `choose ${item.choices.join(", ")}, ` : ""}fill "${item.unlock}" with fill and its ref (code uses the supplied test input), fill only what messages name, then press the form's final or continue button once.`;
+
 /** What runExplore and the handler share for one explore run. Lives in memory; the map itself goes to disk. */
 export interface ExploreEnv {
   map: ExploreMap;
@@ -318,7 +322,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       const item = env.active;
       const entry = entryOf(item?.entry);
       const name = item?.control ? `${item.control.role} "${item.control.name}"` : "";
-      const goal = !item ? "Choose done." : item.kind === "form"
+      const goal = !item ? "Choose done." : item.key.startsWith("B|") && item.unlock && !item.control ? branchGoal(item, entry?.label) : item.kind === "form"
         ? `Explore the form on "${entry?.label}" (fields: ${(item.fields ?? []).join(", ")}). Follow the form rules: tick or choose each checkbox and radio once to see what it reveals, click the continue button once with nothing filled, fill only the fields the messages name (never optional ones), then continue to the next screen.`
         : `Explore: ${name}${item.via.length ? " (first open: " + viaActions(item.via).join(", ").replace(/Clicked /g, "") + ")" : ""} on "${entry?.label}". Use its ref, then choose done when you have seen what it does.`;
       const note = env.carry;

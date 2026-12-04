@@ -17,3 +17,10 @@ it("returns nothing when an answer names it, it was already shown, it is filled,
   expect(revealedSecret([], [f("radio", "Test card")], [])).toBeUndefined();
   expect(revealedSecret(radios, [...radios, f("textbox", "Street")], [])).toBeUndefined();
 });
+
+it("gives a resumed blocked branch a goal that names its choice and input", async () => {
+  const { branchGoal } = await import("../src/agent/skills/explore.js");
+  expect(branchGoal({ unlock: "Card number", choices: ["Test card"] }, "Checkout · Payment"))
+    .toBe('Finish the branch that waited for "Card number" on "Checkout · Payment": choose Test card, fill "Card number" with fill and its ref (code uses the supplied test input), fill only what messages name, then press the form\'s final or continue button once.');
+  expect(branchGoal({ unlock: "Card number" }, "Pay")).not.toContain("choose");
+});
