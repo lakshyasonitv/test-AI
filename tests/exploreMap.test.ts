@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { coverage, newMap, observe, type ControlFact, type ScreenFacts, type FieldFact } from "../src/explore/map.js";
+import { coverage, newMap, observe, reopen, type ControlFact, type ScreenFacts, type FieldFact } from "../src/explore/map.js";
 import { scoreMap } from "../src/explore/score.js";
 
 const O = "http://x";
@@ -182,4 +182,14 @@ it("tries the setup chain and then the full path for a same-URL step", async () 
   ]);
   // No setup, and a short path that is the start page: the full path adds nothing new.
   expect(attemptPlans({ startUrl: O + "/", setup: [] }, { short: { url: O + "/", steps: [] }, full: [] })).toHaveLength(1);
+});
+
+it("reopens a blocked item whose input was supplied, without its stale reason", () => {
+  const map = fresh();
+  const item = (id: string, unlock: string) => ({ id, key: id, entry: "s1", kind: "control" as const, via: [], status: "blocked" as const, code: false, tries: 0, turns: 0, why: "no test input was supplied", unlock });
+  map.frontier.push(item("i1", "Card number"), item("i2", "Other input"));
+  expect(reopen(map, ["Card number"])).toBe(1);
+  expect(map.frontier[0]).toMatchObject({ status: "open", unlock: "Card number" });
+  expect(map.frontier[0].why).toBeUndefined();
+  expect(map.frontier[1]).toMatchObject({ status: "blocked", why: "no test input was supplied" });
 });

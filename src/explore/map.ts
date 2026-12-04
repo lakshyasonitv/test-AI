@@ -236,7 +236,7 @@ export function pathTo(map: ExploreMap, entryId: string): { short: { url: string
 
 export function reopen(map: ExploreMap, supplied: string[]): number {
   let n = 0;
-  for (const i of map.frontier) if (i.status === "blocked" && i.unlock && supplied.includes(i.unlock)) { i.status = "open"; n++; }
+  for (const i of map.frontier) if (i.status === "blocked" && i.unlock && supplied.includes(i.unlock)) { i.status = "open"; i.why = undefined; n++; }
   return n;
 }
 
