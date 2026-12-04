@@ -52,7 +52,7 @@ import { proposeFact } from "../kb/projectMap.js";
 import { describeCheck, evaluateCheck, validateChecks } from "../agent/checks.js";
 import { newRunTokenContext } from "../text.js";
 import { FRONTDOOR_REF, openFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
-import { IS_SECRET_JS, markSecrets, matchesSecret, rememberSecret } from "../agent/secrets.js";
+import { IS_SECRET_JS, markSecrets, matchesSecret, redactDeep, rememberSecret, secretValuesOf } from "../agent/secrets.js";
 
 interface Session {
   pdfRun?: PdfRun;
@@ -1238,18 +1238,20 @@ export function handleUpload(s: Session, asset: TestAsset, final = true): Promis
 export async function recordingState(s: Session) {
   await serial(s, () => flushTyping(s, false));
   const notices = s.notices.splice(0);
+  // Nothing the poll sends may carry a secret the person or a test input typed: one pass over the trial and the steps.
+  const secrets = secretValuesOf(s.page);
   return {
     id: s.id,
     projectId: s.projectId,
-    url: s.pdfRun && ["ready","waiting"].includes(s.trial?.status ?? "") ? s.startUrl : s.page.url(),
-    title: await s.page.title().catch(() => ""),
+    url: redactDeep(s.pdfRun && ["ready","waiting"].includes(s.trial?.status ?? "") ? s.startUrl : s.page.url(), secrets),
+    title: redactDeep(await s.page.title().catch(() => ""), secrets),
     viewport: VIEWPORT,
     frameSeq: s.frameSeq,
     // An explore run keeps its prompts and snapshots in the turn files, so the poll sends none of them.
-    ...(s.trial ? {trial: s.pdfRun?.task.kind === "explore" ? {...s.trial, status: signingIn(s.pdfRun, s.trial) ? "running" : s.trial.status, screens: [], answers: s.trial.answers.map(a => ({question: a.question, answer: ""})), modelTurns: s.trial.modelTurns.map(t => ({response: t.response}))} : s.trial} : {}),
+    ...(s.trial ? {trial: redactDeep(s.pdfRun?.task.kind === "explore" ? {...s.trial, status: signingIn(s.pdfRun, s.trial) ? "running" : s.trial.status, screens: [], answers: s.trial.answers.map(a => ({question: a.question, answer: ""})), modelTurns: s.trial.modelTurns.map(t => ({response: t.response}))} : s.trial, secrets)} : {}),
     ...(s.pdfRun ? {taskKind: s.pdfRun.task.kind ?? "upload_file"} : {}),
     checkMode: s.checkMode,
-    steps: stepsAsText(s.steps),
+    steps: redactDeep(stepsAsText(s.steps), secrets),
     pendingSelect: s.pendingSelect ? { options: s.pendingSelect.options } : null,
     uploadMode: s.uploadMode,
     pendingUpload: s.pendingUpload ? { accept: s.pendingUpload.accept, multiple: s.pendingUpload.multiple, mode: s.pendingUpload.mode } : null,
