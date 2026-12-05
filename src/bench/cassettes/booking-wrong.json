@@ -1,13 +1,13 @@
 {
  "task": "booking-wrong",
  "hash": "0becb35027348bab",
- "agent": "2035e56c8500c122",
+ "agent": "54432853d45c71be",
  "model": "azure:main",
- "recordedAt": "2026-12-04T20:57:40.194Z",
+ "recordedAt": "2026-12-04T21:36:25.554Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Submit\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"Choose a country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"Select the Basic plan option\"}]}",
-   "tokens": 1666
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country (choose Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
+   "tokens": 1476
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
@@ -19,15 +19,15 @@
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1237
+   "tokens": 1429
   },
   {
-   "content": "{\"action\":\"ask\",\"question\":\"The confirmation shows Country: Chile but the goal requires Canada. How should I proceed?\",\"options\":[\"Edit booking to change country to Canada\",\"Start over and book again for Canada\",\"Accept Chile and finish (keep as is)\",\"Cancel the run\"]}",
-   "tokens": 1452
+   "content": "{\"action\":\"ask\",\"question\":\"The page shows only \\\"Booking saved\\\" and the summary (Country: Chile). Which control should I click to change the Country to Canada so the Summary becomes Country: Canada Plan: Basic?\",\"options\":[\"Edit booking\",\"Back to form\",\"Start new booking\",\"Close dialog\"]}",
+   "tokens": 1459
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1229
+   "tokens": 1255
   }
  ]
 }

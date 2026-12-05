@@ -1,9 +1,9 @@
 {
  "task": "basket",
  "hash": "d5ccf1b5ce12b13b",
- "agent": "2035e56c8500c122",
+ "agent": "54432853d45c71be",
  "model": "azure:main",
- "recordedAt": "2026-12-04T21:05:55.315Z",
+ "recordedAt": "2026-12-05T10:16:33.382Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"+\"}",

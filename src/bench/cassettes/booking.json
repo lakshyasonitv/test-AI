@@ -1,13 +1,13 @@
 {
  "task": "booking",
  "hash": "d29ed9bf7c5567fa",
- "agent": "2035e56c8500c122",
+ "agent": "54432853d45c71be",
  "model": "azure:main",
- "recordedAt": "2026-12-04T20:56:21.833Z",
+ "recordedAt": "2026-12-04T21:34:59.260Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country to book the stay in (Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan for the booking\"}]}",
-   "tokens": 1611
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Select plan\",\"Click Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"choose the country for the stay (needs to be Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan for the booking\"}]}",
+   "tokens": 1614
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
@@ -15,7 +15,7 @@
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 1409
+   "tokens": 1217
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",

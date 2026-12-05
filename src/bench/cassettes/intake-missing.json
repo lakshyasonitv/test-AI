@@ -1,9 +1,9 @@
 {
  "task": "intake-missing",
  "hash": "ae7ab096350811c9",
- "agent": "2035e56c8500c122",
+ "agent": "54432853d45c71be",
  "model": "azure:main",
- "recordedAt": "2026-12-04T20:52:37.813Z",
+ "recordedAt": "2026-12-04T21:31:45.522Z",
  "calls": [
   {
    "content": "{\"action\":\"plan\",\"steps\":[\"fill form\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
@@ -19,31 +19,27 @@
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
-   "tokens": 1235
+   "tokens": 1172
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
-   "tokens": 1253
+   "tokens": 1254
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"shows the selected file name / attach supporting document\"}]}",
-   "tokens": 1809
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"display chosen file name\"}]}",
+   "tokens": 1988
   },
   {
    "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1940
-  },
-  {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"path to the uploaded supporting file\"}]}",
-   "tokens": 1515
+   "tokens": 1364
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 1394
+   "tokens": 1368
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1205
+   "tokens": 1272
   }
  ]
 }

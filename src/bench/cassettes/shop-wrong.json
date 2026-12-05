@@ -1,25 +1,25 @@
 {
  "task": "shop-wrong",
  "hash": "547f928ec90fbf92",
- "agent": "2035e56c8500c122",
+ "agent": "54432853d45c71be",
  "model": "azure:main",
- "recordedAt": "2026-12-04T21:00:45.675Z",
+ "recordedAt": "2026-12-04T21:39:11.368Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
-   "tokens": 1555
+   "tokens": 1363
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
-   "tokens": 1366
+   "tokens": 1174
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
-   "tokens": 1213
+   "tokens": 1149
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Log in\",\"Add backpack to cart\",\"Checkout\",\"See thank you\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"customer first name for shipping/billing information\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"customer last name for shipping/billing information\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"customer postal code for shipping/billing information\"}]}",
-   "tokens": 1449
+   "content": "{\n  \"action\": \"plan\",\n  \"steps\": [\"log in\", \"add backpack\", \"checkout\", \"confirm\"],\n  \"fields\": [\n    {\n      \"role\": \"textbox\",\n      \"name\": \"First name\",\n      \"purpose\": \"buyer first name\"\n    },\n    {\n      \"role\": \"textbox\",\n      \"name\": \"Last name\",\n      \"purpose\": \"buyer last name\"\n    },\n    {\n      \"role\": \"textbox\",\n      \"name\": \"Zip code\",\n      \"purpose\": \"postal code for shipping/payment\"\n    }\n  ]\n}",
+   "tokens": 1483
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
@@ -27,7 +27,7 @@
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Last name\"}",
-   "tokens": 1246
+   "tokens": 1182
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
@@ -35,7 +35,7 @@
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
-   "tokens": 1269
+   "tokens": 1205
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",
@@ -43,7 +43,7 @@
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1128
+   "tokens": 1192
   }
  ]
 }

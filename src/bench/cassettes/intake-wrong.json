@@ -1,13 +1,13 @@
 {
  "task": "intake-wrong",
  "hash": "fbabdc778f1396b1",
- "agent": "2035e56c8500c122",
+ "agent": "54432853d45c71be",
  "model": "azure:main",
- "recordedAt": "2026-12-04T20:53:28.663Z",
+ "recordedAt": "2026-12-04T21:32:30.134Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Applicant details\",\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
-   "tokens": 1466
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill form\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant full name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant contact email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant contact phone\"}]}",
+   "tokens": 1405
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
@@ -19,15 +19,15 @@
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
-   "tokens": 1236
+   "tokens": 1170
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
-   "tokens": 1254
+   "tokens": 1252
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"display or enter the name or details of the supporting document (file)\"}]}",
-   "tokens": 1558
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"file name for the supporting document\"}]}",
+   "tokens": 1614
   },
   {
    "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
@@ -35,11 +35,11 @@
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 1307
+   "tokens": 1234
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1291
+   "tokens": 1157
   }
  ]
 }

@@ -1,9 +1,9 @@
 {
  "task": "shop-error",
  "hash": "4f56dde1ead53dc7",
- "agent": "2035e56c8500c122",
+ "agent": "54432853d45c71be",
  "model": "azure:main",
- "recordedAt": "2026-12-04T21:01:53.345Z",
+ "recordedAt": "2026-12-05T10:42:19.322Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
@@ -11,14 +11,14 @@
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
-   "tokens": 1174
+   "tokens": 1238
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
-   "tokens": 1085
+   "tokens": 1149
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Log in\",\"Add backpack\",\"Checkout\",\"See thank you\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"customer first name for the shipping/contact information form\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"customer last name for the shipping/contact information form\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal code for shipping/address validation (required)\"}]}",
+   "content": "{\"action\":\"plan\",\"steps\":[\"Log in\",\"Add backpack\",\"Checkout - your information\",\"Complete order\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"buyer first name for the shipping/contact information\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"buyer last name for the shipping/contact information\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal/ZIP code for shipping and address validation\"}]}",
    "tokens": 1514
   },
   {
@@ -31,7 +31,7 @@
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
-   "tokens": 1253
+   "tokens": 1189
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
@@ -42,20 +42,16 @@
    "tokens": 1204
   },
   {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Finish\"}",
-   "tokens": 1421
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",
+   "tokens": 1357
   },
   {
-   "content": "{\"action\":\"ask\",\"question\":\"Payment failed. How should I proceed?\",\"options\":[\"Retry Finish (attempt payment again)\",\"Change payment method\",\"Edit order\",\"Stop\"]}",
-   "tokens": 1418
-  },
-  {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Finish\"}",
-   "tokens": 1482
+   "content": "{\"action\":\"ask\",\"question\":\"Payment could not be processed. What should I do next?\",\"options\":[\"Retry Finish\",\"Go back to payment screen\",\"Choose a different payment method\",\"Cancel order\"]}",
+   "tokens": 1407
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1513
+   "tokens": 1479
   }
  ]
 }
