@@ -49,6 +49,10 @@ export function ExploreCoverage({ summary: s, id, act }: { summary: ExploreSumma
       <h3 className="rx-ag-sub">Could not finish ({c.stuck.length})</h3>
       <ul className="rx-ag-list">{c.stuck.map((r, i) => <li key={i}><b>{r.label}</b><span>{r.why}</span></li>)}</ul>
     </>}
+    {!!c.broken?.length && <>
+      <h3 className="rx-ag-sub">Broken links ({c.broken.length})</h3>
+      <ul className="rx-ag-list">{c.broken.map((r, i) => <li key={i}><b>{r.label}</b><span>on {r.from}: {r.route} returns {r.status}</span></li>)}</ul>
+    </>}
     {!!c.refused.length && <>
       <h3 className="rx-ag-sub">Not tried on purpose ({c.refused.length})</h3>
       <ul className="rx-ag-list">{c.refused.map((r, i) => <li key={i}><b>{r.label}</b><span>{r.why}</span></li>)}</ul>

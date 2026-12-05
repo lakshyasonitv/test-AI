@@ -14,6 +14,8 @@ export interface ScreenFacts {
   signInWall: boolean;
   /** Block element kinds of the main content, in order (repeats collapsed), and the texts of its dt and th elements. */
   shape?: string; labels?: string[];
+  /** HTTP status of the page load (0 or absent when unknown): 400 and up makes the page a broken link, not a screen. */
+  status?: number;
 }
 export interface FieldFact { role: string; name: string; required: boolean; options?: string[]; filled: boolean; error?: string; secret?: boolean }
 export interface ControlFact extends ScreenMapControl {
@@ -30,6 +32,8 @@ export interface MapEntry {
   template?: string;
   fields: (FieldFact & { revealedBy?: string })[];
   shape?: string; labels?: string[];
+  /** Set only when the page loaded with an error status (400 and up): a broken link, explored no further. */
+  status?: number;
   controls: ControlFact[];
   states: ScreenState[];
   reach: { url: string; steps: Step[] };
@@ -82,10 +86,12 @@ export interface ExploreMap {
   entries: MapEntry[]; transitions: Transition[]; frontier: FrontierItem[];
 }
 export interface Coverage { entries: number; transitions: number; inferred: number; byStatus: Record<ItemStatus, number>;
-  blocked: { entry: string; item: string; label: string; unlock: string }[]; refused: { label: string; why: string }[]; stuck: { label: string; why: string }[]; stop?: StopReason }
+  blocked: { entry: string; item: string; label: string; unlock: string }[]; refused: { label: string; why: string }[]; stuck: { label: string; why: string }[];
+  /** Links whose page loaded with an error status. */
+  broken: { label: string; from: string; route: string; status: number }[]; stop?: StopReason }
 export interface ExploreSummary { runId: string; scope: string; role: string; budget: ExploreMap["budget"]; used: ExploreMap["used"];
   stop?: StopReason; current?: string; coverage: Coverage;
-  entries: { id: string; label: string; route: string; kind: MapEntry["kind"]; instances: number; from: string | null; blocked: number }[] }
+  entries: { id: string; label: string; route: string; kind: MapEntry["kind"]; instances: number; from: string | null; blocked: number; status?: number }[] }
 
 type Last = { item?: string; steps: Step[]; actions: string[]; turns: number[]; commits: boolean; urlLoaded: boolean; shot: () => string };
 
@@ -115,7 +121,7 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
     && labelOverlap(fieldNames(e.fields), fieldNames(facts.fields)) >= 0.5)
     ?? map.entries.find((e) => e.instances.includes(facts.route));
   let isNew = false, instance = false;
-  if (!entry && !map.entries.some((e) => e.route === facts.route) && segs(facts.route).length >= 2 && itemRef?.control?.region === "main") {
+  if (!entry && !((facts.status ?? 0) >= 400) && !map.entries.some((e) => e.route === facts.route) && segs(facts.route).length >= 2 && itemRef?.control?.region === "main") {
     const mine = sig(facts.controls, facts.fields);
     const hit = map.entries.find((e) => segs(e.route).length >= 2 && parentOf(e.route) === parentOf(facts.route)
       && mine.size >= 3 && sig(e.controls, e.fields).size >= 3 && jaccard(mine, sig(e.controls, e.fields)) >= 0.8);
@@ -133,7 +139,7 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
     entry = {
       id: "s" + (map.entries.length + 1),
       label: facts.heads.length ? facts.heads.slice(0, 2).join(" · ") : facts.route,
-      route: facts.route, heads: facts.heads, shape: facts.shape, labels: facts.labels, kind, instances: [], fields: [...facts.fields], controls: [...facts.controls], states: [],
+      route: facts.route, heads: facts.heads, shape: facts.shape, labels: facts.labels, ...((facts.status ?? 0) >= 400 ? { status: facts.status } : {}), kind, instances: [], fields: [...facts.fields], controls: [...facts.controls], states: [],
       reach: last.urlLoaded || !prev ? { url: facts.url, steps: [] } : { url: prev.reach.url, steps: [...prev.reach.steps, ...last.steps] },
       from: null, requiresSignIn: false, shot: last.shot(), depth: prev ? prev.depth + 1 : 0,
     };
@@ -162,9 +168,9 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
     const newCtl = facts.controls.filter((c) => !entry!.controls.some((x) => x.role === c.role && x.name === c.name));
     if (newCtl.length) { if (!newFields.length && !facts.menu && !facts.dialog) state("change", newCtl.map((c) => c.name)); entry.controls.push(...newCtl); }
   }
-  if (!instance) addItems(map, entry, facts, itemRef ? last.steps : []);
+  if (!instance && !entry.status) addItems(map, entry, facts, itemRef ? last.steps : []);
   // A screen that now exists may be the target of links other screens already showed: back-fill their edges.
-  if (isNew || instance) for (const e of map.entries) if (e !== entry) linkEdges(map, e);
+  if (isNew || instance) for (const e of map.entries) if (e !== entry && !e.status) linkEdges(map, e);
   map.current = entry.id;
   return { entry, isNew, transition };
 }
@@ -245,10 +251,15 @@ export function coverage(map: ExploreMap): Coverage {
   for (const i of map.frontier) byStatus[i.status]++;
   const label = (i: FrontierItem) => i.label ?? i.control?.name ?? i.fields?.join(", ") ?? i.key;
   return {
-    entries: map.entries.length, transitions: map.transitions.length, inferred: map.transitions.filter((t) => t.inferred).length, byStatus,
+    entries: map.entries.filter((e) => !e.status).length, transitions: map.transitions.length, inferred: map.transitions.filter((t) => t.inferred).length, byStatus,
     blocked: map.frontier.filter((i) => i.status === "blocked").map((i) => ({ entry: i.entry, item: i.id, label: label(i), unlock: i.unlock ?? "" })),
     refused: map.frontier.filter((i) => i.status === "refused").map((i) => ({ label: label(i), why: i.why ?? "" })),
     stuck: map.frontier.filter((i) => i.status === "stuck").map((i) => ({ label: label(i), why: i.why ?? "" })),
+    broken: map.entries.filter((e) => e.status).map((e) => {
+      const t = map.transitions.find((x) => x.id === e.from);
+      const item = t && map.frontier.find((i) => i.id === t.item);
+      return { label: (item && label(item)) || t?.actions[0] || e.label, from: map.entries.find((x) => x.id === t?.from)?.label ?? "", route: e.route, status: e.status! };
+    }),
     stop: map.stop,
   };
 }
@@ -257,7 +268,7 @@ export function summary(map: ExploreMap): ExploreSummary {
   return {
     runId: map.runId, scope: map.scope.origin + map.scope.pathPrefix, role: map.role, budget: map.budget, used: map.used,
     stop: map.stop, current: map.current, coverage: coverage(map),
-    entries: map.entries.map((e) => ({ id: e.id, label: e.label, route: e.route, kind: e.kind, instances: e.instances.length, from: e.from,
+    entries: map.entries.map((e) => ({ id: e.id, label: e.label, route: e.route, kind: e.kind, instances: e.instances.length, from: e.from, ...(e.status ? { status: e.status } : {}),
       blocked: map.frontier.filter((i) => i.entry === e.id && i.status === "blocked").length })),
   };
 }

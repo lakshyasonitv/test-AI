@@ -41,3 +41,11 @@ it("a blocked item with no choices is only the fill of the needed input", () => 
   const s = suggest(m).find((x) => x.id === "blocked:ic")!;
   expect(s.steps).toEqual([{ fill: { field: "Library card number", value: { input: "Library card number" } } }]);
 });
+
+it("builds no case on a page that loaded with an error status", () => {
+  const m = JSON.parse(JSON.stringify(map)) as ExploreMap;
+  const bad = { ...m.entries[1], id: "s99", route: "https://x.test/gone", label: "Page not found", status: 404, states: [], from: "t99" };
+  m.entries.push(bad);
+  m.transitions.push({ id: "t99", from: m.entries[0].id, to: "s99", item: "", actions: ["Link Gone"], steps: [], stepText: [], observed: [], turns: [], commits: false });
+  expect(suggest(m).some((s) => s.evidence.entries.includes("s99"))).toBe(false);
+});

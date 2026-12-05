@@ -193,3 +193,31 @@ it("reopens a blocked item whose input was supplied, without its stale reason", 
   expect(map.frontier[0].why).toBeUndefined();
   expect(map.frontier[1]).toMatchObject({ status: "blocked", why: "no test input was supplied" });
 });
+
+describe("pages that load with an HTTP error status", () => {
+  const setup = (status?: number) => {
+    const map = fresh();
+    see(map, page("/c/arts", ["Arts"], [link("Colour Theory Basics", "/c/arts/colour-theory"), link("Other", "/c/arts/other")]));
+    see(map, page("/c/arts/colour-theory", ["Page not found"], [ctl("button", "Home", "main")], { status }), map.frontier.find((i) => i.control?.name === "Colour Theory Basics")?.id);
+    return map;
+  };
+  it("records a 404 as a broken link: no items from it, not counted as a screen", () => {
+    const map = setup(404);
+    const bad = map.entries.find((e) => e.route.endsWith("/colour-theory"))!;
+    expect(bad.status).toBe(404);
+    expect(map.frontier.filter((i) => i.entry === bad.id)).toEqual([]);
+    expect(map.transitions.some((t) => t.to === bad.id)).toBe(true);
+    const c = coverage(map);
+    expect(c.broken).toEqual([{ label: "Colour Theory Basics", from: "Arts", route: O + "/c/arts/colour-theory", status: 404 }]);
+    expect(c.entries).toBe(map.entries.length - 1);
+  });
+  it("treats status 200 and an unknown status as a normal screen", () => {
+    for (const status of [200, 0, undefined]) {
+      const map = setup(status);
+      const e = map.entries.find((x) => x.route.endsWith("/colour-theory"))!;
+      expect(e.status).toBeUndefined();
+      expect(map.frontier.some((i) => i.entry === e.id)).toBe(true);
+      expect(coverage(map).broken).toEqual([]);
+    }
+  });
+});

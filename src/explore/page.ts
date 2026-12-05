@@ -115,7 +115,8 @@ export const SCREEN_FACTS = new Function("quiet", `
     url: location.href, route: norm(location.href) || location.origin, heads: heads,
     dialog: dh ? text(dh) : modal ? "dialog" : "", menu: opener ? (opener.getAttribute("aria-label") || text(opener)) : "", tab: tab ? text(tab) : "",
     fields: fields, controls: controls, counts: counts, shape: shape.join(","), labels: labels,
-    signInWall: Array.prototype.some.call(document.querySelectorAll("input[type=password]"), shown)
+    signInWall: Array.prototype.some.call(document.querySelectorAll("input[type=password]"), shown),
+    status: (function () { try { return performance.getEntriesByType("navigation")[0].responseStatus || 0; } catch (e) { return 0; } })()
   };
 `) as (quiet: string) => Omit<Facts, "errors">;
 

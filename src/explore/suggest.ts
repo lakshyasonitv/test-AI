@@ -26,7 +26,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
   const head = (e?: MapEntry) => (e?.heads[0] ? { type: "text_visible" as const, text: e.heads[0] } : null);
   const needsText = [{ name: "expected result text", why: "no outcome was observed for this case", secret: false }];
 
-  for (const e of map.entries) {
+  for (const e of map.entries.filter((x) => !x.status)) {
     const t = trans(e.from ?? "");
     const item = map.frontier.find((i) => i.id === t?.item);
     if (t && item?.via.length && !t.commits) {

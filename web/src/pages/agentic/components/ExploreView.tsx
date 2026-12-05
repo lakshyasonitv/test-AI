@@ -70,7 +70,7 @@ export function ExploreView({ summary }: { summary: ExploreSummary }) {
     {[...groups].map(([route, es]) => <div key={route} className="rx-ag-route">
       <div className="rx-ag-hint rx-ag-url">{route.replace(/^https?:\/\/[^/]+/, "") || "/"}</div>
       {es.map((e) => <button key={e.id} type="button" className="rx-ag-entry" aria-pressed={sel === e.id} onClick={() => setSel(sel === e.id ? "" : e.id)}>
-        {e.label}
+        {e.label}{e.status ? ` · ${e.status}` : ""}
         {e.instances > 0 && <small> +{e.instances} similar</small>}
         {e.kind === "sign-in" && <small> sign-in</small>}
         {e.blocked > 0 && <small className="rx-ag-unmet"> {e.blocked} blocked</small>}
