@@ -53,3 +53,33 @@ describe("multi-step replies", () => {
       .toMatchObject({ action: "plan", fields: [{ role: "textbox", name: "Full name" }] });
   });
 });
+
+describe("plans the model mislabels", () => {
+  const rr = new Map<string, Ref>([
+    ["e6", { role: "radio", name: "Study room A" } as Ref], ["e7", { role: "radio", name: "Study room B" } as Ref],
+    ["e8", { role: "radio", name: "Seminar room" } as Ref], ["e9", { role: "button", name: "Next" } as Ref],
+  ]);
+  it("treats a plan with only tool keys as the first action", () => {
+    const e = { carry: "" };
+    const reply = { action: "plan", check: [{ ref: "e6" }, { ref: "e7" }, { ref: "e8" }], click: { ref: "e9" }, expect: "x" };
+    expect(rewrite(reply, rr, e)).toEqual({ action: "check", role: "radio", name: "Study room A" });
+    expect(e.carry).toBe("One action per reply: did check e6 only; send the next action now.");
+  });
+  it("keeps a plan with real fields a plan, ignoring a stray tool key", () => {
+    const e = { carry: "" };
+    expect(rewrite({ action: "plan", fields: [{ ref: "e6" }], click: { ref: "e9" } }, rr, e))
+      .toEqual({ action: "plan", fields: [{ role: "radio", name: "Study room A" }], click: { ref: "e9" } });
+    expect(e.carry).toBe("");
+  });
+  it("drops non-field roles from plan fields and says so", () => {
+    const e = { carry: "" };
+    const out = rewrite({ action: "plan", fields: [{ ref: "e6" }, { ref: "e7" }, { ref: "e8" }, { ref: "e9" }] }, rr, e) as { fields: unknown[] };
+    expect(out.fields).toEqual([{ role: "radio", name: "Study room A" }, { role: "radio", name: "Study room B" }, { role: "radio", name: "Seminar room" }]);
+    expect(e.carry).toBe("Not form fields, left out of the plan: Next.");
+  });
+  it("leaves a plan alone when no field is left", () => {
+    const e = { carry: "" };
+    expect(rewrite({ action: "plan", fields: [{ ref: "e9" }] }, rr, e)).toEqual({ action: "plan", fields: [{ role: "button", name: "Next" }] });
+    expect(e.carry).toBe("");
+  });
+});

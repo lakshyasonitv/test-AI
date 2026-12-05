@@ -6,6 +6,7 @@ import { runAgentTask, type Choose, type TrialEvent } from "../agent/loop.js";
 import { exploreSkill, exploreTask, itemCap, type ExploreEnv } from "../agent/skills/explore.js";
 import { skillFor } from "../agent/skills.js";
 import { redactDeep, rememberSecret, secretValuesOf } from "../agent/secrets.js";
+import { fieldRoles } from "../agent/actions.js";
 import { cacheModelDimension } from "../llm/client.js";
 import { loginOnPage, verifySession } from "../stages/hybridDiscovery.js";
 import { PASSWORD_REF, USERNAME_REF } from "../stages/recorder.js";
@@ -54,7 +55,9 @@ export function rewrite(raw: unknown, refs: Map<string, Ref>, env: Pick<ExploreE
   if (r.action === "plan" && Array.isArray(r.steps) && r.steps.some((x) => typeof x !== "string")) delete r.steps; // action objects are not goal steps
   // {"fill":{...}} or {"fill":[...]}: no action key, one key that names a tool.
   const keys = Object.keys(r);
-  const tool = typeof r.action === "string" ? undefined : keys.find((k) => skillFor("explore").tools.includes(k));
+  // A "plan" with no fields and no goal steps that carries tool keys is a tool-key reply (the plan label is a slip).
+  const emptyPlan = r.action === "plan" && !(Array.isArray(r.fields) && r.fields.length) && !(Array.isArray(r.steps) && r.steps.length);
+  const tool = typeof r.action === "string" && !emptyPlan ? undefined : keys.find((k) => skillFor("explore").tools.includes(k));
   if (tool) {
     // Several tool keys in one reply: the first is done, the rest are dropped.
     if (keys.filter((k) => skillFor("explore").tools.includes(k)).length > 1) multi = true;
@@ -86,6 +89,15 @@ export function rewrite(raw: unknown, refs: Map<string, Ref>, env: Pick<ExploreE
   }
   if (r.action === "plan" && Array.isArray(r.fields)) {
     r.fields = r.fields.map((f) => (f && typeof f === "object" ? resolve(f as Record<string, unknown>) : f)).filter(Boolean);
+    // Only field roles go in a plan (the agent schema rejects the rest, e.g. a "Next" button); if none is left the loop's own feedback applies.
+    const roles: readonly string[] = fieldRoles;
+    const all = r.fields as Record<string, unknown>[];
+    const kept = all.filter((f) => !(f && typeof f.role === "string" && !roles.includes(f.role)));
+    if (kept.length && kept.length < all.length) {
+      const left = all.filter((f) => !kept.includes(f)).map((f) => String(f.name ?? f.role));
+      r.fields = kept;
+      env.carry = `Not form fields, left out of the plan: ${left.join(", ")}.`;
+    }
   }
   return r;
 }
