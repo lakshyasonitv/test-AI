@@ -97,7 +97,7 @@ async function runOnce(task: Task, base: string, chooser: Chooser, resume?: { ru
         const q = trial.question;
         const answer = q ? task.answers?.[q.kind] : undefined;
         if (!q || !answer) { outcome = "asked_unscripted"; note = q ? "Asked (" + q.kind + "): " + short(q.text) : "Waited for the success checks."; break; }
-        await answerTrial(s, answer, false, chooser.choose);
+        await answerTrial(s, answer, false, chooser.choose, q.kind === "confirm" && q.candidates ? tickMatching(q.candidates, answer) : undefined);
         continue;
       }
       if (trial.status === "waiting") {
@@ -134,6 +134,15 @@ async function greenleafOrders(base: string): Promise<number> {
 }
 
 const row = (t: Task): TaskRow => ({ id: t.id, group: t.group, title: t.title, expected: t.expected, ...(t.twinOf ? { twinOf: t.twinOf, twinKind: t.twinKind } : {}), ran: false, repeats: [] });
+
+/**
+ * What a person would tick for a scripted confirm answer: the offered results whose label contains the answer text (case-insensitive).
+ * Nothing when none match, or when only plain text matches (the server wants at least one heading or address).
+ */
+export function tickMatching(candidates: { id: string; kind: string; label: string }[], answer: string): string[] {
+  const hit = candidates.filter((c) => answer.trim() && c.label.toLowerCase().includes(answer.trim().toLowerCase()));
+  return hit.some((c) => c.kind !== "text") ? hit.map((c) => c.id) : [];
+}
 
 /** Phase 2 judged from the map it left: every item that was given an input must have ended "done", else the resume did nothing. */
 export function phase2Verdict(map: Pick<ExploreMap, "frontier">, inputs: Record<string, string>): { lines: string[]; failed?: string } {

@@ -288,3 +288,17 @@ describe("phase 2 verdict", () => {
     expect(phase2Verdict(map(item("i1", "stuck")), {}).failed).toBeUndefined();
   });
 });
+
+describe("scripted confirm ticks", () => {
+  it("ticks the offered results whose label contains the answer, and nothing when none match", async () => {
+    const { tickMatching } = await import("../src/bench/run.js");
+    const offer = [
+      { id: "c1", kind: "heading", label: "Thanks, we have your application" },
+      { id: "c2", kind: "text", label: "Your reference is 1234" },
+      { id: "c3", kind: "url", label: "/thanks" },
+    ];
+    expect(tickMatching(offer, "thanks, WE HAVE your application")).toEqual(["c1"]);
+    expect(tickMatching(offer, "Yes")).toEqual([]);
+    expect(tickMatching(offer, "reference is")).toEqual([]); // plain text alone is not accepted by the server
+  });
+});

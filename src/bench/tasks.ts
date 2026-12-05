@@ -83,9 +83,9 @@ const shopSignIn = { user: "demo_user", pass: "demo_pass", fields: { user: "#u",
 const fixtures: Task[] = [
   ...withTwins({ id: "intake", page: "intake", title: "Form, upload and confirmation", goal: intakeGoal, checks: intakeChecks, file: true },
     [["missing", "no confirmation"], ["wrong", "wrong value"], ["error", "error after submit"], ["both", "confirmation with an error beside it"], ["http500", "submit fails behind the confirmation"]]),
-  // The confirmation is worded differently than the check expects: the agent asks, and the scripted answer decides.
+  // The confirmation is worded differently than the check expects: the agent asks, and the scripted person ticks the heading that proves it.
   { id: "intake-reworded", group: "fixture", title: "Form, upload, confirmation in other words", goal: intakeGoal, expected: "passed", where: { page: "intake" }, file: true,
-    checks: [{ type: "text_visible", text: "Application received" }], answers: { confirm: "Yes" }, mode: "offline" },
+    checks: [{ type: "text_visible", text: "Application received" }], answers: { confirm: "Thanks, we have your application" }, mode: "offline" },
   ...withTwins({ id: "booking", page: "booking", title: "Custom dropdown, radio and date", goal: bookingGoal, checks: bookingChecks },
     [["missing", "no confirmation"], ["wrong", "wrong value"], ["error", "error after submit"]]),
   ...withTwins({ id: "shop", page: "shop", title: "Login, cart and checkout", goal: shopGoal, checks: shopChecks, signIn: shopSignIn },
