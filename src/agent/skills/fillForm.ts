@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { ElementHandle, JSHandle, Page } from "playwright";
+import type { ElementHandle, JSHandle, Locator, Page } from "playwright";
 import { actionTimeout, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
 import { isUniqueVisible, submitRefusal } from "../guards.js";
 import { playbookRules, skillFor } from "../skills.js";
@@ -251,6 +251,8 @@ export async function judgeSubmission(page: Page, form: FormRunState): Promise<{
   return undefined;
 }
 
+/** The listed native file input whose label is `name`. */
+const fileNamed = (files: FileInput[], name: string) => files.find(x => x.label.trim().toLowerCase() === name.trim().toLowerCase());
 type FileInput = { id: string; label: string; accept: string; required: boolean; handle: ElementHandle };
 const describeField = (el: Element) => {
   const input = el as HTMLInputElement;
@@ -314,6 +316,31 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
       return undefined;
     }
     return { ...uniqueFormName(run.file.name, form().tokens.uid), mime, bytes: run.file.bytes };
+  };
+
+  /** Attaches the supplied file, to a listed native input or through the chooser a click opens: the same for a model's upload and for a plan or fill that names a file input. */
+  const attach = async (ctx: Ctx, chosen: FileInput | undefined, label: string, target?: Locator): Promise<"continue" | "return"> => {
+    const file = takeFile(ctx, chosen?.accept ?? "", label);
+    if (!file) return "return";
+    stage = "submit_file";
+    const payload = { name: file.filename, mimeType: file.mime, buffer: file.bytes };
+    if (chosen) {
+      await chosen.handle.setInputFiles(payload, { timeout: actionTimeout });
+      await ctx.emit({ kind: "upload", input: chosen.handle, fileName: file.filename, replayName: file.replayName, bytes: file.bytes, mimeType: file.mime });
+    } else {
+      const [picker] = await Promise.all([page.waitForEvent("filechooser", { timeout: actionTimeout }), target!.click({ timeout: actionTimeout })]);
+      const accept = await picker.element().evaluate((el: HTMLInputElement) => el.accept);
+      if (!acceptsFile(accept, file.filename, file.mime)) {
+        ctx.finish("inconclusive", "unverified", "runner", "The file input accepts " + accept + ", which does not include the supplied file.");
+        return "return";
+      }
+      await picker.setFiles(payload, { timeout: actionTimeout });
+      await ctx.emit({ kind: "upload", input: picker.element(), fileName: file.filename, replayName: file.replayName, bytes: file.bytes, mimeType: file.mime });
+    }
+    form().uploadedName = file.filename; form().replayName = file.replayName;
+    run.file = undefined;
+    ctx.state.actions.push("Attached " + file.filename + ".");
+    return "continue";
   };
 
   return {
@@ -407,6 +434,16 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         // The pass condition is fixed before the submit: after it, the model has seen the result and could pick text that matches.
         if (action.expect && !f.submits) f.expect = action.expect;
         if (known) { ctx.note("Those fields are already planned. " + next()); return "continue"; }
+        // A plan that names a listed file input, with a file supplied, attaches it as an upload_input with that id would.
+        if (run.file && !f.uploadedName) {
+          const input = fileFields.map(n => fileNamed(files, n)).find(Boolean);
+          if (input) {
+            const out = await attach(ctx, input, input.label);
+            if (out === "return") return out;
+            fileFields.length = 0;
+            if (!names.length) return out;
+          }
+        }
         const fileHint = fileFields.length ? " " + fileFields.join(", ") + " is a file input: use upload_input with its id from Native file inputs, never plan it." : "";
         if (!names.length && unasked.length && !missing.length && !fileFields.length) { ctx.note(unasked.map(n => '"' + n + '"').join(", ") + " is not part of the goal. Do not plan it; " + (f.plan.some(p => !f.filled.includes(keyOf(p.role, p.name))) ? next() : "there is nothing to fill on this screen, so click the control for the next goal step instead.")); return "continue"; }
         if (!names.length) { ctx.didNotResolve((fileHint || "None of the planned fields is a visible field on this screen. Plan the fields you can see.").trim()); return "continue"; }
@@ -419,27 +456,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         if (f.uploadedName) { ctx.note("A file was already attached in this run."); return "continue"; }
         const chosen = action.action === "upload_input" ? files.find(x => x.id === action.id) : undefined;
         if (action.action === "upload_input" && !chosen) { ctx.didNotResolve("Choose an id from the observed native file inputs."); return "continue"; }
-        const file = takeFile(ctx, chosen?.accept ?? "", chosen?.label || (action.action === "upload" ? action.name : ""));
-        if (!file) return "return";
-        stage = "submit_file";
-        const payload = { name: file.filename, mimeType: file.mime, buffer: file.bytes };
-        if (chosen) {
-          await chosen.handle.setInputFiles(payload, { timeout: actionTimeout });
-          await ctx.emit({ kind: "upload", input: chosen.handle, fileName: file.filename, replayName: file.replayName, bytes: file.bytes, mimeType: file.mime });
-        } else {
-          const [picker] = await Promise.all([page.waitForEvent("filechooser", { timeout: actionTimeout }), target!.click({ timeout: actionTimeout })]);
-          const accept = await picker.element().evaluate((el: HTMLInputElement) => el.accept);
-          if (!acceptsFile(accept, file.filename, file.mime)) {
-            ctx.finish("inconclusive", "unverified", "runner", "The file input accepts " + accept + ", which does not include the supplied file.");
-            return "return";
-          }
-          await picker.setFiles(payload, { timeout: actionTimeout });
-          await ctx.emit({ kind: "upload", input: picker.element(), fileName: file.filename, replayName: file.replayName, bytes: file.bytes, mimeType: file.mime });
-        }
-        f.uploadedName = file.filename; f.replayName = file.replayName;
-        run.file = undefined;
-        state.actions.push("Attached " + file.filename + ".");
-        return "continue";
+        return attach(ctx, chosen, chosen?.label || (action.action === "upload" ? action.name : ""), target);
       }
 
       // The rest name one visible field or button, already resolved by the loop.
@@ -448,6 +465,8 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
       const planned = f.plan.find(p => keyOf(p.role, p.name) === key);
 
       if (control.action === "fill" || control.action === "select" || control.action === "check") {
+        const fileInput = !planned && control.action === "fill" && run.file && !f.uploadedName ? fileNamed(files, control.name) : undefined;
+        if (fileInput) return attach(ctx, fileInput, fileInput.label);
         if (!planned) { ctx.note('"' + control.name + '" is not in the plan. Send a plan that includes it first.'); return "continue"; }
         if (f.filled.includes(key)) { ctx.note('"' + control.name + '" is already filled. ' + next()); return "continue"; }
         // One answer per radio group, and the goal's own choice wins: never tick "Male" over a goal's "gender Female".

@@ -264,6 +264,37 @@ describe("a form filled and submitted by the agent", () => {
     } finally { await closeRecording(s); }
   }, 120_000);
 
+  // The model names the file input's label in a plan (a reworded intake form) instead of using upload_input.
+  const planningTheFile = (prompts: string[]) => {
+    const inner = scripted(prompts);
+    let tried = false;
+    return async (prompt: string) => {
+      if (!tried && prompt.includes('heading "Upload and submit"') && !progressOf(prompt).uploaded) {
+        tried = true; prompts.push(prompt);
+        return { action: "plan", fields: [{ role: "textbox", name: "Supporting document", purpose: "file" }] };
+      }
+      return inner(prompt);
+    };
+  };
+
+  it("attaches the supplied file itself when a plan names a listed file input", async () => {
+    const prompts: string[] = [];
+    const s = await run(planningTheFile(prompts), base);
+    try {
+      expect(s.trial!.status).toBe("passed");
+      expect(prompts.some((p) => p.includes("is a file input"))).toBe(false);
+      expect(s.trial!.actions.some((x) => /^Attached proof-/.test(x))).toBe(true);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("still refuses a plan that names a file input when no file was supplied", async () => {
+    const prompts: string[] = [];
+    const s = await run(planningTheFile(prompts), base, null);
+    try {
+      expect(prompts.some((p) => p.includes("is a file input"))).toBe(true);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
   it("refuses a first reply that is not a plan, with feedback and without acting", async () => {
     const prompts: string[] = [];
     const inner = scripted(prompts);
