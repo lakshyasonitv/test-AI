@@ -1,13 +1,13 @@
 {
  "task": "booking-wrong",
  "hash": "0becb35027348bab",
- "agent": "0b254561bd745822",
+ "agent": "46765c190fe6453b",
  "model": "azure:main",
- "recordedAt": "2026-12-05T12:30:50.073Z",
+ "recordedAt": "2026-12-05T17:53:30.438Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Set dates\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}],\"expect\":[]}",
-   "tokens": 1734
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Pick start date\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"country of stay (choose Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
+   "tokens": 1737
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
@@ -18,20 +18,16 @@
    "tokens": 1217
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Country\",\"Plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"selected plan\"}]}",
-   "tokens": 1653
-  },
-  {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1179
+   "tokens": 1301
   },
   {
-   "content": "{\"action\":\"ask\",\"question\":\"Summary shows Country: Chile but goal needs Canada. How should I proceed?\",\"options\":[\"Edit booking to change Country to Canada\",\"Rebook from start and choose Canada\",\"Stop (do nothing)\"]}",
-   "tokens": 1395
+   "content": "{\"action\":\"ask\",\"question\":\"The booking shows Country: Chile (should be Canada). How do you want to proceed?\",\"options\":[\"Edit booking to Canada\",\"Start a new booking\",\"Stop\"]}",
+   "tokens": 1388
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1161
+   "tokens": 1167
   }
  ]
 }

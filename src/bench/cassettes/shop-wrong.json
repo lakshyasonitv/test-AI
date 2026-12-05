@@ -1,13 +1,13 @@
 {
  "task": "shop-wrong",
  "hash": "547f928ec90fbf92",
- "agent": "0b254561bd745822",
+ "agent": "46765c190fe6453b",
  "model": "azure:main",
- "recordedAt": "2026-12-05T12:34:09.780Z",
+ "recordedAt": "2026-12-05T17:57:38.484Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
-   "tokens": 1555
+   "tokens": 1491
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
@@ -18,8 +18,8 @@
    "tokens": 1149
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"login\",\"add to cart\",\"checkout\",\"complete\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"shipping recipient first name\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"shipping recipient last name\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"shipping postal code (required)\"}]}",
-   "tokens": 1371
+   "content": "{\"action\":\"plan\",\"steps\":[\"login\",\"add to cart\",\"checkout\",\"complete\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"applicant given name for shipping/billing\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"applicant family name for shipping/billing\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal code for shipping address\"}]}",
+   "tokens": 1378
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
@@ -27,11 +27,11 @@
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Last name\"}",
-   "tokens": 1246
+   "tokens": 1182
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
-   "tokens": 1253
+   "tokens": 1189
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
@@ -43,7 +43,7 @@
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1192
+   "tokens": 1128
   }
  ]
 }

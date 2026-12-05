@@ -1,49 +1,45 @@
 {
  "task": "shop",
  "hash": "4e4dcd9590efed7e",
- "agent": "0b254561bd745822",
+ "agent": "46765c190fe6453b",
  "model": "azure:main",
- "recordedAt": "2026-12-05T12:32:19.412Z",
+ "recordedAt": "2026-12-05T17:55:56.666Z",
  "calls": [
   {
-   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
-   "tokens": 1491
-  },
-  {
-   "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
-   "tokens": 1257
+   "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart\"}",
+   "tokens": 1293
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
-   "tokens": 1213
+   "tokens": 1142
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"log in\",\"add backpack\",\"checkout\",\"finish\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"buyer first name for shipping/billing\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"buyer last name for shipping/billing\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal code for shipping/address validation\"}]}",
-   "tokens": 1441
+   "content": "{\"action\":\"plan\",\"steps\":[\"Log in\",\"Add backpack to cart\",\"Checkout: Your information\",\"Complete order\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"given name for shipping/billing\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"family name for shipping/billing\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal code / ZIP for shipping address\"}]}",
+   "tokens": 1567
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
-   "tokens": 1181
+   "tokens": 1238
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Last name\"}",
-   "tokens": 1246
+   "tokens": 1239
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
-   "tokens": 1189
+   "tokens": 1246
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
-   "tokens": 1205
+   "tokens": 1198
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",
-   "tokens": 1204
+   "tokens": 1197
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1192
+   "tokens": 1126
   }
  ]
 }

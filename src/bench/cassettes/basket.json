@@ -1,9 +1,9 @@
 {
  "task": "basket",
  "hash": "d5ccf1b5ce12b13b",
- "agent": "0b254561bd745822",
+ "agent": "46765c190fe6453b",
  "model": "azure:main",
- "recordedAt": "2026-12-05T12:39:31.434Z",
+ "recordedAt": "2026-12-05T18:05:32.216Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"+\"}",
@@ -15,7 +15,7 @@
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"+\"}",
-   "tokens": 1048
+   "tokens": 1112
   },
   {
    "content": "{\"action\":\"done\"}",

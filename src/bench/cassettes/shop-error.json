@@ -1,13 +1,13 @@
 {
  "task": "shop-error",
  "hash": "4f56dde1ead53dc7",
- "agent": "0b254561bd745822",
+ "agent": "46765c190fe6453b",
  "model": "azure:main",
- "recordedAt": "2026-12-05T12:35:08.599Z",
+ "recordedAt": "2026-12-05T17:58:39.524Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
-   "tokens": 1491
+   "tokens": 1363
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
@@ -15,11 +15,11 @@
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
-   "tokens": 1085
+   "tokens": 1149
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Log in\",\"Add backpack to cart\",\"Checkout - Your information\",\"Complete order\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"buyer first name for the order (required)\",\"required\":true},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"buyer last name for the order (required)\",\"required\":true},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"buyer postal code for shipping/payment (required)\",\"required\":true}]}",
-   "tokens": 1466
+   "content": "{\"action\":\"plan\",\"steps\":[\"login\",\"add to cart\",\"checkout\",\"complete\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"buyer first name\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"buyer last name\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"billing or shipping postal code\"}]}",
+   "tokens": 1496
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
@@ -31,7 +31,7 @@
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
-   "tokens": 1253
+   "tokens": 1189
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
@@ -42,16 +42,16 @@
    "tokens": 1204
   },
   {
-   "content": "{\"action\":\"ask\",\"question\":\"Payment failed. What should I do next?\",\"options\":[\"Retry payment\",\"Change payment method\",\"Cancel order\"]}",
-   "tokens": 1448
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Finish\"}",
+   "tokens": 1367
   },
   {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Finish\"}",
-   "tokens": 1419
+   "content": "{\"action\":\"ask\",\"question\":\"Payment failed. Choose next step: retry the payment (click Finish), change payment method (navigate to payment form), or stop testing?\",\"options\":[\"Retry payment\",\"Change payment method\",\"Stop\"]}",
+   "tokens": 1493
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1503
+   "tokens": 1376
   }
  ]
 }

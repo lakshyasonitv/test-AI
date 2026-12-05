@@ -1,9 +1,9 @@
 {
  "task": "spa-first",
  "hash": "04a2bc2e3a0eead1",
- "agent": "0b254561bd745822",
+ "agent": "46765c190fe6453b",
  "model": "azure:main",
- "recordedAt": "2026-12-05T12:38:03.685Z",
+ "recordedAt": "2026-12-05T18:01:22.723Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Confirm\"}",
@@ -11,7 +11,7 @@
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1436
+   "tokens": 1244
   }
  ]
 }

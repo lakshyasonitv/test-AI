@@ -1,12 +1,12 @@
 {
  "task": "intake-reworded",
  "hash": "ffe5f64520257591",
- "agent": "0b254561bd745822",
+ "agent": "46765c190fe6453b",
  "model": "azure:main",
- "recordedAt": "2026-12-05T12:28:30.828Z",
+ "recordedAt": "2026-12-05T17:51:43.101Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"fill details\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"contact email address\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"contact phone number\"}]}",
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill fields\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
    "tokens": 1383
   },
   {
@@ -26,16 +26,16 @@
    "tokens": 1234
   },
   {
-   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"filename or description for the attached file\"}],\"steps\":[\"attach file\",\"submit\"]}",
-   "tokens": 1933
+   "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
+   "tokens": 1397
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 1285
+   "tokens": 1218
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1207
+   "tokens": 1141
   }
  ]
 }

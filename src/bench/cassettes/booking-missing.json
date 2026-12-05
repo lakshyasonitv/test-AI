@@ -1,45 +1,29 @@
 {
  "task": "booking-missing",
  "hash": "9707f6673bdc2314",
- "agent": "0b254561bd745822",
+ "agent": "46765c190fe6453b",
  "model": "azure:main",
- "recordedAt": "2026-12-05T12:29:58.773Z",
+ "recordedAt": "2026-12-05T17:52:44.767Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"choose country\",\"choose plan\",\"submit booking\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select basic plan\"}]}",
-   "tokens": 1536
+   "content": "{\"action\":\"plan\",\"steps\":[\"choose country\",\"select plan\",\"submit booking\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"country for the booking (choose Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan for the booking\"}]}",
+   "tokens": 1738
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
-   "tokens": 1290
+   "tokens": 1226
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 1217
+   "tokens": 1345
   },
   {
-   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1173
-  },
-  {
-   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
-   "tokens": 1227
-  },
-  {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Book\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"check-in date\"},{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"selected plan\"}]}",
-   "tokens": 1923
-  },
-  {
-   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
-   "tokens": 1256
-  },
-  {
-   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1207
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1365
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1346
+   "tokens": 1174
   }
  ]
 }

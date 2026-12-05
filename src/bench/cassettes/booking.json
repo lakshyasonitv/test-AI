@@ -1,41 +1,29 @@
 {
  "task": "booking",
  "hash": "d29ed9bf7c5567fa",
- "agent": "0b254561bd745822",
+ "agent": "46765c190fe6453b",
  "model": "azure:main",
- "recordedAt": "2026-12-05T12:29:10.362Z",
+ "recordedAt": "2026-12-05T17:52:07.613Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"choose country\",\"choose plan\",\"book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
-   "tokens": 1728
+   "content": "{\"action\":\"plan\",\"steps\":[\"select country\",\"choose plan\",\"click Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"select destination country (must choose Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan option\"}]}",
+   "tokens": 1608
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
-   "tokens": 1226
+   "tokens": 1290
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 1345
-  },
-  {
-   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
-   "tokens": 1366
-  },
-  {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Choose dates\",\"Choose country\",\"Choose plan\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"booking start date\"},{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
-   "tokens": 1859
-  },
-  {
-   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
-   "tokens": 1189
+   "tokens": 1281
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1268
+   "tokens": 1237
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1191
+   "tokens": 1160
   }
  ]
 }
