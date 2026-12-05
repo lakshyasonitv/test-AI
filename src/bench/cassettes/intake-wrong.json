@@ -1,13 +1,13 @@
 {
  "task": "intake-wrong",
  "hash": "fbabdc778f1396b1",
- "agent": "54432853d45c71be",
+ "agent": "0b254561bd745822",
  "model": "azure:main",
- "recordedAt": "2026-12-04T21:32:30.134Z",
+ "recordedAt": "2026-12-05T12:25:42.015Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"fill form\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant full name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant contact email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant contact phone\"}]}",
-   "tokens": 1405
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill details\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number\"}]}",
+   "tokens": 1403
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
@@ -19,27 +19,23 @@
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
-   "tokens": 1170
+   "tokens": 1234
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
    "tokens": 1252
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"file name for the supporting document\"}]}",
-   "tokens": 1614
-  },
-  {
-   "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1364
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit application\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"description or title for the uploaded file\"}]}",
+   "tokens": 1825
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 1234
+   "tokens": 1365
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1157
+   "tokens": 1223
   }
  ]
 }

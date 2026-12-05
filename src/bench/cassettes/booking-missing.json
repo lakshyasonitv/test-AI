@@ -1,13 +1,13 @@
 {
  "task": "booking-missing",
  "hash": "9707f6673bdc2314",
- "agent": "54432853d45c71be",
+ "agent": "0b254561bd745822",
  "model": "azure:main",
- "recordedAt": "2026-12-04T21:35:41.831Z",
+ "recordedAt": "2026-12-05T12:29:58.773Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Select plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"select the country for the stay\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"choose the Basic plan\"}]}",
-   "tokens": 1796
+   "content": "{\"action\":\"plan\",\"steps\":[\"choose country\",\"choose plan\",\"submit booking\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select basic plan\"}]}",
+   "tokens": 1536
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
@@ -15,23 +15,31 @@
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 1409
+   "tokens": 1217
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1237
+   "tokens": 1173
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Click Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"country of the stay (must be Canada for this goal)\"},{\"role\":\"option\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan for the booking\"}]}",
-   "tokens": 1707
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
+   "tokens": 1227
   },
   {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1320
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Book\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"check-in date\"},{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"selected plan\"}]}",
+   "tokens": 1923
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
+   "tokens": 1256
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1207
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1177
+   "tokens": 1346
   }
  ]
 }

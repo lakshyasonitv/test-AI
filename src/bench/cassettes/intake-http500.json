@@ -1,13 +1,13 @@
 {
  "task": "intake-http500",
  "hash": "c455492d2e285643",
- "agent": "54432853d45c71be",
+ "agent": "0b254561bd745822",
  "model": "azure:main",
- "recordedAt": "2026-12-04T21:34:06.552Z",
+ "recordedAt": "2026-12-05T12:27:34.084Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Fill applicant details\",\"Attach file\",\"Submit application\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
-   "tokens": 1404
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number\"}],\"steps\":[\"fill fields\",\"attach file\",\"submit\"]}",
+   "tokens": 1403
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
@@ -19,19 +19,19 @@
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
-   "tokens": 1235
+   "tokens": 1171
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
-   "tokens": 1189
+   "tokens": 1317
   },
   {
-   "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1463
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit form\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"displays the name of the chosen file (file attachment)\"}]}",
+   "tokens": 1894
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 1365
+   "tokens": 1368
   }
  ]
 }

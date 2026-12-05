@@ -1,13 +1,13 @@
 {
  "task": "spa-hindi",
  "hash": "ab643179659151c1",
- "agent": "54432853d45c71be",
+ "agent": "0b254561bd745822",
  "model": "azure:main",
- "recordedAt": "2026-12-05T10:13:53.955Z",
+ "recordedAt": "2026-12-05T12:37:12.007Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Go to cart\"}",
-   "tokens": 1104
+   "tokens": 1040
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
@@ -15,19 +15,15 @@
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Confirm\"}",
-   "tokens": 1045
+   "tokens": 1301
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Confirm\"}",
-   "tokens": 1191
-  },
-  {
-   "content": "{\"action\":\"ask\",\"question\":\"The screen shows a PIN prompt but no input fields are accessible. How should I proceed?\",\"options\":[\"Enter the 6-digit PIN (you will provide it)\",\"Click Confirm again\",\"Go back to previous page\",\"Cancel purchase\"]}",
-   "tokens": 1336
+   "tokens": 1208
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1353
+   "tokens": 1248
   }
  ]
 }

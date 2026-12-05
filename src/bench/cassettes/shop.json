@@ -1,41 +1,41 @@
 {
  "task": "shop",
  "hash": "4e4dcd9590efed7e",
- "agent": "54432853d45c71be",
+ "agent": "0b254561bd745822",
  "model": "azure:main",
- "recordedAt": "2026-12-04T21:37:30.056Z",
+ "recordedAt": "2026-12-05T12:32:19.412Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
-   "tokens": 1427
+   "tokens": 1491
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
-   "tokens": 1174
+   "tokens": 1257
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
-   "tokens": 1149
+   "tokens": 1213
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Login\",\"Add to cart\",\"Checkout\",\"Complete\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"customer first name\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"customer last name\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"shipping postal code\"}]}",
-   "tokens": 1494
+   "content": "{\"action\":\"plan\",\"steps\":[\"log in\",\"add backpack\",\"checkout\",\"finish\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"buyer first name for shipping/billing\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"buyer last name for shipping/billing\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal code for shipping/address validation\"}]}",
+   "tokens": 1441
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
-   "tokens": 1245
+   "tokens": 1181
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Last name\"}",
-   "tokens": 1182
+   "tokens": 1246
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
-   "tokens": 1253
+   "tokens": 1189
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
-   "tokens": 1269
+   "tokens": 1205
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",

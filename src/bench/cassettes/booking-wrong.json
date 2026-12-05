@@ -1,33 +1,37 @@
 {
  "task": "booking-wrong",
  "hash": "0becb35027348bab",
- "agent": "54432853d45c71be",
+ "agent": "0b254561bd745822",
  "model": "azure:main",
- "recordedAt": "2026-12-04T21:36:25.554Z",
+ "recordedAt": "2026-12-05T12:30:50.073Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country (choose Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
-   "tokens": 1476
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Set dates\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}],\"expect\":[]}",
+   "tokens": 1734
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
-   "tokens": 1290
+   "tokens": 1226
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
    "tokens": 1217
   },
   {
-   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1429
+   "content": "{\"action\":\"plan\",\"steps\":[\"Country\",\"Plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"selected plan\"}]}",
+   "tokens": 1653
   },
   {
-   "content": "{\"action\":\"ask\",\"question\":\"The page shows only \\\"Booking saved\\\" and the summary (Country: Chile). Which control should I click to change the Country to Canada so the Summary becomes Country: Canada Plan: Basic?\",\"options\":[\"Edit booking\",\"Back to form\",\"Start new booking\",\"Close dialog\"]}",
-   "tokens": 1459
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1179
+  },
+  {
+   "content": "{\"action\":\"ask\",\"question\":\"Summary shows Country: Chile but goal needs Canada. How should I proceed?\",\"options\":[\"Edit booking to change Country to Canada\",\"Rebook from start and choose Canada\",\"Stop (do nothing)\"]}",
+   "tokens": 1395
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1255
+   "tokens": 1161
   }
  ]
 }

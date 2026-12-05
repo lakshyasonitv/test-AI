@@ -1,33 +1,29 @@
 {
  "task": "roleless-wrong",
  "hash": "a6e6b7207fe25c07",
- "agent": "54432853d45c71be",
+ "agent": "0b254561bd745822",
  "model": "azure:main",
- "recordedAt": "2026-12-05T10:12:36.623Z",
+ "recordedAt": "2026-12-05T12:36:21.794Z",
  "calls": [
   {
-   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Save profile\"}",
-   "tokens": 1116
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose state\",\"Save profile\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Select a state\",\"purpose\":\"state selection\"}]}",
+   "tokens": 1672
   },
   {
-   "content": "{\"action\":\"pick\",\"label\":\"Select a state\"}",
-   "tokens": 1538
-  },
-  {
-   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Save profile\"}",
-   "tokens": 1148
+   "content": "{\"action\":\"pick\",\"label\":\"Select a state\",\"option\":\"Texas\"}",
+   "tokens": 1373
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Save profile\"}",
-   "tokens": 1237
+   "tokens": 1234
   },
   {
-   "content": "{\"action\":\"ask\",\"question\":\"The profile page shows \\\"Profile saved\\\" and the Summary state is Alaska (not Texas). How should I proceed?\",\"options\":[\"Open Edit profile to change state to Texas\",\"Stop testing (do not change)\"]}",
-   "tokens": 1401
+   "content": "{\"action\":\"ask\",\"question\":\"The summary page shows State: Alaska and there are no editable inputs. How should I proceed?\",\"options\":[\"Go back to Edit profile\",\"Open profile edit page (navigate)\",\"Stop testing\"]}",
+   "tokens": 1461
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1226
+   "tokens": 1219
   }
  ]
 }
