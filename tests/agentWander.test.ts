@@ -106,7 +106,11 @@ describe("guards units", () => {
     // A skill that does not explore is told at the first idle click, and at the second what to do about a dead goal control.
     const p = new ClickRepeats();
     expect(p.after("button|Add", false, "", true)).toBe('Clicking "Add" changed nothing on the screen.');
-    expect(p.after("button|Add", false, "The button \"Pay\" is disabled.", true)).toBe('Clicking "Add" changed nothing again. Page text near the control: "The button \\"Pay\\" is disabled.". If the goal needs this control, the site does not respond to it: choose done, and code runs the checks. Otherwise choose a different control or ask.');
+    expect(p.after("button|Add", false, "", true)).toBe('Clicking "Add" changed nothing again. If the goal needs this control, the site does not respond to it: choose done, and code runs the checks. Otherwise choose a different control or ask.');
+    // With text near the control, the page already says why: read it, do not call it done.
+    const q = new ClickRepeats();
+    q.after("button|Pay", false, "", true);
+    expect(q.after("button|Pay", false, "₹136 more to order", true)).toBe('Clicking "Pay" changed nothing again. Page text near the control: "₹136 more to order". Choose a different control or ask.');
     const w = new ClickRepeats();
     for (let i = 0; i < 15; i++) { w.before("button|Up"); w.after("button|Up", true); }
     expect(() => w.before("button|Up")).toThrow(/Up/);

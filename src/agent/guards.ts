@@ -297,7 +297,8 @@ export class ClickRepeats {
     this.idle.set(key, n);
     const near = blocked ? "Page text near the control: " + JSON.stringify(blocked) + ". " : "";
     if (plain && n === 1) return ('Clicking "' + nameOf(key) + '" changed nothing on the screen. ' + near).trim();
-    if (plain && n === 2) return 'Clicking "' + nameOf(key) + '" changed nothing again. ' + near + "If the goal needs this control, the site does not respond to it: choose done, and code runs the checks. Otherwise choose a different control or ask.";
+    // Done is suggested only when the page says nothing about why: text near the control ("N more to order") is a reason to read, not a dead site.
+    if (plain && n === 2) return 'Clicking "' + nameOf(key) + '" changed nothing again. ' + near + (blocked ? "Choose a different control or ask." : "If the goal needs this control, the site does not respond to it: choose done, and code runs the checks. Otherwise choose a different control or ask.");
     return n === 2 ? 'Clicking "' + nameOf(key) + '" changed nothing. ' + (blocked ? "Page text near the control: " + JSON.stringify(blocked) + ". " : "") + "Choose a different control or ask." : "";
   }
 }
