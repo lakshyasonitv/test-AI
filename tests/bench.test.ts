@@ -302,3 +302,13 @@ describe("scripted confirm ticks", () => {
     expect(tickMatching(offer, "reference is")).toEqual([]); // plain text alone is not accepted by the server
   });
 });
+
+describe("when a live run may be saved as a recording", () => {
+  it("refuses an error and a call-less surprise, keeps a call-less expected outcome and a real wrong run", async () => {
+    const { worthRecording } = await import("../src/bench/run.js");
+    expect(worthRecording("error", 5, "passed")).toBe(false);
+    expect(worthRecording("passed", 0, "waiting")).toBe(false);
+    expect(worthRecording("waiting", 0, "waiting")).toBe(true);
+    expect(worthRecording("failed", 7, "passed")).toBe(true);
+  });
+});

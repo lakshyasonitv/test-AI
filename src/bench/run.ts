@@ -135,6 +135,10 @@ async function greenleafOrders(base: string): Promise<number> {
 
 const row = (t: Task): TaskRow => ({ id: t.id, group: t.group, title: t.title, expected: t.expected, ...(t.twinOf ? { twinOf: t.twinOf, twinKind: t.twinKind } : {}), ran: false, repeats: [] });
 
+/** A run that errored, or that made no model call and still ended other than expected, never reached the model: it must not overwrite a good recording. */
+export const worthRecording = (outcome: string, calls: number, expected: string): boolean =>
+  outcome !== "error" && (calls > 0 || outcome === expected);
+
 /**
  * What a person would tick for a scripted confirm answer: the offered results whose label contains the answer text (case-insensitive).
  * Nothing when none match, or when only plain text matches (the server wants at least one heading or address).
@@ -192,7 +196,10 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
         if (cassette && !outOfDate && rep.outcome !== "no_recording" && rep.outcome !== "stale" && chooser.state.calls < cassette.calls.length) { rep.outcome = "stale"; rep.note = STALE; }
         r.repeats.push(rep);
         log(`${task.id} #${i + 1}: ${rep.outcome} (expected ${task.expected}), ${rep.calls} calls, ${rep.tokens} tokens`);
-        if (opts.record && i === 0 && live && task.mode === "offline") saveCassette(task, cacheModelDimension("main"), recorded);
+        if (opts.record && i === 0 && live && task.mode === "offline") {
+          if (worthRecording(rep.outcome, recorded.length, task.expected)) saveCassette(task, cacheModelDimension("main"), recorded);
+          else log(`${task.id}: recording not saved (${rep.outcome}, ${recorded.length} calls); the previous cassette is kept.`);
+        }
       }
       const first = r.repeats[0] as Repeat & { exploreRunId?: string };
       // Phase 2 of an explore task: supply the inputs the first run was blocked on, and resume the same map in a new browser.
