@@ -120,16 +120,21 @@ const LEAF_WITH = new Function("el", "text", PRE + `
   return best || (norm(el.textContent) === text ? el : null);
 `) as (el: Element, text: string) => Element | null;
 
-/** Short text on clickable-looking elements that no role names (the cursor says clickable; no link, button, label or role holds them): candidates for pick. */
+/**
+ * Short text on elements that no role names and that are meant to be used (focusable by tabindex, or a pointer cursor): candidates for pick.
+ * Not a link, button, field, label or summary, not inside one, and not inside anything with a role. Reads the page; changes nothing.
+ */
 const ROLELESS = new Function(PRE + `
   var out = [];
   var all = document.querySelectorAll("main *, form *, [role=main] *");
-  for (var i = 0; i < all.length && out.length < 6; i++) {
+  for (var i = 0; i < all.length && out.length < 10; i++) {
     var e = all[i];
-    if (skip.test(e.tagName) || e.children.length || !vis(e)) continue;
+    if (skip.test(e.tagName) || e.children.length || !vis(e) || e.hasAttribute("role")) continue;
     var t = norm(e.textContent);
-    if (t.length < 2 || t.length > 40 || getComputedStyle(e).cursor !== "pointer") continue;
-    if (e.closest("a,button,label,summary,input,select,textarea,[role],[onclick],[tabindex]") ) continue;
+    if (t.length < 1 || t.length > 40) continue;
+    var ti = e.getAttribute("tabindex");
+    if (!(ti !== null && parseInt(ti, 10) >= 0) && getComputedStyle(e).cursor !== "pointer") continue;
+    if (e.closest("a,button,label,summary,input,select,textarea,[role]")) continue;
     if (out.indexOf(t) < 0) out.push(t);
   }
   return out;
