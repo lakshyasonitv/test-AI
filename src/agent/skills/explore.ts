@@ -280,7 +280,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
 
     async prepare(ctx) {
       if (env.done) return;
-      await settlePage(page, true);
+      await settlePage(page);
       if (await ctx.signedOut()) return "waiting";
       const f = await readFacts(page);
       await record(f, ctx);
