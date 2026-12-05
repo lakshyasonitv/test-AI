@@ -287,11 +287,17 @@ export class ClickRepeats {
     if ((this.idle.get(key) ?? 0) >= 2) throw new StuckError("Clicking " + nameOf(key) + " changed nothing twice, so the run stopped.");
     if ((this.worked.get(key) ?? 0) >= 15) throw new StuckError("Clicking " + nameOf(key) + " 15 times did not finish the goal, so the run stopped.");
   }
-  /** After a click: the feedback for the model at the second click that changed nothing, else "". */
-  after(key: string, effective: boolean, blocked = ""): string {
+  /**
+   * After a click: the feedback for the model at the second click that changed nothing, else "". With `plain` (a skill that does not
+   * explore) the first idle click is told too, and the second says what to do when the control is the goal: the site does not respond.
+   */
+  after(key: string, effective: boolean, blocked = "", plain = false): string {
     if (effective) { this.idle.set(key, 0); this.worked.set(key, (this.worked.get(key) ?? 0) + 1); return ""; }
     const n = (this.idle.get(key) ?? 0) + 1;
     this.idle.set(key, n);
+    const near = blocked ? "Page text near the control: " + JSON.stringify(blocked) + ". " : "";
+    if (plain && n === 1) return ('Clicking "' + nameOf(key) + '" changed nothing on the screen. ' + near).trim();
+    if (plain && n === 2) return 'Clicking "' + nameOf(key) + '" changed nothing again. ' + near + "If the goal needs this control, the site does not respond to it: choose done, and code runs the checks. Otherwise choose a different control or ask.";
     return n === 2 ? 'Clicking "' + nameOf(key) + '" changed nothing. ' + (blocked ? "Page text near the control: " + JSON.stringify(blocked) + ". " : "") + "Choose a different control or ask." : "";
   }
 }

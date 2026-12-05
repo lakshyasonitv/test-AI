@@ -313,7 +313,7 @@ export async function runAgentTask(
       if (pending) {
         const effective = await effectNow(page, pending.container) !== pending.digest;
         worked = effective;
-        const note = repeats.after(pending.key, effective, effective ? "" : (await nearBlockers()).join(" "));
+        const note = repeats.after(pending.key, effective, effective ? "" : (await nearBlockers()).join(" "), !handler.explores);
         if (note) carry = note;
         pending = null;
       }
