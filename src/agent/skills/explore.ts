@@ -304,7 +304,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (key) clicked.add(key);
       }
       const item = env.active!;
-      const look = async () => { env.before = item.kind === "form" ? (await maskedShot(page)) ?? undefined : undefined; };
+      const look = async () => { env.before = item.kind === "form" ? (await maskedShot(page)) ?? undefined : undefined; return "settled" as const; };
       if (env.steps().length > env.mark.steps) return look(); // already acted on this item: stay where the page is
       if (item.entry === map.current && visibleNow(f, item)) return look();
       const entry = entryOf(item.entry)!;
@@ -319,7 +319,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         try { for (const s of item.via) { await runStepLive(page, s, map.scope.origin); await settlePage(page, true); } } catch { /* the click below fails and goes to the model */ }
       }
       env.prev = await readFacts(page);
-      await look();
+      return look();
     },
 
     async afterSnapshot(ctx, snapshot) {

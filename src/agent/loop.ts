@@ -129,7 +129,8 @@ export interface SkillHandler<Observed = unknown> {
   /** The page is on another site and shows no sign-in wall: finish the run (true) when its checks are unmet, else leave it to the person. */
   offSite?(ctx: Ctx): Promise<boolean>;
   /** Waits the skill needs before the snapshot; "waiting" pauses the run for a person. */
-  prepare(ctx: Ctx): Promise<"waiting" | void>;
+  /** "waiting": hand over to a person. "settled": the handler already settled the page and only read it since, so the loop need not wait again. */
+  prepare(ctx: Ctx): Promise<"waiting" | "settled" | void>;
   /** After the snapshot: finish the run when the evidence is already there. True means finished. */
   afterSnapshot(ctx: Ctx, snapshot: string): Promise<boolean>;
   observe(ctx: Ctx): Promise<Observed>;
@@ -305,9 +306,10 @@ export async function runAgentTask(
         waitForPerson();
         return;
       }
-      if (await handler.prepare(ctx) === "waiting") { waitForPerson(); return; }
+      const prepared = await handler.prepare(ctx);
+      if (prepared === "waiting") { waitForPerson(); return; }
 
-      await settlePage(page, hadControls && page.url() === settledUrl);
+      if (prepared !== "settled") await settlePage(page, hadControls && page.url() === settledUrl);
       await startQuiet(page);
       let worked = false;
       if (pending) {
