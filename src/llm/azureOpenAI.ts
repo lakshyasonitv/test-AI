@@ -216,7 +216,7 @@ export async function azureOpenAI(prompt: string, opts: AzureOpenAIOpts = {}): P
       const reasoningTokens = u.completion_tokens_details?.reasoning_tokens;
       if (reasoningTokens !== undefined) usage.reasoningTokens = reasoningTokens;
       const cachedTokens = u.prompt_tokens_details?.cached_tokens;
-      if (cachedTokens !== undefined) usage.cachedTokens = cachedTokens;
+      if (Number.isFinite(cachedTokens)) usage.cachedTokens = cachedTokens; // a bad provider field must never reach summary()
       // A refusal is announced OUT OF BAND of the finish reason (finish_reason can be "stop"
       // even when the model refused), so check it first.  Both throws are plain Errors with
       // NO `.status`: backoff.ts's `rateLimited()` returns null for them (429/503 only), so
@@ -228,7 +228,7 @@ export async function azureOpenAI(prompt: string, opts: AzureOpenAIOpts = {}): P
       if (finishReason === "length") {
         throw new Error(`Azure OpenAI truncated: ${content.slice(0, 300)}`);
       }
-      return { content, usage, finishReason, refusal, model: data.model as string | undefined };
+      return { content, usage, finishReason, refusal, model: typeof data.model === "string" ? data.model : undefined };
     });
     recordAmbient(stage, result.usage, "azure");
     return result;

@@ -53,13 +53,15 @@ export function errorClass(expected: Expected, e: Ending): ErrorClass | undefine
 }
 
 /**
- * Is one model reply a usable action? `refs` is explore, whose replies name a `ref` that is rewritten before the loop
+ * Is one model reply a usable action? `valid` needs the schema to pass (refs mode: just a listed action name) and the kind to be listed; `kind` names a listed action even when its schema failed.
+ *  `refs` is explore, whose replies name a `ref` that is rewritten before the loop
  * parses them, so only the action name is checked. Loop-only refusals (plan first, empty plan) are not seen here.
  */
 export function judgeReply(reply: unknown, tools: readonly string[], refs: boolean): { valid: boolean; kind: string } {
-  const kind = refs ? (reply && typeof reply === "object" ? (reply as { action?: unknown }).action : undefined)
-    : agentAction.safeParse(reply).success ? (reply as { action: string }).action : undefined;
-  return typeof kind === "string" && (kind === "ask" || tools.includes(kind)) ? { valid: true, kind } : { valid: false, kind: "invalid" };
+  const tried = (reply as { action?: unknown } | null)?.action;
+  // `kind` is the tried action only when it is "ask" or listed: an unlisted string is model free text and is never stored.
+  const kind = typeof tried === "string" && (tried === "ask" || tools.includes(tried)) ? tried : "invalid";
+  return { valid: kind !== "invalid" && (refs || agentAction.safeParse(reply).success), kind };
 }
 
 /**

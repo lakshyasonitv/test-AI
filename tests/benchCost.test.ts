@@ -6,7 +6,7 @@ import path from "node:path";
 vi.mock("../src/llm/client.js", async (orig) => ({ ...(await orig<typeof import("../src/llm/client.js")>()), llm: vi.fn() }));
 
 import { llm } from "../src/llm/client.js";
-import { liveChooser } from "../src/bench/run.js";
+import { failPhase2, liveChooser, runBench } from "../src/bench/run.js";
 import { replayer } from "../src/bench/cassette.js";
 import { saveResult, type BenchResult } from "../src/bench/results.js";
 import { errorClass, judgeReply, summary, PRICES, type Ending, type ErrorClass, type Repeat } from "../src/bench/score.js";
@@ -20,7 +20,9 @@ describe("judgeReply", () => {
   it("accepts a listed kind, rejects an unlisted kind and a schema error, always allows ask", () => {
     expect(judgeReply({ action: "done" }, tools, false)).toEqual({ valid: true, kind: "done" });
     expect(judgeReply({ action: "scroll", direction: "down" }, tools, false)).toEqual({ valid: false, kind: "invalid" });
-    expect(judgeReply({ action: "click" }, tools, false)).toEqual({ valid: false, kind: "invalid" });
+    expect(judgeReply({ action: "click" }, tools, false)).toEqual({ valid: false, kind: "click" }); // listed kind, schema failed: the kind is kept
+    expect(judgeReply({ action: "secret free text" }, tools, false)).toEqual({ valid: false, kind: "invalid" }); // never store unlisted text
+    expect(judgeReply({ action: 5 }, tools, true)).toEqual({ valid: false, kind: "invalid" });
     expect(judgeReply(null, tools, false)).toEqual({ valid: false, kind: "invalid" });
     expect(judgeReply({ action: "ask", question: "which?" }, [], false).valid).toBe(true);
   });
@@ -80,6 +82,16 @@ describe("replayer", () => {
   });
 });
 
+describe("failPhase2 (AC2)", () => {
+  const rep: Repeat = { outcome: "passed", calls: 1, tokens: 0, turns: 1, questions: 0, ms: 1 };
+  it("turns the repeat failed with a wrong_verdict error unless failed was expected", () => {
+    const a = { ...rep }; failPhase2(a, "passed", "input ignored");
+    expect(a).toMatchObject({ outcome: "failed", note: "input ignored", error: "wrong_verdict" });
+    const b = { ...rep }; failPhase2(b, "failed", "x");
+    expect(b.error).toBeUndefined();
+  });
+});
+
 describe("summary", () => {
   const rep = (log: Repeat["log"], error?: ErrorClass): Repeat => ({ outcome: "passed", calls: 1, tokens: 0, turns: 1, questions: 0, ms: 1, log, ...(error ? { error } : {}) });
   const call = (o: object) => ({ in: 1_000_000, out: 100_000, cacheRead: 200_000, ms: 5, finish: "stop", valid: true, kind: "click", ...o });
@@ -123,4 +135,33 @@ describe("privacy (AC6)", () => {
       expect(text).not.toContain("typed secret");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+});
+
+describe("privacy: model reply content and provider error text (AC6)", () => {
+  const save = (r: BenchResult) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tb-cost-"));
+    try { saveResult(r, dir); return readFileSync(path.join(dir, readdirSync(dir)[0]), "utf8"); } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  it("keeps a canary inside the model reply out of the file, as JSON and as non-JSON", async () => {
+    for (const content of ['{"action":"click","name":"REPLY-CANARY-4417"}', "not json REPLY-CANARY-4417"]) {
+      llmMock.mockResolvedValue(reply(content) as never);
+      const c = liveChooser(tools, false);
+      await c.choose("p");
+      const rep: Repeat = { outcome: "passed", calls: 1, tokens: 120, turns: 1, questions: 0, ms: 1, log: c.state.log };
+      const text = save({ version: 1, mode: "live", startedAt: "2026-01-01T00:00:00.000Z", finishedAt: "", commit: "c", dirty: false, repeats: 1, model: "m",
+        totals: { tasks: 1, repeats: 1, correct: 1, falsePasses: 0, unreached: 0, calls: 1, tokens: 120, turns: 1, questions: 0, ms: 1 },
+        tasks: [{ id: "t", group: "g", title: "t", expected: "passed", ran: true, repeats: [rep] }], summary: summary([{ ran: true, expected: "passed", repeats: [rep] }], []) });
+      expect(text).not.toContain("REPLY-CANARY-4417");
+    }
+  });
+  it("keeps a provider error's text out of a live bench result, and still classes it as provider", async () => {
+    llmMock.mockRejectedValue(new Error("Azure OpenAI 500: ERROR-CANARY-8820 echoed the request"));
+    const dir = mkdtempSync(path.join(tmpdir(), "tb-cost-run-"));
+    try {
+      const { result, file } = await runBench({ mode: "live", only: ["intake"], repeats: 1, dir });
+      const rep = result.tasks[0].repeats[0];
+      expect(rep.error).toBe("provider");
+      expect(readFileSync(file, "utf8")).not.toContain("ERROR-CANARY-8820");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
 });

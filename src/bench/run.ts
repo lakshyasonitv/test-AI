@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { answerTrial, closeRecording, getRecording, resumePdfTrial, startRecording, supplyTrialPdf } from "../server/recorderSessions.js";
 import { llm, cacheModelDimension } from "../llm/client.js";
-import { agentFingerprint, isStale, loadCassette, replayer, saveCassette, type Recorded } from "./cassette.js";
+import { agentFingerprint, isStale, loadCassette, replayer, saveCassette, take, type ChooserState, type Recorded } from "./cassette.js";
 import { serveFixtures } from "./pages.js";
 import { skillFor } from "../agent/skills.js";
-import { errorClass, judgeReply, scoreTask, summary, totals, type CallLog, type Outcome, type Repeat } from "./score.js";
+import { errorClass, scoreTask, summary, totals, type Outcome, type Repeat } from "./score.js";
 import { tasks as allTasks, type Task } from "./tasks.js";
 import { saveResult, type BenchResult, type TaskRow } from "./results.js";
 import { serveSite, type SiteName } from "./sites/index.js";
@@ -44,27 +44,18 @@ const short = (s: string, n = 160) => s.replace(/\s+/g, " ").trim().slice(0, n);
 
 function git(args: string): string { try { return execSync("git " + args, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return ""; } }
 
-type Chooser = { choose: (prompt: string) => Promise<unknown>; state: { calls: number; tokens: number; missing: boolean; pastEnd: boolean; threw: boolean; models: Set<string>; log: CallLog[] } };
-
-/** The tools a task's skill allows, and whether its replies carry refs (explore). */
-const toolsFor = (t: Task) => skillFor(t.kind ?? "general").tools;
+type Chooser = { choose: (prompt: string) => Promise<unknown>; state: ChooserState };
 
 /** The real model, counted, and (when recording) written down. Same call the product's default chooser makes. */
 export function liveChooser(tools: readonly string[], refs: boolean, record?: Recorded[]): Chooser {
-  const state: Chooser["state"] = { calls: 0, tokens: 0, missing: false, pastEnd: false, threw: false, models: new Set(), log: [] };
+  const state: ChooserState = { calls: 0, tokens: 0, missing: false, pastEnd: false, threw: false, models: new Set(), log: [] };
   const choose = async (prompt: string): Promise<unknown> => {
     const began = Date.now();
-    let r: Awaited<ReturnType<typeof llm>>;
-    try { r = await llm(prompt, { role: "main", stage: "live-pdf", json: true }); } catch (e) { state.threw = true; throw e; }
-    const ms = Date.now() - began;
-    state.calls++;
-    state.tokens += r.usage.totalTokens;
+    const r = await llm(prompt, { role: "main", stage: "live-pdf", json: true }).catch((e: unknown) => { state.threw = true; throw e; });
     if (r.model) state.models.add(r.model);
-    record?.push({ content: r.content, tokens: r.usage.totalTokens, in: r.usage.promptTokens, out: r.usage.completionTokens, cacheRead: r.usage.cachedTokens, ms, finish: r.finishReason });
-    let reply: unknown = null;
-    try { reply = JSON.parse(r.content); } catch { /* an unparsable reply is judged invalid below */ }
-    state.log.push({ in: r.usage.promptTokens, out: r.usage.completionTokens, cacheRead: r.usage.cachedTokens ?? null, ms, finish: r.finishReason ?? null, ...judgeReply(reply, tools, refs) });
-    return reply;
+    const rec: Recorded = { content: r.content, tokens: r.usage.totalTokens, in: r.usage.promptTokens, out: r.usage.completionTokens, cacheRead: r.usage.cachedTokens, ms: Date.now() - began, finish: r.finishReason };
+    record?.push(rec);
+    return take(state, rec, tools, refs);
   };
   return { choose, state };
 }
@@ -134,6 +125,8 @@ async function runOnce(task: Task, base: string, chooser: Chooser, resume?: { ru
     outcome = chooser.state.missing ? "no_recording" : chooser.state.pastEnd ? "stale" : "error";
     note = outcome === "stale" ? STALE : short(err instanceof Error ? err.message : String(err));
   } finally { exploreRunId = s.trial?.explore?.runId; await closeRecording(s); }
+  // A thrown provider error's text can echo the request: keep it out of the results file. The class is unchanged (providerThrew is checked first).
+  if (chooser.state.threw && outcome !== task.expected) note = "The model call failed.";
   const error = errorClass(task.expected, { outcome, observed: note, providerThrew: chooser.state.threw, timedOut, turnCap: turns >= skillFor(task.kind ?? "general").maxTurns, stuckStopped });
   return { ...(exploreRunId ? { exploreRunId } : {}), outcome, calls: chooser.state.calls, tokens: chooser.state.tokens, turns, questions, ms: Date.now() - began, ...(note ? { note } : {}), log: chooser.state.log, ...(error ? { error } : {}) };
 }
@@ -171,6 +164,12 @@ export function phase2Verdict(map: Pick<ExploreMap, "frontier">, inputs: Record<
   return { lines, ...(bad ? { failed: `"${bad.unlock}" item ended ${bad.status}: ${bad.why ?? "no reason recorded"}` } : {}) };
 }
 
+/** Phase 2 did nothing for an input it was given: the repeat becomes failed, and a failed that was not expected is a wrong verdict (AC2). */
+export function failPhase2(rep: Repeat, expected: string, why: string): void {
+  rep.outcome = "failed"; rep.note = why;
+  if (expected !== "failed") rep.error ??= "wrong_verdict";
+}
+
 export async function runBench(opts: BenchOptions): Promise<{ result: BenchResult; file: string }> {
   const log = opts.log ?? (() => {});
   const repeats = opts.repeats ?? (opts.record ? 1 : 3);
@@ -199,11 +198,11 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
       const outOfDate = !!cassette && isStale(cassette, fingerprint);
       if (cassette) models.add(cassette.model);
       r.ran = true;
+      const tools = skillFor(task.kind ?? "general").tools, refs = task.kind === "explore";
       // An explore run is one full exploration: never repeated three times.
       for (let i = 0; i < (task.kind === "explore" ? 1 : repeats); i++) {
         const recorded: Recorded[] = [];
-        const refs = task.kind === "explore";
-        const chooser = live ? liveChooser(toolsFor(task), refs, opts.record && i === 0 && task.mode === "offline" ? recorded : undefined) : replayer(cassette, toolsFor(task), refs);
+        const chooser = live ? liveChooser(tools, refs, opts.record && i === 0 && task.mode === "offline" ? recorded : undefined) : replayer(cassette, tools, refs);
         // Answers recorded under another agent are not run at all: they would only look like a result.
         const none = { calls: 0, tokens: 0, turns: 0, questions: 0, ms: 0 };
         const rep: Repeat = !live && !cassette ? { outcome: "no_recording", ...none, note: "There is no recording for this task.", error: "no_recording" }
@@ -229,13 +228,13 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
           log(`${task.id} phase 1 stop ${prior.stop}; blocked ${JSON.stringify(prior.frontier.filter((i) => i.status === "blocked").map((i) => i.unlock))}; supplying ${JSON.stringify(Object.keys(inputs))}`);
           if (Object.keys(inputs).length) {
             const before = task.site === "greenleaf" ? await greenleafOrders(sites.get(task.site)!.base) : -1;
-            const rep2 = await runOnce(task, sites.get(task.site)!.base, liveChooser(toolsFor(task), true), { runId: first.exploreRunId, inputs });
+            const rep2 = await runOnce(task, sites.get(task.site)!.base, liveChooser(tools, refs), { runId: first.exploreRunId, inputs });
             const after = task.site === "greenleaf" ? await greenleafOrders(sites.get(task.site)!.base) : -1;
             log(`${task.id} phase 2: ${rep2.outcome}, ${rep2.calls} calls, ${rep2.tokens} tokens; fixture orders ${before} -> ${after} (+${after - before})`);
             if (rep2.exploreRunId) {
               const verdict = phase2Verdict(JSON.parse(readFileSync(path.join("runs", rep2.exploreRunId, "explore", "map.json"), "utf8")) as ExploreMap, inputs);
               for (const l of verdict.lines) log(`${task.id} phase 2 ${l}`);
-              if (verdict.failed) { rep2.outcome = "failed"; rep2.note = verdict.failed; }
+              if (verdict.failed) failPhase2(rep2, task.expected, verdict.failed);
             }
             r.repeats.push(rep2);
           }

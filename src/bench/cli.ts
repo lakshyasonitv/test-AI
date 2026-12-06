@@ -28,13 +28,12 @@ const table = (r: BenchResult) => [
 ].join("\n");
 
 const summaryLines = (s: Summary): string[] => {
-  const k = (v: number | null) => (v === null ? "n/a" : String(v));
   const errs = Object.entries(s.errors).map(([e, c]) => `${e} ${c}`).join(", ");
   const rates = Object.entries(s.invalidRate).map(([kind, v]) => `${kind} ${v.invalid}/${v.calls}`).join(", ");
   return [
-    `tokens: in ${k(s.tokens.in)}, out ${k(s.tokens.out)}, cache-read ${k(s.tokens.cacheRead)}`,
-    `cost: ${s.cost === null ? "n/a" : "$" + s.cost.toFixed(4) + " (estimate: " + s.priceSource + ")"}`,
-    `cost per correct repeat: ${s.costPerCorrect === null ? "n/a" : "$" + s.costPerCorrect.toFixed(4)}`,
+    `tokens: in ${n(s.tokens.in)}, out ${n(s.tokens.out)}, cache-read ${n(s.tokens.cacheRead)}`,
+    `cost: ${n(s.cost, (x) => "$" + x.toFixed(4) + " (estimate: " + s.priceSource + ")")}`,
+    `cost per correct repeat: ${n(s.costPerCorrect, (x) => "$" + x.toFixed(4))}`,
     `errors: ${errs || "none"}`,
     `invalid replies by kind: ${rates || "n/a"}${s.invalidShare === null ? "" : " (" + (s.invalidShare * 100).toFixed(1) + "% of calls)"}`,
     ...(s.errors.unclassified ? [`${s.errors.unclassified} unclassified: harness bug to investigate`] : []),

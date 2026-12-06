@@ -67,22 +67,29 @@ export function saveCassette(task: Task, model: string, calls: Recorded[]): void
   writeFileSync(file(task.id), JSON.stringify(c, null, 1) + "\n");
 }
 
+export type ChooserState = { calls: number; tokens: number; missing: boolean; pastEnd: boolean; threw: boolean; models: Set<string>; log: CallLog[] };
+
+/** Count one answer, log it (null for a field not recorded), and return it parsed (null when it is not JSON). Shared by live and replay. */
+export function take(state: ChooserState, rec: Recorded, tools: readonly string[], refs: boolean): unknown {
+  state.calls++;
+  state.tokens += rec.tokens;
+  let reply: unknown = null;
+  try { reply = JSON.parse(rec.content); } catch { /* not JSON: judged invalid below */ }
+  state.log.push({ in: rec.in ?? null, out: rec.out ?? null, cacheRead: rec.cacheRead ?? null, ms: rec.ms ?? null, finish: rec.finish ?? null, ...judgeReply(reply, tools, refs) });
+  return reply;
+}
+
 /**
  * The model's part, replayed. It never calls a model. With no cassette it is "no recording"; running past the end of
  * a cassette means the agent now asks for more than was recorded, so the answers are stale (`pastEnd`).
  */
 export function replayer(cassette: Cassette | null, tools: readonly string[] = [], refs = false) {
   // ponytail: tools default to none so a caller that only wants the answers (older tests) needs no skill lookup; the log then marks non-ask replies invalid.
-  const state = { calls: 0, tokens: 0, missing: false, pastEnd: false, threw: false, models: new Set<string>(), log: [] as CallLog[] };
+  const state: ChooserState = { calls: 0, tokens: 0, missing: false, pastEnd: false, threw: false, models: new Set(), log: [] };
   const choose = async (_prompt: string): Promise<unknown> => {
     const next = cassette?.calls[state.calls];
     if (!next) { if (cassette) state.pastEnd = true; else state.missing = true; throw new Error("no recording"); }
-    state.calls++;
-    state.tokens += next.tokens;
-    let reply: unknown = null;
-    try { reply = JSON.parse(next.content); } catch { /* an unparsable answer is replayed as null, as it was live */ }
-    state.log.push({ in: next.in ?? null, out: next.out ?? null, cacheRead: next.cacheRead ?? null, ms: next.ms ?? null, finish: next.finish ?? null, ...judgeReply(reply, tools, refs) });
-    return reply;
+    return take(state, next, tools, refs);
   };
   return { choose, state };
 }

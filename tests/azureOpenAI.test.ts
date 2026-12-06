@@ -306,3 +306,15 @@ describe("azureOpenAI — cached tokens and real model id", () => {
     expect(res.usage.cachedTokens).toBeUndefined();
   });
 });
+
+describe("azureOpenAI — bad provider fields", () => {
+  it("drops a non-numeric cached_tokens and a non-string model instead of passing them on", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ message: { content: "ok" }, finish_reason: "stop" }], model: { evil: 1 },
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, prompt_tokens_details: { cached_tokens: "lots" } },
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    const res = await azureOpenAI("hi", { deployment: "gpt-deploy-1", stage: "x" });
+    expect(res.usage.cachedTokens).toBeUndefined();
+    expect(res.model).toBeUndefined();
+  });
+});
