@@ -6,7 +6,8 @@ import { answerTrial, closeRecording, getRecording, resumePdfTrial, startRecordi
 import { llm, cacheModelDimension } from "../llm/client.js";
 import { agentFingerprint, isStale, loadCassette, replayer, saveCassette, type Recorded } from "./cassette.js";
 import { serveFixtures } from "./pages.js";
-import { scoreTask, totals, type Outcome, type Repeat } from "./score.js";
+import { skillFor } from "../agent/skills.js";
+import { errorClass, judgeReply, scoreTask, summary, totals, type CallLog, type Outcome, type Repeat } from "./score.js";
 import { tasks as allTasks, type Task } from "./tasks.js";
 import { saveResult, type BenchResult, type TaskRow } from "./results.js";
 import { serveSite, type SiteName } from "./sites/index.js";
@@ -43,17 +44,27 @@ const short = (s: string, n = 160) => s.replace(/\s+/g, " ").trim().slice(0, n);
 
 function git(args: string): string { try { return execSync("git " + args, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return ""; } }
 
-type Chooser = { choose: (prompt: string) => Promise<unknown>; state: { calls: number; tokens: number; missing: boolean; pastEnd: boolean } };
+type Chooser = { choose: (prompt: string) => Promise<unknown>; state: { calls: number; tokens: number; missing: boolean; pastEnd: boolean; threw: boolean; models: Set<string>; log: CallLog[] } };
+
+/** The tools a task's skill allows, and whether its replies carry refs (explore). */
+const toolsFor = (t: Task) => skillFor(t.kind ?? "general").tools;
 
 /** The real model, counted, and (when recording) written down. Same call the product's default chooser makes. */
-function liveChooser(record?: Recorded[]): Chooser {
-  const state = { calls: 0, tokens: 0, missing: false, pastEnd: false };
+export function liveChooser(tools: readonly string[], refs: boolean, record?: Recorded[]): Chooser {
+  const state: Chooser["state"] = { calls: 0, tokens: 0, missing: false, pastEnd: false, threw: false, models: new Set(), log: [] };
   const choose = async (prompt: string): Promise<unknown> => {
-    const r = await llm(prompt, { role: "main", stage: "live-pdf", json: true });
+    const began = Date.now();
+    let r: Awaited<ReturnType<typeof llm>>;
+    try { r = await llm(prompt, { role: "main", stage: "live-pdf", json: true }); } catch (e) { state.threw = true; throw e; }
+    const ms = Date.now() - began;
     state.calls++;
     state.tokens += r.usage.totalTokens;
-    record?.push({ content: r.content, tokens: r.usage.totalTokens });
-    try { return JSON.parse(r.content); } catch { return null; }
+    if (r.model) state.models.add(r.model);
+    record?.push({ content: r.content, tokens: r.usage.totalTokens, in: r.usage.promptTokens, out: r.usage.completionTokens, cacheRead: r.usage.cachedTokens, ms, finish: r.finishReason });
+    let reply: unknown = null;
+    try { reply = JSON.parse(r.content); } catch { /* an unparsable reply is judged invalid below */ }
+    state.log.push({ in: r.usage.promptTokens, out: r.usage.completionTokens, cacheRead: r.usage.cachedTokens ?? null, ms, finish: r.finishReason ?? null, ...judgeReply(reply, tools, refs) });
+    return reply;
   };
   return { choose, state };
 }
@@ -80,6 +91,8 @@ async function runOnce(task: Task, base: string, chooser: Chooser, resume?: { ru
     ...(task.testSite ? { testSiteHost: "127.0.0.1" } : {}) });
   const s = getRecording(id, "bench", "bench");
   let turns = 0;
+  let timedOut = false;
+  let stuckStopped = false;
   let exploreRunId: string | undefined;
   try {
     if (task.file) await supplyTrialPdf(s, pdf);
@@ -91,12 +104,13 @@ async function runOnce(task: Task, base: string, chooser: Chooser, resume?: { ru
       turns = s.pdfRun?.turns ?? 0;
       if (chooser.state.missing) { outcome = "no_recording"; note = "There is no recording for this task."; break; }
       if (chooser.state.pastEnd) { outcome = "stale"; note = STALE; break; }
-      if (trial.status === "running") { outcome = "error"; note = "Timed out."; break; }
+      if (trial.status === "running") { outcome = "error"; note = "Timed out."; timedOut = true; break; }
       if (trial.status === "needs_input") {
         questions++;
         const q = trial.question;
         const answer = q ? task.answers?.[q.kind] : undefined;
         if (!q || !answer) { outcome = "asked_unscripted"; note = q ? "Asked (" + q.kind + "): " + short(q.text) : "Waited for the success checks."; break; }
+        if (q.kind === "stuck") stuckStopped = true;
         await answerTrial(s, answer, false, chooser.choose, q.kind === "confirm" && q.candidates ? tickMatching(q.candidates, answer) : undefined);
         continue;
       }
@@ -120,7 +134,8 @@ async function runOnce(task: Task, base: string, chooser: Chooser, resume?: { ru
     outcome = chooser.state.missing ? "no_recording" : chooser.state.pastEnd ? "stale" : "error";
     note = outcome === "stale" ? STALE : short(err instanceof Error ? err.message : String(err));
   } finally { exploreRunId = s.trial?.explore?.runId; await closeRecording(s); }
-  return { ...(exploreRunId ? { exploreRunId } : {}), outcome, calls: chooser.state.calls, tokens: chooser.state.tokens, turns, questions, ms: Date.now() - began, ...(note ? { note } : {}) };
+  const error = errorClass(task.expected, { outcome, observed: note, providerThrew: chooser.state.threw, timedOut, turnCap: turns >= skillFor(task.kind ?? "general").maxTurns, stuckStopped });
+  return { ...(exploreRunId ? { exploreRunId } : {}), outcome, calls: chooser.state.calls, tokens: chooser.state.tokens, turns, questions, ms: Date.now() - began, ...(note ? { note } : {}), log: chooser.state.log, ...(error ? { error } : {}) };
 }
 
 /** The fixture shop's order count, read the way a shopper would: sign in, open Orders. -1 when it cannot be read. */
@@ -171,6 +186,7 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
   const sites = new Map<SiteName, Awaited<ReturnType<typeof serveSite>>>();
   for (const t of picked) if (t.site && !sites.has(t.site) && !(t.mode === "live" && !live)) sites.set(t.site, await serveSite(t.site));
   const models = new Set<string>();
+  const seen = new Set<string>();
   const fingerprint = agentFingerprint();
   const rows: TaskRow[] = [];
   try {
@@ -186,15 +202,17 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
       // An explore run is one full exploration: never repeated three times.
       for (let i = 0; i < (task.kind === "explore" ? 1 : repeats); i++) {
         const recorded: Recorded[] = [];
-        const chooser = live ? liveChooser(opts.record && i === 0 && task.mode === "offline" ? recorded : undefined) : replayer(cassette);
+        const refs = task.kind === "explore";
+        const chooser = live ? liveChooser(toolsFor(task), refs, opts.record && i === 0 && task.mode === "offline" ? recorded : undefined) : replayer(cassette, toolsFor(task), refs);
         // Answers recorded under another agent are not run at all: they would only look like a result.
         const none = { calls: 0, tokens: 0, turns: 0, questions: 0, ms: 0 };
-        const rep: Repeat = !live && !cassette ? { outcome: "no_recording", ...none, note: "There is no recording for this task." }
-          : outOfDate ? { outcome: "stale", ...none, note: STALE }
+        const rep: Repeat = !live && !cassette ? { outcome: "no_recording", ...none, note: "There is no recording for this task.", error: "no_recording" }
+          : outOfDate ? { outcome: "stale", ...none, note: STALE, error: "stale" }
           : await runOnce(task, task.site ? sites.get(task.site)!.base : fixtures.base, chooser);
         // A run that stops with recorded answers unused no longer asks what was recorded.
-        if (cassette && !outOfDate && rep.outcome !== "no_recording" && rep.outcome !== "stale" && chooser.state.calls < cassette.calls.length) { rep.outcome = "stale"; rep.note = STALE; }
+        if (cassette && !outOfDate && rep.outcome !== "no_recording" && rep.outcome !== "stale" && chooser.state.calls < cassette.calls.length) { rep.outcome = "stale"; rep.note = STALE; rep.error = "stale"; }
         r.repeats.push(rep);
+        for (const m of chooser.state.models) seen.add(m);
         log(`${task.id} #${i + 1}: ${rep.outcome} (expected ${task.expected}), ${rep.calls} calls, ${rep.tokens} tokens`);
         if (opts.record && i === 0 && live && task.mode === "offline") {
           if (worthRecording(rep.outcome, recorded.length, task.expected)) saveCassette(task, cacheModelDimension("main"), recorded);
@@ -211,7 +229,7 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
           log(`${task.id} phase 1 stop ${prior.stop}; blocked ${JSON.stringify(prior.frontier.filter((i) => i.status === "blocked").map((i) => i.unlock))}; supplying ${JSON.stringify(Object.keys(inputs))}`);
           if (Object.keys(inputs).length) {
             const before = task.site === "greenleaf" ? await greenleafOrders(sites.get(task.site)!.base) : -1;
-            const rep2 = await runOnce(task, sites.get(task.site)!.base, liveChooser(), { runId: first.exploreRunId, inputs });
+            const rep2 = await runOnce(task, sites.get(task.site)!.base, liveChooser(toolsFor(task), true), { runId: first.exploreRunId, inputs });
             const after = task.site === "greenleaf" ? await greenleafOrders(sites.get(task.site)!.base) : -1;
             log(`${task.id} phase 2: ${rep2.outcome}, ${rep2.calls} calls, ${rep2.tokens} tokens; fixture orders ${before} -> ${after} (+${after - before})`);
             if (rep2.exploreRunId) {
@@ -246,6 +264,7 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
   const result: BenchResult = {
     version: 1, mode: opts.mode, startedAt, finishedAt: new Date().toISOString(), commit: git("rev-parse --short HEAD"), dirty: git("status --porcelain").length > 0,
     repeats, model: [...models].join(", "), totals: totals(rows), tasks: rows,
+    agent: fingerprint, modelSeen: [...seen], summary: summary(rows, [...seen]),
   };
   return { result, file: saveResult(result, opts.dir) };
 }

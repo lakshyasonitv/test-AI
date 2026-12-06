@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Score } from "../explore/score.js";
-import { delta, type Delta, type Expected, type Repeat, type TaskScore } from "./score.js";
+import { delta, type Delta, type Expected, type Repeat, type Summary, type TaskScore } from "./score.js";
 
 /** One scorecard run, saved as runs/bench/<timestamp>.json. Counts and short notes only: no prompts, no page snapshots (rule 5). */
 export type TaskRow = {
@@ -26,6 +26,11 @@ export type BenchResult = {
   model: string;
   totals: { tasks: number; repeats: number; correct: number; falsePasses: number; unreached: number; calls: number; tokens: number; turns: number; questions: number; ms: number };
   tasks: TaskRow[];
+  /** The agent fingerprint at run time (so a results file says which agent it measured). */
+  agent?: string;
+  /** Live: the distinct model ids the provider reported, not the deployment name. */
+  modelSeen?: string[];
+  summary?: Summary;
 };
 export type Scorecard = { latest: BenchResult | null; previous: BenchResult | null; deltas: Record<string, Delta | "not_comparable" | null> };
 

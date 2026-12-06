@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Task } from "./tasks.js";
 import { pages } from "./pages.js";
+import { judgeReply, type CallLog } from "./score.js";
 
 /**
  * Recorded model answers, one file per task, committed so CI can replay them for free.
@@ -17,7 +18,7 @@ import { pages } from "./pages.js";
  * a cache key carries every real input). The model name is stored for the run note, not checked, since
  * CI has no model configured. A cassette holds answers and token counts only, never a prompt or a page.
  */
-export type Recorded = { content: string; tokens: number };
+export type Recorded = { content: string; tokens: number; in?: number; out?: number; cacheRead?: number; ms?: number; finish?: string };
 export type Cassette = { task: string; hash: string; /** The agent fingerprint at recording time. */ agent?: string; model: string; recordedAt: string; calls: Recorded[] };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -70,14 +71,18 @@ export function saveCassette(task: Task, model: string, calls: Recorded[]): void
  * The model's part, replayed. It never calls a model. With no cassette it is "no recording"; running past the end of
  * a cassette means the agent now asks for more than was recorded, so the answers are stale (`pastEnd`).
  */
-export function replayer(cassette: Cassette | null) {
-  const state = { calls: 0, tokens: 0, missing: false, pastEnd: false };
+export function replayer(cassette: Cassette | null, tools: readonly string[] = [], refs = false) {
+  // ponytail: tools default to none so a caller that only wants the answers (older tests) needs no skill lookup; the log then marks non-ask replies invalid.
+  const state = { calls: 0, tokens: 0, missing: false, pastEnd: false, threw: false, models: new Set<string>(), log: [] as CallLog[] };
   const choose = async (_prompt: string): Promise<unknown> => {
     const next = cassette?.calls[state.calls];
     if (!next) { if (cassette) state.pastEnd = true; else state.missing = true; throw new Error("no recording"); }
     state.calls++;
     state.tokens += next.tokens;
-    try { return JSON.parse(next.content); } catch { return null; }
+    let reply: unknown = null;
+    try { reply = JSON.parse(next.content); } catch { /* an unparsable answer is replayed as null, as it was live */ }
+    state.log.push({ in: next.in ?? null, out: next.out ?? null, cacheRead: next.cacheRead ?? null, ms: next.ms ?? null, finish: next.finish ?? null, ...judgeReply(reply, tools, refs) });
+    return reply;
   };
   return { choose, state };
 }

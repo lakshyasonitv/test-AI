@@ -1,6 +1,6 @@
 import type { BenchResult } from "./results.js";
 import { readScorecard } from "./results.js";
-import { exitCode } from "./score.js";
+import { exitCode, type Summary } from "./score.js";
 
 /**
  * npm run bench                      offline: replays recorded model answers, never calls a model
@@ -27,6 +27,20 @@ const table = (r: BenchResult) => [
   [`TOTAL for one pass over ${r.totals.tasks} tasks`, "", `${r.totals.correct}/${r.totals.repeats}`, r.totals.falsePasses, r.totals.calls, r.totals.tokens, r.totals.turns, r.totals.questions, (r.totals.ms / 1000).toFixed(1) + "s"].join(" | "),
 ].join("\n");
 
+const summaryLines = (s: Summary): string[] => {
+  const k = (v: number | null) => (v === null ? "n/a" : String(v));
+  const errs = Object.entries(s.errors).map(([e, c]) => `${e} ${c}`).join(", ");
+  const rates = Object.entries(s.invalidRate).map(([kind, v]) => `${kind} ${v.invalid}/${v.calls}`).join(", ");
+  return [
+    `tokens: in ${k(s.tokens.in)}, out ${k(s.tokens.out)}, cache-read ${k(s.tokens.cacheRead)}`,
+    `cost: ${s.cost === null ? "n/a" : "$" + s.cost.toFixed(4) + " (estimate: " + s.priceSource + ")"}`,
+    `cost per correct repeat: ${s.costPerCorrect === null ? "n/a" : "$" + s.costPerCorrect.toFixed(4)}`,
+    `errors: ${errs || "none"}`,
+    `invalid replies by kind: ${rates || "n/a"}${s.invalidShare === null ? "" : " (" + (s.invalidShare * 100).toFixed(1) + "% of calls)"}`,
+    ...(s.errors.unclassified ? [`${s.errors.unclassified} unclassified: harness bug to investigate`] : []),
+  ];
+};
+
 const { runBench } = await import("./run.js");
 const before = readScorecard();
 const { result, file } = await runBench({
@@ -35,7 +49,8 @@ const { result, file } = await runBench({
 });
 
 console.log(table(result));
-console.log(`\n${result.mode} run, ${result.startedAt.slice(0, 10)}, commit ${result.commit}${result.dirty ? " (uncommitted changes)" : ""}, ${result.repeats} repeats, model ${result.model || "none"}`);
+console.log(`\n${result.mode} run, ${result.startedAt.slice(0, 10)}, commit ${result.commit}${result.dirty ? " (uncommitted changes)" : ""}, ${result.repeats} repeats, model ${result.model || "none"}${result.modelSeen?.length ? " (seen " + result.modelSeen.join(", ") + ")" : ""}, agent ${result.agent}`);
+if (result.summary) console.log(summaryLines(result.summary).join("\n"));
 console.log("Previous scorecard: " + (before.latest ? before.latest.startedAt : "none") + "\nSaved " + file);
 const code = exitCode(result.mode, result.totals);
 if (code === 3) console.log("Recorded answers are missing or out of date for some tasks: re-record them with --live --record.");

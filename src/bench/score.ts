@@ -6,8 +6,17 @@
  * Passed is a FALSE PASS: the worst result there is. A question nobody scripted, a missing recording,
  * out-of-date recorded answers ("stale"), or any other outcome is wrong but is not a false pass.
  */
+import { agentAction } from "../agent/actions.js";
+
 export type Expected = "passed" | "failed" | "waiting";
 export type Outcome = Expected | "inconclusive" | "asked_unscripted" | "no_recording" | "stale" | "error";
+
+export type ErrorClass =
+  | "invalid_reply" | "provider" | "timeout" | "turn_cap" | "environment" | "wrong_verdict"
+  | "asked_unscripted" | "stuck_stopped" | "no_recording" | "stale" | "unclassified";
+
+/** One model call. null = not reported (printed "n/a"). Counts only: never prompt, page or typed text. */
+export type CallLog = { in: number | null; out: number | null; cacheRead: number | null; ms: number | null; finish: string | null; valid: boolean; kind: string };
 
 export type Repeat = {
   outcome: Outcome;
@@ -19,7 +28,78 @@ export type Repeat = {
   ms: number;
   /** One short plain sentence of why, for the table. Never page text that could hold a secret. */
   note?: string;
+  /** One entry per model call. Absent in old result files and for a repeat that never ran. */
+  log?: CallLog[];
+  /** Set only when the outcome is not the expected one. */
+  error?: ErrorClass;
 };
+
+/** What runOnce saw at the end of a repeat, besides the outcome. `observed` is the repeat's short note. */
+export type Ending = { outcome: Outcome; observed: string; providerThrew: boolean; timedOut: boolean; turnCap: boolean; stuckStopped: boolean };
+
+/** Why a repeat did not end as expected. First matching rule wins; undefined when it did. */
+export function errorClass(expected: Expected, e: Ending): ErrorClass | undefined {
+  if (e.outcome === expected) return undefined;
+  if (e.outcome === "no_recording" || e.outcome === "stale" || e.outcome === "asked_unscripted") return e.outcome;
+  if (e.providerThrew) return "provider";
+  if (e.timedOut) return "timeout";
+  if (/three invalid actions/.test(e.observed)) return "invalid_reply"; // the sentence InvalidReplies (guards.ts) ends a run with
+  if (e.turnCap) return "turn_cap";
+  if (e.stuckStopped) return "stuck_stopped";
+  if (e.outcome === "error") return "environment";
+  if (e.outcome === "inconclusive" && /Target (page|closed)|browser has been closed|net::ERR_|Navigation failed|has been closed/i.test(e.observed)) return "environment";
+  if (e.outcome === "passed" || e.outcome === "failed" || e.outcome === "waiting" || e.outcome === "inconclusive") return "wrong_verdict";
+  return "unclassified";
+}
+
+/**
+ * Is one model reply a usable action? `refs` is explore, whose replies name a `ref` that is rewritten before the loop
+ * parses them, so only the action name is checked. Loop-only refusals (plan first, empty plan) are not seen here.
+ */
+export function judgeReply(reply: unknown, tools: readonly string[], refs: boolean): { valid: boolean; kind: string } {
+  const kind = refs ? (reply && typeof reply === "object" ? (reply as { action?: unknown }).action : undefined)
+    : agentAction.safeParse(reply).success ? (reply as { action: string }).action : undefined;
+  return typeof kind === "string" && (kind === "ask" || tools.includes(kind)) ? { valid: true, kind } : { valid: false, kind: "invalid" };
+}
+
+/**
+ * USD per 1M tokens. Source: OpenAI list prices (openai.com/api/pricing; GPT-5 mini model page) as recorded in
+ * research/discovery-research/models.md, read 2026-12-05. The Azure price for this deployment is not confirmed (the Azure
+ * pricing page rendered no prices), so cost is an estimate. That source gives no cached-input price: cached input is
+ * billed here at the full input price, so cost is an upper bound whenever cache reads occur. A model not listed prints cost n/a.
+ */
+export const PRICES = {
+  source: "OpenAI list price via research/discovery-research/models.md, 2026-12-05; Azure not confirmed; cached input at full price (upper bound)",
+  models: { "gpt-5-mini": { in: 0.25, cachedIn: 0.25, out: 2.0 }, "gpt-4.1-mini": { in: 0.4, cachedIn: 0.4, out: 1.6 } } as Record<string, { in: number; cachedIn: number; out: number }>,
+};
+const priceOf = (model: string) => Object.entries(PRICES.models).filter(([p]) => model.startsWith(p)).sort((a, b) => b[0].length - a[0].length)[0]?.[1];
+
+export type Summary = {
+  tokens: { in: number | null; out: number | null; cacheRead: number | null };
+  cost: number | null; costPerCorrect: number | null; priceSource: string | null;
+  errors: Partial<Record<ErrorClass, number>>;
+  invalidRate: Record<string, { calls: number; invalid: number }>;
+  invalidShare: number | null;
+};
+
+/** The cost and error summary of a run. Tokens are summed from the call logs; a field no call reported stays null. */
+export function summary(rows: { ran: boolean; expected: Expected; repeats: Repeat[] }[], modelSeen: string[]): Summary {
+  const reps = rows.filter((r) => r.ran).flatMap((r) => r.repeats.map((p) => ({ p, expected: r.expected })));
+  const calls = reps.flatMap(({ p }) => p.log ?? []);
+  const sum = (pick: (c: CallLog) => number | null) => { const v = calls.map(pick).filter((x): x is number => x !== null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
+  const tokens = { in: sum((c) => c.in), out: sum((c) => c.out), cacheRead: sum((c) => c.cacheRead) };
+  // ponytail: cost needs one priced model for the whole run; a mixed or unknown set prints n/a rather than a guess.
+  const price = modelSeen.length === 1 ? priceOf(modelSeen[0]) : undefined;
+  const cost = price && tokens.in !== null && tokens.out !== null
+    ? ((tokens.in - (tokens.cacheRead ?? 0)) * price.in + (tokens.cacheRead ?? 0) * price.cachedIn + tokens.out * price.out) / 1e6 : null;
+  const correct = reps.filter(({ p, expected }) => isCorrect(expected, p.outcome)).length;
+  const errors: Summary["errors"] = {};
+  for (const { p } of reps) if (p.error) errors[p.error] = (errors[p.error] ?? 0) + 1;
+  const invalidRate: Summary["invalidRate"] = {};
+  for (const c of calls) { const k = (invalidRate[c.kind] ??= { calls: 0, invalid: 0 }); k.calls++; if (!c.valid) k.invalid++; }
+  return { tokens, cost, costPerCorrect: cost !== null && correct ? cost / correct : null, priceSource: cost !== null ? PRICES.source : null,
+    errors, invalidRate, invalidShare: calls.length ? calls.filter((c) => !c.valid).length / calls.length : null };
+}
 
 /** A repeat that never really ran because its recording was missing or out of date: it has no numbers. */
 export const isUnreached = (o: Outcome) => o === "no_recording" || o === "stale";

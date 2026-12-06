@@ -56,6 +56,9 @@ export type LlmOpts = Omit<GeminiOpts, "model"> & {
 export type LlmResult = GeminiResult & {
   finishReason?: string;
   refusal?: string | null;
+  /** The model that really answered, when the provider says (Azure `data.model`). */
+  model?: string;
+  usage: GeminiResult["usage"] & { cachedTokens?: number };
 };
 
 /** Every provider this build can serve. The startup guard in server/index.ts reads this list. */
