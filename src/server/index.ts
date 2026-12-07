@@ -5,6 +5,7 @@ import { buildRunReportHtml, loadRunReport, renderReportPdf } from "../stages/ht
 import { buildRunReportXlsx } from "../stages/xlsxReport.js";
 import { ensureRunLocal, uploadRunArtifactsSoon } from "../artifactStore.js";
 import { loadSiteModel, siteModelOn } from "./siteModelStore.js";
+import { SaveBody, saveSuggestions, suggestionsFor } from "./siteCases.js";
 import { fileURLToPath } from "node:url";
 import { runPipeline, makeRunId } from "../orchestrator.js";
 import { record, subscribe, getEvents } from "./runRegistry.js";
@@ -1648,6 +1649,32 @@ app.get("/api/projects/:projectId/site-model", requireRole("viewer"), async (req
     const logins = all.filter((_, i) => found[i]);
     const pick = want ?? logins[0];
     res.json({ model: pick ? found[all.indexOf(pick)] : null, logins });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// Cases suggested from the stored model (no model call, no browser, no test_cases query), and saving picked ones to the library.
+app.get("/api/projects/:projectId/site-model/suggestions", requireRole("viewer"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    const login = req.query.login;
+    if (login !== "visitor" && login !== "signed-in") return res.status(400).json({ error: "login must be visitor or signed-in" });
+    const model = await loadSiteModel(orgId, projectId, login);
+    res.json(model ? { revision: model.revision, suggestions: suggestionsFor(model) } : { revision: null, suggestions: [] });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+app.post("/api/projects/:projectId/site-model/cases", requireRole("tester"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const parsed = SaveBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: `invalid request: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}` });
+    res.json(await saveSuggestions(userId, req.organisationId!, req.organisationRole!, req.params.projectId, parsed.data));
   } catch (err) {
     sendAccessError(res, err);
   }
