@@ -306,6 +306,8 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   // saved tests use; writing it would make org A's tests sign in as someone else.
   { name: "read org A's project sign-in", method: "get", path: `/api/projects/${PROJ_A1}/signin`, mounted: "GET /api/projects/:projectId/signin" },
   { name: "read org A's project site model", method: "get", path: `/api/projects/${PROJ_A1}/site-model`, mounted: "GET /api/projects/:projectId/site-model" },
+  { name: "read org A's project suggestions", method: "get", path: `/api/projects/${PROJ_A1}/site-model/suggestions?login=visitor`, mounted: "GET /api/projects/:projectId/site-model/suggestions" },
+  { name: "save cases into org A's project", method: "post", path: `/api/projects/${PROJ_A1}/site-model/cases`, body: { login: "visitor", picks: [], suite: null }, mounted: "POST /api/projects/:projectId/site-model/cases" },
   { name: "bind a connection to org A's project", method: "put", path: `/api/projects/${PROJ_A1}/signin`, body: { salesforceConnectionId: "zq-conn-b" }, mounted: "PUT /api/projects/:projectId/signin" },
   { name: "clear org A's project sign-in", method: "delete", path: `/api/projects/${PROJ_A1}/signin`, mounted: "DELETE /api/projects/:projectId/signin" },
 

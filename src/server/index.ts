@@ -6,6 +6,7 @@ import { buildRunReportXlsx } from "../stages/xlsxReport.js";
 import { ensureRunLocal, uploadRunArtifactsSoon } from "../artifactStore.js";
 import { loadSiteModel, siteModelOn } from "./siteModelStore.js";
 import { seedFrom, type SiteSeed } from "../explore/siteModel.js";
+import { SaveBody, saveSuggestions, staleCaseIds, suggestionsFor } from "./siteCases.js";
 import { fileURLToPath } from "node:url";
 import { runPipeline, makeRunId } from "../orchestrator.js";
 import { record, subscribe, getEvents } from "./runRegistry.js";
@@ -103,6 +104,7 @@ import {
   setScriptOverride,
   updateCase,
 } from "./library.js";
+import { suiteZip } from "./suiteZip.js";
 import { runReplay, originOf } from "../stages/replay.js";
 import {
   describeOrgLlmConfig, llmConfigForOrg, maxCallsForOrg, orgLlmConfigEnabled, setOrgLlmConfig,
@@ -1654,6 +1656,44 @@ app.get("/api/projects/:projectId/site-model", requireRole("viewer"), async (req
   }
 });
 
+// Cases suggested from the stored model (no model call, no browser, no test_cases query), and saving picked ones to the library.
+app.get("/api/projects/:projectId/site-model/suggestions", requireRole("viewer"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    const login = req.query.login;
+    if (login !== "visitor" && login !== "signed-in") return res.status(400).json({ error: "login must be visitor or signed-in" });
+    const model = await loadSiteModel(orgId, projectId, login);
+    res.json(model ? { revision: model.revision, suggestions: suggestionsFor(model) } : { revision: null, suggestions: [] });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// Explored cases whose screen is stale in the stored model ("check this case"). Read only.
+app.get("/api/projects/:projectId/site-model/stale-cases", requireRole("viewer"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    res.json({ caseIds: siteModelOn(orgId, projectId) ? await staleCaseIds(orgId, projectId) : [] });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+app.post("/api/projects/:projectId/site-model/cases", requireRole("tester"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const parsed = SaveBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: `invalid request: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}` });
+    res.json(await saveSuggestions(userId, req.organisationId!, req.organisationRole!, req.params.projectId, parsed.data));
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
 app.put("/api/projects/:projectId/signin", requireRole("admin"), async (req, res) => {
   try {
     const userId = req.user?.id ?? LOCAL_USER_ID;
@@ -1920,6 +1960,13 @@ app.delete("/api/suites/:suiteId", requireRole("admin"), async (req, res) => {
 app.get("/api/suites/:suiteId/cases", requireRole("viewer"), async (req, res) => {
   try {
     res.json({ cases: await listSuiteCases(...libraryCtx(req), req.params.suiteId) });
+  } catch (err) { sendAccessError(res, err); }
+});
+
+app.get("/api/suites/:suiteId/download", requireRole("viewer"), async (req, res) => {
+  try {
+    const { name, zip } = await suiteZip(...libraryCtx(req), req.params.suiteId);
+    res.type("application/zip").set("Content-Disposition", `attachment; filename="${name}.zip"`).send(zip);
   } catch (err) { sendAccessError(res, err); }
 });
 

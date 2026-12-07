@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LoginKey, SiteModel } from "../../../../../src/explore/siteModel";
+import { ExploreCases } from "../../agentic/components/ExploreCases";
 import { ExploreView } from "../../agentic/components/ExploreView";
 import { getSiteModel } from "../../record/recorderApi";
 import { Loading } from "../../../components/ui";
@@ -9,6 +10,7 @@ import { historyLine } from "./siteMapText";
 /** The project's stored site map, loaded by project (not by run), so it is there after a restart too. */
 export function SiteMapTab({ projectId }: { projectId: string }) {
   const [login, setLogin] = useState<LoginKey | undefined>();
+  const [suggest, setSuggest] = useState(false);
   const [state, setState] = useState<{ model: SiteModel | null; logins: LoginKey[] } | { error: string } | null>(null);
   useEffect(() => {
     let alive = true;
@@ -31,6 +33,8 @@ export function SiteMapTab({ projectId }: { projectId: string }) {
     </div>}
     <a className="dl-btn-inline" href={`#/agentic/${encodeURIComponent(projectId)}/explore/${model.login}`}>Explore again</a>
     <ul className="rx-ag-list">{[...model.history].reverse().map((h) => <li key={h.runId}>{historyLine(h)}</li>)}</ul>
+    <button type="button" className="dl-btn-inline" aria-pressed={suggest} onClick={() => setSuggest(!suggest)}>Suggest cases</button>
+    {suggest && <ExploreCases map={model.map} onPick={() => {}} save={{ projectId, login: model.login, host: new URL(model.map.startUrl).host }} />}
     <ExploreView model={model} />
   </div>;
 }
