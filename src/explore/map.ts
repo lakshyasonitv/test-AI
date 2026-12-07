@@ -41,12 +41,16 @@ export interface MapEntry {
   requiresSignIn: boolean;
   shot: string;
   depth: number;
+  /** Site model only (the explore engine never sets these): the stable content key, and the run whose folder holds `shot`. */
+  contentKey?: string; shotRun?: string;
 }
 export interface ScreenState {
   id: string; kind: "menu" | "dialog" | "tab" | "reveal" | "validation" | "change";
   by: string;
   added: string[]; removed: string[]; errors: string[];
   before?: string; after?: string;
+  /** Site model only: the run whose folder holds `before` and `after`. */
+  shotRun?: string;
 }
 export interface Transition {
   id: string; from: string; to: string;
@@ -58,6 +62,8 @@ export interface Transition {
   turns: number[];
   commits: boolean;
   signIn?: boolean; inferred?: boolean;
+  /** Site model only. */
+  contentKey?: string;
 }
 export type ItemStatus = "open" | "active" | "done" | "collapsed" | "blocked" | "refused" | "skipped" | "stuck" | "out_of_scope";
 export interface FrontierItem {
@@ -84,6 +90,8 @@ export interface ExploreMap {
   setup: { steps: Step[]; at: string }[];
   inputs: { name: string; secret: boolean; supplied: boolean }[];
   entries: MapEntry[]; transitions: Transition[]; frontier: FrontierItem[];
+  /** Set on a run that started from a site model (Explore again): what it copied and what it has seen again. Never stored in the model. */
+  seed?: { login: "visitor" | "signed-in"; revision: string; transitions: number; seen: string[]; unchecked: string[] };
 }
 export interface Coverage { entries: number; transitions: number; inferred: number; byStatus: Record<ItemStatus, number>;
   blocked: { entry: string; item: string; label: string; unlock: string }[]; refused: { label: string; why: string }[]; stuck: { label: string; why: string }[];
