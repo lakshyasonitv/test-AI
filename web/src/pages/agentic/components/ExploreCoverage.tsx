@@ -5,6 +5,7 @@ import { supplyExploreInputs, type RecState } from "../../record/recorderApi";
 const STOP: Record<string, string> = {
   complete: "Finished: nothing left to try", budget_turns: "Turn budget used", budget_time: "Time budget used",
   budget_calls: "Model call budget used", stopped: "Stopped by you", stuck_repeatedly: "Stuck on several branches in a row",
+  no_progress: "Stopped: the run could not act on the page",
 };
 
 const SECRET = /card|password|secret|\bcvv\b|\bcode\b|\bpin\b|token/i;

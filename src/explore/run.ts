@@ -282,6 +282,9 @@ async function atWall(page: Page, env: Engine, state: TrialState): Promise<boole
   }
 }
 
+/** The scope of the explore run's map, or undefined when this run is not an explore run (or has not started). */
+export function exploreScope(run: PdfRun): ExploreMap["scope"] | undefined { return engines.get(run)?.map.scope; }
+
 /** True while the run is signing itself in behind a redirect: the loop has already said "waiting", but no person is needed, so callers show "running". */
 export function signingIn(run: PdfRun | undefined, state: TrialState | undefined): boolean {
   const env = run && engines.get(run);
@@ -311,7 +314,7 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
     const leave = (s: FrontierItem["status"], why: string, unlock?: string) => { if (item) { item.status = s; item.why = why; if (unlock) item.unlock = unlock; if (s === "stuck") env!.noNew.add(item.id); env!.active = undefined; } };
     const resume = () => { state.question = undefined; state.stuckReason = ""; state.status = "running"; state.detail = ""; env!.save(); };
     idle = env.turnNo === before ? idle + 1 : 0;
-    if (idle >= 3) { env.map.stop = "stopped"; env.done = true; env.save(); return; }
+    if (idle >= 3) { env.map.stop = state.stopRun ? "stopped" : "no_progress"; env.done = true; env.save(); return; }
 
     if (status === "running") continue;
     if (status === "waiting") {

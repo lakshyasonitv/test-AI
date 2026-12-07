@@ -46,7 +46,9 @@ interface Typing { handle: ElementHandle; target: Target; secret: boolean; otp: 
 import { PURCHASE_STOP_REASON } from "../agent/purchaseGuard.js";
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
-import { signingIn, supplyInputs } from "../explore/run.js";
+import { exploreScope, signingIn, supplyInputs } from "../explore/run.js";
+import { inScope } from "../explore/map.js";
+import { newTabWaits } from "../explore/page.js";
 import { exploreEnded } from "./siteModelStore.js";
 import type { SiteSeed } from "../explore/siteModel.js";
 import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
@@ -210,6 +212,8 @@ export async function closeRecording(s: Session): Promise<void> {
   sessions.delete(s.id);
   s.typing = null;
   clearTimeout(s.stuckTimer);
+  // The loop ends on the closed page; it must read as "stopped" (the person closed it), not as a run that could not act.
+  if (s.trial?.status === "running" && !s.trial.stopRun) s.trial.stopRun = "Closed by the person.";
   mergeExplore(s);
   if (s.pdfRun) s.pdfRun.file = undefined;
   await s.browser.close().catch(() => {});
@@ -295,9 +299,13 @@ function wirePage(s: Session, page: Page): void {
   });
 }
 
-/** A link that opened a new tab: show that tab from now on, as the person would see it. */
+/**
+ * A link that opened a new tab. While recording by hand, that tab is shown from now on, as the person would see it.
+ * An agent run (or the demo) keeps the page it holds: the new tab's address is read, the tab closed, and the run's own page opens it.
+ */
 async function adoptPopup(s: Session, p: Page): Promise<void> {
   if (s.closed || p === s.page) return;
+  if (s.pdfRun || s.trial) return followNewTab(s, p);
   await p.waitForLoadState("domcontentloaded").catch(() => {});
   const old = s.page;
   s.page = p;
@@ -306,6 +314,33 @@ async function adoptPopup(s: Session, p: Page): Promise<void> {
   await old.close().catch(() => {});
   s.notices.push("A new tab opened; the recording continues in it. The saved test will open that address directly.");
   s.steps = appendAction(s.steps, { kind: "navigate", url: p.url() });
+}
+
+async function followNewTab(s: Session, p: Page): Promise<void> {
+  const page = s.page;
+  let done!: () => void;
+  const wait = new Promise<void>((r) => { done = r; });
+  newTabWaits.set(page, wait);
+  try {
+    await p.waitForURL(/^https?:/, { waitUntil: "commit", timeout: 5_000 }).catch(() => {});
+    const url = p.url();
+    await p.close().catch(() => {});
+    if (!/^https?:/.test(url)) { s.notices.push("A new tab opened with no address; it was closed and the run stayed on its page."); return; }
+    const scope = s.pdfRun && exploreScope(s.pdfRun);
+    const at = new URL(url);
+    if (scope && !inScope(scope, at.origin + at.pathname)) { s.notices.push(`A link opened a new tab on ${at.host}, outside this exploration. It was closed and the run stayed on its page.`); return; }
+    try {
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    } catch (err) {
+      s.notices.push(`A link opened a new tab that the run could not open on its own page: ${(err as Error).message.split("\n")[0]}`);
+      return;
+    }
+    s.notices.push("A link opened a new tab; the run opened that address on its own page. The saved test will open it directly.");
+    s.steps = appendAction(s.steps, { kind: "navigate", url: page.url() });
+  } finally {
+    done();
+    if (newTabWaits.get(page) === wait) newTabWaits.delete(page);
+  }
 }
 
 /** The latest frame, or null when nothing newer than `after` has arrived. */
