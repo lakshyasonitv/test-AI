@@ -42,7 +42,7 @@ export type RecInput =
 const base = (id: string) => `/api/recordings/${encodeURIComponent(id)}`;
 
 /** Explore options. The login is sent once for this run and kept in memory on the server; the browser never stores it. */
-export interface ExploreOptions { budget?: { minutes: number }; login?: { username: string; password: string } }
+export interface ExploreOptions { budget?: { minutes: number }; login?: { username: string; password: string }; seed?: LoginKey }
 export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']; kind?:"fill_form"|"upload_file"|"general"|"auto"|"explore"; checks?:SuccessCheck[]; explore?:ExploreOptions}) =>
   acctJson<{ recordingId: string }>("/api/recordings", jsonBody("POST", { projectId, url, demo, pdfTask }));
 /** "Test site: orders and payments here are not real" (src/agent/purchaseGuard.ts). Read by anyone on the project; only an admin can change it. */

@@ -13,7 +13,7 @@ import "./agentic.css";
  * server toward a goal and checks the result. It uses the same recording session API as the manual
  * recorder, so a passed run can be saved as a test with the same save call.
  */
-export function AgenticPage({ projectId: fromRoute }: { projectId: string }) {
+export function AgenticPage({ projectId: fromRoute, explore: again }: { projectId: string; explore?: "visitor" | "signed-in" }) {
   const [projectId, setProjectId] = useState(fromRoute);
   const [projects, setProjects] = useState<Project[]>([]);
   const [suites, setSuites] = useState<Suite[]>([]);
@@ -79,6 +79,15 @@ export function AgenticPage({ projectId: fromRoute }: { projectId: string }) {
     setBusy(false);
   };
 
+  // "Explore again" for the visitor view starts here once, then the address goes back to the plain page, so a reload never starts another run.
+  const again1 = useRef(false);
+  useEffect(() => {
+    if (again !== "visitor" || !startUrl || again1.current) return;
+    again1.current = true;
+    void start(false, false, { seed: "visitor" });
+    history.replaceState(null, "", `#/agentic/${encodeURIComponent(projectId)}`);
+  });
+
   const act = async (fn: () => Promise<RecState>) => {
     setError("");
     try { take(await fn()); } catch (e) { setError((e as Error).message); }
@@ -134,7 +143,7 @@ export function AgenticPage({ projectId: fromRoute }: { projectId: string }) {
         {salesforceEnabled || trialEnabled
           ? <AgentStartForm projectId={projectId} startUrl={startUrl} busy={busy} salesforceEnabled={salesforceEnabled}
               goal={goal} setGoal={setGoal} record={record} setRecord={setRecord} verification={verification} setVerification={setVerification}
-              pdf={pdf} setPdf={setPdf} checks={checks} setChecks={setChecks} onStart={() => void start(false, true)} onExplore={(o) => void start(false, true, o)} onDemo={trialEnabled ? () => void start(true) : undefined} />
+              pdf={pdf} setPdf={setPdf} checks={checks} setChecks={setChecks} onStart={() => void start(false, true)} seed={again === "signed-in" ? again : undefined} onExplore={(o) => void start(false, true, o)} onDemo={trialEnabled ? () => void start(true) : undefined} />
           : <p className="rx-ag-hint" style={{ marginTop: 16 }}>Agentic testing is not turned on for this server.</p>}
         {error && <ErrorNote error={error} />}
       </div>

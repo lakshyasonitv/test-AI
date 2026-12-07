@@ -52,7 +52,7 @@ interface Props {
   verification: Verification; setVerification: (v: Verification) => void;
   pdf: File | null; setPdf: (f: File | null) => void; salesforceEnabled: boolean;
   checks: SuccessCheck[]; setChecks: (c: SuccessCheck[]) => void;
-  onStart: () => void; onExplore: (o: ExploreOptions) => void; onDemo?: () => void;
+  seed?: "signed-in"; onStart: () => void; onExplore: (o: ExploreOptions) => void; onDemo?: () => void;
 }
 
 export function AgentStartForm(p: Props) {
@@ -102,7 +102,7 @@ export function AgentStartForm(p: Props) {
           placeholder="Fill in the applicant form, attach a PDF, submit it and check the site confirms." />
         <p className="rx-ag-hint">Any goal on the site. When the agent finishes, you tick what proves it worked.</p>
       </div>
-      {form && <details className="rx-ag-group rx-ag-more">
+      {form && <details className="rx-ag-group rx-ag-more" open={!!p.seed || undefined}>
         <summary>I know what success looks like</summary>
         <p className="rx-ag-hint">Add up to 4 checks. The agent looks for each one after it clicks or submits. A check that is not met is left out of the saved test.</p>
         <CheckList list={p.checks} onChange={p.setChecks} />
@@ -157,7 +157,7 @@ export function AgentStartForm(p: Props) {
       </button>}
       {p.salesforceEnabled && <button type="button" className="dl-btn-inline" disabled={p.busy || !p.projectId || !p.startUrl.trim()} onClick={() => {
         const m = Number(minutes);
-        p.onExplore({ ...(m > 0 ? { budget: { minutes: m } } : {}), ...(user.trim() && pass ? { login: { username: user.trim(), password: pass } } : {}) });
+        p.onExplore({ ...(p.seed ? { seed: p.seed } : {}), ...(m > 0 ? { budget: { minutes: m } } : {}), ...(user.trim() && pass ? { login: { username: user.trim(), password: pass } } : {}) });
         setPass("");
       }}>Explore this site</button>}
       {p.onDemo && <button type="button" className="rx-ag-link" disabled={p.busy || !p.projectId} onClick={p.onDemo}>Try it on the demo store</button>}

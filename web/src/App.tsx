@@ -95,7 +95,7 @@ function Page({ route }: { route: Route }) {
     case "team": return <TeamPage />;
     case "admin": return <AdminPage />;
     case "record": return <RecordPage key={route.projectId} projectId={route.projectId} />;
-    case "agentic": return <AgenticPage key={route.projectId} projectId={route.projectId} />;
+    case "agentic": return <AgenticPage key={route.projectId} projectId={route.projectId} explore={route.explore} />;
     case "scorecard": return <ScorecardPage />;
     case "notBuilt":
       return (

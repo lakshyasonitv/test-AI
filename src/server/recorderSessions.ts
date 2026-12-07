@@ -48,6 +48,7 @@ import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from 
 
 import { signingIn, supplyInputs } from "../explore/run.js";
 import { exploreEnded } from "./siteModelStore.js";
+import type { SiteSeed } from "../explore/siteModel.js";
 import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
 import { proposeFact } from "../kb/projectMap.js";
 import { describeCheck, evaluateCheck, validateChecks } from "../agent/checks.js";
@@ -121,6 +122,8 @@ export async function startRecording(opts: {
   signIn?: FrontdoorSession;
   /** D-87: why the project's connection was not used (shown once on the page). */
   signInNotice?: string;
+  /** Explore again: the stored site model this explore starts from, loaded by the route. */
+  seed?: SiteSeed;
   /** The project's "Test site" setting, resolved by the route: orders and payments on this host (and its subdomains) are not real. */
   testSiteHost?: string;
 }): Promise<string> {
@@ -145,7 +148,7 @@ export async function startRecording(opts: {
     const id = randomBytes(16).toString("hex");
     const s: Session = {
       id, userId: opts.userId, orgId: opts.orgId, projectId: opts.projectId, startUrl: opts.url,
-      browser, context, page, pdfRun: opts.pdfTask ? {task:opts.pdfTask,turns:0} : undefined, cdp: null, frame: null, frameSeq: 0,
+      browser, context, page, pdfRun: opts.pdfTask ? {task:opts.pdfTask,turns:0,...(opts.seed ? {seed:opts.seed} : {})} : undefined, cdp: null, frame: null, frameSeq: 0,
       steps: [], checkMode: false, typing: null, pendingSelect: null, pendingUpload: null, uploadMode: false, notices: [],
       createdAt: Date.now(), lastActive: Date.now(), busy: Promise.resolve(), closed: false,
     };

@@ -29,6 +29,7 @@ export function SiteMapTab({ projectId }: { projectId: string }) {
     {logins.length > 1 && <div className="hrow-actions">
       {logins.map((l) => <button key={l} type="button" className="dl-btn-inline" aria-pressed={l === model.login} onClick={() => setLogin(l)}>{l === "visitor" ? "Visitor" : "Signed in"}</button>)}
     </div>}
+    <a className="dl-btn-inline" href={`#/agentic/${encodeURIComponent(projectId)}/explore/${model.login}`}>Explore again</a>
     <ul className="rx-ag-list">{[...model.history].reverse().map((h) => <li key={h.runId}>{historyLine(h)}</li>)}</ul>
     <ExploreView model={model} />
   </div>;

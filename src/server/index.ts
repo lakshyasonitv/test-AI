@@ -5,6 +5,7 @@ import { buildRunReportHtml, loadRunReport, renderReportPdf } from "../stages/ht
 import { buildRunReportXlsx } from "../stages/xlsxReport.js";
 import { ensureRunLocal, uploadRunArtifactsSoon } from "../artifactStore.js";
 import { loadSiteModel, siteModelOn } from "./siteModelStore.js";
+import { seedFrom, type SiteSeed } from "../explore/siteModel.js";
 import { fileURLToPath } from "node:url";
 import { runPipeline, makeRunId } from "../orchestrator.js";
 import { record, subscribe, getEvents } from "./runRegistry.js";
@@ -2746,6 +2747,7 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     // hand sign-in, with a notice saying why.
     let signIn: FrontdoorSession | undefined;
     let signInNotice: string | undefined;
+    let seed: SiteSeed | undefined;
     // Only a record test on a Salesforce address signs in this way (acceptance and round-trip tests do not).
     const startHost = (() => { try { return new URL(start).hostname; } catch { return ""; } })();
     if (task?.success && !isFormKind(task.data.kind) && task.data.kind !== "explore" && (task.data.verification ?? "record") === "record" && isSalesforceHost(startHost) && salesforceOAuthEnabled()) {
@@ -2762,6 +2764,14 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
       const exploreRunId = makeRunId();
       // Resume: the earlier run's own map, only when this person may view that run.
       const resume = task.data.explore?.resumeRunId;
+      // Explore again: the seed map comes only from the stored model, loaded here; the client names the login.
+      const wantSeed = task.data.explore?.seed;
+      if (wantSeed && resume) return res.status(400).json({error:"Explore again cannot resume a run."});
+      if (wantSeed) {
+        const model = await loadSiteModel(req.organisationId!, projectId, wantSeed);
+        if (model && model.map.scope.origin === new URL(start).origin) seed = seedFrom(model);
+        else signInNotice = "No stored site map for this site, so this is a fresh explore.";
+      }
       if (resume && (!RUN_ID.test(resume) || !(await canViewRun(userId, resume)))) return res.status(400).json({error:"That run cannot be resumed."});
       task.data.explore = { ...task.data.explore, runId: resume ?? exploreRunId };
       if (!resume) recordRunStarted({ id: exploreRunId, organisation_id: req.organisationId!, started_by: userId, prompt: "Explore " + start, url: start, status: "incomplete", started_at: new Date().toISOString() });
@@ -2770,7 +2780,7 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     const recordingId = await startRecording({
       userId, orgId: req.organisationId!, projectId, url: start, demo: demo && !task, pdfTask: task?.data,
       ...(task ? await testSiteHostFor(req.organisationId!, projectId, start) : {}),
-      ...(signIn ? { signIn } : {}), ...(signInNotice ? { signInNotice } : {}),
+      ...(signIn ? { signIn } : {}), ...(signInNotice ? { signInNotice } : {}), ...(seed ? { seed } : {}),
     });
     res.status(201).json({ recordingId });
   } catch (err) { sendAccessError(res, err); }
