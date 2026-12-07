@@ -84,7 +84,7 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
   useEffect(() => {
     if (again !== "visitor" || !startUrl || again1.current) return;
     again1.current = true;
-    void start(false, false, { seed: "visitor" });
+    void start(false, true, { seed: "visitor" });
     history.replaceState(null, "", `#/agentic/${encodeURIComponent(projectId)}`);
   });
 

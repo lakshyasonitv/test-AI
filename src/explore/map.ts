@@ -77,7 +77,7 @@ export interface FrontierItem {
   code: boolean;
   tries: number; turns: number;
 }
-export type StopReason = "complete" | "budget_turns" | "budget_time" | "budget_calls" | "stopped" | "stuck_repeatedly";
+export type StopReason = "complete" | "budget_turns" | "budget_time" | "budget_calls" | "stopped" | "stuck_repeatedly" | "no_progress";
 export interface ExploreMap {
   version: 1; runId: string; startUrl: string;
   scope: { origin: string; pathPrefix: string };
@@ -198,12 +198,14 @@ function linkEdges(map: ExploreMap, entry: MapEntry) {
   }
 }
 
+/** The one scope rule: an address (origin + path) is in scope when it starts with the scope's origin and path prefix. */
+export const inScope = (scope: ExploreMap["scope"], address: string) => address.startsWith(scope.origin + scope.pathPrefix);
+
 function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Step[]) {
   const add = (key: string, kind: FrontierItem["kind"], extra: Partial<FrontierItem>) => {
     if (map.frontier.some((i) => i.key === key)) return;
     map.frontier.push({ id: "i" + (map.frontier.length + 1), key, entry: entry.id, kind, via: [], status: "open", code: false, tries: 0, turns: 0, ...extra });
   };
-  const prefix = map.scope.origin + map.scope.pathPrefix;
   const formFields = facts.fields.length && facts.controls.some((c) => c.group) ? fieldNames(facts.fields).sort() : null;
   const form = formFields && map.frontier.find((i) => i.kind === "form" && i.entry === entry.id);
   if (form) form.fields = [...new Set([...(form.fields ?? []), ...formFields!])].sort(); // a field a choice reveals belongs to the same form
@@ -211,7 +213,7 @@ function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Ste
   for (const c of facts.controls) {
     const hidden = c.region === "menu" || c.region === "dialog" ? via : [];
     if (c.role === "link") {
-      if (!c.href || !c.href.startsWith(prefix)) { add(`L|out|${c.name}`, "link", { control: c, status: "out_of_scope", why: "outside the site scope" }); continue; }
+      if (!c.href || !inScope(map.scope, c.href)) { add(`L|out|${c.name}`, "link", { control: c, status: "out_of_scope", why: "outside the site scope" }); continue; }
       const known = knownEntry(map, c.href);
       add(`L|${c.href}`, "link", { control: c, via: hidden, code: true, ...(known ? { status: "collapsed", into: known.id } : {}) });
       continue;

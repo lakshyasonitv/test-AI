@@ -213,7 +213,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
         <button type="button" role="tab" className="dl-btn-inline" aria-selected={tab === "overview"} onClick={() => pickTab("overview")}>Overview</button>
         <button type="button" role="tab" className="dl-btn-inline" aria-selected={tab === "map"} onClick={() => pickTab("map")}>Site map</button>
       </div>
-      {tab === "map" ? <SiteMapTab projectId={projectId} /> : <>
+      {tab === "map" ? <SiteMapTab projectId={projectId} canStart={recorder && canAuthor} /> : <>
       {note && <p className={note.error ? "team-error" : "team-ok"}>{note.msg}</p>}
       {form?.mode === "project-edit" && (
         <div data-dash="card">

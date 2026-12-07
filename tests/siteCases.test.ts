@@ -20,7 +20,7 @@ vi.mock("../src/db.js", async (orig) => ({
   getServiceClient: () => ({
     from: (table: string) => {
       h.from.push(table);
-      const rows = (h.db[table] ??= []);
+      const rows = (h.db[table] ??= table === "projects" ? [{ id: PROJ, organisation_id: ORG }] : []);
       const filters: ((r: Row) => boolean)[] = [];
       let op = "select", payload: Row = {};
       const run = () => {
@@ -55,6 +55,7 @@ vi.mock("../src/artifactStore.js", async (orig) => ({
 vi.mock("../src/llm/client.js", async (orig) => ({ ...(await orig<any>()), llm: vi.fn(async () => { throw new Error("no model calls"); }) }));
 
 const { app } = await import("../src/server/index.js");
+const { DEFAULT_ORG_ID } = await import("../src/db.js");
 const { llm } = await import("../src/llm/client.js");
 const { chromium } = await import("playwright");
 const { saveSuggestions, suggestionKey, suggestionsFor } = await import("../src/server/siteCases.js");
@@ -194,6 +195,13 @@ describe("saving picks", () => {
     expect(rows("test_cases")).toHaveLength(0);
   });
 
+  it("saves nothing when the project is not in the caller's organisation", async () => {
+    const model = modelOf();
+    h.db = { projects: [{ id: PROJ, organisation_id: "another-org" }] };
+    await expect(save(model, { picks: [{ key: keyOf(model, INVALID), inputs: {} }], suite: null })).rejects.toThrow("no such project");
+    expect(rows("test_cases")).toHaveLength(0);
+  });
+
   it("AC18: an existing suite of this project files a new case and an updated one", async () => {
     const model = modelOf();
     const pick = { key: keyOf(model, INVALID), inputs: {} };
@@ -227,6 +235,7 @@ describe("saving picks", () => {
 
   it("POST route: validates the body and saves", async () => {
     h.model = modelOf();
+    h.db = { projects: [{ id: PROJ, organisation_id: DEFAULT_ORG_ID }] }; // the local session's organisation
     const url = `/api/projects/${PROJ}/site-model/cases`;
     expect((await request(app).post(url).send({ login: "visitor", picks: Array(101).fill({ key: "a", inputs: {} }), suite: null })).status).toBe(400);
     expect((await request(app).post(url).send({ login: "visitor", picks: [], suite: { newName: "x".repeat(121) } })).status).toBe(400);

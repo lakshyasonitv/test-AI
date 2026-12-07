@@ -19,6 +19,12 @@ export type SaveBody = z.infer<typeof SaveBody>;
 export interface Saved { key: string; caseId: string; version: number; created: boolean }
 export interface Refused { key: string; reason: string }
 
+/** test_cases has no organisation_id column, so org scope is proven through the project row. */
+async function projectInOrg(client: NonNullable<ReturnType<typeof getServiceClient>>, orgId: string, projectId: string): Promise<boolean> {
+  const { data } = await client.from("projects").select("id").eq("id", projectId).eq("organisation_id", orgId).limit(1);
+  return !!(data as unknown[] | null)?.length;
+}
+
 /** "<prefix>:<12 hex>" from content keys only, so it survives renumbering and new revisions. */
 export function suggestionKey(model: SiteModel, s: Suggestion): string {
   const [prefix, ...rest] = s.id.split(":");
@@ -73,6 +79,7 @@ export async function saveSuggestions(
   if (!ready.length) return { saved, refused };
   const client = getServiceClient();
   if (!client) throw new AccessError(503, "the database is not configured");
+  if (!(await projectInOrg(client, orgId, projectId))) throw new AccessError(404, "no such project");
   const suiteId = !body.suite ? undefined : "id" in body.suite ? body.suite.id : (await createSuite(userId, orgId, role, projectId, body.suite.newName)).id;
   for (const r of ready) {
     try {
@@ -95,7 +102,7 @@ export async function saveSuggestions(
 /** Ids of the project's explored cases whose screen is stale in their login's model. Nothing is changed. A missing model or screen is not stale. */
 export async function staleCaseIds(orgId: string, projectId: string, deps: { load?: typeof loadSiteModel } = {}): Promise<string[]> {
   const client = getServiceClient();
-  if (!client) return [];
+  if (!client || !(await projectInOrg(client, orgId, projectId))) return [];
   const { data } = await client.from("test_cases").select("id, ir").eq("project_id", projectId).eq("ir->meta->source->>kind", "explore");
   const rows = (data ?? []) as { id: string; ir?: { meta?: { source?: { screen?: string; login?: LoginKey } } } }[];
   const models = new Map<LoginKey, Promise<SiteModel | null>>();

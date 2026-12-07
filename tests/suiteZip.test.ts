@@ -1,4 +1,5 @@
 import { readFileSync, rmSync } from "node:fs";
+import { inflateRawSync } from "node:zlib";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { caseIr } from "../src/explore/cases.js";
@@ -16,7 +17,8 @@ vi.mock("../src/db.js", () => ({
 const llm = vi.hoisted(() => vi.fn());
 vi.mock("../src/llm/client.js", () => ({ llm }));
 
-const { zipStored, envExample, suiteZip, crc32 } = await import("../src/server/suiteZip.js");
+const { envExample, suiteZip } = await import("../src/server/suiteZip.js");
+const { zipFiles, crc32 } = await import("../src/stages/xlsxReport.js");
 
 /** A tiny reader: walks local headers, checks each CRC32. */
 function unzip(zip: Buffer): Record<string, Buffer> {
@@ -25,9 +27,10 @@ function unzip(zip: Buffer): Record<string, Buffer> {
   while (zip.readUInt32LE(p) === 0x04034b50) {
     const crc = zip.readUInt32LE(p + 14), size = zip.readUInt32LE(p + 18);
     const nameLen = zip.readUInt16LE(p + 26);
-    expect(zip.readUInt16LE(p + 8)).toBe(0);
+    expect(zip.readUInt16LE(p + 8)).toBe(8);
     const name = zip.subarray(p + 30, p + 30 + nameLen).toString("utf8");
-    const data = zip.subarray(p + 30 + nameLen, p + 30 + nameLen + size);
+    const comp = zip.subarray(p + 30 + nameLen, p + 30 + nameLen + size);
+    const data = inflateRawSync(comp);
     expect(crc32(data)).toBe(crc);
     out[name] = Buffer.from(data);
     p += 30 + nameLen + size;
@@ -40,10 +43,10 @@ function unzip(zip: Buffer): Record<string, Buffer> {
 
 const spec = `process.env.TEST_USERNAME; process.env.TEST_PASSWORD; process.env.TEST_SECRET_INPUT;`;
 
-describe("zipStored", () => {
+describe("zipFiles", () => {
   it("round trips the exact files", () => {
     const files = [{ name: "a.txt", data: Buffer.from("hello") }, { name: "d/b.bin", data: Buffer.from([0, 1, 2, 255]) }, { name: "e", data: Buffer.alloc(0) }];
-    const got = unzip(zipStored(files));
+    const got = unzip(zipFiles(files));
     expect(Object.keys(got)).toEqual(files.map((f) => f.name));
     for (const f of files) expect(got[f.name].equals(f.data)).toBe(true);
     expect(crc32(Buffer.from("123456789"))).toBe(0xcbf43926);

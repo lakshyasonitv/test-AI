@@ -102,7 +102,7 @@ export function AgentStartForm(p: Props) {
           placeholder="Fill in the applicant form, attach a PDF, submit it and check the site confirms." />
         <p className="rx-ag-hint">Any goal on the site. When the agent finishes, you tick what proves it worked.</p>
       </div>
-      {form && <details className="rx-ag-group rx-ag-more" open={!!p.seed || undefined}>
+      {form && <details className="rx-ag-group rx-ag-more">
         <summary>I know what success looks like</summary>
         <p className="rx-ag-hint">Add up to 4 checks. The agent looks for each one after it clicks or submits. A check that is not met is left out of the saved test.</p>
         <CheckList list={p.checks} onChange={p.setChecks} />
@@ -135,7 +135,7 @@ export function AgentStartForm(p: Props) {
         : isAdmin && startHost ? "Off: the agent stops and asks before it places any order. Turning it on applies to " + startHost + " only." : "Off: the agent stops and asks before it places any order."}</p>
       {siteErr && <p role="alert" className="team-error">{siteErr}</p>}
     </div>}
-    {p.salesforceEnabled && <details className="rx-ag-group rx-ag-more">
+    {p.salesforceEnabled && <details className="rx-ag-group rx-ag-more" open={!!p.seed || undefined}>
       <summary>Explore options</summary>
       <label className="field" style={{ display: "block" }}>
         <span className="field-label">Time budget in minutes (optional)</span>

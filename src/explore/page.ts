@@ -120,8 +120,17 @@ export const SCREEN_FACTS = new Function("quiet", `
   };
 `) as (quiet: string) => Omit<Facts, "errors">;
 
+/** A page whose run is following a link that opened a new tab: set (before any await) by the session, resolved when the run's own page has been moved on. */
+export const newTabWaits = new WeakMap<Page, Promise<unknown>>();
+
 /** Facts, with the visible validation messages. A page that is mid-navigation reads as empty. */
 export async function readFacts(page: Page): Promise<Facts> {
+  const wait = newTabWaits.get(page);
+  if (wait) {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([wait, new Promise((r) => { timer = setTimeout(r, 10_000); })]);
+    clearTimeout(timer);
+  }
   for (let i = 0; i < 3; i++) {
     try {
       const f = await page.evaluate(SCREEN_FACTS, QUIET_REGIONS);
