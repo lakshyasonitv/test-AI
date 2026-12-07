@@ -17,6 +17,7 @@ import type { PdfRun } from "../stages/salesforcePdfTrial.js";
 import type { TrialState } from "../stages/liveStoreTrial.js";
 import { newMap, observe, reopen, summary, type ExploreMap, type FrontierItem, type Transition } from "./map.js";
 import { maskedShot, readFacts, type Ref } from "./page.js";
+import { seedRun } from "./seed.js";
 
 /**
  * runExplore: segments of the agent loop around one map. Code does the work between segments: signing in behind a redirect, turning
@@ -289,7 +290,7 @@ export function signingIn(run: PdfRun | undefined, state: TrialState | undefined
 
 export async function runExplore(page: Page, startUrl: string, state: TrialState, run: PdfRun, choose: Choose, onEvent: (event: TrialEvent) => void | Promise<void> = () => {}): Promise<void> {
   let env = engines.get(run);
-  if (!env) { env = makeEngine(page, startUrl, state, run); engines.set(run, env); }
+  if (!env) { env = makeEngine(page, startUrl, state, run); engines.set(run, env); await seedRun(page, env, run.seed); }
   if (env.waiting) {
     // A person signed in while the run waited: their steps are the sign-in, and the transition keeps only the item's own.
     env.waiting = false;

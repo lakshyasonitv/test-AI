@@ -10,6 +10,7 @@ import { fillFormSkill, fillFormTask, type FormRunState } from "../agent/skills/
 import type { TrialState } from "./liveStoreTrial.js";
 import type { Step } from "../schema/ir.js";
 import { runExplore } from "../explore/run.js";
+import type { SiteSeed } from "../explore/siteModel.js";
 
 export const maxPdfBytes = 10 * 1024 * 1024;
 export const isPdf = (bytes: Buffer) => bytes.subarray(0, 5).toString() === "%PDF-";
@@ -38,6 +39,8 @@ export const pdfTask = z.object({
     login: z.object({ username: z.string().min(1).max(200), password: z.string().min(1).max(200) }).optional(),
     inputs: z.record(z.string().max(500)).optional(),
     runId: z.string().max(80).optional(),
+    /** Explore again: which stored site model the client wants. The server loads it; the model itself never comes from a body. */
+    seed: z.enum(["visitor", "signed-in"]).optional(),
   }).optional(),
 });
 /** The kinds that fill in forms and take any accepted file type (not a Salesforce PDF). */
@@ -70,6 +73,8 @@ export type PdfRun = {
   turns: number;
   /** The session's recorded steps, read live (set by recorderSessions). The explore run slices it to get each transition's steps. */
   steps?: () => Step[];
+  /** Explore again (server-only, never parsed from a body): the stored site model this run starts from. */
+  seed?: SiteSeed;
 };
 
 export type { TrialEvent };

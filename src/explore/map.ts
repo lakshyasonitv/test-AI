@@ -179,6 +179,7 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
   if (!instance && !entry.status) addItems(map, entry, facts, itemRef ? last.steps : []);
   // A screen that now exists may be the target of links other screens already showed: back-fill their edges.
   if (isNew || instance) for (const e of map.entries) if (e !== entry && !e.status) linkEdges(map, e);
+  if (map.seed && !map.seed.seen.includes(entry.id)) map.seed.seen.push(entry.id);
   map.current = entry.id;
   return { entry, isNew, transition };
 }
