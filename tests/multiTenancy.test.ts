@@ -305,6 +305,7 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   // D-87: a project's Salesforce sign-in for saved tests. Reading it says which connection org A's
   // saved tests use; writing it would make org A's tests sign in as someone else.
   { name: "read org A's project sign-in", method: "get", path: `/api/projects/${PROJ_A1}/signin`, mounted: "GET /api/projects/:projectId/signin" },
+  { name: "read org A's project site model", method: "get", path: `/api/projects/${PROJ_A1}/site-model`, mounted: "GET /api/projects/:projectId/site-model" },
   { name: "bind a connection to org A's project", method: "put", path: `/api/projects/${PROJ_A1}/signin`, body: { salesforceConnectionId: "zq-conn-b" }, mounted: "PUT /api/projects/:projectId/signin" },
   { name: "clear org A's project sign-in", method: "delete", path: `/api/projects/${PROJ_A1}/signin`, mounted: "DELETE /api/projects/:projectId/signin" },
 
