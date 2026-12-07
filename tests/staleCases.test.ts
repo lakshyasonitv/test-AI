@@ -3,18 +3,20 @@ import request from "supertest";
 import { AccessError } from "../src/server/authz.js";
 
 type Row = Record<string, any>;
-const h = vi.hoisted(() => ({ rows: [] as Row[], eqs: [] as [string, unknown][], reads: [] as string[], visible: true }));
+const h = vi.hoisted(() => ({ rows: [] as Row[], eqs: [] as [string, unknown][], reads: [] as string[], visible: true, tables: [] as string[], projects: [] as Row[] }));
 
 const get = (r: Row, col: string) => (col === "ir->meta->source->>kind" ? r.ir?.meta?.source?.kind : r[col]);
 vi.mock("../src/db.js", async (orig) => ({
   ...(await orig<any>()),
   getServiceClient: () => ({
-    from: () => {
+    from: (table: string) => {
+      h.tables.push(table);
       const filters: ((r: Row) => boolean)[] = [];
       const b: any = {
         select: () => b,
         eq: (c: string, v: unknown) => { h.eqs.push([c, v]); filters.push((r) => get(r, c) === v); return b; },
-        then: (res: any) => Promise.resolve({ data: h.rows.filter((r) => filters.every((f) => f(r))), error: null }).then(res),
+        limit: () => b,
+        then: (res: any) => Promise.resolve({ data: (table === "projects" ? h.projects : h.rows).filter((r) => filters.every((f) => f(r))), error: null }).then(res),
       };
       return b;
     },
@@ -39,7 +41,7 @@ const explored = (id: string, screen: string, login = "visitor") => ({ id, proje
 const model = (screens: Record<string, "active" | "stale">) =>
   ({ screens: Object.fromEntries(Object.entries(screens).map(([k, state]) => [k, { state }])) }) as any;
 
-beforeEach(() => { h.rows = []; h.eqs = []; h.reads = []; h.visible = true; });
+beforeEach(() => { h.rows = []; h.tables = []; h.projects = [{ id: PROJ, organisation_id: ORG }]; h.eqs = []; h.reads = []; h.visible = true; });
 
 describe("staleCaseIds", () => {
   it("AC24: lists only the case whose screen is stale in its login's model", async () => {
@@ -58,6 +60,16 @@ describe("staleCaseIds", () => {
     await staleCaseIds(ORG, PROJ, { load: async () => null });
     expect(h.eqs).toContainEqual(["project_id", PROJ]);
     expect(h.eqs).toContainEqual(["ir->meta->source->>kind", "explore"]);
+  });
+});
+
+describe("organisation scope", () => {
+  it("a project in another organisation gives no cases and never reads test_cases", async () => {
+    h.rows = [explored("caseB", "B")];
+    h.projects = [{ id: PROJ, organisation_id: "99999999-9999-4999-8999-999999999999" }];
+    expect(await staleCaseIds(ORG, PROJ, { load: async () => model({ B: "stale" }) })).toEqual([]);
+    expect(h.tables).not.toContain("test_cases");
+    expect(h.eqs).toContainEqual(["organisation_id", ORG]);
   });
 });
 

@@ -507,7 +507,7 @@ export function CasePage({ caseId }: { caseId: string }) {
             onBlur={() => canAuthor && void renameTo(title)}
             onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
           <p className="cd-why">{meta.sourcePrompt || detail.feature || "No description recorded for this case."}</p>
-          {meta.source?.kind === "explore" && detail.sourceRunId && <p className="cd-why"><a href={`#/runs/${encodeURIComponent(detail.sourceRunId)}`}>From explore run {detail.sourceRunId}</a></p>}
+          {meta.source?.kind === "explore" && detail.sourceRunId && <p className="cd-why"><a href={`#/run/${encodeURIComponent(detail.sourceRunId)}`}>From explore run {detail.sourceRunId}</a></p>}
         </div>
         <div className="cd-actions">
           {canAuthor && <SaveButton ed={ed} dirty={isDirtyNow} onSave={() => void saveSteps()} />}
