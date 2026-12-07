@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { generateSpec } from "./generator.js";
-import { runSpec, findScreenshot, findVideo, detectBlocked, detectSignInBlocked, type BlockedInfo } from "./executor.js";
+import { runSpec, findScreenshot, findVideo, detectBlocked, detectFormSignInBlocked, detectSignInBlocked, type BlockedInfo } from "./executor.js";
 import { SIGN_IN_BLOCKED, signsInThroughConnection } from "./salesforceFrontdoor.js";
 import { REPLAY_BLOCKED_REASON, replayPurchaseStep } from "../agent/purchaseGuard.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
@@ -331,7 +331,7 @@ export async function runReplay(
         // D-87: a sign-in through the org connection that failed is checked FIRST, so its reason
         // (reconnect the org) is the one shown. Only on a failed run of a generated spec.
         const signIn = !result.passed && !overridden
-          ? detectSignInBlocked(c.ir, result.raw, path.join(caseDir, "artifacts"))
+          ? detectSignInBlocked(c.ir, result.raw, path.join(caseDir, "artifacts")) ?? detectFormSignInBlocked(c.ir, result.raw, path.join(caseDir, "artifacts"))
           : null;
         const blocked: BlockedInfo | null = signIn ?? detectBlocked(path.join(caseDir, "artifacts"), originOf(entryUrl));
         const status = computeCaseStatus(c.ir, result, blocked);

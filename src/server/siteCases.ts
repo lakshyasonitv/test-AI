@@ -1,7 +1,7 @@
 /** Cases suggested from the stored site model, saved to the library. No model call, no browser, no run. */
 import crypto from "node:crypto";
 import { z } from "zod";
-import { caseIr } from "../explore/cases.js";
+import { caseIr, signInRange } from "../explore/cases.js";
 import type { LoginKey, SiteModel } from "../explore/siteModel.js";
 import { suggest, type Suggestion } from "../explore/suggest.js";
 import { getServiceClient } from "../db.js";
@@ -64,7 +64,7 @@ export async function saveSuggestions(
       const secret = s.needs.find((n) => n.secret)?.name;
       const ir = { ...built, meta: { ...built.meta, feature: `Explored: ${screen?.label ?? s.path}`,
         sourcePrompt: `Explored on ${new URL(model.map.startUrl).host} on ${day}: ${s.title}`,
-        source: { kind: "explore" as const, key: s.key, screen: screen?.contentKey ?? "", revision: model.revision, login: model.login, ...(secret ? { secretInput: secret } : {}) } } };
+        source: { kind: "explore" as const, key: s.key, screen: screen?.contentKey ?? "", revision: model.revision, login: model.login, ...(signInRange(built) ? { signIn: signInRange(built) } : {}), ...(secret ? { secretInput: secret } : {}) } } };
       const labels = s.evidence.entries.map((id) => model.map.entries.find((e) => e.id === id)?.label ?? id).join(", ");
       ready.push({ key: s.key, s, ir, runId: model.screens[screen?.contentKey ?? ""]?.lastRun ?? "", screens: labels });
     } catch (err) { refused.push({ key: pick.key, reason: (err as Error).message }); }

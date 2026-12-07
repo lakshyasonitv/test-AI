@@ -158,6 +158,8 @@ export const IR = z.object({
       revision: z.string().max(40),
       login: z.enum(["visitor", "signed-in"]),
       secretInput: z.string().max(120).optional(),
+      /** 1-based IR step numbers of the sign-in block (navigate .. the check that the password field is gone). */
+      signIn: z.object({ from: z.number().int().min(1), to: z.number().int().min(1) }).optional(),
     }).optional(),
   }),
   steps: z.array(Step).min(1),

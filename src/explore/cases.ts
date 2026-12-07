@@ -4,7 +4,7 @@ import path from "node:path";
 import type { IR, Step, Target } from "../schema/ir.js";
 import { makeRunId, type StageEvent } from "../orchestrator.js";
 import { SECRET_INPUT_REF, type Credentials } from "../stages/credentials.js";
-import { appendAction, recordingIr, type RecordedAction } from "../stages/recorder.js";
+import { appendAction, PASSWORD_REF, recordingIr, type RecordedAction } from "../stages/recorder.js";
 import { runReplay, type ReplayCase } from "../stages/replay.js";
 import { pathTo, type ExploreMap } from "./map.js";
 import { suggest, type Suggestion } from "./suggest.js";
@@ -64,14 +64,28 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
   const text = s.expect?.type === "text_visible" ? s.expect.text : inputs[s.needs.find((n) => /^(expected|message)/.test(n.name))?.name ?? ""];
   const end: RecordedAction = s.expect?.type === "element_visible" ? { kind: "assert_visible", target: { role: s.expect.role, name: s.expect.name } }
     : s.expect?.type === "url_contains" ? { kind: "assert_url", value: s.expect.value } : { kind: "assert_text", text };
+  const loginActions: RecordedAction[] = login ? [{ kind: "navigate", url: rebase(login.loginUrl) }, ...login.steps.map((x) => asAction(x, rebase))] : [];
   const all: RecordedAction[] = [
-    ...(login ? [{ kind: "navigate", url: rebase(login.loginUrl) } as RecordedAction, ...login.steps.map((x) => asAction(x, rebase))] : []),
+    ...loginActions,
     ...(map.setup.at(-1)?.steps ?? []).map((x) => asAction(x, rebase)),
     { kind: "navigate", url: rebase(map.startUrl) },
     ...pathSteps(s.path).map((x) => asAction(x, rebase)),
     ...own, end,
   ];
-  return recordingIr(all.reduce(appendAction as (a: Step[], b: RecordedAction) => Step[], []), rebase(map.startUrl), s.title);
+  const reduce = (a: RecordedAction[]) => a.reduce(appendAction as (a: Step[], b: RecordedAction) => Step[], []);
+  const steps = reduce(all);
+  // appendAction only looks at the last step, so the reduced login part is a prefix of the reduced whole.
+  const k = reduce(loginActions).length;
+  const password = steps.slice(0, k).find((x) => x.action === "fill" && x.value === PASSWORD_REF);
+  // After the sign-in: the password field must be gone. If it is not, the site refused the login (a structural check, never page text).
+  if (password) steps.splice(k, 0, { id: "signin-check", action: "assert", assertion: "hidden", target: password.target });
+  return recordingIr(steps, rebase(map.startUrl), s.title);
+}
+
+/** The sign-in block of a case from caseIr, as 1-based step numbers: the first step through the check. */
+export function signInRange(ir: IR): { from: number; to: number } | undefined {
+  const at = ir.steps.findIndex((x) => x.id === "signin-check");
+  return at < 0 ? undefined : { from: 1, to: at + 1 };
 }
 
 export async function runExploreCases(o: {

@@ -678,6 +678,23 @@ export function detectSignInBlocked(
   };
 }
 
+export const FORM_SIGN_IN_REFUSED = "Test login refused. Update it on the project page.";
+
+/**
+ * An explored case marks its sign-in block (`meta.source.signIn`, IR step numbers). When the step
+ * Playwright reports as failing is inside it, the site did not let the saved login in: `blocked` and
+ * needs attention, never `failed`. Decided by step position only, no page text is read.
+ */
+export function detectFormSignInBlocked(
+  ir: { meta: { source?: { signIn?: { from: number; to: number } } } },
+  raw: unknown, artifactsDir: string,
+): BlockedInfo | null {
+  const range = ir.meta.source?.signIn;
+  const n = extractFailureDetail(raw).failedStep;
+  if (!range || n === undefined || n < range.from || n > range.to) return null;
+  return { reason: FORM_SIGN_IN_REFUSED, screenshot: findScreenshot(artifactsDir), needsAttention: true };
+}
+
 /**
  * Are these two URLs the same site, for the purpose of "did the flow leave the application?"
  *
