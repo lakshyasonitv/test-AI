@@ -6,7 +6,7 @@ import path from "node:path";
 vi.mock("../src/llm/client.js", async (orig) => ({ ...(await orig<typeof import("../src/llm/client.js")>()), llm: vi.fn() }));
 
 import { llm } from "../src/llm/client.js";
-import { failPhase2, liveChooser, runBench } from "../src/bench/run.js";
+import { failPhase2, liveChooser, phase2Verdict, runBench } from "../src/bench/run.js";
 import { replayer } from "../src/bench/cassette.js";
 import { saveResult, type BenchResult } from "../src/bench/results.js";
 import { errorClass, judgeReply, summary, PRICES, type Ending, type ErrorClass, type Repeat } from "../src/bench/score.js";
@@ -90,6 +90,20 @@ describe("failPhase2 (AC2)", () => {
     const b = { ...rep }; failPhase2(b, "failed", "x");
     expect(b.error).toBeUndefined();
   });
+});
+
+describe("phase 2 after a failed model call (AC6)", () => {
+  const map = { frontier: [{ id: "f1", unlock: "OTP", status: "blocked", why: "Azure OpenAI 500: ERROR-CANARY-3391" }] } as never;
+  it("keeps the provider text out of the lines and the note, and classes it provider", () => {
+    const v = phase2Verdict(map, { OTP: "1" }, true);
+    expect(v.lines.join()).not.toContain("ERROR-CANARY-3391");
+    expect(v.failed).toBe("The model call failed.");
+    const rep: Repeat = { outcome: "passed", calls: 1, tokens: 0, turns: 1, questions: 0, ms: 1 };
+    failPhase2(rep, "passed", v.failed!, true);
+    expect(JSON.stringify(rep)).not.toContain("ERROR-CANARY-3391");
+    expect(rep.error).toBe("provider");
+  });
+  it("still shows the reason when no call threw", () => expect(phase2Verdict(map, { OTP: "1" }).failed).toContain("ERROR-CANARY-3391"));
 });
 
 describe("summary", () => {

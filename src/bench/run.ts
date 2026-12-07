@@ -7,7 +7,7 @@ import { llm, cacheModelDimension } from "../llm/client.js";
 import { agentFingerprint, isStale, loadCassette, replayer, saveCassette, take, type ChooserState, type Recorded } from "./cassette.js";
 import { serveFixtures } from "./pages.js";
 import { skillFor } from "../agent/skills.js";
-import { errorClass, scoreTask, summary, totals, type Outcome, type Repeat } from "./score.js";
+import { errorClass, scoreTask, type Expected, summary, totals, type Outcome, type Repeat } from "./score.js";
 import { tasks as allTasks, type Task } from "./tasks.js";
 import { saveResult, type BenchResult, type TaskRow } from "./results.js";
 import { serveSite, type SiteName } from "./sites/index.js";
@@ -157,17 +157,19 @@ export function tickMatching(candidates: { id: string; kind: string; label: stri
 }
 
 /** Phase 2 judged from the map it left: every item that was given an input must have ended "done", else the resume did nothing. */
-export function phase2Verdict(map: Pick<ExploreMap, "frontier">, inputs: Record<string, string>): { lines: string[]; failed?: string } {
+export function phase2Verdict(map: Pick<ExploreMap, "frontier">, inputs: Record<string, string>, threw = false): { lines: string[]; failed?: string } {
   const given = map.frontier.filter((i) => i.unlock && i.unlock in inputs);
-  const lines = given.map((i) => `input "${i.unlock}": item ${i.id} ended ${i.status}${i.why ? ` (${i.why})` : ""}`);
+  // A failed model call leaves the provider's message in `why`: when the chooser threw, the reason is never printed or kept.
+  const lines = given.map((i) => `input "${i.unlock}": item ${i.id} ended ${i.status}${i.why && !threw ? ` (${i.why})` : ""}`);
   const bad = given.find((i) => i.status !== "done");
-  return { lines, ...(bad ? { failed: `"${bad.unlock}" item ended ${bad.status}: ${bad.why ?? "no reason recorded"}` } : {}) };
+  return { lines, ...(bad ? { failed: threw ? "The model call failed." : `"${bad.unlock}" item ended ${bad.status}: ${bad.why ?? "no reason recorded"}` } : {}) };
 }
 
-/** Phase 2 did nothing for an input it was given: the repeat becomes failed, and a failed that was not expected is a wrong verdict (AC2). */
-export function failPhase2(rep: Repeat, expected: string, why: string): void {
+/** Phase 2 did nothing for an input it was given: the repeat becomes failed. A failed that was not expected is a wrong verdict (AC2); a failed model call is a provider error. */
+export function failPhase2(rep: Repeat, expected: Expected, why: string, threw = false): void {
   rep.outcome = "failed"; rep.note = why;
-  if (expected !== "failed") rep.error ??= "wrong_verdict";
+  if (threw) rep.error = "provider";
+  else if (expected !== "failed") rep.error ??= "wrong_verdict";
 }
 
 export async function runBench(opts: BenchOptions): Promise<{ result: BenchResult; file: string }> {
@@ -228,13 +230,14 @@ export async function runBench(opts: BenchOptions): Promise<{ result: BenchResul
           log(`${task.id} phase 1 stop ${prior.stop}; blocked ${JSON.stringify(prior.frontier.filter((i) => i.status === "blocked").map((i) => i.unlock))}; supplying ${JSON.stringify(Object.keys(inputs))}`);
           if (Object.keys(inputs).length) {
             const before = task.site === "greenleaf" ? await greenleafOrders(sites.get(task.site)!.base) : -1;
-            const rep2 = await runOnce(task, sites.get(task.site)!.base, liveChooser(tools, refs), { runId: first.exploreRunId, inputs });
+            const chooser2 = liveChooser(tools, refs);
+            const rep2 = await runOnce(task, sites.get(task.site)!.base, chooser2, { runId: first.exploreRunId, inputs });
             const after = task.site === "greenleaf" ? await greenleafOrders(sites.get(task.site)!.base) : -1;
             log(`${task.id} phase 2: ${rep2.outcome}, ${rep2.calls} calls, ${rep2.tokens} tokens; fixture orders ${before} -> ${after} (+${after - before})`);
             if (rep2.exploreRunId) {
-              const verdict = phase2Verdict(JSON.parse(readFileSync(path.join("runs", rep2.exploreRunId, "explore", "map.json"), "utf8")) as ExploreMap, inputs);
+              const verdict = phase2Verdict(JSON.parse(readFileSync(path.join("runs", rep2.exploreRunId, "explore", "map.json"), "utf8")) as ExploreMap, inputs, chooser2.state.threw);
               for (const l of verdict.lines) log(`${task.id} phase 2 ${l}`);
-              if (verdict.failed) failPhase2(rep2, task.expected, verdict.failed);
+              if (verdict.failed) failPhase2(rep2, task.expected, verdict.failed, chooser2.state.threw);
             }
             r.repeats.push(rep2);
           }
