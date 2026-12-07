@@ -2717,6 +2717,11 @@ from the REST v3 OpenAPI spec (fetched 2026-11-17): `GET /project/search?action=
   the four History lists prefix `[KEY] `. Every other run's row keeps its exact shape.
 - **Browser:** a "Browse Jira" button on the Jira row and one panel (projects → tickets → set up → progress); no new
   CSS class, the `hidden` attribute (not `.hidden`), no `showView`.
+- **"+ New project" in the set-up step** (added 2026-12-07, user's choice): a project name and a website address, for
+  admins and owners only. The button is drawn only for them (sign-in off: the local owner); the server's existing
+  `POST /api/projects` already refuses anyone below admin, which is the real guarantee. The address must be http(s)
+  with a dotted host ("shop.example.com" becomes https://). The new project is selected straight away. Testers pick an
+  existing project, as before.
 
 **Rejected.** *A batch route on the server* — it would repeat the 250-line run route's checks, which have changed
 twice recently (D-84, TD-193); calling the route itself cannot drift from it. *Changing the run's prompt to mention

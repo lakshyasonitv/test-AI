@@ -7232,6 +7232,7 @@ const jb = {
   project: null, type: "", status: "", text: "", tickets: [], nextToken: null,
   peek: "", stories: {}, selected: new Map(),
   tbProjects: [], tbProjectId: "", salesforce: false,
+  newProj: null, // D-87: { name, url, error } while an admin/owner fills "+ New project"
   batch: [], poll: null,
 };
 
@@ -7260,12 +7261,15 @@ function openJiraBrowse() {
       const w = e.target.dataset.jbr;
       if (w === "pquery") jb.query = e.target.value;
       else if (w === "text") jb.text = e.target.value;
+      else if (w === "npname" && jb.newProj) jb.newProj.name = e.target.value;
+      else if (w === "npurl" && jb.newProj) jb.newProj.url = e.target.value;
     });
     jb.root.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       const w = e.target.dataset.jbr;
       if (w === "pquery") { e.preventDefault(); jbLoadProjects(); }
       else if (w === "text") { e.preventDefault(); jbLoadTickets(); }
+      else if (w === "npname" || w === "npurl") { e.preventDefault(); jbCreateProject(); }
     });
   }
   jb.root.hidden = false;
@@ -7328,6 +7332,43 @@ function jbSetup() {
     jb.tbProjects = (r.projects || []).filter((p) => p && p.id);
     if (!jb.tbProjects.some((p) => p.id === jb.tbProjectId)) jb.tbProjectId = jb.tbProjects[0]?.id || "";
     jb.step = "setup";
+  });
+}
+
+/**
+ * "+ New project" in the set-up step: admins and owners only. The server's POST /api/projects already
+ * refuses anyone below admin; this only decides whether the button is drawn. Sign-in off: the local
+ * user is an owner. Signed in with the role not yet known: not drawn.
+ */
+function jbCanCreateProject() {
+  return !auth.required || (!!auth.role && roleAtLeast(auth.role, "admin"));
+}
+
+/** A website address the runs can use: http(s) only; "shop.example.com" becomes https://. */
+function jbCleanUrl(raw) {
+  const t = String(raw || "").trim();
+  if (!t) return "";
+  try {
+    const u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`);
+    return /^https?:$/.test(u.protocol) && u.hostname.includes(".") ? u.toString() : "";
+  } catch { return ""; }
+}
+
+async function jbCreateProject() {
+  const np = jb.newProj;
+  if (!np) return;
+  const name = np.name.trim();
+  const url = jbCleanUrl(np.url);
+  if (!name) { np.error = "Give the project a name."; return paintJiraBrowse(); }
+  if (!url) { np.error = "Enter the website address, e.g. https://shop.example.com"; return paintJiraBrowse(); }
+  await jbRun(async () => {
+    const created = await api("/api/projects", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, baseUrl: url }),
+    });
+    jb.tbProjects = [...jb.tbProjects, created];
+    jb.tbProjectId = created.id;
+    jb.newProj = null;
   });
 }
 
@@ -7416,6 +7457,8 @@ function onJiraBrowseClick(e) {
   else if (w === "next") jbSetup();
   else if (w === "back-tickets") { jb.step = "tickets"; paintJiraBrowse(); }
   else if (w === "start") jbStartBatch();
+  else if (w === "newproj") { jb.newProj = jb.newProj ? null : { name: "", url: "", error: "" }; paintJiraBrowse(); }
+  else if (w === "createproj") jbCreateProject();
   else if (w === "open") navigate("#/run/" + b.dataset.run);
   else if (w === "new") { jb.batch = []; jb.step = "projects"; paintJiraBrowse(); }
 }
@@ -7503,6 +7546,17 @@ function paintJiraBrowse() {
         </select>
       </label>
       <p class="hrow-meta" style="margin:6px 0 var(--sp-3)">${url ? `Website: ${escapeHtml(url)} (from the project)` : "This project has no website address. Add one on its project page first."}</p>
+      ${jbCanCreateProject() ? (jb.newProj ? `
+      <div style="display:flex;flex-direction:column;gap:8px;padding:var(--sp-3);border:1px solid var(--line);border-radius:var(--r-sm);margin-bottom:var(--sp-3)">
+        <span class="field-label">New Testbench project</span>
+        <input type="text" class="cd-line-input" data-jbr="npname" placeholder="Project name" value="${escapeHtml(jb.newProj.name)}" style="flex:none" />
+        <input type="text" class="cd-line-input" data-jbr="npurl" placeholder="Website address, e.g. https://shop.example.com" value="${escapeHtml(jb.newProj.url)}" style="flex:none" />
+        ${jb.newProj.error ? `<p class="team-error">${escapeHtml(jb.newProj.error)}</p>` : ""}
+        <div style="display:flex;gap:8px">
+          <button type="button" class="composer-save-btn" data-jbr="createproj"${dis}>Create project</button>
+          <button type="button" class="case-selection-link" data-jbr="newproj">Cancel</button>
+        </div>
+      </div>` : `<button type="button" class="case-selection-link" data-jbr="newproj" style="margin-bottom:var(--sp-3)">+ New project</button>`) : ""}
       ${targetAppBoxEl ? `<label class="field-label" style="display:flex;align-items:center;gap:8px;justify-content:flex-start;margin-bottom:var(--sp-3)">
         <input type="checkbox" data-jbr="salesforce" style="width:auto;height:auto;flex:none;margin:0"${jb.salesforce ? " checked" : ""} /> This URL is a Salesforce org</label>` : ""}
       <div class="field-label" style="margin-bottom:4px">Tickets</div>
