@@ -149,6 +149,32 @@ export function uploadRunArtifactsSoon(runId: string, delayMs = 3000): void {
   setTimeout(() => { void uploadRunArtifacts(runId); }, delayMs).unref?.();
 }
 
+const MODEL_PREFIX = "site-models/";
+
+/** Write one JSON object under site-models/ (never into a run folder). False, and a log line, when it could not be stored. */
+export async function putStoredJson(key: string, value: unknown): Promise<boolean> {
+  if (!key.startsWith(MODEL_PREFIX) || key.includes("..") || !artifactStoreEnabled()) return false;
+  try {
+    if (!(await ensureBucket())) return false;
+    const { error } = await getServiceClient()!.storage.from(artifactBucket()).upload(key, Buffer.from(JSON.stringify(value), "utf8"), { contentType: "application/json", upsert: true });
+    if (error) { console.error(`[artifacts] could not store ${key}: ${error.message}`); return false; }
+    return true;
+  } catch (err) {
+    console.error(`[artifacts] could not store ${key}:`, (err as Error)?.message ?? err);
+    return false;
+  }
+}
+
+/** Read one JSON object back from site-models/; null when the store is off, the object is missing or it cannot be read. */
+export async function getStoredJson<T>(key: string): Promise<T | null> {
+  if (!key.startsWith(MODEL_PREFIX) || key.includes("..") || !artifactStoreEnabled()) return null;
+  try {
+    const { data, error } = await getServiceClient()!.storage.from(artifactBucket()).download(key);
+    if (error || !data) return null;
+    return JSON.parse(await data.text()) as T;
+  } catch { return null; }
+}
+
 const restoring = new Map<string, Promise<boolean>>();
 const missUntil = new Map<string, number>();
 /** The stored file list of a run (`<runId>/_manifest.json`), cached once read. */

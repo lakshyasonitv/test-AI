@@ -47,6 +47,7 @@ import { PURCHASE_STOP_REASON } from "../agent/purchaseGuard.js";
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
 import { signingIn, supplyInputs } from "../explore/run.js";
+import { exploreEnded } from "./siteModelStore.js";
 import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
 import { proposeFact } from "../kb/projectMap.js";
 import { describeCheck, evaluateCheck, validateChecks } from "../agent/checks.js";
@@ -89,6 +90,16 @@ interface Session {
   secretKinds?: Set<string>;
   /** Ends a stuck run nobody answers (STUCK_WAIT_MINUTES). */
   stuckTimer?: NodeJS.Timeout;
+  /** An explore run's end was already handed to the site model; cleared when the run starts again. */
+  exploreMerged?: boolean;
+}
+
+/** An explore session's run ended (or its browser closed): merge its map into the site model, once per end. */
+function mergeExplore(s: Session): void {
+  const runId = s.pdfRun?.task.kind === "explore" ? s.pdfRun.task.explore?.runId : undefined;
+  if (!runId || s.exploreMerged) return;
+  s.exploreMerged = true;
+  void exploreEnded({ orgId: s.orgId, projectId: s.projectId, runId });
 }
 
 const sessions = new Map<string, Session>();
@@ -196,6 +207,7 @@ export async function closeRecording(s: Session): Promise<void> {
   sessions.delete(s.id);
   s.typing = null;
   clearTimeout(s.stuckTimer);
+  mergeExplore(s);
   if (s.pdfRun) s.pdfRun.file = undefined;
   await s.browser.close().catch(() => {});
 }
@@ -934,10 +946,12 @@ function startTrialRun(s: Session, choose?: Choose): void {
   trial.question = undefined;
   trial.pauseRequested = false;
   clearTimeout(s.stuckTimer);
+  s.exploreMerged = false;
   // A stuck run, an unanswered "is this the result you expected?" or checks nobody approved wait for a person, but not forever.
   // Nobody answering ends the run Inconclusive, never Failed: the run did not reach its end.
   const waiting = () => !s.closed && trial.status === "needs_input" && (trial.question?.kind === "stuck" || trial.question?.kind === "purchase" || trial.question?.kind === "confirm" || !!trial.proposedChecks);
   void runPdfTrial(s.page, s.startUrl, trial, s.pdfRun!, choose, (e) => recordTrialEvent(s, e)).then(() => {
+    if (s.trial?.explore?.stop) mergeExplore(s);
     if (!waiting()) return;
     s.stuckTimer = setTimeout(() => void serial(s, async () => {
       if (!waiting()) return;
