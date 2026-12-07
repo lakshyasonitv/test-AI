@@ -17,6 +17,8 @@ export interface RecState {
   /** PERSONAS_ENABLED: who the next steps are done by; the persona whose login is being recorded. */
   persona?: string | null;
   loginFor?: string | null;
+  /** True once a persona has recorded a step: the default user can no longer take over. */
+  personaStepRecorded?: boolean;
   personas?: { name: string; loginSteps: string[] }[];
 }
 

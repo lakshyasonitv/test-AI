@@ -112,11 +112,27 @@ export function enforceLoginByCode(args: {
   }
 
   // 4. A case that should succeed never types a literal credential.
+  //    Only a SIGN-IN fill is rewritten. A field whose name merely contains "account" or "pass"
+  //    ("Account Name", "Password hint", "Passport no.") elsewhere is ordinary form data, and
+  //    typing the real password into it would leak it into a visible, saved field. Decided by
+  //    structure: a DOM-discovered credential field (fieldMap hit, never the name regex) off a
+  //    sign-up page, or a fill on the login page, or one signInFills already scoped as sign-in.
   if (credPolicy === "full") {
-    steps = steps.map((s) => {
+    const signIn = signInFills(steps);
+    let onLogin = false;
+    let onSignUp = false;
+    steps = steps.map((s, i) => {
+      if (s.action === "navigate") {
+        const p = pathOf(s.target?.url, baseUrl);
+        onLogin = !!loginPath && p === loginPath;
+        onSignUp = /register|signup|sign-up|create-account|join/i.test(p);
+      }
       if (s.action !== "fill" || isPrefixStep(s) || isEnvValueRef(s.value) || !s.value) return s;
       const kind = credentialKindForTarget(s.target, fieldMap);
       if (!kind) return s;
+      // fieldMap maps every type=password/email field on every page, so a hit alone is NOT proof of
+      // sign-in (a change-password form, a newsletter email). Only signInFills or the login page.
+      if (!(signIn.has(i) || (!onSignUp && onLogin))) return s;
       notes.push(`step ${s.id}: a literal ${kind} became ${envValueRef(kind)} (the model never supplies an account)`);
       return { ...s, value: envValueRef(kind) };
     });

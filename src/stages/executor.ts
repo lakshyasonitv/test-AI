@@ -6,7 +6,7 @@ import { redactCredentials, type Credentials } from "./credentials.js";
 import { siteHost } from "../text.js";
 import { browserContextOptions } from "../browserLaunch.js";
 import { currentRunId } from "../runContext.js";
-import { otpEnvFor, otpPauseEnabled, otpWaitMs } from "../otpPrompts.js";
+import { forgetOtpToken, otpEnvFor, otpPauseEnabled, otpWaitMs } from "../otpPrompts.js";
 import { FRONTDOOR_ENV, PERSONA_FRONTDOOR_PREFIX, SECOND_USER_ENV, currentFrontdoor, personaFrontdoorEnv, withoutFrontdoorSecret } from "./salesforceFrontdoor.js";
 
 /** Every Salesforce sign-in URL a run hands its child: the run's own, the approver's, each persona's. */
@@ -393,9 +393,14 @@ export async function runSpec(
   }
   // OTP_PAUSE_ENABLED: the spec can ask the server for a verification code; it gets the loopback URL
   // and a one-time token, in its secret env only, like the credentials.
+  let otpToken: string | undefined;
   if (otpPauseEnabled() && specCode.includes("process.env.TB_OTP_URL")) {
     const runId = currentRunId();
-    if (runId) secretEnv = { ...secretEnv, ...otpEnvFor(runId, process.env.PORT ?? 3000) };
+    if (runId) {
+      const otpEnv = otpEnvFor(runId, process.env.PORT ?? 3000);
+      otpToken = otpEnv.TB_OTP_TOKEN;
+      secretEnv = { ...secretEnv, ...otpEnv };
+    }
   }
   // PERSONAS on an org-connection run: each persona's own sign-in, minted only when the spec uses it.
   for (const [slug, session] of Object.entries(frontdoor?.personas ?? {})) {
@@ -403,6 +408,7 @@ export async function runSpec(
     if (specCode.includes(`process.env.${env}`)) secretEnv = { ...secretEnv, [env]: await session.mint() };
   }
 
+  try {
   for (let attempt = 1; attempt <= CONFIG.RETRIES; attempt++) {
     try {
       const started = Date.now();
@@ -435,6 +441,10 @@ export async function runSpec(
   }
 
   throw lastError || new Error("Playwright produced no result after retries");
+  } finally {
+    // This spec's OTP token is useless once its process is over; drop it rather than let it sit for hours.
+    if (otpToken) forgetOtpToken(otpToken);
+  }
 }
 
 async function executePlaywright(
@@ -489,6 +499,8 @@ async function executePlaywright(
               // child consistent when pinning is OFF (specLocaleEnv returns {} and writes nothing).
               "RUN_LOCALE",
               "RUN_TIMEZONE",
+              // resolveTestAsset() in the spec child reads the same directory the server writes uploads to.
+              "TESTBENCH_ASSET_DIR",
               // Node runtime essentials.
               "NODE_ENV",
               "NODE_OPTIONS",

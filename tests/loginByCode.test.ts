@@ -92,6 +92,37 @@ describe("login by code", () => {
     expect(fix.steps.map((s) => s.value).filter(Boolean)).toEqual(["${env:TEST_USERNAME}", "${env:TEST_PASSWORD}"]);
   });
 
+  it("4. a CRM form's 'Account Name' / 'Password hint' fills are not rewritten into the login", () => {
+    const steps: Step[] = [{ id: "s1", action: "navigate", target: { url: "/crm/accounts/new" } },
+      { id: "s2", action: "fill", target: { role: "textbox", name: "Account Name" }, value: "Acme" },
+      { id: "s3", action: "fill", target: { role: "textbox", name: "Password hint" }, value: "dog" }];
+    expect(run(steps, false, "full")).toBeNull();
+  });
+
+  it("4. change-password and newsletter-email fills on /settings/security are not rewritten", () => {
+    const m = AppModel.parse({ baseUrl: base, auth: model.auth, pages: [
+      { url: `${base}/settings/security`, title: "Security", concepts: [], elements: [
+        { role: "textbox", name: "Current password", css: "#cur", inputType: "password" },
+        { role: "textbox", name: "New password", css: "#new", inputType: "password" },
+        { role: "textbox", name: "Newsletter email", css: "#nl", inputType: "email" },
+      ], forms: [{ fields: [
+        { tag: "input", name: "cur", id: "cur", label: "Current password", inputType: "password" },
+        { tag: "input", name: "new", id: "new", label: "New password", inputType: "password" },
+        { tag: "input", name: "nl", id: "nl", label: "Newsletter email", inputType: "email" },
+      ] }] }] });
+    const steps: Step[] = [{ id: "s1", action: "navigate", target: { url: "/settings/security" } },
+      { id: "s2", action: "fill", target: { role: "textbox", name: "Current password" }, value: "old" },
+      { id: "s3", action: "fill", target: { role: "textbox", name: "New password" }, value: "new1" },
+      { id: "s4", action: "fill", target: { role: "textbox", name: "Newsletter email" }, value: "n@x.com" }];
+    expect(enforceLoginByCode({ steps, isLoginCase: false, credPolicy: "full", auth: model.auth,
+      fieldMap: credentialFieldMap(m), baseUrl: base, recordedLogin: recorded })).toBeNull();
+  });
+
+  it("4. a literal sign-in on the login page is rewritten under policy full", () => {
+    const fix = run(modelLogin("someone@example.com", "Secret1!"), true, "full", { status: "no-credentials" } as never) as { steps: Step[] };
+    expect(fix.steps.map((s) => s.value).filter(Boolean)).toEqual(["${env:TEST_USERNAME}", "${env:TEST_PASSWORD}"]);
+  });
+
   it("a change-password field on a settings page is not mistaken for a login", () => {
     const steps: Step[] = [{ id: "s1", action: "navigate", target: { url: "/settings" } },
       { id: "s2", action: "fill", target: { role: "textbox", name: "Current password" }, value: "old" }];

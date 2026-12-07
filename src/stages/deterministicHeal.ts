@@ -106,6 +106,14 @@ export interface DeterministicHealResult {
   confidence: "exact" | "strong" | "weak";
   /** Human-readable description of what changed, for logging/UI. */
   changeDescription: string;
+  /**
+   * How many DIFFERENT elements (distinct role+name) tie at the winning tier. 1 means the match is
+   * unambiguous; more means "best" was picked only by name-length, i.e. a guess. Optional and
+   * additive: callers that do not look at it behave as before.
+   */
+  tiedCandidates?: number;
+  /** Winning name tier: 0 exact, 1 glyph/whitespace-normalised, 2 prefix/suffix, 3 substring. Optional, additive. */
+  tier?: number;
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -128,6 +136,8 @@ export interface DeterministicHealResult {
 export function healStepTarget(
   step: Step,
   appModel: AppModel,
+  /** `requireUnique`: return null (no heal) when more than one distinct element ties at the winning tier. */
+  opts?: { requireUnique?: boolean },
 ): DeterministicHealResult | null {
   const target = step.target;
   if (!target) return null;
@@ -177,8 +187,15 @@ export function healStepTarget(
     );
   }
 
-  const best = exactRoleMatches[0] ?? broaderMatches[0];
+  const pool = exactRoleMatches.length > 0 ? exactRoleMatches : broaderMatches;
+  const best = pool[0];
   if (!best) return null;
+  // Every distinct element that ties with the winner on tier. Two different "Save ..." buttons both
+  // prefix-match "Save"; picking one by shorter name is a coin flip, not a match.
+  const tiedCandidates = new Set(
+    pool.filter((m) => m.tier === best.tier).map((m) => `${norm(m.element.role ?? "")}|${norm(m.element.name ?? "")}`),
+  ).size;
+  if (opts?.requireUnique && tiedCandidates > 1) return null;
 
   // Don't "heal" to the exact same element — that means nothing changed. Compare against the
   // normalized target name (same form as `normalizedName`), since `norm(role)`/`norm(name)`
@@ -219,5 +236,7 @@ export function healStepTarget(
     matchedElement: best.element,
     confidence,
     changeDescription,
+    tiedCandidates,
+    tier: best.tier,
   };
 }

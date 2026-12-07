@@ -196,6 +196,9 @@ const RUN_SCOPED_ROUTES: { name: string; method: "get" | "post" | "delete"; path
   // reachable and the DESTINATION project must be too — so it belongs in this table like any
   // other run-scoped route.
   { name: "POST save case",             method: "post",   path: `/api/runs/${RUN_A}/cases/case-0/save`, body: { projectId: PROJ_A1 } },
+  { name: "GET  heal-proposal",         method: "get",    path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal` },
+  { name: "POST heal-proposal/approve", method: "post",   path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/approve`, body: {} },
+  { name: "POST heal-proposal/reject",  method: "post",   path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/reject`, body: {} },
   { name: "GET  artifact",              method: "get",    path: `/runs/${RUN_A}/00-input.json` },
 ];
 

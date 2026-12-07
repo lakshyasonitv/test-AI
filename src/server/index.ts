@@ -10,13 +10,14 @@ import { record, subscribe, getEvents } from "./runRegistry.js";
 import { allRunIds, listRuns, store, summariseMissingRun } from "../runStore.js";
 import { warnIfNoVideo } from "../stages/executor.js";
 import { selfHealDefault } from "../stages/heal.js";
+import { applyHealProposal, replayHealEnabled, type ReplayHealProposal } from "../stages/replayHeal.js";
 import { llmCacheClear } from "../kb/llmCache.js";
 import { isSupportedRunLocale, SUPPORTED_RUN_LOCALES } from "../browserLaunch.js";
 import { hasTerminalAssertion } from "../stages/ir.js";
 import { WALK_CACHE_NS } from "../stages/liveExtend.js";
 import { Semaphore } from "./concurrency.js";
 import { askCredentials, settle } from "./pendingCredentials.js";
-import { cleanOtp, otpPauseEnabled, runIdForOtpToken, settleOtp, waitForOtp } from "../otpPrompts.js";
+import { cleanOtp, otpPauseEnabled, runIdForOtpToken, settleOtp, startOtpWait } from "../otpPrompts.js";
 import { CaseSelectionDecisionSchema } from "../schema/caseSelection.js";
 import { resolveCaseSelection, getPendingSelection } from "./pendingCaseSelection.js";
 import { getAllAcceptedCases, remainingCapacity, MAX_ACCUMULATED_CASES } from "./caseAccumulator.js";
@@ -143,13 +144,13 @@ import { beginSignIn, dropConnection, finishSignIn, getConnection, saveConnectio
 import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
 import {
-  closeRecording, currentSteps, finalSteps, finishPersonaLogin, getRecording, handleInput, handleUpload, latestFrame, recordedPersonas, recordingStartUrl, switchPersona,
+  assertUploadRoom, closeRecording, currentSteps, finalSteps, finishPersonaLogin, getRecording, handleInput, handleUpload, latestFrame, recordedPersonas, recordingStartUrl, switchPersona,
   recordingState, setCheckMode, setUploadMode, startRecording, undoLastStep, type RecorderInput,
 } from "./recorderSessions.js";
 import { normaliseStartUrl, recordingIr } from "../stages/recorder.js";
 import { generateSpec } from "../stages/generator.js";
 import { IR as IRSchema } from "../schema/ir.js";
-import { saveTestAsset, testAssetEnabled, testAssetMaxBytes } from "../testAssetStore.js";
+import { deleteTestAsset, saveTestAsset, testAssetEnabled, testAssetMaxBytes } from "../testAssetStore.js";
 
 /** runId shape from makeRunId(). No "/", "." or ".." so it can never escape runs/. */
 const RUN_ID = /^[\dT-]+Z-[0-9a-f]{8}$/;
@@ -604,11 +605,14 @@ app.post("/api/otp/wait", async (req, res) => {
   const runId = runIdForOtpToken(req.header("x-otp-token") ?? undefined);
   if (!runId) return res.status(403).json({ error: "unknown or expired token" });
   const body = req.body ?? {};
-  const code = await waitForOtp(runId, {
+  const wait = startOtpWait(runId, {
     host: typeof body.host === "string" ? body.host : undefined,
     prompt: typeof body.prompt === "string" ? body.prompt : undefined,
     caseTitle: typeof body.caseTitle === "string" ? body.caseTitle : undefined,
-  });
+  }, req.header("x-otp-token") ?? undefined);
+  // The spec went away (killed, timed out its fetch) before an answer: its wait must not take the next code.
+  res.on("close", () => { if (!res.writableEnded) wait.cancel(); });
+  const code = await wait.promise;
   if (!code) return res.status(204).end();
   res.json({ code });
 });
@@ -621,7 +625,8 @@ app.post("/api/runs/:runId/otp", requireRunRole("tester"), (req, res) => {
   if (!RUN_ID.test(runId)) return res.status(400).json({ error: "invalid runId" });
   const code = req.body?.skip ? null : cleanOtp(req.body?.code);
   if (!req.body?.skip && !code) return res.status(400).json({ error: "type the code as it was sent: 3 to 12 letters or digits" });
-  if (!settleOtp(runId, code)) return res.status(409).json({ error: "this run is not waiting for a code" });
+  const waiterId = typeof req.body?.waiterId === "string" ? req.body.waiterId : undefined;
+  if (!settleOtp(runId, code, waiterId)) return res.status(409).json({ error: "this run is not waiting for a code" });
   res.status(204).end();
 });
 
@@ -2648,6 +2653,78 @@ app.post("/api/runs/:runId/cases/:caseId/save", requireRunRole("tester"), async 
 });
 
 // ---------------------------------------------------------------------------------------------
+// Replay self-heal proposals (REPLAY_HEAL_ENABLED, default off). A healed replay never counts as a
+// pass: the case stays failed and `heal-proposal.json` waits for a person (D-27). NEW routes only.
+//   GET  .../heal-proposal          viewer  the proposal (+ any decision), or 404
+//   POST .../heal-proposal/approve  tester  saves the `after` target to the library as a new version
+//   POST .../heal-proposal/reject   tester  records a dismissal (heal-decision.json); changes nothing else
+// All 404 with the flag off.
+// ---------------------------------------------------------------------------------------------
+
+function healProposalFor(req: express.Request, res: express.Response):
+  { proposal: ReplayHealProposal; dir: string; decision: Record<string, unknown> | null } | null {
+  if (!replayHealEnabled()) { res.status(404).json({ error: "self-heal suggestions are turned off on this server" }); return null; }
+  if (!RUN_CASE_ID.test(req.params.caseId)) { res.status(404).json({ error: "no such case in this run" }); return null; }
+  const dir = path.join("runs", req.params.runId, "cases", req.params.caseId);
+  const file = path.join(dir, "heal-proposal.json");
+  if (!existsSync(file)) { res.status(404).json({ error: "no self-heal suggestion for this case" }); return null; }
+  try {
+    const proposal = JSON.parse(readFileSync(file, "utf8")) as ReplayHealProposal;
+    const decisionFile = path.join(dir, "heal-decision.json");
+    const decision = existsSync(decisionFile) ? JSON.parse(readFileSync(decisionFile, "utf8")) : null;
+    return { proposal, dir, decision };
+  } catch {
+    res.status(404).json({ error: "the self-heal suggestion could not be read" });
+    return null;
+  }
+}
+
+app.get("/api/runs/:runId/cases/:caseId/heal-proposal", requireRunRole("viewer"), (req, res) => {
+  const found = healProposalFor(req, res);
+  if (!found) return;
+  res.json({ ...found.proposal, ...(found.decision ? { decision: found.decision } : {}) });
+});
+
+app.post("/api/runs/:runId/cases/:caseId/heal-proposal/approve", requireRunRole("tester"), async (req, res) => {
+  const found = healProposalFor(req, res);
+  if (!found) return;
+  const { proposal, dir } = found;
+  if (found.decision) return res.status(409).json({ error: "this suggestion has already been decided" });
+  if (proposal.healedRunPassed !== true) {
+    return res.status(409).json({ error: "the suggested fix did not pass when it was tried, so it cannot be approved" });
+  }
+  if (!LIBRARY_CASE_ID.test(String(proposal.savedCaseId ?? ""))) {
+    return res.status(409).json({ error: "this run was not a replay of a saved test, so there is nothing to update" });
+  }
+  try {
+    const ctx = libraryCtx(req);
+    const saved = await getCase(...ctx, proposal.savedCaseId);
+    if (saved.scriptOverridden) {
+      return res.status(409).json({ error: "this test runs a hand-written script, so a step change would not take effect" });
+    }
+    const applied = applyHealProposal(saved.ir, proposal);
+    if ("refused" in applied) return res.status(409).json({ error: applied.refused });
+    const updated = await updateCase(...ctx, proposal.savedCaseId, {
+      ir: applied.ir,
+      changeNote: "self-heal approved",
+      expectedVersion: saved.currentVersion,
+    });
+    const decision = { decision: "approved", by: req.user?.id ?? LOCAL_USER_ID, at: new Date().toISOString(), newVersion: updated.currentVersion };
+    writeFileSync(path.join(dir, "heal-decision.json"), JSON.stringify(decision, null, 2));
+    res.json({ approved: true, case: updated, decision });
+  } catch (err) { sendAccessError(res, err); }
+});
+
+app.post("/api/runs/:runId/cases/:caseId/heal-proposal/reject", requireRunRole("tester"), (req, res) => {
+  const found = healProposalFor(req, res);
+  if (!found) return;
+  if (found.decision) return res.status(409).json({ error: "this suggestion has already been decided" });
+  const decision = { decision: "rejected", by: req.user?.id ?? LOCAL_USER_ID, at: new Date().toISOString() };
+  writeFileSync(path.join(found.dir, "heal-decision.json"), JSON.stringify(decision, null, 2));
+  res.json({ rejected: true, decision });
+});
+
+// ---------------------------------------------------------------------------------------------
 // Record a flow in a live browser (docs/phases/PLAN_RECORD_ONCE.md option C, RECORDER_ENABLED,
 // default off). All NEW routes; nothing above changes shape (rule 1). A session belongs to the user
 // and organisation that started it — every route re-checks both (recorderSessions.getRecording).
@@ -2749,11 +2826,21 @@ app.post("/api/recordings/:id/input", requireRole("tester"), async (req, res) =>
 app.post(
   "/api/recordings/:id/upload",
   requireRole("tester"),
-  express.raw({ type: "application/octet-stream", limit: "100mb" }),
+  // Flag check BEFORE the body is read, and the body limit is the configured maximum, not 100 MB.
+  (_req, res, next) => {
+    if (!testAssetEnabled()) return res.status(404).json({ error: "test asset upload is turned off on this server" });
+    next();
+  },
+  (req, res, next) => express.raw({ type: "application/octet-stream", limit: testAssetMaxBytes() })(req, res, (err?: unknown) => {
+    // Keep the route's JSON 413 (body-parser would answer with an HTML page).
+    if (err && (err as { type?: string }).type === "entity.too.large") {
+      return res.status(413).json({ error: `file exceeds the ${Math.round(testAssetMaxBytes() / 1024 / 1024)} MB project limit` });
+    }
+    next(err);
+  }),
   async (req, res) => {
     const s = recordingFor(req, res);
     if (!s) return;
-    if (!testAssetEnabled()) return res.status(404).json({ error: "test asset upload is turned off on this server" });
     const rawName = req.header("x-file-name") ?? "upload.bin";
     let fileName = rawName;
     try { fileName = decodeURIComponent(rawName); } catch { /* keep the bounded header text */ }
@@ -2762,11 +2849,17 @@ app.post(
     if (body.length > testAssetMaxBytes()) {
       return res.status(413).json({ error: `file exceeds the ${Math.round(testAssetMaxBytes() / 1024 / 1024)} MB project limit` });
     }
+    let asset: ReturnType<typeof saveTestAsset> | null = null;
     try {
-      const asset = saveTestAsset(body, fileName, req.header("x-file-type") ?? "application/octet-stream");
+      assertUploadRoom(s); // nothing is written to disk unless an upload is pending and has room
+      asset = saveTestAsset(body, fileName, req.header("x-file-type") ?? "application/octet-stream");
       await handleUpload(s, asset, req.header("x-upload-final") !== "false");
+      asset = null; // a step (or the pending list) now references the file: never clean it up
       res.status(201).json(await recordingState(s));
-    } catch (err) { sendAccessError(res, err); }
+    } catch (err) {
+      if (asset) deleteTestAsset(asset.ref); // refused after saving: leave no orphan file
+      sendAccessError(res, err);
+    }
   },
 );
 
@@ -2869,6 +2962,8 @@ app.get("/api/recordings/:id/script", requireRole("tester"), async (req, res) =>
   try {
     const ir = IRSchema.parse(recordingIr(await currentSteps(s), recordingStartUrl(s),
       typeof req.query.title === "string" ? req.query.title : undefined, recordedPersonas(s)));
+    const personaProblem = personaProblems(ir);
+    if (personaProblem) return res.status(400).json({ error: personaProblem });
     res.json({ spec: generateSpec(ir, "artifacts") });
   } catch (err) {
     res.status(500).json({ error: `could not build the script: ${(err as Error)?.message?.split("\n")[0]}` });
@@ -3177,6 +3272,7 @@ export const BOOLEAN_ENV_FLAGS = [
   "FOCUSED_CASES_ENABLED",
   "OTP_PAUSE_ENABLED",
   "ASSERTION_LIVE_VERIFY_ENABLED",
+  "ACTION_SETTLE_ENABLED",
 ] as const;
 
 /** One malformed flag: the variable, and the value actually found (quoted, so empty is visible). */

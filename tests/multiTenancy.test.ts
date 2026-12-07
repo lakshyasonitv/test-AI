@@ -347,6 +347,9 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "rewrite org A's gate case", method: "post", path: `/api/runs/${RUN_A}/case-selection/rewrite`, body: { title: "t", steps: ["s"], instruction: "i" }, mounted: "POST /api/runs/:runId/case-selection/rewrite" },
   { name: "delete org A's run", method: "delete", path: `/api/runs/${RUN_A}`, mounted: "DELETE /api/runs/:runId" },
   { name: "save org A's run case into a library", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/save`, body: { projectId: PROJ_B1 }, mounted: "POST /api/runs/:runId/cases/:caseId/save" },
+  { name: "read org A's self-heal suggestion", method: "get", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal`, mounted: "GET /api/runs/:runId/cases/:caseId/heal-proposal" },
+  { name: "approve org A's self-heal suggestion", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/approve`, body: {}, mounted: "POST /api/runs/:runId/cases/:caseId/heal-proposal/approve" },
+  { name: "reject org A's self-heal suggestion", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/reject`, body: {}, mounted: "POST /api/runs/:runId/cases/:caseId/heal-proposal/reject" },
   { name: "replay org A's case", method: "post", path: "/api/replay", body: { caseIds: [CASE_A] }, mounted: "POST /api/replay" },
 ];
 

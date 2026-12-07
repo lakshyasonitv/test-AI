@@ -15,15 +15,16 @@ import { diffTargets, healStepTarget, type TargetDiff } from "./deterministicHea
  *      NOW (not a stale AppModel — a recorded test has none).
  *   2. Match the failing step's target on that page with the same tiered rules the AI-run heal uses
  *      (`deterministicHeal.ts`): compatible role, then name exact → glyph-stripped → prefix/suffix.
- *   3. Accept only a SURE match: confidence exact/strong (never a bare substring), exactly one such
+ *   3. Accept only a SURE match: name exact or glyph/whitespace-normalised (tier 0-1; never prefix/suffix or substring), exactly one such
  *      element on the page, and a role in the same group as the original.
  *
  * What it never does (the documented failure modes of self-heal — a green test checking the wrong
  * thing is worse than a red one):
  *   - heal an assertion, an expected value, or the first step;
  *   - heal a step whose element is unchanged (then the failure is not a moved element);
- *   - write to the saved test. The heal applies to THIS run; a proposal is returned for a person to
- *     approve (D-27: a model — or here, code — proposes; a person approves what enters the library).
+ *   - write to the saved test, or count as a pass. The healed attempt is evidence for a proposal
+ *     (heal-proposal.json); the case stays failed until a person approves it through the heal-proposal
+ *     routes, which save the new target as a new version (D-27: code proposes, a person approves).
  *   - call a model: a replay spends no tokens, and `08-llm-usage.json` stays zero.
  */
 
@@ -47,6 +48,20 @@ export interface ReplayHealProposal {
   pageUrl: string;
   /** Set by the caller once the healed run has been executed. */
   healedRunPassed?: boolean;
+}
+
+/**
+ * Apply a proposal's `after` target to a saved IR. Pure. Returns the new IR, or a reason the saved
+ * test no longer matches the proposal (someone edited that step since the replay).
+ */
+export function applyHealProposal(ir: IR, p: ReplayHealProposal): { ir: IR } | { refused: string } {
+  const idx = ir.steps.findIndex((s) => s.id === p.stepId);
+  if (idx < 0) return { refused: "the saved test no longer has the step this suggestion was for" };
+  const cur = ir.steps[idx];
+  if (!cur.target || (cur.target.name ?? "") !== (p.before.name ?? "") || (cur.target.role ?? "") !== (p.before.role ?? "")) {
+    return { refused: "that step has been edited since this suggestion was made" };
+  }
+  return { ir: { ...ir, steps: ir.steps.map((s, i) => (i === idx ? { ...s, target: p.after } : s)) } };
 }
 
 /** Why a step cannot be healed here, or null when it can be tried. Pure. */
@@ -84,6 +99,19 @@ export async function proposeReplayHeal(
   const found = healStepTarget(step, walked.model);
   if (!found) return { refused: "no element on the page matches it (or it is unchanged, so something else failed)" };
   if (found.confidence === "weak") return { refused: `only a weak match ("${found.matchedElement.name}") — not trusted` };
+
+  // A prefix/suffix match is a different label, not a renamed one ("Save" -> "Don't save" ends with
+  // "save"; "Delete" -> "Delete account"). Replay heal trusts only exact or glyph/whitespace-normalised
+  // names; the healed attempt would otherwise run against the live site before anyone approved it.
+  if ((found.tier ?? 0) >= 2) {
+    return { refused: `"${found.matchedElement.name}" only partly matches "${step.target!.name}" — a different label is not trusted as a rename` };
+  }
+
+  // "Delete" prefix-matching both "Delete account" and "Delete draft" is a coin flip decided by name
+  // length, not a match. Refuse whenever more than one distinct element ties at the winning tier.
+  if ((found.tiedCandidates ?? 1) > 1) {
+    return { refused: `${found.tiedCandidates} different elements match "${step.target!.name}" equally well — not guessing between them` };
+  }
 
   // Exactly one element on this page carries the matched role and name; two would make the heal a
   // guess between them (TD-05's ambiguity, one layer up).

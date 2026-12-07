@@ -25,6 +25,8 @@ const q = (s: string) => JSON.stringify(s);
  * an unbounded ladder reached ~113s for a single click and blew the executor's kill timer. Scaling
  * them with this knob would re-open that.
  */
+/** ACTION_SETTLE_ENABLED (default off): wrap every click in armActionSettle (a ~350 ms grace + navigation wait). */
+function actionSettleEnabled(): boolean { return process.env.ACTION_SETTLE_ENABLED === "true"; }
 const ASSERT_TIMEOUT_MS = Number(process.env.ASSERTION_TIMEOUT_MS) || 10_000;
 
 /** The code for a fill/select value. A user's own credential arrives as an env-reference
@@ -1331,6 +1333,10 @@ function emitStep(step: Step, baseUrl: string): string {
         code += `${more ? "" : "  "}await ${locator(t)}.click({ timeout: ${ASSERT_TIMEOUT_MS} });`;
       }
       if (more) code += " }";
+      // ACTION_SETTLE_ENABLED off: the original post-click wait (restored from before af728d7). On, the
+      // click is wrapped in armActionSettle instead (see generateSpec).
+      if (!actionSettleEnabled()) code += `
+  await page.waitForLoadState("domcontentloaded", { timeout: ${ASSERT_TIMEOUT_MS} }).catch(() => {});`;
       break;
     }
 
@@ -1598,7 +1604,8 @@ function fixedLoginBlock(ir: IR): { loginUrl: string; ids: Set<number> } | null 
  * signs in once per test. The first persona uses the test's own `page` (its video, trace and
  * screenshots); one that follows default-user steps on it starts from a cleared session.
  */
-const PERSONA_HELPER = (needsResetFirst: boolean) => `  const PERSONA_PAGES = new Map();
+const PERSONA_HELPER = (needsResetFirst: boolean) => `  activePage = page;
+  const PERSONA_PAGES = new Map();
   const openPersona = async (name) => {
     if (PERSONA_PAGES.has(name)) return { p: PERSONA_PAGES.get(name), fresh: false };
     let p = page;
@@ -1609,6 +1616,7 @@ const PERSONA_HELPER = (needsResetFirst: boolean) => `  const PERSONA_PAGES = ne
         ...(use.locale ? { locale: use.locale } : {}),
         ...(use.timezoneId ? { timezoneId: use.timezoneId } : {}),
       });
+      EXTRA_CONTEXTS.push(ctx);
       p = await ctx.newPage();
     }${needsResetFirst ? `
     else {
@@ -1629,7 +1637,7 @@ function personaLoginCode(ir: IR, name: string): string {
   if (!def) return "";
   const steps = def.login.map((s) => {
     const emitted = emitStep(s, ir.meta.baseUrl);
-    const signed = s.action === "click"
+    const signed = s.action === "click" && actionSettleEnabled()
       ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
       : emitted;
     // OTP_PAUSE_ENABLED: a persona's own sign-in can ask for a code too.
@@ -1637,7 +1645,7 @@ function personaLoginCode(ir: IR, name: string): string {
       ? `${signed}\nawait answerOtpIfAsked(page, ${q(ir.meta.title)});` : signed;
   });
   return `// As ${name.replace(/[\r\n]/g, " ")}: this persona's own browser context, signed in on first use.\n`
-    + `{ const persona = await openPersona(${q(name)}); page = persona.p; await page.bringToFront().catch(() => {});\n`
+    + `{ const persona = await openPersona(${q(name)}); page = persona.p; activePage = page; await page.bringToFront().catch(() => {});\n`
     + `  if (persona.fresh) {\n${steps.join("\n").split("\n").map((l) => "    " + l).join("\n")}\n  } }\n`;
 }
 
@@ -1650,16 +1658,37 @@ function personaLoginCode(ir: IR, name: string): string {
  * Both the text and the box must be there, so an ordinary page mentioning "code" is left alone.
  */
 const OTP_HELPER = `const OTP_TEXT = /check your (email|phone|inbox)|verification code|verify (your|it's)|6[- ]digit|one[- ]time (code|password|passcode)|\\bOTP\\b|enter (the|your) code|security code|authentication code|two[- ]factor|2-?step|2fa/i;
-const OTP_BOX = 'input[autocomplete="one-time-code"], input[name*="otp" i], input[id*="otp" i], input[name*="code" i], input[id*="code" i], input[placeholder*="code" i], input[aria-label*="code" i], input[inputmode="numeric"], input[maxlength="1"]';
+const OTP_NAME = /otp|one[- ]?time|verification[- ]?code|2fa|passcode/i;
+const OTP_NOT = /cvv|cvc|csc|card/i;
+// Structural, not textual: a box that says it is a one-time code, a box whose own name/label/placeholder says so,
+// or a group of 4-8 single-character boxes. A payment security code (CVV) never counts.
+async function findOtpBoxes(page) {
+  const all = page.locator("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]) >> visible=true");
+  const infos = await all.evaluateAll((els) => els.map((el) => {
+    const label = (el.labels && el.labels[0] ? el.labels[0].innerText : "") + " " + (el.getAttribute("aria-label") || "");
+    return { ac: (el.getAttribute("autocomplete") || "").toLowerCase(), name: el.getAttribute("name") || "", id: el.id || "", ph: el.getAttribute("placeholder") || "", label, max: el.getAttribute("maxlength") || "" };
+  })).catch(() => []);
+  const own = (x) => [x.name, x.id, x.ph, x.label].join(" ");
+  const ok = (x) => !/^cc-/.test(x.ac) && !OTP_NOT.test(own(x));
+  const idx = [];
+  infos.forEach((x, i) => { if (ok(x) && (x.ac === "one-time-code" || OTP_NAME.test(own(x)))) idx.push(i); });
+  if (!idx.length) {
+    const single = [];
+    infos.forEach((x, i) => { if (ok(x) && x.max === "1") single.push(i); });
+    if (single.length >= 4 && single.length <= 8) idx.push(...single);
+  }
+  return idx.map((i) => all.nth(i));
+}
 async function answerOtpIfAsked(page, caseTitle) {
   if (!process.env.TB_OTP_URL || !process.env.TB_OTP_TOKEN) return;
   await page.waitForLoadState("domcontentloaded").catch(() => {});
   let text = "";
   try { text = await page.locator("body").innerText({ timeout: 3000 }); } catch { return; }
   if (!OTP_TEXT.test(text)) return;
-  const boxes = page.locator(OTP_BOX + " >> visible=true");
-  const count = await boxes.count().catch(() => 0);
+  const found = await findOtpBoxes(page);
+  const count = found.length;
   if (!count) return;
+  const boxes = { first: () => found[0], last: () => found[count - 1], nth: (i) => found[i] };
   const prompt = (text.split("\\n").find((l) => OTP_TEXT.test(l)) || "").trim().slice(0, 200);
   let code = "";
   try {
@@ -1738,7 +1767,7 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
       const saveThrough = orgConnection && step.action === "click" && /^save$/i.test((step.target?.name ?? "").trim())
         ? "\nawait sfSaveThroughDuplicates(page);" : "";
       const emitted = emitStep(step, ir.meta.baseUrl);
-      const action = step.action === "click"
+      const action = step.action === "click" && actionSettleEnabled()
         ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
         : emitted;
       // OTP_PAUSE_ENABLED: off, nothing is added and the spec is byte-identical.
@@ -1858,17 +1887,29 @@ ${ truncNote }
 // verification code, an external OAuth provider — and a run that halts there must be reported
 // as blocked with proof, not as a pass or as a bug in the app. afterEach, not a final step, so
 // it still runs when the test fails.
-test.afterEach(async ({ page }) => {
+${ personaCount ? `let activePage;
+const EXTRA_CONTEXTS = [];
+test.afterEach(async ({ page: fixturePage }) => {
+  // A persona test moves its page variable to the persona's own page: that is where the flow ended.
+  const page = activePage || fixturePage;
   try {
     const text = await page.locator("body").innerText({ timeout: 5000 });
     writeFileSync(${q(`${shotDir}/final-page.txt`)}, page.url() + "\\n" + text.slice(0, 4000));
   } catch { /* best effort: never fail a test over its own postscript */ }
-});
+  // Closed here, not at the end of the test body, so a step that throws still releases them.
+  for (const c of EXTRA_CONTEXTS) await c.close().catch(() => {});
+  EXTRA_CONTEXTS.length = 0;
+  activePage = undefined;
+});` : `test.afterEach(async ({ page }) => {
+  try {
+    const text = await page.locator("body").innerText({ timeout: 5000 });
+    writeFileSync(${q(`${shotDir}/final-page.txt`)}, page.url() + "\\n" + text.slice(0, 4000));
+  } catch { /* best effort: never fail a test over its own postscript */ }
+});` }
 
   test(${ q(ir.meta.title)
 }, async ({ page${personaCount ? ", browser" : ""} }) => {
-${ personaCount ? PERSONA_HELPER(firstPersonaAt > 0) : "" }${ body }${ personaCount ? `
-  for (const p of PERSONA_PAGES.values()) if (p !== PERSONA_PAGES.values().next().value) await p.context().close().catch(() => {});` : "" }
+${ personaCount ? PERSONA_HELPER(firstPersonaAt > 0) : "" }${ body }
 });
 `;
 

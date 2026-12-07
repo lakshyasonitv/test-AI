@@ -5,7 +5,9 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { IR } from "../src/schema/ir.js";
 import { runReplay } from "../src/stages/replay.js";
-import { replayHealRefusal } from "../src/stages/replayHeal.js";
+import { applyHealProposal, replayHealRefusal } from "../src/stages/replayHeal.js";
+import { healStepTarget } from "../src/stages/deterministicHeal.js";
+import type { AppModel } from "../src/schema/appModel.js";
 
 /**
  * REPLAY_HEAL_ENABLED end to end, on a real Chromium: a saved test is replayed against a site that
@@ -14,7 +16,8 @@ import { replayHealRefusal } from "../src/stages/replayHeal.js";
  */
 let variant = "same";
 const PAGE = () => {
-  const button = variant === "renamed" ? `<button id="send-btn" type="button">Submit order</button>`
+  const button = variant === "glyph" ? `<button id="send-btn" type="button">Submit!</button>`
+    : variant === "renamed" ? `<button id="send-btn" type="button">Submit order</button>`
     : variant === "different" ? `<button id="cancel-btn" type="button">Cancel</button>`
     : `<button id="submit-btn" type="button">Submit</button>`;
   const thanks = variant === "message" ? "Thank you" : "Thanks";
@@ -58,6 +61,8 @@ async function replay(v: string, flag: string) {
       result: out.results[0],
       proposal: existsSync(proposalPath) ? JSON.parse(readFileSync(proposalPath, "utf8")) : null,
       savedUnchanged: JSON.stringify(ir) === before,
+      ir: JSON.parse(readFileSync(path.join(caseDir, "04-ir.json"), "utf8")),
+      healedFiles: existsSync(path.join(caseDir, "04-ir.healed.json")) && existsSync(path.join(caseDir, "05-result.healed.json")),
       llm: JSON.parse(readFileSync(path.join("runs", runId, "08-llm-usage.json"), "utf8")),
     };
   } finally {
@@ -73,15 +78,25 @@ describe("replay self-heal (REPLAY_HEAL_ENABLED)", () => {
     expect(r.result.healed).toBeUndefined();
   }, 180_000);
 
-  it("a renamed button with a new id heals for this run, with a proposal, and the saved test is untouched", async () => {
+  it("a rename that is a different label (Submit -> Submit order) is refused: no proposal, still failed", async () => {
     const r = await replay("renamed", "true");
-    expect(r.result.status, JSON.stringify(r)).toBe("passed");
-    expect(r.result.healed).toBe(true);
-    expect(r.proposal).toMatchObject({ savedCaseId: "saved-case-1", stepId: "s3", confidence: "strong", healedRunPassed: true });
-    expect(r.proposal.after).toMatchObject({ role: "button", name: "Submit order" });
+    expect(r.result.status).toBe("failed");
+    expect(r.proposal).toBeNull();
+  }, 180_000);
+
+  it("a glyph-normalised rename with a new id is PROPOSED, not counted as a pass, and the saved test is untouched", async () => {
+    const r = await replay("glyph", "true");
+    // The original failure stays the case's result; the healed attempt is only evidence.
+    expect(r.result.status, JSON.stringify(r)).toBe("failed");
+    expect(r.result.healed).toBeUndefined();
+    expect(r.proposal).toMatchObject({ savedCaseId: "saved-case-1", stepId: "s3", healedRunPassed: true });
+    expect(r.proposal.after).toMatchObject({ role: "button", name: "Submit!", css: "#send-btn" });
     expect(r.proposal.before).toMatchObject({ name: "Submit", css: "#submit-btn" });
     expect(r.savedUnchanged).toBe(true);
     expect(r.llm.calls ?? 0).toBe(0);
+    // The failing attempt's own files are not overwritten by the healed one.
+    expect(r.ir.steps[2].target.name).toBe("Submit");
+    expect(r.healedFiles).toBe(true);
   }, 180_000);
 
   it("the same change with the flag off still fails, exactly as before", async () => {
@@ -108,5 +123,44 @@ describe("replay self-heal (REPLAY_HEAL_ENABLED)", () => {
     expect(replayHealRefusal(ir, 3)).toMatch(/assert step/);
     expect(replayHealRefusal({ ...ir, steps: ir.steps.map((s) => ({ ...s, persona: "Admin" })) }, 2)).toMatch(/personas/);
     expect(replayHealRefusal(ir, 2)).toBeNull();
+  });
+
+  it("refuses to guess between two prefix matches (Save draft / Save & publish)", () => {
+    const el = (name: string, css: string) => ({ role: "button", name, css });
+    const model = { baseUrl: "https://x/", pages: [{ url: "https://x/", title: "", concepts: [], elements: [el("Save draft", "#a"), el("Save & publish", "#b")] }] } as unknown as AppModel;
+    const step = { id: "s2", action: "click" as const, target: { role: "button", name: "Save", css: "#old" } };
+    const found = healStepTarget(step as any, model);
+    expect(found?.tiedCandidates).toBe(2);
+    expect(healStepTarget(step as any, model, { requireUnique: true })).toBeNull();
+  });
+
+  it("unique Delete -> Delete account and Save -> Don't save are tier 2 (replay heal refuses these)", () => {
+    const mk = (n: string) => ({ baseUrl: "https://x/", pages: [{ url: "https://x/", title: "", concepts: [], elements: [{ role: "button", name: n, css: "#a" }] }] } as unknown as AppModel);
+    const st = (n: string) => ({ id: "s2", action: "click" as const, target: { role: "button", name: n, css: "#old" } });
+    expect(healStepTarget(st("Delete") as any, mk("Delete account"))?.tier).toBe(2);
+    expect(healStepTarget(st("Save") as any, mk("Don't save"))?.tier).toBe(2);
+    expect(healStepTarget(st("Submit") as any, mk("Submit ✓"))?.tier).toBe(1);
+  });
+
+  it("still heals when exactly one element prefix-matches", () => {
+    const model = { baseUrl: "https://x/", pages: [{ url: "https://x/", title: "", concepts: [], elements: [{ role: "button", name: "Delete account", css: "#a" }, { role: "button", name: "Cancel", css: "#b" }] }] } as unknown as AppModel;
+    const step = { id: "s2", action: "click" as const, target: { role: "button", name: "Delete", css: "#old" } };
+    const found = healStepTarget(step as any, model, { requireUnique: true });
+    expect(found?.tiedCandidates).toBe(1);
+    expect(found?.step.target?.name).toBe("Delete account");
+  });
+
+  it("applyHealProposal swaps only the proposed step's target, and refuses an edited step", () => {
+    const ir = saved();
+    const p = {
+      savedCaseId: "c", stepId: "s3", stepIndex: 2, changes: [], confidence: "strong" as const, pageUrl: base,
+      before: { role: "button", name: "Submit", css: "#submit-btn" }, after: { role: "button", name: "Submit order", css: "#send-btn" },
+    };
+    const out = applyHealProposal(ir, p);
+    expect("ir" in out && out.ir.steps[2].target).toMatchObject({ name: "Submit order", css: "#send-btn" });
+    expect("ir" in out && out.ir.steps[1]).toEqual(ir.steps[1]);
+    const edited = { ...ir, steps: ir.steps.map((s) => (s.id === "s3" ? { ...s, target: { role: "button", name: "Other" } } : s)) };
+    expect(applyHealProposal(edited as any, p)).toHaveProperty("refused");
+    expect(applyHealProposal(ir, { ...p, stepId: "gone" })).toHaveProperty("refused");
   });
 });

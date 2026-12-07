@@ -98,7 +98,7 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
   const save = async () => {
     if (!id || !state) return;
     const hasResultCheck = state.steps.some((s) => !removed.has(s.id)
-      && /^Check\b/i.test((edits[s.id] ?? s.text).trim()));
+      && /^Check (that|the page address)\b/i.test((edits[s.id] ?? s.text).trim()));
     if (!hasResultCheck) {
       setError("Add a result check before saving: turn on Capture result, then click the success message, heading or control in the live page.");
       return;
@@ -132,7 +132,7 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
   );
 
   const hasResultCheck = state?.steps.some((s) => !removed.has(s.id)
-    && /^Check\b/i.test((edits[s.id] ?? s.text).trim())) ?? false;
+    && /^Check (that|the page address)\b/i.test((edits[s.id] ?? s.text).trim())) ?? false;
 
   if (!id) {
     return (

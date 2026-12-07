@@ -85,6 +85,31 @@ export function judgeAssertion(step: Step, facts: LiveFacts, allowCorrection = t
   const t = step.target ?? {};
   const a = step.assertion;
   if (!a) return { kind: "unchecked", why: "no assertion kind" };
+  // What the walk cannot see: a hover/click the step does first, and text inside an iframe.
+  if (step.preAction) return { kind: "unchecked", why: "the step does a pre-action first" };
+  if (t.frame) return { kind: "unchecked", why: "the target is inside an iframe" };
+  const v = judgeCore(step, facts, allowCorrection);
+  // A read cut at the cap cannot prove a text is absent (script/style text fills it fast).
+  if (v.kind === "absent" && a !== "url_contains" && !a.startsWith("title") && factsTruncated(facts)) {
+    return { kind: "unchecked", why: "the page text read was truncated at the cap" };
+  }
+  return v;
+}
+
+/** liveExtend's page-text cap (capturePageText / capturePageTextContent): 8000 chars. */
+export const PAGE_TEXT_CAP = 8000;
+/** True when either text read is at or near the cap, so its silence proves nothing. Pure. */
+export function factsTruncated(facts: Pick<LiveFacts, "textRaw" | "text">): boolean {
+  // cutAtBoundary (text.ts) can cut well below the cap at a word boundary, then appends this
+  // marker: a short read that ends in it is still a truncated one.
+  const cut = /\(\d+ more chars omitted\)\s*$/;
+  return facts.textRaw.length >= PAGE_TEXT_CAP - 10 || facts.text.length >= PAGE_TEXT_CAP - 10
+    || cut.test(facts.textRaw) || cut.test(facts.text);
+}
+
+function judgeCore(step: Step, facts: LiveFacts, allowCorrection: boolean): Verdict {
+  const t = step.target ?? {};
+  const a = step.assertion!;
   if (tokenish(step.value) || tokenish(t.text) || tokenish(t.name) || tokenish(t.url)) {
     return { kind: "unchecked", why: "a run-token or env value" };
   }

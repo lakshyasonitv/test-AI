@@ -10,7 +10,7 @@ import {
 import { PERSONA_NAME, personaEnvRef } from "../stages/personas.js";
 import { FRAME_PATH_SEPARATOR, resolveLive } from "../stages/targetResolver.js";
 import { AccessError } from "./authz.js";
-import { readTestAsset, testAssetEnabled, type TestAsset } from "../testAssetStore.js";
+import { deleteTestAsset, readTestAsset, testAssetEnabled, type TestAsset } from "../testAssetStore.js";
 
 /**
  * Live recording sessions (docs/phases/PLAN_RECORD_ONCE.md, option C; RECORDER_ENABLED).
@@ -45,7 +45,7 @@ export type RecorderInput =
 
 interface Typing { handle: ElementHandle; target: Target; secret: boolean; value: string | null }
 
-interface Session {
+export interface Session {
   id: string;
   userId: string;
   orgId: string;
@@ -80,6 +80,8 @@ interface Session {
   defaultPage: Page;
   /** The persona the next steps are assigned to; null = the default user. */
   persona: string | null;
+  /** The persona that was active when the current new persona's login started (to return to if that login is empty). */
+  personaBeforeLogin?: string | null;
   /** While set, recorded actions go into this persona's login block instead of the test's steps. */
   loginFor: string | null;
 }
@@ -579,13 +581,15 @@ async function resolveFramedUploadTarget(s: Session, handle: ElementHandle, info
   while (cursor && cursor !== s.page.mainFrame()) {
     const frameEl = await cursor.frameElement().catch(() => null);
     if (!frameEl) return null;
-    const frameInfo = await frameEl.evaluate(DESCRIBE).catch(() => null);
+    const parent: Frame | null = cursor.parentFrame();
+    // Same uniqueness check as the non-upload path: a selector matching exactly this iframe.
+    const sel = parent ? await frameSelector(parent, frameEl) : null;
     await frameEl.dispose().catch(() => {});
-    if (!frameInfo?.structuralCss) return null;
-    frames.unshift(frameInfo.structuralCss);
-    cursor = cursor.parentFrame();
+    if (!parent || !sel) return null;
+    frames.unshift(sel);
+    cursor = parent;
   }
-  const withFrame = (target: Target | null): Target | null => target ? { ...target, frame: frames.join(" >>> ") } : null;
+  const withFrame = (target: Target | null): Target | null => target ? { ...target, frame: frames.join(FRAME_PATH_SEPARATOR) } : null;
   if (info.testId) {
     const r = await indexIn(owner.getByTestId(info.testId), handle);
     if (r.index >= 0) return withFrame(r.count > 1 ? { testId: info.testId, nth: r.index } : { testId: info.testId });
@@ -894,15 +898,27 @@ export function handleInput(s: Session, events: RecorderInput[]): Promise<void> 
   });
 }
 
+/** The schema allows at most this many files on one upload step (src/schema/ir.ts). */
+export const MAX_UPLOAD_ASSETS = 20;
+
+/** Throws unless a file can be accepted now: an upload control is pending and has room. Checked BEFORE a file is written. */
+export function assertUploadRoom(s: Session): void {
+  if (!s.pendingUpload) throw new AccessError(409, "click a file upload control in the recorded page first");
+  if (s.pendingUpload.assets.length >= MAX_UPLOAD_ASSETS) {
+    throw new AccessError(409, `an upload step can carry at most ${MAX_UPLOAD_ASSETS} files`);
+  }
+}
+
 /** Attach a server-managed asset to the file input the person clicked and record one upload step. */
 export function handleUpload(s: Session, asset: TestAsset, final = true): Promise<void> {
   return serial(s, async () => {
-    const pending = s.pendingUpload;
-    if (!pending) throw new AccessError(409, "click a file upload control in the recorded page first");
+    assertUploadRoom(s);
+    const pending = s.pendingUpload!;
     pending.assets.push(asset);
     if (!final) return;
     s.pendingUpload = null;
     if (!pending.target) {
+      for (const a of pending.assets) deleteTestAsset(a.ref);
       await pending.handle.dispose().catch(() => {});
       throw new AccessError(422, "that file upload control could not be named uniquely");
     }
@@ -956,6 +972,7 @@ export async function recordingState(s: Session) {
     // PERSONAS_ENABLED (names and login-block sentences only — never a typed value).
     persona: s.persona,
     loginFor: s.loginFor,
+    personaStepRecorded: s.steps.some((st) => !!st.persona),
     personas: [...s.personas.entries()].map(([name, p]) => ({ name, loginSteps: stepsAsText(personaLoginRefs(name, p.login)).map((x) => x.text) })),
   };
 }
@@ -1008,6 +1025,11 @@ export function switchPersona(s: Session, name: string | null): Promise<void> {
     await flushTyping(s, true);
     if (name === s.persona) return;
     if (name === null) {
+      // The saved test refuses an unassigned step after a persona step (personaProblems), so once a
+      // persona has done a step the default user cannot take over again.
+      if (s.steps.some((st) => st.persona)) {
+        throw new AccessError(409, "Once another user has recorded a step, the rest of the test must stay with a named user. Switch to a named user instead.");
+      }
       s.persona = null;
       await showPage(s, s.defaultPage);
       return;
@@ -1019,6 +1041,7 @@ export function switchPersona(s: Session, name: string | null): Promise<void> {
       s.notices.push(`Back to ${name}, still signed in. The next steps are done as ${name}.`);
       return;
     }
+    s.personaBeforeLogin = s.persona;
     const ctx = await s.browser.newContext({
       ...browserContextOptions(), viewport: VIEWPORT, deviceScaleFactor: 1, acceptDownloads: false, serviceWorkers: "block",
     });
@@ -1049,8 +1072,14 @@ export function finishPersonaLogin(s: Session): Promise<void> {
       s.personas.delete(name);
       const page = s.personaPages.get(name);
       s.personaPages.delete(name);
-      s.persona = null;
-      await showPage(s, s.defaultPage);
+      // After a persona has recorded steps the default user may not take over (switchPersona's
+      // guard): go back to the persona that was active, else the last one that recorded a step.
+      const lastWithStep = [...s.steps].reverse().find((st) => st.persona)?.persona ?? null;
+      const back = lastWithStep === null ? null
+        : (s.personaBeforeLogin && s.personaPages.get(s.personaBeforeLogin) ? s.personaBeforeLogin : lastWithStep);
+      const backPage = back ? s.personaPages.get(back) : undefined;
+      s.persona = backPage && !backPage.isClosed() ? back : null;
+      await showPage(s, s.persona ? backPage! : s.defaultPage);
       await page?.context().close().catch(() => {});
       s.notices.push(`Nothing was recorded for ${name}'s login, so ${name} was not added.`);
       return;

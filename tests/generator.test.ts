@@ -24,8 +24,17 @@ describe("generateSpec", () => {
     expect(out).toContain('safeClick(page, "button", "Login")');
   });
 
-  it("arms navigation settling before a click and cleans it up afterward", () => {
+  it("without ACTION_SETTLE_ENABLED a click keeps the plain domcontentloaded wait", () => {
     const out = spec([{ id: "s1", action: "click", target: { role: "button", name: "Continue" } }]);
+    expect(out).not.toContain("armActionSettle");
+    expect(out).toContain('await page.waitForLoadState("domcontentloaded", { timeout:');
+  });
+
+  it("ACTION_SETTLE_ENABLED arms navigation settling before a click and cleans it up afterward", () => {
+    process.env.ACTION_SETTLE_ENABLED = "true";
+    let out = "";
+    try { out = spec([{ id: "s1", action: "click", target: { role: "button", name: "Continue" } }]); }
+    finally { delete process.env.ACTION_SETTLE_ENABLED; }
     expect(out).toContain("function armActionSettle(page");
     expect(out).toContain("const settleAfterClick = armActionSettle(page); try {");
     expect(out).toContain("finally { await settleAfterClick(); }");

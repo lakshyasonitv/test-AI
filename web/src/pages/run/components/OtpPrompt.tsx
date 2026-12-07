@@ -26,10 +26,11 @@ export function OtpPrompt({ runId, data, onAnswered }: { runId: string; data: an
 
   const host: string = data?.host || "the site";
   const send = async (body: { code: string } | { skip: true }) => {
+    const payload = { ...body, ...(data?.waiterId ? { waiterId: data.waiterId } : {}) };
     setBusy(true); setError("");
     try {
       const res = await authFetch(`/api/runs/${encodeURIComponent(runId)}/otp`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
       });
       if (res.status === 400) {
         const j = await res.json().catch(() => ({}));

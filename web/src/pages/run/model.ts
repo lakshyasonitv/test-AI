@@ -50,6 +50,8 @@ export interface RunModel {
   cred: { data: any; key: number } | null;
   /** OTP_PAUSE_ENABLED: the run is paused for a verification code. */
   otp: { data: any; key: number } | null;
+  /** Every wait still open (a suite can have several at once), oldest first; `otp` is the first. */
+  otpPending: { data: any; key: number }[];
   gate: GateRound | null;
   gateSeq: number;
   gateNotice: Notice | null;
@@ -71,7 +73,7 @@ export function newModel(): RunModel {
   const phases: Record<string, PhaseView> = {};
   for (const p of PHASES) phases[p.key] = { status: "pending", summary: "", details: null };
   return {
-    phaseStageStatus: {}, phases, prompt: "", metaBase: "", cred: null, otp: null, gate: null, gateSeq: 0, gateNotice: null,
+    phaseStageStatus: {}, phases, prompt: "", metaBase: "", cred: null, otp: null, otpPending: [], gate: null, gateSeq: 0, gateNotice: null,
     progress: { visible: false, items: [] }, terminal: null, finalVisible: false, verdictOverride: null,
     diagnosisText: "", usage: null, isReplay: false, finished: false, primaryHeals: 0, suiteHeals: 0, eventIndex: 0,
   };
@@ -216,7 +218,13 @@ export function applyEvent(m: RunModel, event: any, ctx: ApplyCtx): boolean {
   }
 
   if (event.stage === "otp") {
-    m.otp = event.status === "started" ? { data: event.data, key: index } : null;
+    if (event.status === "started") m.otpPending.push({ data: event.data, key: index });
+    else {
+      const id = event.data?.waiterId;
+      const at = id ? m.otpPending.findIndex((w) => w.data?.waiterId === id) : 0;
+      if (at >= 0) m.otpPending.splice(at, 1);
+    }
+    m.otp = m.otpPending[0] ?? null;
     return false;
   }
 

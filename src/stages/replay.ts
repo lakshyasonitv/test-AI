@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { generateSpec } from "./generator.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked } from "./executor.js";
@@ -282,13 +282,12 @@ export async function runReplay(
 
         // THE shared ladder, not a copy of it. This was a hand-kept duplicate whose comment said
         // "same verdict rules the suite runner applies" — and it was, until TD-101 changed them.
-        let blocked = detectBlocked(path.join(caseDir, "artifacts"), originOf(entryUrl));
-        let status = computeCaseStatus(c.ir, result, blocked);
-        let healed = false;
+        const blocked = detectBlocked(path.join(caseDir, "artifacts"), originOf(entryUrl));
+        const status = computeCaseStatus(c.ir, result, blocked);
 
         // REPLAY_HEAL_ENABLED: a structural, no-model repair of ONE moved element (replayHeal.ts).
-        // It applies to this run only; the saved test is untouched, and the change is written as a
-        // proposal (heal-proposal.json) for a person to approve. Never for a hand-written script.
+        // The saved test is untouched and this run's result is NOT replaced: the change is written as
+        // a proposal (heal-proposal.json) for a person to approve. Never for a hand-written script.
         if (status === "failed" && !overridden && replayHealEnabled()) {
           const failedId = recordedFailingStepId(irToRun, result);
           const idx = failedId ? irToRun.steps.findIndex((s) => s.id === failedId) : -1;
@@ -297,25 +296,26 @@ export async function runReplay(
           if ("refused" in attempt) {
             emit("heal", "completed", { caseId, title: c.title, healed: false, reason: attempt.refused });
           } else {
-            // The first attempt's evidence is kept beside the healed one.
-            if (existsSync(resultPath)) copyFileSync(resultPath, path.join(caseDir, "05-result.attempt-1.json"));
-            copyFileSync(irPath, path.join(caseDir, "04-ir.attempt-1.json"));
-            const healedSpec = generateSpec(attempt.ir, path.join(caseDir, "artifacts"));
-            writeFileSync(irPath, JSON.stringify(attempt.ir, null, 2));
-            writeFileSync(specPath, healedSpec);
+            // The healed attempt is EVIDENCE for a proposal, never the case's result. It runs in its
+            // own directory so the original failure's result, IR, spec and artifacts stay exactly as
+            // they were; the case stays failed until a person approves the proposal, which saves the
+            // new target to the library as a new version (heal-proposal routes in server/index.ts).
+            const healDir = path.join(caseDir, "heal-attempt");
+            mkdirSync(healDir, { recursive: true });
+            const healedSpec = generateSpec(attempt.ir, path.join(healDir, "artifacts"));
+            writeFileSync(path.join(caseDir, "04-ir.healed.json"), JSON.stringify(attempt.ir, null, 2));
             emit("execute", "started", { caseId, title: c.title, healAttempt: true });
-            const second = await runSpec(healedSpec, caseDir, { ...credentialEnvVars(creds), ...(personaEnv ?? {}) });
+            const second = await runSpec(healedSpec, healDir, { ...credentialEnvVars(creds), ...(personaEnv ?? {}) });
             emit("execute", "completed", { caseId, title: c.title, passed: second.passed, healAttempt: true });
-            writeFileSync(resultPath, JSON.stringify({
+            writeFileSync(path.join(caseDir, "05-result.healed.json"), JSON.stringify({
               passed: second.passed, exitCode: second.exitCode,
               artifactsDir: second.artifactsDir, resultsJsonPath: second.resultsJsonPath, raw: second.raw,
             }, null, 2));
-            blocked = detectBlocked(path.join(caseDir, "artifacts"), originOf(entryUrl));
-            status = computeCaseStatus(attempt.ir, second, blocked);
-            healed = status === "passed";
-            writeFileSync(path.join(caseDir, "heal-proposal.json"), JSON.stringify({ ...attempt.proposal, healedRunPassed: healed }, null, 2));
+            const healedBlocked = detectBlocked(path.join(healDir, "artifacts"), originOf(entryUrl));
+            const healedRunPassed = computeCaseStatus(attempt.ir, second, healedBlocked) === "passed";
+            writeFileSync(path.join(caseDir, "heal-proposal.json"), JSON.stringify({ ...attempt.proposal, healedRunPassed }, null, 2));
             emit("heal", "completed", {
-              caseId, title: c.title, healed, deterministicHeal: healed,
+              caseId, title: c.title, healed: false, proposalPending: true, healedRunPassed,
               stepId: attempt.proposal.stepId, changes: attempt.proposal.changes, confidence: attempt.proposal.confidence,
             });
           }
@@ -332,8 +332,8 @@ export async function runReplay(
           expected: c.ir.meta.title,
           // No diagnosis and no MODEL heal on a replay: both call a model, and a replay that quietly
           // spent tokens to recover would defeat the one property this path exists for. The only
-          // heal here is the structural one above (REPLAY_HEAL_ENABLED), which calls no model.
-          ...(healed ? { healed: true, deterministicHeal: true } : {}),
+          // heal here is the structural one above (REPLAY_HEAL_ENABLED), which calls no model, and it
+          // only ever PROPOSES: the case result stays the original failure (no `healed` flag).
         });
 
         emit("suite", "completed", { caseId, title: c.title, status });

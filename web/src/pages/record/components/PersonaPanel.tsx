@@ -38,14 +38,14 @@ export function PersonaPanel({ state, onSwitch, onDone }: {
     <div className="panel" style={{ padding: "10px 14px" }}>
       <div className="rx-rec-row" style={{ flexWrap: "wrap", gap: 6 }}>
         <span className="field-label" style={{ margin: 0 }}>Recording as</span>
-        {known.length > 0 && (
+        {known.length > 0 && !state.personaStepRecorded && (
           <button type="button" className={`dl-btn-inline${current === null ? " active" : ""}`} onClick={() => onSwitch(null)}>Default user</button>
         )}
         {known.map((p) => (
           <button type="button" key={p.name} className={`dl-btn-inline${current === p.name ? " active" : ""}`}
             title={p.loginSteps.join("\n")} onClick={() => onSwitch(p.name)}>{p.name}</button>
         ))}
-        {known.length === 0 && <strong style={{ fontSize: 13 }}>Default user</strong>}
+        {known.length === 0 && !state.personaStepRecorded && <strong style={{ fontSize: 13 }}>Default user</strong>}
         {!open && <button type="button" className="dl-btn-inline" onClick={() => setOpen(true)}>+ Another user</button>}
       </div>
       {open && (

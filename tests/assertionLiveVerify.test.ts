@@ -3,7 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { IR, type Step } from "../src/schema/ir.js";
 import {
-  assertionLiveVerifyEnabled, judgeAssertion, verifyAssertionsLive, walkEndFor, type LiveFacts,
+  assertionLiveVerifyEnabled, judgeAssertion, factsTruncated, verifyAssertionsLive, walkEndFor, type LiveFacts,
 } from "../src/stages/assertionVerify.js";
 
 /**
@@ -86,6 +86,22 @@ describe("judgeAssertion reads structure, not prose", () => {
     expect(judgeAssertion(a("text_contains", { text: "Order {{uid}}" }, "Order {{uid}}"), facts()).kind).toBe("unchecked");
     expect(judgeAssertion(a("visible", { css: "#x" }), facts()).kind).toBe("unchecked");
     expect(judgeAssertion(a("title_equals", {}, "x"), facts({ title: undefined })).kind).toBe("unchecked");
+  });
+  it("a pre-action or an iframe target is unchecked, not absent", () => {
+    const pre = { ...a("visible", { role: "heading", name: "Nope" }), preAction: { action: "hover", target: { role: "button", name: "Menu" } } } as any;
+    expect(judgeAssertion(pre, facts()).kind).toBe("unchecked");
+    expect(judgeAssertion(a("visible", { role: "heading", name: "Nope", frame: "iframe#f" }), facts()).kind).toBe("unchecked");
+  });
+  it("a text read cut at the cap cannot prove absence; a short page still can", () => {
+    const long = "x".repeat(8000);
+    const step = a("text_contains", { text: "Welcome back" }, "Welcome back");
+    expect(judgeAssertion(step, facts({ textRaw: long, text: "" })).kind).toBe("unchecked");
+    expect(judgeAssertion(step, facts({ textRaw: "", text: long })).kind).toBe("unchecked");
+    expect(judgeAssertion(step, facts({ textRaw: "short page", text: "short page" })).kind).toBe("absent");
+    expect(factsTruncated({ textRaw: long, text: "" })).toBe(true);
+    expect(factsTruncated({ textRaw: "a", text: "b" })).toBe(false);
+    // cutAtBoundary can stop well short of the cap and mark the cut.
+    expect(factsTruncated({ textRaw: "x".repeat(5000) + "\n... (3120 more chars omitted)", text: "" })).toBe(true);
   });
   it("consecutive asserts share one walk", () => {
     const steps = [{ action: "navigate" }, { action: "click" }, { action: "assert" }, { action: "assert" }] as any;
