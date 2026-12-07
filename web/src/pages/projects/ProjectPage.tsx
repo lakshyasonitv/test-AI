@@ -7,6 +7,7 @@ import { loadHealth } from "../../lib/identity";
 import { Wrap } from "./components/Wrap";
 import { MembersCard } from "./components/MembersCard";
 import { SignInCard } from "./components/SignInCard";
+import { SiteMapTab } from "./components/SiteMapTab";
 import { errText } from "./helpers";
 import "../../styles/library.css";
 
@@ -32,6 +33,9 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   const [note, setNote] = useState<{ msg: string; error: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
+  // The tab lives in the hash (#/projects/<id>?tab=map) so a reload keeps it; replaceState fires no hashchange.
+  const [tab, setTab] = useState<"overview" | "map">(() => (location.hash.includes("tab=map") ? "map" : "overview"));
+  const pickTab = (t: "overview" | "map") => { setTab(t); history.replaceState(null, "", `#/projects/${encodeURIComponent(projectId)}${t === "map" ? "?tab=map" : ""}`); };
   // suiteId -> its cases, fetched once per suite on the first search of this visit (D-82).
   const [suiteCases, setSuiteCases] = useState<Map<string, CaseRow[] | "loading">>(new Map());
 
@@ -204,6 +208,11 @@ export function ProjectPage({ projectId }: { projectId: string }) {
           <a className="run-btn" href={classic("#/")}>+ New test here</a>
         </div>
       </div>
+      <div data-dash="actions" role="tablist">
+        <button type="button" role="tab" className="dl-btn-inline" aria-selected={tab === "overview"} onClick={() => pickTab("overview")}>Overview</button>
+        <button type="button" role="tab" className="dl-btn-inline" aria-selected={tab === "map"} onClick={() => pickTab("map")}>Site map</button>
+      </div>
+      {tab === "map" ? <SiteMapTab projectId={projectId} /> : <>
       {note && <p className={note.error ? "team-error" : "team-ok"}>{note.msg}</p>}
       {form?.mode === "project-edit" && (
         <div data-dash="card">
@@ -326,6 +335,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
         ))}
         {query && runs.length > 0 && !runsView.length && empty("No recent run here matches.")}
       </div>
+      </>}
     </Wrap>
   );
 }

@@ -4,6 +4,7 @@ import { rmSync, existsSync, readFileSync, mkdirSync, writeFileSync } from "node
 import { buildRunReportHtml, loadRunReport, renderReportPdf } from "../stages/htmlReport.js";
 import { buildRunReportXlsx } from "../stages/xlsxReport.js";
 import { ensureRunLocal, uploadRunArtifactsSoon } from "../artifactStore.js";
+import { loadSiteModel, siteModelOn } from "./siteModelStore.js";
 import { fileURLToPath } from "node:url";
 import { runPipeline, makeRunId } from "../orchestrator.js";
 import { record, subscribe, getEvents } from "./runRegistry.js";
@@ -1627,6 +1628,26 @@ app.get("/api/projects/:projectId/signin", requireRole("tester"), async (req, re
   try {
     const userId = req.user?.id ?? LOCAL_USER_ID;
     res.json({ signIn: await getProjectSignIn(userId, req.organisationId!, req.organisationRole!, req.params.projectId) });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// The stored site model of a project (Phase 1): one model per login, kept across runs. `login` picks one
+// (visitor | signed-in); without it the first that exists, visitor first. Off or none: { model: null }, still 200.
+app.get("/api/projects/:projectId/site-model", requireRole("viewer"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    const want = req.query.login;
+    if (want !== undefined && want !== "visitor" && want !== "signed-in") return res.status(400).json({ error: "login must be visitor or signed-in" });
+    if (!siteModelOn(orgId, projectId)) return res.json({ model: null, logins: [] });
+    const all = ["visitor", "signed-in"] as const;
+    const found = await Promise.all(all.map((l) => loadSiteModel(orgId, projectId, l)));
+    const logins = all.filter((_, i) => found[i]);
+    const pick = want ?? logins[0];
+    res.json({ model: pick ? found[all.indexOf(pick)] : null, logins });
   } catch (err) {
     sendAccessError(res, err);
   }

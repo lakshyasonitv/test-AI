@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ExploreMap, ExploreSummary, MapEntry } from "../../../../../src/explore/map";
+import type { Seen } from "../../../../../src/explore/siteModel";
 import { ExploreCases } from "./ExploreCases";
 import { fetchExploreFile } from "../../record/recorderApi";
 
@@ -18,12 +19,14 @@ function pathOf(map: ExploreMap, e: MapEntry) {
   return out;
 }
 
-function Detail({ map, e }: { map: ExploreMap; e: MapEntry }) {
-  const shots = (rel?: string) => rel ? <img className="rx-ag-shot" alt="" loading="lazy" src={`/runs/${encodeURIComponent(map.runId)}/explore/${rel}`} /> : null;
+function Detail({ map, e, stored }: { map: ExploreMap; e: MapEntry; stored?: boolean }) {
+  // A stored model: each shot lives in the run that took it (shotRun), not in one run.
+  const shots = (rel?: string, run?: string) => rel ? <img className="rx-ag-shot" alt="" loading="lazy" src={`/runs/${encodeURIComponent(run ?? e.shotRun ?? map.runId)}/explore/${rel}`} /> : null;
   const t = map.transitions.find((x) => x.id === e.from);
   const [turns, setTurns] = useState<Turn[]>([]);
   const key = t?.turns.join(",") ?? "";
   useEffect(() => {
+    if (stored) return; // model turns belong to many runs: not fetched
     let alive = true;
     Promise.all((t?.turns ?? []).map((n) => fetchExploreFile<Turn>(map.runId, `turns/${n}.json`).catch(() => null)))
       .then((r) => { if (alive) setTurns(r.filter((x): x is Turn => !!x)); });
@@ -43,7 +46,7 @@ function Detail({ map, e }: { map: ExploreMap; e: MapEntry }) {
     {!!e.states.length && <><h3 className="rx-ag-sub">States</h3>
       <ul className="rx-ag-list">{e.states.map((s) => <li key={s.id}><b>{s.kind}</b>
         <span>{[s.added.length ? `appeared: ${s.added.join(", ")}` : "", s.errors.length ? `messages: ${s.errors.join("; ")}` : ""].filter(Boolean).join(" · ")}</span>
-        {shots(s.before)}{shots(s.after)}</li>)}</ul></>}
+        {shots(s.before, s.shotRun)}{shots(s.after, s.shotRun)}</li>)}</ul></>}
     {turns.map((u) => <details key={u.n} className="rx-ag-more">
       <summary>Model turn {u.n}{u.code ? " (code, no model call)" : ""}</summary>
       {u.prompt && <><h3>Prompt</h3><pre>{u.prompt}</pre></>}
@@ -55,14 +58,21 @@ function Detail({ map, e }: { map: ExploreMap; e: MapEntry }) {
   </div>;
 }
 
-/** The map as it grows (from the 1-second poll), grouped by route. A click loads map.json for the evidence. */
-export function ExploreView({ summary }: { summary: ExploreSummary }) {
-  const [map, setMap] = useState<ExploreMap | null>(null);
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+type Row = ExploreSummary["entries"][number] & { seen?: Seen };
+
+/** The map as it grows (from the 1-second poll), grouped by route. A click loads map.json for the evidence. With `model` (the stored site model) it shows that instead: by route, last seen and stale per screen, no polling. */
+export function ExploreView({ summary, model }: { summary?: ExploreSummary; model?: { map: ExploreMap; screens: Record<string, Seen> } }) {
+  const [fetched, setMap] = useState<ExploreMap | null>(null);
   const [sel, setSel] = useState("");
-  const n = summary.entries.length;
-  useEffect(() => { fetchExploreFile<ExploreMap>(summary.runId, "map.json").then(setMap).catch(() => {}); }, [summary.runId, n]);
-  const groups = new Map<string, ExploreSummary["entries"]>();
-  for (const e of summary.entries) groups.set(e.route, [...(groups.get(e.route) ?? []), e]);
+  const rows: Row[] = model
+    ? model.map.entries.map((e) => ({ id: e.id, label: e.label, route: e.route, kind: e.kind, instances: e.instances.length, from: e.from, blocked: 0, status: e.status, seen: e.contentKey ? model.screens[e.contentKey] : undefined }))
+    : summary!.entries;
+  const map = model ? model.map : fetched;
+  const n = rows.length;
+  useEffect(() => { if (!model) fetchExploreFile<ExploreMap>(summary!.runId, "map.json").then(setMap).catch(() => {}); }, [summary?.runId, n]); // eslint-disable-line react-hooks/exhaustive-deps
+  const groups = new Map<string, Row[]>();
+  for (const e of rows) groups.set(e.route, [...(groups.get(e.route) ?? []), e]);
   const entry = map?.entries.find((e) => e.id === sel);
   return <section className="panel rx-ag-section" aria-label="Site map">
     <h2>Site map ({n})</h2>
@@ -73,10 +83,12 @@ export function ExploreView({ summary }: { summary: ExploreSummary }) {
         {e.label}{e.status ? ` · ${e.status}` : ""}
         {e.instances > 0 && <small> +{e.instances} similar</small>}
         {e.kind === "sign-in" && <small> sign-in</small>}
+        {e.seen && <small> · last seen {day(e.seen.lastSeen)}</small>}
+        {e.seen?.state === "stale" && <small className="rx-ag-unmet"> stale</small>}
         {e.blocked > 0 && <small className="rx-ag-unmet"> {e.blocked} blocked</small>}
       </button>)}
     </div>)}
-    {sel && (entry && map ? <Detail key={entry.id} map={map} e={entry} /> : <p className="rx-ag-hint">Loading…</p>)}
-    {map && <ExploreCases map={map} onPick={setSel} />}
+    {sel && (entry && map ? <Detail key={entry.id} map={map} e={entry} stored={!!model} /> : <p className="rx-ag-hint">Loading…</p>)}
+    {map && !model && <ExploreCases map={map} onPick={setSel} />}
   </section>;
 }

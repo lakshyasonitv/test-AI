@@ -1,6 +1,7 @@
 import { acctFetch, acctJson, jsonBody } from "../../lib/session";
 import type { PdfTrialReport } from "../../../../src/schema/pdfTrialReport";
 import type { ExploreSummary } from "../../../../src/explore/map";
+import type { LoginKey, SiteModel } from "../../../../src/explore/siteModel";
 
 /** What GET /api/recordings/:id (and every input call) answers. */
 export interface RecState {
@@ -48,6 +49,9 @@ export const startRecording = (projectId: string, url: string, demo = false, pdf
 export interface TestSite { enabled: boolean; host: string; enabledBy: string | null; enabledAt: string | null }
 export const getTestSite = (projectId: string) => acctJson<{ testSite: TestSite }>(`/api/projects/${encodeURIComponent(projectId)}/test-site`);
 export const setTestSite = (projectId: string, enabled: boolean, host = "") => acctJson<{ testSite: TestSite }>(`/api/projects/${encodeURIComponent(projectId)}/test-site`, jsonBody("PUT", { enabled, host }));
+/** The stored site model of a project (by project, not by run). `logins` lists the models that exist. */
+export const getSiteModel = (projectId: string, login?: LoginKey) =>
+  acctJson<{ model: SiteModel | null; logins: LoginKey[] }>(`/api/projects/${encodeURIComponent(projectId)}/site-model${login ? `?login=${login}` : ""}`);
 export const supplyPdf = (id: string, file: File) => acctJson<RecState>(
   `${base(id)}/pdf?name=${encodeURIComponent(file.name)}`,
   {method:"POST", headers:{"Content-Type":file.type === "application/pdf" ? "application/pdf" : "application/octet-stream"}, body:file},
