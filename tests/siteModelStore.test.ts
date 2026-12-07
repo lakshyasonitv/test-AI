@@ -1,4 +1,5 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,7 +23,7 @@ vi.mock("../src/artifactStore.js", async (orig) => {
   };
 });
 
-import { exploreEnded, modelPath } from "../src/server/siteModelStore.js";
+import { exploreEnded, loadSiteModel, modelPath, readModel, writeModel } from "../src/server/siteModelStore.js";
 import { newMap, type ExploreMap, type MapEntry } from "../src/explore/map.js";
 import type { SiteModel } from "../src/explore/siteModel.js";
 import { assertDense } from "./siteModelDense.js";
@@ -50,13 +51,18 @@ const end = async (runId: string, org = ORG, proj = PROJ) => {
   for (const m of h.objects.values()) assertDense(m as SiteModel);
 };
 const logs: string[] = [];
+let root = "";
 
 beforeEach(() => {
+  root = mkdtempSync(path.join(os.tmpdir(), "site-model-"));
+  process.env.SITE_MODEL_DIR = root;
   h.objects.clear(); h.puts.length = 0; h.uploads.length = 0; h.enabled.on = true; h.service.mockClear(); logs.length = 0;
   vi.spyOn(console, "log").mockImplementation((...a) => { logs.push(a.join(" ")); });
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  delete process.env.SITE_MODEL_DIR;
+  rmSync(root, { recursive: true, force: true });
   for (const id of made.splice(0)) rmSync(path.join("runs", id), { recursive: true, force: true });
 });
 
@@ -88,13 +94,14 @@ describe("exploreEnded", () => {
     expect(h.uploads).toEqual([RUN(1)]);
   });
 
-  it("gate: the bench ids and a disabled store touch nothing", async () => {
+  it("gate: the bench ids touch nothing, in the bucket or on disk", async () => {
     write(mapOf(RUN(1), ["Home"]));
     await end(RUN(1), "bench", "bench");
     h.enabled.on = false;
-    await end(RUN(1));
+    await end(RUN(1), "bench", "bench");
     expect(h.puts).toEqual([]);
     expect(h.uploads).toEqual([]);
+    expect(readdirSync(root)).toEqual([]);
   });
 
   it("AC9: a run with no stop (closed while waiting) adds screens and marks nothing stale", async () => {
@@ -145,5 +152,53 @@ describe("putStoredJson", () => {
     expect(await actual.putStoredJson("site-models/../x", {})).toBe(false);
     expect(await actual.getStoredJson("runs/x.json")).toBeNull();
     expect(h.service).not.toHaveBeenCalled();
+  });
+});
+
+describe("local mode (artifact store off)", () => {
+  const LOCAL_FILE = (login: string) => path.join(root, "site-models", "local", PROJ, login, "current.json");
+
+  it("an empty org id stores the model on disk under site-models/local, and loadSiteModel reads it back", async () => {
+    h.enabled.on = false;
+    write(mapOf(RUN(1), ["Home", "Cart"]));
+    await end(RUN(1), "", PROJ);
+    expect(h.puts).toEqual([]);
+    expect(existsSync(LOCAL_FILE("visitor"))).toBe(true);
+    expect(readdirSync(path.dirname(LOCAL_FILE("visitor")))).toEqual(["current.json"]);
+    const m = await loadSiteModel("", PROJ, "visitor");
+    expect(m!.map.entries.map((e) => e.heads[0])).toEqual(["Home", "Cart"]);
+    expect(m).toEqual(JSON.parse(readFileSync(LOCAL_FILE("visitor"), "utf8")));
+    expect(await loadSiteModel("", PROJ, "signed-in")).toBeNull();
+  });
+
+  it("a second run merges into the stored file", async () => {
+    h.enabled.on = false;
+    write(mapOf(RUN(1), ["Home", "Cart"]));
+    write(mapOf(RUN(2), ["Home", "Help"]));
+    await end(RUN(1), "", PROJ);
+    await end(RUN(2), "", PROJ);
+    expect((await loadSiteModel("", PROJ, "visitor"))!.history.map((x) => x.runId)).toEqual([RUN(1), RUN(2)]);
+  });
+
+  it("a non-UUID project id is refused, and a key that leaves the root is never read or written", async () => {
+    h.enabled.on = false;
+    write(mapOf(RUN(1), ["Home"]));
+    await end(RUN(1), "", "not-a-uuid");
+    await end(RUN(1), "", "..");
+    expect(readdirSync(root)).toEqual([]);
+    expect(await loadSiteModel("", "..", "visitor")).toBeNull();
+    const model = {} as SiteModel;
+    for (const key of [`site-models/local/../${PROJ}/visitor/current.json`, `site-models/local/${PROJ}/../x/current.json`, `site-models/..${path.sep}..${path.sep}x/${PROJ}/visitor/current.json`, `site-models/local/${PROJ}/other/current.json`, `site-models/local/${PROJ}/visitor/current.json/x`, "site-models/local/x/visitor/current.json", `runs/${PROJ}.json`]) {
+      expect(await writeModel(key, model)).toBe(false);
+      expect(await readModel(key)).toBeNull();
+    }
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("the bucket path is unchanged when the store is on", async () => {
+    write(mapOf(RUN(1), ["Home"]));
+    await end(RUN(1));
+    expect(h.puts).toEqual([`site-models/${ORG}/${PROJ}/visitor/current.json`]);
+    expect(readdirSync(root)).toEqual([]);
   });
 });
