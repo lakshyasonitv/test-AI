@@ -7,6 +7,7 @@ import { loadHealth } from "../../lib/identity";
 import { Wrap } from "./components/Wrap";
 import { MembersCard } from "./components/MembersCard";
 import { SignInCard } from "./components/SignInCard";
+import { TestLoginCard } from "./components/TestLoginCard";
 import { errText } from "./helpers";
 import "../../styles/library.css";
 
@@ -309,6 +310,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
 
       {me.platformModel && !unavailable && canManage && <MembersCard project={p} me={me} />}
       {sfOAuth && !unavailable && canManage && <SignInCard project={p} />}
+      {!unavailable && canManage && <TestLoginCard project={p} />}
 
       <div data-dash="card">
         <div data-dash="card-head"><h2>Recent runs</h2><a className="dl-btn-inline" href="#/history">See all</a></div>

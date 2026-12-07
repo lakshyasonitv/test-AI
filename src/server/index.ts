@@ -33,6 +33,7 @@ import {
   requireOrgRole,
   requireRole,
   requireRunRole,
+  type Role,
 } from "./authz.js";
 import {
   platformAdminEnabled,
@@ -159,6 +160,7 @@ import { registerMapRoutes } from "./mapRoutes.js";
 import { registerBenchRoutes } from "./benchRoutes.js";
 import { runExploreCases } from "../explore/cases.js";
 import { agentSettings, testSiteHostFor, testSiteSetting } from "../kb/projectMap.js";
+import { removeTestInput, removeTestLogin, saveTestInput, saveTestLogin, testSecretsStatus } from "./projectSecrets.js";
 
 /** runId shape from makeRunId(). No "/", "." or ".." so it can never escape runs/. */
 const RUN_ID = /^[\dT-]+Z-[0-9a-f]{8}$/;
@@ -1656,6 +1658,25 @@ app.delete("/api/projects/:projectId/signin", requireRole("admin"), async (req, 
     sendAccessError(res, err);
   }
 });
+
+// Sealed test login and secret test inputs (site-model slice 10). Status objects only: no route returns a value.
+const secretsRoute = (role: "tester" | "admin", fn: (a: [string, string, Role, string], req: express.Request, res: express.Response) => Promise<unknown>) =>
+  [requireRole(role), async (req: express.Request, res: express.Response) => {
+    try {
+      await fn([req.user?.id ?? LOCAL_USER_ID, req.organisationId!, req.organisationRole!, req.params.projectId], req, res);
+    } catch (err) {
+      sendAccessError(res, err);
+    }
+  }] as const;
+const SECRETS = "/api/projects/:projectId/test-secrets";
+app.get(SECRETS, ...secretsRoute("tester", async ([uid, org, role, pid], _q, res) => {
+  await assertProjectVisible(uid, org, role, pid);
+  res.json(await testSecretsStatus(org, pid));
+}));
+app.put(`${SECRETS}/login`, ...secretsRoute("admin", async (a, req, res) => { res.json(await saveTestLogin(...a, req.body)); }));
+app.delete(`${SECRETS}/login`, ...secretsRoute("admin", async (a, _q, res) => { await removeTestLogin(...a); res.status(204).end(); }));
+app.put(`${SECRETS}/inputs/:name`, ...secretsRoute("admin", async (a, req, res) => { res.json(await saveTestInput(...a, req.params.name, req.body?.value)); }));
+app.delete(`${SECRETS}/inputs/:name`, ...secretsRoute("admin", async (a, req, res) => { await removeTestInput(...a, req.params.name); res.status(204).end(); }));
 
 /** Every project assignment in the org — one call so the Team screen renders in one pass. */
 /**

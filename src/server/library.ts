@@ -1138,7 +1138,7 @@ function signInUnavailable(why: string): null {
 /** Test seam: log the "unavailable" line again. */
 export function resetProjectSignInLogForTests(): void { signInUnavailableLogged = false; }
 
-const missingTable = (e: { code?: string; message?: string }) =>
+export const missingTable = (e: { code?: string; message?: string }) =>
   e.code === "PGRST205" || e.code === "42P01" || /does not exist|schema cache|could not find the table/i.test(e.message ?? "");
 
 /**
