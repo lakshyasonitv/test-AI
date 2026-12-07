@@ -150,6 +150,15 @@ export const IR = z.object({
      * everywhere else, so every other IR and every other spec is unchanged.
      */
     fixedLogin: z.literal("salesforce").optional(),
+    /** Set on a case saved from a site model: where it came from. `secretInput` is the NAME of the secret need, never a value. */
+    source: z.object({
+      kind: z.literal("explore"),
+      key: z.string().max(80),
+      screen: z.string().max(40),
+      revision: z.string().max(40),
+      login: z.enum(["visitor", "signed-in"]),
+      secretInput: z.string().max(120).optional(),
+    }).optional(),
   }),
   steps: z.array(Step).min(1),
 });
