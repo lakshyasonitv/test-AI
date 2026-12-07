@@ -15,16 +15,17 @@ import { diffTargets, healStepTarget, type TargetDiff } from "./deterministicHea
  *      NOW (not a stale AppModel — a recorded test has none).
  *   2. Match the failing step's target on that page with the same tiered rules the AI-run heal uses
  *      (`deterministicHeal.ts`): compatible role, then name exact → glyph-stripped → prefix/suffix.
- *   3. Accept only a SURE match: name exact or glyph/whitespace-normalised (tier 0-1; never prefix/suffix or substring), exactly one such
+ *   3. Accept only a SURE match: confidence exact/strong (never a bare substring), exactly one element
+ *      tying at the winning tier, and no added negation/opposite word ("Save" -> "Don't save"), exactly one such
  *      element on the page, and a role in the same group as the original.
  *
  * What it never does (the documented failure modes of self-heal — a green test checking the wrong
  * thing is worse than a red one):
  *   - heal an assertion, an expected value, or the first step;
  *   - heal a step whose element is unchanged (then the failure is not a moved element);
- *   - write to the saved test, or count as a pass. The healed attempt is evidence for a proposal
- *     (heal-proposal.json); the case stays failed until a person approves it through the heal-proposal
- *     routes, which save the new target as a new version (D-27: code proposes, a person approves).
+ *   - write to the saved test. A healed run that passes is reported passed and marked `healed`; the
+ *     proposal (heal-proposal.json) waits for a person, who may save it through the heal-proposal
+ *     routes as a new version (D-27: code proposes, a person approves what enters the library).
  *   - call a model: a replay spends no tokens, and `08-llm-usage.json` stays zero.
  */
 
@@ -64,6 +65,24 @@ export function applyHealProposal(ir: IR, p: ReplayHealProposal): { ir: IR } | {
   return { ir: { ...ir, steps: ir.steps.map((s, i) => (i === idx ? { ...s, target: p.after } : s)) } };
 }
 
+const NEGATING = new Set(["don't", "dont", "not", "no", "cancel", "undo", "discard", "never", "without", "stop"]);
+const words = (s: string) => s.toLowerCase().replace(/[\u2018\u2019]/g, "'").split(/[^a-z']+/).map((w) => w.replace(/^'+|'+$/g, "")).filter(Boolean);
+
+/**
+ * The first negation/opposite word the NEW name adds relative to the OLD one (tokens in the new name
+ * but not the old): don't/dont/do not/not/no/cancel/undo/discard/never/without/stop, or an "un"
+ * prefix on a word the old name already has ("Lock" -> "Unlock"). Null when it adds none. Pure.
+ */
+export function addedNegation(oldName: string, newName: string): string | null {
+  const oldWords = new Set(words(oldName));
+  const added = words(newName).filter((w) => !oldWords.has(w));
+  for (const w of added) {
+    if (NEGATING.has(w)) return w;
+    if (w.startsWith("un") && oldWords.has(w.slice(2))) return w;
+  }
+  return null;
+}
+
 /** Why a step cannot be healed here, or null when it can be tried. Pure. */
 export function replayHealRefusal(ir: IR, stepIndex: number): string | null {
   const step = ir.steps[stepIndex];
@@ -100,12 +119,10 @@ export async function proposeReplayHeal(
   if (!found) return { refused: "no element on the page matches it (or it is unchanged, so something else failed)" };
   if (found.confidence === "weak") return { refused: `only a weak match ("${found.matchedElement.name}") — not trusted` };
 
-  // A prefix/suffix match is a different label, not a renamed one ("Save" -> "Don't save" ends with
-  // "save"; "Delete" -> "Delete account"). Replay heal trusts only exact or glyph/whitespace-normalised
-  // names; the healed attempt would otherwise run against the live site before anyone approved it.
-  if ((found.tier ?? 0) >= 2) {
-    return { refused: `"${found.matchedElement.name}" only partly matches "${step.target!.name}" — a different label is not trusted as a rename` };
-  }
+  // A prefix/suffix match is accepted ("Submit" -> "Submit order"), but never when the new name
+  // ADDS a word that flips the meaning ("Save" -> "Don't save"). Checked on the page's own names.
+  const negated = addedNegation(step.target!.name!, found.matchedElement.name ?? "");
+  if (negated) return { refused: `"${found.matchedElement.name}" adds "${negated}" to "${step.target!.name}" — that reads as the opposite action, not a rename` };
 
   // "Delete" prefix-matching both "Delete account" and "Delete draft" is a coin flip decided by name
   // length, not a match. Refuse whenever more than one distinct element ties at the winning tier.

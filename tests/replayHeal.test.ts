@@ -5,7 +5,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { IR } from "../src/schema/ir.js";
 import { runReplay } from "../src/stages/replay.js";
-import { applyHealProposal, replayHealRefusal } from "../src/stages/replayHeal.js";
+import { addedNegation, applyHealProposal, replayHealRefusal } from "../src/stages/replayHeal.js";
 import { healStepTarget } from "../src/stages/deterministicHeal.js";
 import type { AppModel } from "../src/schema/appModel.js";
 
@@ -18,9 +18,11 @@ let variant = "same";
 const PAGE = () => {
   const button = variant === "glyph" ? `<button id="send-btn" type="button">Submit!</button>`
     : variant === "renamed" ? `<button id="send-btn" type="button">Submit order</button>`
+    : variant === "negated" ? `<button id="send-btn" type="button">Don't submit</button>`
+    : variant === "renamedbad" ? `<button id="send-btn" type="button">Submit order</button>`
     : variant === "different" ? `<button id="cancel-btn" type="button">Cancel</button>`
     : `<button id="submit-btn" type="button">Submit</button>`;
-  const thanks = variant === "message" ? "Thank you" : "Thanks";
+  const thanks = variant === "message" ? "Thank you" : variant === "renamedbad" ? "Nope" : "Thanks";
   return `<!doctype html><html><head><title>Form</title></head><body><main><h1>Order</h1>
 <label for="n">Name</label><input id="n"> ${button}<p id="out"></p>
 <script>document.querySelector("button").onclick = () => { document.getElementById("out").textContent = "${thanks}, " + document.getElementById("n").value; };</script>
@@ -62,7 +64,9 @@ async function replay(v: string, flag: string) {
       proposal: existsSync(proposalPath) ? JSON.parse(readFileSync(proposalPath, "utf8")) : null,
       savedUnchanged: JSON.stringify(ir) === before,
       ir: JSON.parse(readFileSync(path.join(caseDir, "04-ir.json"), "utf8")),
-      healedFiles: existsSync(path.join(caseDir, "04-ir.healed.json")) && existsSync(path.join(caseDir, "05-result.healed.json")),
+      attempt1: existsSync(path.join(caseDir, "04-ir.attempt-1.json"))
+        ? { ir: JSON.parse(readFileSync(path.join(caseDir, "04-ir.attempt-1.json"), "utf8")), result: JSON.parse(readFileSync(path.join(caseDir, "05-result.attempt-1.json"), "utf8")) }
+        : null,
       llm: JSON.parse(readFileSync(path.join("runs", runId, "08-llm-usage.json"), "utf8")),
     };
   } finally {
@@ -78,31 +82,45 @@ describe("replay self-heal (REPLAY_HEAL_ENABLED)", () => {
     expect(r.result.healed).toBeUndefined();
   }, 180_000);
 
-  it("a rename that is a different label (Submit -> Submit order) is refused: no proposal, still failed", async () => {
+  it("a renamed button (Submit -> Submit order) heals: the case PASSES with healed:true, the original failure is kept, the saved test is untouched", async () => {
     const r = await replay("renamed", "true");
-    expect(r.result.status).toBe("failed");
-    expect(r.proposal).toBeNull();
-  }, 180_000);
-
-  it("a glyph-normalised rename with a new id is PROPOSED, not counted as a pass, and the saved test is untouched", async () => {
-    const r = await replay("glyph", "true");
-    // The original failure stays the case's result; the healed attempt is only evidence.
-    expect(r.result.status, JSON.stringify(r)).toBe("failed");
-    expect(r.result.healed).toBeUndefined();
+    expect(r.result.status, JSON.stringify(r)).toBe("passed");
+    expect(r.result.healed).toBe(true);
     expect(r.proposal).toMatchObject({ savedCaseId: "saved-case-1", stepId: "s3", healedRunPassed: true });
-    expect(r.proposal.after).toMatchObject({ role: "button", name: "Submit!", css: "#send-btn" });
+    expect(r.proposal.after).toMatchObject({ role: "button", name: "Submit order" });
     expect(r.proposal.before).toMatchObject({ name: "Submit", css: "#submit-btn" });
     expect(r.savedUnchanged).toBe(true);
     expect(r.llm.calls ?? 0).toBe(0);
-    // The failing attempt's own files are not overwritten by the healed one.
-    expect(r.ir.steps[2].target.name).toBe("Submit");
-    expect(r.healedFiles).toBe(true);
+    expect(r.ir.steps[2].target.name).toBe("Submit order");
+    expect(r.attempt1.ir.steps[2].target.name).toBe("Submit");
+    expect(r.attempt1.result.passed).toBe(false);
+  }, 180_000);
+
+  it("a normalised rename (Submit -> Submit!) heals the same way", async () => {
+    const r = await replay("glyph", "true");
+    expect(r.result.status).toBe("passed");
+    expect(r.result.healed).toBe(true);
+    expect(r.proposal.after).toMatchObject({ name: "Submit!", css: "#send-btn" });
   }, 180_000);
 
   it("the same change with the flag off still fails, exactly as before", async () => {
     const r = await replay("renamed", "false");
     expect(r.result.status).toBe("failed");
     expect(r.proposal).toBeNull();
+  }, 180_000);
+
+  it("Submit -> Don't submit is refused: an added negation is the opposite action, not a rename", async () => {
+    const r = await replay("negated", "true");
+    expect(r.result.status).toBe("failed");
+    expect(r.proposal).toBeNull();
+  }, 180_000);
+
+  it("a heal that still fails leaves the original failure as the result, with healedRunPassed:false", async () => {
+    const r = await replay("renamedbad", "true");
+    expect(r.result.status).toBe("failed");
+    expect(r.result.healed).toBeUndefined();
+    expect(r.proposal).toMatchObject({ healedRunPassed: false });
+    expect(r.ir.steps[2].target.name).toBe("Submit");
   }, 180_000);
 
   it("a button that became a different one (Submit → Cancel) is not healed", async () => {
@@ -134,7 +152,19 @@ describe("replay self-heal (REPLAY_HEAL_ENABLED)", () => {
     expect(healStepTarget(step as any, model, { requireUnique: true })).toBeNull();
   });
 
-  it("unique Delete -> Delete account and Save -> Don't save are tier 2 (replay heal refuses these)", () => {
+  it("addedNegation flags an opposite word the new name adds, and nothing else", () => {
+    expect(addedNegation("Save", "Don't save")).toBe("don't");
+    expect(addedNegation("Save", "Don’t save")).toBe("don't");
+    expect(addedNegation("Save", "Do not save")).toBe("not");
+    expect(addedNegation("Lock", "Unlock")).toBe("unlock");
+    expect(addedNegation("Submit", "Cancel submit")).toBe("cancel");
+    expect(addedNegation("Delete", "Delete without saving")).toBe("without");
+    expect(addedNegation("Submit", "Submit order")).toBeNull();
+    expect(addedNegation("Delete", "Delete account")).toBeNull();
+    expect(addedNegation("Do not track", "Do not track me")).toBeNull();
+  });
+
+  it("unique Delete -> Delete account and Save -> Don't save are both tier 2 matches (the negation check separates them)", () => {
     const mk = (n: string) => ({ baseUrl: "https://x/", pages: [{ url: "https://x/", title: "", concepts: [], elements: [{ role: "button", name: n, css: "#a" }] }] } as unknown as AppModel);
     const st = (n: string) => ({ id: "s2", action: "click" as const, target: { role: "button", name: n, css: "#old" } });
     expect(healStepTarget(st("Delete") as any, mk("Delete account"))?.tier).toBe(2);

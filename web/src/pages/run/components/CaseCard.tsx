@@ -95,7 +95,7 @@ export function CaseCard({ c, index, runId, suite, canSave, onZoom, cardRef }: {
       <div className="case-card-body">
         {c.blockedBy && <p className="blocked-note">Couldn't finish: {c.blockedBy}. The screenshot below is where it stopped.</p>}
         <CaseErrorBlock c={c} screenshotUrl={screenshotUrl} />
-        {status === "failed" && open && <HealSuggestion runId={runId} caseId={c.caseId} />}
+        {(status === "failed" || c.healed) && open && <HealSuggestion runId={runId} caseId={c.caseId} />}
         {details && <StepTrail c={caseFromSuite} ir={details.ir} status={status} raw={details.raw} tokens={tokens} strict={details.strict} />}
         {details && NARRATIVE_LEAD_IN[status] && caseFromSuite && <CaseNarrative c={caseFromSuite} ir={details.ir} status={status} tokens={tokens} />}
         {details && status === "failed" && details.diagnosis && <DiagnosisBlock diagnosis={details.diagnosis} />}
