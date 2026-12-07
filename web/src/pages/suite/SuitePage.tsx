@@ -143,6 +143,7 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
         {canAuthor && <button type="button" className="dl-btn-inline" disabled={busy} onClick={rename}>Rename suite</button>}
         {canDelete && <button type="button" className="dl-btn-inline" disabled={busy} onClick={deleteSuite}>Delete suite</button>}
         <span className="lib-toolbar-gap" />
+        <a className="dl-btn-inline" href={`/api/suites/${q}/download`} download>Download suite</a>
         {canAuthor && (
           <>
             <button type="button" className="dl-btn-inline" disabled={selectedIds.length === 0}

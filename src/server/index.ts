@@ -103,6 +103,7 @@ import {
   setScriptOverride,
   updateCase,
 } from "./library.js";
+import { suiteZip } from "./suiteZip.js";
 import { runReplay, originOf } from "../stages/replay.js";
 import {
   describeOrgLlmConfig, llmConfigForOrg, maxCallsForOrg, orgLlmConfigEnabled, setOrgLlmConfig,
@@ -1946,6 +1947,13 @@ app.delete("/api/suites/:suiteId", requireRole("admin"), async (req, res) => {
 app.get("/api/suites/:suiteId/cases", requireRole("viewer"), async (req, res) => {
   try {
     res.json({ cases: await listSuiteCases(...libraryCtx(req), req.params.suiteId) });
+  } catch (err) { sendAccessError(res, err); }
+});
+
+app.get("/api/suites/:suiteId/download", requireRole("viewer"), async (req, res) => {
+  try {
+    const { name, zip } = await suiteZip(...libraryCtx(req), req.params.suiteId);
+    res.type("application/zip").set("Content-Disposition", `attachment; filename="${name}.zip"`).send(zip);
   } catch (err) { sendAccessError(res, err); }
 });
 
