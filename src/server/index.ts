@@ -5,7 +5,7 @@ import { buildRunReportHtml, loadRunReport, renderReportPdf } from "../stages/ht
 import { buildRunReportXlsx } from "../stages/xlsxReport.js";
 import { ensureRunLocal, uploadRunArtifactsSoon } from "../artifactStore.js";
 import { loadSiteModel, siteModelOn } from "./siteModelStore.js";
-import { SaveBody, saveSuggestions, suggestionsFor } from "./siteCases.js";
+import { SaveBody, saveSuggestions, staleCaseIds, suggestionsFor } from "./siteCases.js";
 import { fileURLToPath } from "node:url";
 import { runPipeline, makeRunId } from "../orchestrator.js";
 import { record, subscribe, getEvents } from "./runRegistry.js";
@@ -1665,6 +1665,18 @@ app.get("/api/projects/:projectId/site-model/suggestions", requireRole("viewer")
     if (login !== "visitor" && login !== "signed-in") return res.status(400).json({ error: "login must be visitor or signed-in" });
     const model = await loadSiteModel(orgId, projectId, login);
     res.json(model ? { revision: model.revision, suggestions: suggestionsFor(model) } : { revision: null, suggestions: [] });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// Explored cases whose screen is stale in the stored model ("check this case"). Read only.
+app.get("/api/projects/:projectId/site-model/stale-cases", requireRole("viewer"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    res.json({ caseIds: siteModelOn(orgId, projectId) ? await staleCaseIds(orgId, projectId) : [] });
   } catch (err) {
     sendAccessError(res, err);
   }

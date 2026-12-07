@@ -47,6 +47,12 @@ export function CasePage({ caseId }: { caseId: string }) {
   const [title, setTitle] = useState("");
   const [actionError, setActionError] = useState("");
   const [cred, setCredState] = useState<CredRequest | null>(null);
+  const [isStale, setIsStale] = useState(false);
+  const projectId = data?.detail.projectId;
+  useEffect(() => {
+    if (!projectId) return;
+    api<{ caseIds: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/site-model/stale-cases`).then((r) => setIsStale(r.caseIds.includes(caseId)), () => setIsStale(false));
+  }, [projectId, caseId]);
 
   // The editor is mutable state held in a ref (as app.js's `caseEditor`), so async callbacks —
   // the estimate, the job poll — always see the current draft, never a stale closure. Every
@@ -487,6 +493,7 @@ export function CasePage({ caseId }: { caseId: string }) {
             {meta.hasTerminalAssertion === false && (
               <span className="case-badge badge-truncated" title="This test runs to the end without verifying anything, so it can only report Passed.">NO CHECK</span>
             )}
+            {isStale && <span className="case-badge badge-truncated" title="The screen this case tests was not found in the last full explore.">CHECK THIS CASE</span>}
             {detail.scriptOverridden && (
               <span className="case-badge badge-truncated" title="A hand-written script replaces this case's generated one. The steps below no longer describe what runs.">SCRIPT OVERRIDE</span>
             )}

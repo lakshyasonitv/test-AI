@@ -33,6 +33,12 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState<Set<string>>(new Set());
+  const projectId = data?.suite.projectId;
+  useEffect(() => {
+    if (!projectId) return;
+    api<{ caseIds: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/site-model/stale-cases`).then((r) => setStale(new Set(r.caseIds)), () => setStale(new Set()));
+  }, [projectId, ver]);
 
   const reload = () => { setSelected(new Set()); setAdding(false); setVer((v) => v + 1); };
 
@@ -177,7 +183,7 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
               <span className="lib-pos">{i + 1}</span>
               <Badge status={c.lastRunStatus} />
               <div className="hrow-main">
-                <div className="hrow-label">{c.title}</div>
+                <div className="hrow-label">{c.title}{stale.has(c.id) && <> <span className="case-badge badge-truncated" title="The screen this case tests was not found in the last full explore.">CHECK THIS CASE</span></>}</div>
                 <div className="hrow-meta">v{c.currentVersion}{c.feature ? ` · ${c.feature}` : ""}{c.lastRunAt ? ` · last run ${formatWhen(c.lastRunAt)}` : ""}</div>
                 {shot && <Shot src={shot.src} label={`${c.title} · ${shot.when} · final screenshot`} maxWidth={200} />}
               </div>

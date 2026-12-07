@@ -91,3 +91,20 @@ export async function saveSuggestions(
   }
   return { saved, refused };
 }
+
+/** Ids of the project's explored cases whose screen is stale in their login's model. Nothing is changed. A missing model or screen is not stale. */
+export async function staleCaseIds(orgId: string, projectId: string, deps: { load?: typeof loadSiteModel } = {}): Promise<string[]> {
+  const client = getServiceClient();
+  if (!client) return [];
+  const { data } = await client.from("test_cases").select("id, ir").eq("project_id", projectId).eq("ir->meta->source->>kind", "explore");
+  const rows = (data ?? []) as { id: string; ir?: { meta?: { source?: { screen?: string; login?: LoginKey } } } }[];
+  const models = new Map<LoginKey, Promise<SiteModel | null>>();
+  const out: string[] = [];
+  for (const r of rows) {
+    const { screen, login } = r.ir?.meta?.source ?? {};
+    if (!screen || !login) continue;
+    if (!models.has(login)) models.set(login, (deps.load ?? loadSiteModel)(orgId, projectId, login));
+    if ((await models.get(login))?.screens[screen]?.state === "stale") out.push(r.id);
+  }
+  return out;
+}
