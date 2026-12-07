@@ -10,6 +10,7 @@ import { RunsTab } from "./components/RunsTab";
 import { SaveButton } from "./components/SaveButton";
 import { ScriptTab } from "./components/ScriptTab";
 import { Spin } from "./components/Spin";
+import { NeededSecretInputs, secretInputName } from "../suite/SuitePage";
 import { Editor } from "./types";
 import "./Case.css";
 
@@ -47,6 +48,7 @@ export function CasePage({ caseId }: { caseId: string }) {
   const [title, setTitle] = useState("");
   const [actionError, setActionError] = useState("");
   const [cred, setCredState] = useState<CredRequest | null>(null);
+  const [inputValues, setInputValues] = useState<Record<string, string>>({});
 
   // The editor is mutable state held in a ref (as app.js's `caseEditor`), so async callbacks —
   // the estimate, the job poll — always see the current draft, never a stale closure. Every
@@ -428,7 +430,9 @@ export function CasePage({ caseId }: { caseId: string }) {
     setActionError("");
     try {
       if (what === "run") {
-        const { runId } = await postJson<{ runId: string }>("/api/replay", { caseIds: [caseId], label: `Replayed "${detail.title}"` });
+        const secretInputs = Object.fromEntries(Object.entries(inputValues).filter(([, v]) => v));
+        setInputValues({});
+        const { runId } = await postJson<{ runId: string }>("/api/replay", { caseIds: [caseId], label: `Replayed "${detail.title}"`, ...(Object.keys(secretInputs).length ? { secretInputs } : {}) });
         toast("Replaying — this costs nothing, the steps are already saved.");
         location.hash = "#/run/" + runId;
         return;
@@ -504,6 +508,7 @@ export function CasePage({ caseId }: { caseId: string }) {
             <a className="dl-btn-inline" href={`#/compare/${encodeURIComponent(caseId)}?from=${prevVersion}&to=${ed.currentVersion}`}>Compare versions</a>
           )}
           {canDelete && <button type="button" className="dl-btn-inline" onClick={() => void act("delete")}>Delete case</button>}
+          {canAuthor && secretInputName(detail.ir) && <NeededSecretInputs projectId={detail.projectId} names={[secretInputName(detail.ir)!]} values={inputValues} onChange={setInputValues} />}
           {canAuthor && <button type="button" className="run-btn lib-run-all" onClick={() => void act("run")}>▶ Run case</button>}
         </div>
       </div>

@@ -116,7 +116,7 @@ import { insight } from "../insights.js";
 import { withRunId } from "../runContext.js";
 import { regroundEditedIr } from "../stages/caseEdit.js";
 import {
-  credentialKindsNeeded, restoreCredentialRefs, isEnvValueRef,
+  credentialKindsNeeded, credentialsFromEnv, restoreCredentialRefs, isEnvValueRef, SECRET_INPUT_ENV,
   type Credentials,
 } from "../stages/credentials.js";
 import { resolveCredentialsVia } from "./resolveCredentials.js";
@@ -160,7 +160,9 @@ import { registerMapRoutes } from "./mapRoutes.js";
 import { registerBenchRoutes } from "./benchRoutes.js";
 import { runExploreCases } from "../explore/cases.js";
 import { agentSettings, testSiteHostFor, testSiteSetting } from "../kb/projectMap.js";
-import { removeTestInput, removeTestLogin, saveTestInput, saveTestLogin, testSecretsStatus } from "./projectSecrets.js";
+import { openProjectSecrets, removeTestInput, removeTestLogin, saveTestInput, saveTestLogin, testSecretsStatus } from "./projectSecrets.js";
+import { rememberRunSecrets, rememberRunSecretStrings } from "../runSecrets.js";
+import { z } from "zod";
 
 /** runId shape from makeRunId(). No "/", "." or ".." so it can never escape runs/. */
 const RUN_ID = /^[\dT-]+Z-[0-9a-f]{8}$/;
@@ -3045,12 +3047,54 @@ const exploreCases = (replay: boolean): express.RequestHandler => async (req, re
 app.post("/api/explore/:runId/cases", requireRole("tester"), exploreCases(false));
 app.post("/api/explore/:runId/cases/replay", requireRole("tester"), exploreCases(true));
 
+const ONE_PROJECT = "Run one project's cases at a time to use its saved login.";
+const NO_LOGIN = "No test login saved for this project.";
+const NO_KEY_REASON = "Sealed logins are not set up on this server.";
+const SecretInputsBody = z.record(z.string().max(500)).refine((o) => Object.keys(o).length <= 20);
+
+/**
+ * What a replay may type for a project's cases, opened in memory only. Unattended: the sealed login,
+ * else the environment's, else none (nothing is ever asked). Secret inputs: the sealed values of the
+ * first case's project, then (attended) the body's. Returns the per-case block reasons the runner
+ * applies before any browser starts, and registers every value for scrubbing.
+ */
+async function replaySecrets(runId: string, orgId: string, cases: { projectId: string; ir: { steps: { value?: string }[]; meta: { source?: { secretInput?: string } } } }[], unattended: boolean, bodyInputs: Record<string, string>) {
+  const needsInput = (c: (typeof cases)[number]) => c.ir.steps.some((st) => isEnvValueRef(st.value) === SECRET_INPUT_ENV);
+  const needsLogin = (c: (typeof cases)[number]) => credentialKindsNeeded(c.ir.steps).length > 0;
+  const nameOf = (c: (typeof cases)[number]) => c.ir.meta.source?.secretInput ?? "";
+  const first = cases[0]?.projectId;
+  const opened = first && (unattended || cases.some(needsInput))
+    ? await openProjectSecrets(orgId, first).catch(() => ({ unavailable: "unreadable" as const }))
+    : null;
+  const sealed = opened && "secrets" in opened ? opened.secrets : undefined;
+  const sealedLogin: Credentials | undefined = sealed?.login ? { username: sealed.login.username, password: sealed.login.password, secret: true } : undefined;
+  const login = unattended ? sealedLogin ?? credentialsFromEnv() : undefined;
+  const secretInputs: Record<string, string> = { ...bodyInputs };
+  for (const [name, v] of Object.entries(sealed?.inputs ?? {})) secretInputs[name] = v.value;
+  rememberRunSecrets(runId, login);
+  rememberRunSecretStrings(runId, [login?.username, login?.password, ...Object.values(secretInputs)]);
+  const blockedFor = (_: unknown, i: number): string | undefined => {
+    const c = cases[i];
+    const other = c.projectId !== first;
+    if (needsInput(c)) {
+      if (other) return ONE_PROJECT;
+      if (!secretInputs[nameOf(c)]) return `Blocked, needs input: ${nameOf(c) || "secret input"}.`;
+    }
+    if (!unattended || !needsLogin(c)) return undefined;
+    if (login) return other && sealedLogin ? ONE_PROJECT : undefined;
+    return opened && "unavailable" in opened && opened.unavailable === "no-key" ? NO_KEY_REASON : NO_LOGIN;
+  };
+  return { login, secretInputs, blockedFor };
+}
+
 async function startReplay(req: express.Request, res: express.Response, unattended: boolean) {
   const { suiteId, caseIds, label } = req.body ?? {};
   const sfConnectionId = unattended ? undefined : req.body?.sfConnectionId;
   if (typeof suiteId !== "string" && !Array.isArray(caseIds)) {
     return res.status(400).json({ error: "send a suiteId, caseIds, or both" });
   }
+  const bodyInputs = unattended || req.body?.secretInputs === undefined ? { success: true as const, data: {} } : SecretInputsBody.safeParse(req.body.secretInputs);
+  if (!bodyInputs.success) return res.status(400).json({ error: "secretInputs must be an object of up to 20 text values (500 characters each)" });
 
   try {
     const userId = req.user?.id ?? LOCAL_USER_ID;
@@ -3120,6 +3164,8 @@ async function startReplay(req: express.Request, res: express.Response, unattend
     const runLabel = typeof label === "string" && label.trim()
       ? label.trim()
       : `Replayed ${cases.length} saved case${cases.length === 1 ? "" : "s"}`;
+    // Opened in memory, registered for scrubbing before anything runs (AC26-AC29).
+    const secrets = await replaySecrets(runId, req.organisationId!, cases, unattended, bodyInputs.data);
 
     // Same dual-write as a normal run, so the replay is a first-class run: it appears in history,
     // is scoped to its organisation, and its artifacts are guarded exactly like any other.
@@ -3165,6 +3211,8 @@ async function startReplay(req: express.Request, res: express.Response, unattend
         // No case in this replay signs in. Nothing is asked, no event is emitted, and the run is
         // byte-for-byte the one that ran before this change.
         ? undefined
+        // Unattended: the sealed login, else the environment's, else none. Never asked, never waited for.
+        : unattended ? secrets.login
         : await resolveCredentialsVia(runId, cases[0]?.ir.meta.baseUrl ?? "", fields,
           // The same event shape a run emits, so app.js draws the same prompt with no change:
           // its postUrl already defaults to /api/runs/<runId>/credentials, and a replay's runId
@@ -3191,8 +3239,7 @@ async function startReplay(req: express.Request, res: express.Response, unattend
           // PROMPT FIRST for a replay. A replay is started by a person, on a server whose
           // TEST_USERNAME/TEST_PASSWORD may belong to someone else entirely, so what they type
           // must win. The environment is the fallback for a skipped or timed-out prompt.
-          // D-87: an unattended replay has nobody to type, so the environment comes first.
-          unattended ? "env-first" : "prompt-first");
+          "prompt-first");
       // A replay can spend real LLM calls (REPLAY_REGROUND), so it bills to the same organisation
       // a fresh run would. Entered here because runReplay is not runPipeline and has no options
       // object of its own; the ambient config covers everything downstream of this point.
@@ -3204,7 +3251,7 @@ async function startReplay(req: express.Request, res: express.Response, unattend
       // `${env:SF_FRONTDOOR_URL}`. Null on an ordinary replay.
       return withRunId(runId, () => withTargetApp(sfReplay.session ? "salesforce" : null, () =>
         // D-87: `signInBlocked` only on an unattended replay whose connection is unusable.
-        withFrontdoor(sfReplay.session, async () => runReplay({ runId, cases, label: runLabel, creds, ...(await replayTestSiteHost(req.organisationId ?? null, cases)), suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}) }, onEvent))));
+        withFrontdoor(sfReplay.session, async () => runReplay({ runId, cases, label: runLabel, creds, ...(await replayTestSiteHost(req.organisationId ?? null, cases)), suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}), secretInputs: secrets.secretInputs, blockedFor: secrets.blockedFor }, onEvent))));
     })
       .then((outcome) => {
         // Surface each case's latest verdict on the library row, so the Suite screen can show a

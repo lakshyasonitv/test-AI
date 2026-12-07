@@ -179,10 +179,14 @@ export async function runReplay(
     videoOnPass?: boolean;
     /** The value of a secret test input, held in memory and given to the test as TEST_SECRET_INPUT. Never written to a file. */
     secretInput?: string;
+    /** Secret test inputs by name, in memory only: a case takes the value for its `meta.source.secretInput`, else `secretInput`. */
+    secretInputs?: Record<string, string>;
+    /** Why a case cannot run (no saved login, no input value, another project): it ends `blocked` + needs attention before any browser. Decided by the caller. */
+    blockedFor?: (c: ReplayCase, index: number) => string | undefined;
   },
   onEvent: OnEvent = () => { },
 ): Promise<ReplayOutcome> {
-  const { runId, cases, label, creds, suiteId, signInBlocked, testSiteHost, videoOnPass, secretInput } = opts;
+  const { runId, cases, label, creds, suiteId, signInBlocked, testSiteHost, videoOnPass, secretInput, secretInputs, blockedFor } = opts;
   const runDir = path.join("runs", runId);
   mkdirSync(runDir, { recursive: true });
 
@@ -238,7 +242,8 @@ export async function runReplay(
 
       const overridden = typeof c.scriptOverride === "string" && c.scriptOverride.trim().length > 0;
 
-      if (signInBlocked && signsInThroughConnection(c.ir.steps)) {
+      const blockedReason = signInBlocked && signsInThroughConnection(c.ir.steps) ? signInBlocked : blockedFor?.(c, i);
+      if (blockedReason) {
         const irPath = path.join(caseDir, "04-ir.json");
         writeFileSync(irPath, JSON.stringify(c.ir, null, 2));
         // Nothing ran, but the file other cases always have must exist (same shape runSpec's result has).
@@ -246,7 +251,7 @@ export async function runReplay(
           passed: false, exitCode: null, artifactsDir: "", resultsJsonPath: "", raw: null,
         }, null, 2));
         results.push({
-          caseId, title: c.title, status: "blocked", blockedBy: signInBlocked, needsAttention: true,
+          caseId, title: c.title, status: "blocked", blockedBy: blockedReason, needsAttention: true,
           irPath, resultPath: path.join(caseDir, "05-result.json"), expected: c.ir.meta.title,
         });
         emit("suite", "completed", { caseId, title: c.title, status: "blocked" });
@@ -309,7 +314,8 @@ export async function runReplay(
         });
 
         emit("execute", "started", { caseId, title: c.title });
-        const result = await runSpec(spec, caseDir, { ...credentialEnvVars(creds), ...(secretInput ? { TEST_SECRET_INPUT: secretInput } : {}), ...(videoOnPass ? { PLAYWRIGHT_VIDEO: "on" } : {}) });
+        const inputValue = secretInputs?.[c.ir.meta.source?.secretInput ?? ""] ?? secretInput;
+        const result = await runSpec(spec, caseDir, { ...credentialEnvVars(creds), ...(inputValue ? { TEST_SECRET_INPUT: inputValue } : {}), ...(videoOnPass ? { PLAYWRIGHT_VIDEO: "on" } : {}) });
         emit("execute", "completed", { caseId, title: c.title, passed: result.passed });
 
         const resultPath = path.join(caseDir, "05-result.json");
