@@ -34,6 +34,37 @@ export function StepTrail({ c, ir, status, raw, tokens, strict }: { c: any; ir: 
           </li>
         )}
       </ol>
+      <RemovedChecks dropped={ir?.meta?.assertionsDropped} />
     </div>
+  );
+}
+
+/**
+ * ASSERTION_LIVE_VERIFY_ENABLED (A4): the checks the AI wrote that the real page never showed, so
+ * they were taken out before the test ran. Shown so a tester can tell an invented check from a real
+ * bug (the page SHOULD have shown it). Absent on every IR built without the flag: renders nothing.
+ */
+function RemovedChecks({ dropped }: { dropped?: { stepId: string; assertion: string; expected: string }[] }) {
+  if (!dropped?.length) return null;
+  const say = (d: { assertion: string; expected: string }) =>
+    d.assertion === "url_contains" ? `The address contains “${d.expected}”`
+      : d.assertion.startsWith("title") ? `The page title is “${d.expected}”`
+        : `The page shows “${d.expected}”`;
+  return (
+    <>
+      <p data-step-head="" style={{ marginTop: 12 }}>
+        <b>Removed checks</b>
+        <span>{dropped.length === 1 ? "1 check was" : `${dropped.length} checks were`} taken out: the page never showed {dropped.length === 1 ? "it" : "them"} when the steps were tried live</span>
+      </p>
+      <ol>
+        {dropped.map((d, i) => (
+          <li key={i} data-step="skipped">
+            <span data-step-n="">–</span>
+            <span data-step-text="">{say(d)}<small>If the page should show this, it may be a real bug on the site.</small></span>
+            <span data-step-note="">Removed</span>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
