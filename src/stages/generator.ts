@@ -1362,7 +1362,7 @@ function emitStep(step: Step, baseUrl: string): string {
 // Step label helper — human-readable name for test.step()
 // -----------------------------------------------------------------------------
 
-function stepLabel(step: Step, index: number, baseUrl: string): string {
+export function stepLabel(step: Step, index: number, baseUrl: string): string {
   const t = step.target;
   const name = t?.name ? ` '${t.name}'` : t?.field ? ` '${t.field}'` : "";
   // A credential the user supplied is an env reference here, not the literal. Label it in

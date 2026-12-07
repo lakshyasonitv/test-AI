@@ -36,6 +36,7 @@ import { generateSpec } from "./stages/generator.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, extractFailureDetail } from "./stages/executor.js";
 import { analyzeFailure } from "./stages/failureAnalysis.js";
 import { attemptHeal, isHealable, isValueHealable, selfHealDefault } from "./stages/heal.js";
+import { recordTestDrive } from "./stages/trialRun.js";
 import { runSuite, type PrimaryCaseResult } from "./stages/suiteRunner.js";
 import { store } from "./runStore.js";
 import { rememberRunSecrets, scrubRunSecrets } from "./runSecrets.js";
@@ -560,6 +561,9 @@ export async function runPipeline(
     writeFileSync(path.join(runDir, "generated.spec.ts"), spec);
 
     let finalSpecCode = spec;
+
+    // Plan D Phase 1 (TRIAL_RUN_ENABLED, default off): record where the steps break. Changes nothing.
+    await recordTestDrive(ir, updatedAppModel, runCreds, runDir);
 
     console.log("Running Playwright for primary case...");
     const result = await step("execute", "05-result.json", async () => {

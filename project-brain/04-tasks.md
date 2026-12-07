@@ -1,5 +1,14 @@
 # Open tasks
 
+## Plan D: test-drive and repair (D-89, 2026-12-07)
+
+- [x] Phase 1 (test-drive, record only) built and tested on `feat/test-drive` (uncommitted).
+- [ ] USER: say "commit" / "push"; then a live run with TRIAL_RUN_ENABLED=true (the user measures their own sites).
+- [ ] Phase 2: repair the broken step from the live page (max 3 per case, new tests only).
+- [ ] Phase 3: final check from what the last action changed; rewrite a case whose idea is wrong for the site, labelled.
+- [ ] Phase 4: Blocked / Incomplete results in the report (robot-check pages by page shape, not words).
+- [ ] Phase 5: measure again; decide whether to go on to "walk while writing".
+
 ## "Browse Jira" (D-87, 2026-12-01)
 
 - [x] Built and tested on `pro/salesforce-org-context` (uncommitted).

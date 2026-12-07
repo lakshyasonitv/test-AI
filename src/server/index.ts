@@ -2923,6 +2923,8 @@ export const BOOLEAN_ENV_FLAGS = [
   "VOLATILE_ID_DETECTION_ENABLED",
   "BUTTON_EXPLORER_ENABLED",
   "HOLLOW_PASS_GUARDS_ENABLED",
+  // Plan D Phase 1 (src/stages/trialRun.ts, D-89): test-drive each compiled case, record only. Off: no test-drive.
+  "TRIAL_RUN_ENABLED",
   "SALESFORCE_OAUTH_ENABLED",
   "TEST_DATA_ENABLED",
   "SALESFORCE_PRODUCTION_ORGS_ENABLED",

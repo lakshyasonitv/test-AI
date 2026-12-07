@@ -2755,3 +2755,32 @@ annoyance. *A setting to turn it off* — the user asked for none.
 
 **Not verified yet.** Never run against a real Atlassian site; Atlassian was faked in `tests/jiraRefresh.test.ts`
 (renewal body, rotation, one shared renewal, refusal, outage, no token, disconnect, nothing in logs).
+
+## D-89. Plan D Phase 1: test-drive each compiled case before its real run, record only (TRIAL_RUN_ENABLED)
+
+**Context.** A run of "add a women's watch to the cart" on amazon.in (2026-12-03T11-58-49-517Z-d94af02c) failed 4 of 4
+cases, none because of the site: a case stopped after search, two checks guessed the page address, a click named a
+product by its whole card text (price and countdown included), and a case was built from Amazon's robot-check page.
+The general cause: every step is written from the discovery snapshot and first touches the live site in the real run.
+Of the options discussed (walk while writing, record a person, deeper exploration, an AI driving each run, write–run–
+repair, building blocks), the user chose **D: write, test-drive, repair**, in phases, and asked that the code stay
+simple and not affect the current behaviour. User's choices for the later phases: new tests only (saved tests rerun as
+today); at most 3 repairs per case; a case whose idea is wrong for the site is rewritten, and always labelled with what
+it expected, what the site did and what it now checks (never for a site that failed at something it should do).
+
+**Decision (Phase 1 only).** `src/stages/trialRun.ts`. Behind `TRIAL_RUN_ENABLED` (default off), after a case's spec
+is generated and before `runSpec`, walk its steps once in a real browser — actions through `runStepLive` (the walk the
+grounding replays use), checks through a small live version of each assertion — stop at the first step that fails, and
+write `12-trial.json` next to the case's `04-ir.json`: each step's result, time and address (no query string), and
+where and why it broke. **Record only**: the IR, the spec and the verdict are untouched, and it never throws. One call
+each in `orchestrator.ts` (primary case) and `suiteRunner.ts` (suite cases); `stepLabel` in `generator.ts` exported so
+the record uses the report's own step sentences.
+
+**Rejected for Phase 1.** *Repairing* — Phase 2, once Phase 1 has shown how often and where steps break. *Checking
+assertions with the generated spec's own code* — it is a string for a standalone file (D-06); the test-drive's check is
+its opinion only, the spec stays the verdict, and a disagreement between the two is itself worth seeing (TD-07).
+
+**Known limits.** The walk really does the actions (a form it submits is submitted twice, like every grounding replay).
+A field check (`target.field`) and `opens_url_contains` are left to the real run ("not-checked"). A Salesforce fixed
+login (D-65) runs as its recorded steps here, not as the spec's routine. Never run against a live site yet: tested in
+real Chromium against a local page (`tests/trialRun.test.ts`, 7 tests, 3 of 3 deliberate mutations caught).

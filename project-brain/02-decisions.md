@@ -123,3 +123,9 @@ Reused Salesforce's screen mode for ordinary sites rather than a new mechanism, 
 (6 screens, one URL, behind a link the crawl never reached) is the same shape. Off by default (platform rule 2);
 on locally. Fixing the page tracker alone was rejected: an unknown page falls back to every page's elements, which
 still holds /home's search box.
+
+## 2026-12-07 — Plan D: test-drive, then repair, in phases (D-89)
+An amazon.in run failed 4/4 on our own steps, not the site. The user wanted a fix general to every site and picked
+"write, test-drive, repair" over walk-while-writing (smaller step, same direction). Phase 1 records only, so its
+numbers show whether repair is worth it before any step is changed. User's rules: simple code, current behaviour
+untouched; new tests only; 3 repairs; a wrong-idea case is rewritten but always labelled.
