@@ -67,8 +67,7 @@ export async function saveSuggestions(
       const inputs = { ...pick.inputs, ...Object.fromEntries(s.needs.filter((n) => n.secret).map((n) => [n.name, SECRET_PLACEHOLDER])) };
       const built = caseIr(model.map, s, inputs);
       // The screen the case ends on: its label and staleness mark follow that screen, not the one it starts from.
-      const end = [...s.evidence.entries].reverse().find((id) => model.map.entries.some((e) => e.id === id)) ?? s.path;
-      const screen = model.map.entries.find((e) => e.id === end);
+      const screen = [...s.evidence.entries].reverse().map((id) => model.map.entries.find((e) => e.id === id)).find(Boolean) ?? model.map.entries.find((e) => e.id === s.path);
       const secret = s.needs.find((n) => n.secret)?.name;
       const ir = { ...built, meta: { ...built.meta, feature: `Explored: ${screen?.label ?? s.path}`,
         sourcePrompt: `Explored on ${new URL(model.map.startUrl).host} on ${day}: ${s.title}`,

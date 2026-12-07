@@ -38,10 +38,12 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
   if ("blockedBy" in pathTo(map, s.path)) throw new Error("replays an earlier order");
   const rebase = (u: string) => (baseUrl ? baseUrl + new URL(u).pathname + new URL(u).search : u);
   const entry = (id: string) => map.entries.find((e) => e.id === id);
-  const pathSteps = (id: string): Step[] => {
+  /** The transitions that lead to a screen, first to last. */
+  const hops = (id: string): ExploreMap["transitions"] => {
     const t = map.transitions.find((x) => x.id === entry(id)?.from);
-    return t ? [...pathSteps(t.from), ...t.steps] : [];
+    return t ? [...hops(t.from), t] : [];
   };
+  const pathSteps = (id: string): Step[] => hops(id).flatMap((t) => t.steps);
   /** Durable locator: a recorded step's target first (it carries css when names collide), else the control or field the map saw. */
   const locate = (name: string): Target => {
     const rec = map.transitions.flatMap((t) => t.steps).find((x) => x.target?.role && x.target.name && same(x.target.name, name));
@@ -59,11 +61,7 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
       : x.check ? { kind: "check", target: locate(x.check) } : { kind: "click", target: locate(x.click ?? "") });
 
   // Sign in when any screen the case touches needs it: where it starts, the chain it walks, and the screens it ends on.
-  const chain = (id: string): string[] => {
-    const t = map.transitions.find((x) => x.id === entry(id)?.from);
-    return t ? [...chain(t.from), id] : [id];
-  };
-  const needsSignIn = [...chain(s.path), ...s.evidence.entries].some((id) => entry(id)?.requiresSignIn);
+  const needsSignIn = [s.path, ...hops(s.path).map((t) => t.from), ...s.evidence.entries].some((id) => entry(id)?.requiresSignIn);
   const login = needsSignIn ? map.signIn : undefined;
   if (needsSignIn && !login?.steps.length) throw new Error("needs sign-in steps");
   const text = s.expect?.type === "text_visible" ? s.expect.text : inputs[s.needs.find((n) => /^(expected|message)/.test(n.name))?.name ?? ""];
