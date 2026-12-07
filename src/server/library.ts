@@ -674,6 +674,8 @@ export async function saveCaseFromRun(
   return toCaseRow(data);
 }
 
+const RUN_ID = /^[\dT-]+Z-[0-9a-f]{8}$/;
+
 /**
  * Save a case whose IR did not come from a run — a recording (RECORDER_ENABLED). Same insert,
  * same version-1 row and same suite filing as `saveCaseFromRun`; the IR is validated through the
@@ -682,7 +684,7 @@ export async function saveCaseFromRun(
 export async function saveCaseFromIr(
   userId: string, orgId: string, role: Role,
   projectId: string, rawIr: unknown,
-  opts: { title?: string; suiteId?: string; changeNote: string },
+  opts: { title?: string; suiteId?: string; changeNote: string; sourceRunId?: string },
 ): Promise<CaseRow> {
   await assertProjectVisible(userId, orgId, role, projectId);
   const ir = parseIr(rawIr, "the recorded steps");
@@ -696,7 +698,7 @@ export async function saveCaseFromIr(
       feature: ir.meta.feature ?? null,
       ir,
       current_version: 1,
-      source_run_id: null,
+      source_run_id: opts.sourceRunId && RUN_ID.test(opts.sourceRunId) ? opts.sourceRunId : null,
       updated_at: new Date().toISOString(),
       updated_by: userId,
     })

@@ -6,7 +6,7 @@ import { makeRunId, type StageEvent } from "../orchestrator.js";
 import { SECRET_INPUT_REF, type Credentials } from "../stages/credentials.js";
 import { appendAction, recordingIr, type RecordedAction } from "../stages/recorder.js";
 import { runReplay, type ReplayCase } from "../stages/replay.js";
-import type { ExploreMap } from "./map.js";
+import { pathTo, type ExploreMap } from "./map.js";
 import { suggest, type Suggestion } from "./suggest.js";
 
 /** Inputs a suggestion still needs. A blank value counts as missing. */
@@ -34,6 +34,8 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
   const missing = unmetNeeds(s, inputs);
   if (missing.length) throw new Error(`needs ${missing.join(", ")}`);
   if (!s.expect && !s.needs.some((n) => /^(expected|message)/.test(n.name))) throw new Error("no expected outcome");
+  // A path through an order-placing move would place that order again when replayed.
+  if ("blockedBy" in pathTo(map, s.path)) throw new Error("replays an earlier order");
   const rebase = (u: string) => (baseUrl ? baseUrl + new URL(u).pathname + new URL(u).search : u);
   const entry = (id: string) => map.entries.find((e) => e.id === id);
   const pathSteps = (id: string): Step[] => {
