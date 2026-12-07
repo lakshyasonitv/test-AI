@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { caseIr } from "../src/explore/cases.js";
 import { pathTo, type ExploreMap } from "../src/explore/map.js";
 import type { Suggestion } from "../src/explore/suggest.js";
+import { PASSWORD_REF } from "../src/stages/recorder.js";
 
 const inserts: { table: string; row: any }[] = [];
 vi.mock("../src/db.js", async (orig) => ({
@@ -39,6 +40,32 @@ function mapWithSteps(): ExploreMap {
 const reach = (path: string): Suggestion => ({
   id: `reach:${path}`, kind: "normal", title: "Reach", path, steps: [], needs: [],
   expect: { type: "text_visible", text: "Thank you" }, evidence: { entries: [path], transitions: [], states: [], shots: [] },
+});
+
+describe("caseIr start address and sign-in", () => {
+  const signedIn = (): ExploreMap => {
+    const m = mapWithSteps();
+    m.signIn = { loginUrl: `${H}/login`, steps: [{ id: "pw", action: "fill", target: { role: "textbox", name: "Password" }, value: PASSWORD_REF }, click("Sign in")] };
+    m.transitions.find((t) => t.id === "t1")!.steps = [click("Orders")];
+    return m;
+  };
+  const kinds = (m: ExploreMap, s: Suggestion) => caseIr(m, s, {}).steps.map((x) => `${x.action}:${x.target?.name ?? x.target?.url ?? ""}`);
+
+  it("navigates to the start address before the setup steps", () => {
+    const m = signedIn();
+    m.setup = [{ at: "s1", steps: [click("Search"), click("Add to cart")] }];
+    expect(kinds(m, reach("s1")).slice(0, 3)).toEqual([`navigate:${H}/`, "click:Search", "click:Add to cart"]);
+  });
+
+  it("signs in when the case ends on a sign-in screen it did not start on, and not when no screen needs it", () => {
+    const m = signedIn();
+    const ends = { ...reach("s1"), id: "reach:s2", evidence: { entries: ["s1", "s2"], transitions: [], states: [], shots: [] } };
+    const a = caseIr(m, ends, {});
+    expect(a.steps[0]).toMatchObject({ action: "navigate", target: { url: `${H}/login` } });
+    expect(a.steps.some((x) => x.id === "signin-check")).toBe(true);
+    const b = caseIr(m, reach("s1"), {});
+    expect(b.steps.some((x) => x.id === "signin-check" || x.target?.url === `${H}/login`)).toBe(false);
+  });
 });
 
 const IR_BASE = { meta: { feature: "f", title: "t", priority: "medium", sourcePrompt: "p", baseUrl: H }, steps: [{ id: "s1", action: "navigate", target: { url: H } }] };

@@ -152,6 +152,19 @@ describe("saving picks", () => {
     expect(meta.sourcePrompt).not.toMatch(/Recorded/);
   });
 
+  it("the feature and the staleness screen follow the screen the case ends on; the key does not change", async () => {
+    const model = modelOf((m) => { m.transitions.find((t) => t.id === "t1")!.steps = [click("Orders")]; });
+    const key = keyOf(model, "reach:s2");
+    expect(key).toBe(suggestionKey(model, suggestionsFor(model).find((s) => s.id === "reach:s2")!));
+    await save(model, { picks: [{ key, inputs: {} }] });
+    const { meta } = savedIr();
+    expect(meta.feature).toBe("Explored: Orders");
+    expect(meta.source.screen).toBe(model.map.entries.find((e) => e.id === "s2")!.contentKey);
+    expect(meta.source.key).toBe(key);
+    await save(model, { picks: [{ key, inputs: {} }] });
+    expect(rows("test_cases")).toHaveLength(1);
+  });
+
   it("AC16: the key holds no model id and is the same for two models that number their screens differently", () => {
     const a = modelOf();
     const b: SiteModel = JSON.parse(JSON.stringify(a).replace(/"([sti])(\d+)(\.\d+)?"/g, (_m, k, n, sub) => `"${k}${+n + 50}${sub ?? ""}"`));

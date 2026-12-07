@@ -66,7 +66,9 @@ export async function saveSuggestions(
       // Secret values are never taken from the request: they are only a placeholder so caseIr writes its ${env:...} reference.
       const inputs = { ...pick.inputs, ...Object.fromEntries(s.needs.filter((n) => n.secret).map((n) => [n.name, SECRET_PLACEHOLDER])) };
       const built = caseIr(model.map, s, inputs);
-      const screen = model.map.entries.find((e) => e.id === s.path);
+      // The screen the case ends on: its label and staleness mark follow that screen, not the one it starts from.
+      const end = [...s.evidence.entries].reverse().find((id) => model.map.entries.some((e) => e.id === id)) ?? s.path;
+      const screen = model.map.entries.find((e) => e.id === end);
       const secret = s.needs.find((n) => n.secret)?.name;
       const ir = { ...built, meta: { ...built.meta, feature: `Explored: ${screen?.label ?? s.path}`,
         sourcePrompt: `Explored on ${new URL(model.map.startUrl).host} on ${day}: ${s.title}`,
