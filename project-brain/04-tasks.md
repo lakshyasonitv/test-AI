@@ -5,7 +5,8 @@
 
 - [x] Built behind AGENTIC_IR_ENABLED with five stops + run budget; 27 tests; docs; test plan written (2026-12-08).
 - [ ] Plan step 1-2 (free): offline checks; flag off shows no `ir_agent` anywhere.
-- [ ] Plan step 3 (costs AI, ask first): A/B on SauceDemo, Demoblaze, the Salesforce Experience site, 2 runs each mode.
+- [x] A/B runner built: `scripts/agenticAb.ts`, 5 NEW sites, fairness + verdicts built in (2026-12-08).
+- [ ] USER/TEAM: run it where the AI key is (`node --env-file-if-exists=.env --import tsx scripts/agenticAb.ts --yes --repeats 2`, ~$3-8) and share ab-results/<stamp>/REPORT.md. Not runnable in the cloud session: the user declined to store the key there.
 - [ ] Plan step 4: misbehaviour drills (tiny turn/token budget, exhausted run budget, flag typo, each provider).
 - [ ] Plan step 5: PR with the flag off only if every pass criterion holds; then a week on in Azure.
 - [ ] TD-205: fix the double count of IR calls in its own PR; then correct the pricing document's IR figures.

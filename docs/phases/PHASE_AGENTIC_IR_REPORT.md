@@ -118,37 +118,48 @@ Pass: tsc clean; the 3 files green; the full suite shows no failure beyond the k
 
 Pass: no `ir_agent` anywhere, and the same number of `ir` calls as on `main` for the same case.
 
-### Step 3 — Live A/B on three sites (costs AI; budget about $2–5)
+### Step 3 — Live A/B on five NEW sites (costs AI; budget about $3–8)
 
-Sites: SauceDemo, Demoblaze, and the Salesforce Experience site used in `DISCOVERY_UPGRADE_SUMMARY.md`. Same
-prompt per site, 4 cases each.
+The comparison is scripted, so every run is fair and every number comes from the run's own files:
 
-| Run | Settings |
-|---|---|
-| A1, A2 (baseline) | `AGENTIC_IR_ENABLED=false` |
-| B1, B2 (agent) | `AGENTIC_IR_ENABLED=true` (defaults: 6 turns, 60k tokens, 90 s) |
+```bash
+# needs an AI provider in .env (production uses LLM_PROVIDER=azure + AZURE_OPENAI_*), and network access to the sites
+node --env-file-if-exists=.env --import tsx scripts/agenticAb.ts --yes --repeats 2
+# subset:  --sites practicetestautomation,orangehrm      output: ab-results/<stamp>/REPORT.md + results.json
+```
 
-All four with `EXTENDED_LOGGING=true`. Restart the server between A and B (`npm run serve` has no reload). The
-cache keys already differ between modes, so no cache clearing is needed between A and B; clear it (or raise
-`LLM_CACHE_VERSION`) before A1 so the baseline is not a cache hit either.
+Sites: public practice sites built for automation, none of them a sample this project was tuned on (SauceDemo,
+Demoblaze and the Salesforce site are deliberately excluded):
 
-Record per run, from `runs/<id>/08-llm-usage.json`, `10-insights.json` and the run page:
+| Site | Page | What the prompt asks for |
+|---|---|---|
+| practicetestautomation | `practicetestautomation.com/practice-test-login/` | Valid login, wrong username, wrong password |
+| the-internet | `the-internet.herokuapp.com/login` | Valid login, invalid password, log out |
+| automationexercise | `automationexercise.com/login` | Unknown-email login, signup with no name, signup start |
+| orangehrm | `opensource-demo.orangehrmlive.com/…/auth/login` | Demo login, invalid password, empty fields (a single-page app) |
+| parabank | `parabank.parasoft.com/parabank/register.htm` | Required fields, password mismatch, unique registration |
 
-| Metric | Where |
-|---|---|
-| Cases passed / failed / truncated | Run page, `07-suite-summary.json` |
-| Grounding rejections (retries by kind) | `08-llm-usage.json` → retries |
-| IR attempts per case | `[ir] attempt` log lines |
-| Calls and tokens: `ir` and `ir_agent` | `08-llm-usage.json` → byStage (remember TD-205: `ir` is double-counted) |
-| Agent turns per case and stop reasons | `[ir-agent]` log lines ("submitted after N turns" / "stopped …") |
-| Run duration | Run page |
+What the script holds equal, so only `AGENTIC_IR_ENABLED` differs: same prompt, URL and coverage; the case gate off;
+its own `LLM_CACHE_VERSION` per run (no run is served another's cached plan, cases or IR); modes interleaved per site
+(off, on, then on, off) so drift over time lands on both sides. It refuses to start without `--yes` and without a
+configured provider.
 
-**Pass criteria (all):**
-1. Pass rate in B ≥ A on every site.
-2. Grounding rejections in B at least 30% lower than A, summed over the three sites.
-3. B's real IR-stage tokens (`ir`, halved for TD-205, plus `ir_agent`) ≤ 2× A's.
+What it records per run, from `08-llm-usage.json`, `07-suite-summary.json`, `05-result.json` and the run's log:
+cases passed/failed/truncated, grounding rejections by kind, IR attempts, `ir` tokens (raw and halved for TD-205;
+`--td205-fixed` once that is fixed), `ir_agent` calls and tokens, all tokens and calls in the run, agent
+submissions, stops and their reasons, the most turns any case used, and run time. `REPORT.md` holds the verdict
+against the criteria below, a table per site and every run.
+
+**Pass criteria (all), checked by the script:**
+1. Pass rate, agentic ≥ traditional, on every site.
+2. Grounding rejections at least 30% lower, all sites together.
+3. IR-stage tokens (`ir` corrected + `ir_agent`) at most 2× traditional.
 4. The agent submits in at least 80% of cases; the rest stop on a limit and fall back.
-5. No case breaks a limit (turns ≤ 6, tokens ≤ 60k, time ≤ 90 s, per the log lines).
+5. No case used more turns than `AGENTIC_IR_MAX_TURNS`.
+
+**Status 2026-12-08:** not run yet. The cloud session has no AI key (the user chose not to store one there), so this
+step runs wherever the key already is: the team's machine with its `.env`, one command as above. The runner's own
+arithmetic is covered by `tests/agenticAb.test.ts` (9 tests on synthetic runs).
 
 ### Step 4 — Misbehaviour drills (cheap: one case each)
 
