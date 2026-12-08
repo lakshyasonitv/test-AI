@@ -1,0 +1,34 @@
+- banner:
+  - [e1] link "Northwind Library Services"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - [e2] link "Catalogue"
+      - listitem:
+        - [e3] link "Reserve a room"
+      - listitem:
+        - [e4] link "Opening hours"
+  - [e5] button "Profile"
+- heading "Reserve a room" [level=1]
+- list "Reservation steps":
+  - listitem: Room
+  - listitem: Time slot
+  - listitem: Confirm
+- region "Pick a time slot":
+  - heading "Pick a time slot" [level=2]
+  - group "Time slot":
+    - text: Time slot
+    - [e6] radio "Mon 09:00-10:00" [not checked]
+    - text: Mon 09:00-10:00
+    - [e7] radio "Mon 10:00-11:00" [not checked]
+    - text: Mon 10:00-11:00
+    - [e8] radio "Tue 14:00-15:00" [not checked]
+    - text: Tue 14:00-15:00
+  - paragraph
+  - [e9] checkbox "Accessibility needs" [not checked]
+  - text: Accessibility needs
+  - [e10] button "Back"
+  - [e11] button "Next"
+- contentinfo:
+  - paragraph: Northwind Library Services. Books, study rooms and quiet.
+  - paragraph: "Ask a librarian: ask@northwind.test"

@@ -1,0 +1,35 @@
+- banner:
+  - link "Greenleaf Grocer"
+  - search:
+    - text: Search products
+    - searchbox "Search products"
+    - button "Search"
+  - navigation "Categories":
+    - list:
+      - listitem:
+        - link "Fruits"
+      - listitem:
+        - link "Dairy"
+  - link "Cart": Cart 1
+  - button "Account"
+- main:
+  - heading "Checkout" [level=1]
+  - list "Checkout steps":
+    - listitem: Cart
+    - listitem: Delivery
+    - listitem: Payment
+    - listitem: Confirmation
+  - region "Payment":
+    - heading "Payment" [level=2]
+    - group "Payment method":
+      - text: Payment method
+      - radio "Cash on delivery" [checked]: cod
+      - text: Cash on delivery
+      - radio "Test card": card
+      - text: Test card
+    - alert
+    - button "Back"
+    - button "Place order"
+- contentinfo:
+  - paragraph: Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.
+  - paragraph: Questions? hello@greenleaf.test

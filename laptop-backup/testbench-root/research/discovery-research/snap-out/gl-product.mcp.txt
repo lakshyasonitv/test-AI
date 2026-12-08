@@ -1,0 +1,46 @@
+- banner [ref=e1]:
+  - link "Greenleaf Grocer" [ref=e2] [cursor=pointer]:
+    - /url: /
+  - search [ref=e3]:
+    - text: "Search products"
+    - searchbox "Search products" [ref=e5]
+    - button "Search" [ref=e6] [cursor=pointer]
+  - navigation "Categories" [ref=e7]:
+    - list [ref=e8]:
+      - listitem [ref=e9]:
+        - link "Fruits" [ref=e10] [cursor=pointer]:
+          - /url: /c/fruits
+      - listitem [ref=e11]:
+        - link "Dairy" [ref=e12] [cursor=pointer]:
+          - /url: /c/dairy
+  - link "Cart" [ref=e13] [cursor=pointer]:
+    - /url: /checkout
+    - text: "Cart 0"
+  - button "Account" [ref=e15] [cursor=pointer]
+- main [ref=e16]:
+  - navigation "Breadcrumb" [ref=e17]:
+    - paragraph [ref=e18]:
+      - link "Home" [ref=e19] [cursor=pointer]:
+        - /url: /
+      - text: "/"
+      - link "citrus" [ref=e20] [cursor=pointer]:
+        - /url: /c/fruits/citrus
+      - text: "/ Oranges, 1 kg"
+  - heading "Oranges, 1 kg" [level=1] [ref=e21]
+  - paragraph [ref=e22]: "$4.00"
+  - text: "Quantity"
+  - generic [ref=e24]:
+    - button "Decrease quantity" [ref=e25]: "-"
+    - spinbutton "Quantity" [ref=e26]: "1"
+    - button "Increase quantity" [ref=e27]: "+"
+  - button "Add to cart" [ref=e28] [cursor=pointer]
+  - status
+  - tablist "Product information" [ref=e29]:
+    - tab "Description" [selected] [ref=e30] [cursor=pointer]
+    - tab "Reviews" [ref=e31] [cursor=pointer]
+    - tab "Delivery" [ref=e32] [cursor=pointer]
+  - tabpanel "Description" [ref=e33]:
+    - paragraph [ref=e34]: "Fresh Oranges, 1 kg, picked this week."
+- contentinfo [ref=e35]:
+  - paragraph [ref=e36]: "Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered."
+  - paragraph [ref=e37]: "Questions? hello@greenleaf.test"

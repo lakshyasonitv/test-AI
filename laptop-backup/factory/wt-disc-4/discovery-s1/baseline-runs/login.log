@@ -1,0 +1,41 @@
+[hybrid] discovering site http://greenleaf.localhost:62475/login
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[hybrid] logged in, crawling from http://greenleaf.localhost:62475/ instead of the login page
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+{
+  "mode": "login",
+  "entry": "http://greenleaf.localhost:62475/login",
+  "ms": 32702,
+  "auth": "authenticated",
+  "screens": {
+    "found": 5,
+    "expected": 13,
+    "which": [
+      "home",
+      "login",
+      "fruits",
+      "dairy",
+      "checkout-cart"
+    ]
+  },
+  "transitions": {
+    "found": 0,
+    "expected": 18,
+    "which": [],
+    "explorerEdges": []
+  },
+  "duplicates": 0,
+  "unsupported": [],
+  "traps": {
+    "dairy-pagination": 0,
+    "order-details": 0
+  },
+  "hardPaths": {
+    "nested": "missed",
+    "menuOnlyOrders": "missed",
+    "sameUrlWizard": "1/4 steps distinguished"
+  }
+}

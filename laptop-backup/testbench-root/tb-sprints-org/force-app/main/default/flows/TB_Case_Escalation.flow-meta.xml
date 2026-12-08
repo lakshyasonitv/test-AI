@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>62.0</apiVersion>
+    <description>Sprint 3: a new High priority Case is escalated, moved to the TB Escalations queue, and gets a follow-up Task.</description>
+    <label>TB Case Escalation</label>
+    <processType>AutoLaunchedFlow</processType>
+    <recordCreates>
+        <name>Create_Follow_Up</name><label>Create Follow Up</label><locationX>50</locationX><locationY>500</locationY>
+        <inputAssignments><field>Subject</field><value><stringValue>TB Call customer within 1 hour</stringValue></value></inputAssignments>
+        <inputAssignments><field>WhatId</field><value><elementReference>$Record.Id</elementReference></value></inputAssignments>
+        <inputAssignments><field>Priority</field><value><stringValue>High</stringValue></value></inputAssignments>
+        <object>Task</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordCreates>
+    <recordLookups>
+        <name>Get_Queue</name><label>Get Queue</label><locationX>50</locationX><locationY>200</locationY>
+        <assignNullValuesIfNoRecordsFound>false</assignNullValuesIfNoRecordsFound>
+        <connector><targetReference>Escalate_Case</targetReference></connector>
+        <filterLogic>and</filterLogic>
+        <filters><field>DeveloperName</field><operator>EqualTo</operator><value><stringValue>TB_Escalations</stringValue></value></filters>
+        <filters><field>Type</field><operator>EqualTo</operator><value><stringValue>Queue</stringValue></value></filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>Group</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+    <recordUpdates>
+        <name>Escalate_Case</name><label>Escalate Case</label><locationX>50</locationX><locationY>350</locationY>
+        <connector><targetReference>Create_Follow_Up</targetReference></connector>
+        <filterLogic>and</filterLogic>
+        <filters><field>Id</field><operator>EqualTo</operator><value><elementReference>$Record.Id</elementReference></value></filters>
+        <inputAssignments><field>IsEscalated</field><value><booleanValue>true</booleanValue></value></inputAssignments>
+        <inputAssignments><field>OwnerId</field><value><elementReference>Get_Queue.Id</elementReference></value></inputAssignments>
+        <object>Case</object>
+    </recordUpdates>
+    <start>
+        <locationX>50</locationX><locationY>0</locationY>
+        <connector><targetReference>Get_Queue</targetReference></connector>
+        <filterLogic>and</filterLogic>
+        <filters><field>Priority</field><operator>EqualTo</operator><value><stringValue>High</stringValue></value></filters>
+        <object>Case</object>
+        <recordTriggerType>Create</recordTriggerType>
+        <triggerType>RecordAfterSave</triggerType>
+    </start>
+    <status>Active</status>
+</Flow>

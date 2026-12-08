@@ -225,3 +225,176 @@ Rejected:
 What: a visible phone box (type=tel, or named mobile/phone/मोबाइल) whose form or page shows OTP wording (otpLogin.ts OTP_TERM) is treated like a password wall. The run pauses for the person, and the screen is checked again after each model reply.
 Why: on sabjimitra the agent typed seeded test data into the OTP login and pressed "Send OTP". With a valid-looking number, a real SMS would have gone to a stranger.
 Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages.
+
+## 2026-12-04 - Sprint 4 narrowed view vs existing scripted tests
+- **Decision:** keep "dialog alone" (AC1) strict.
+- **Why:** the model should handle what is in front of it. Showing the page behind a dialog undoes the token saving.
+- **Test changes:**
+  - customDropdown qp9 asserts on the result line only. The new change block may name the picked option.
+  - livePdfTrial's chooser remembers that it has already reached the record instead of re-reading the heading behind the dialog. Only the chooser script changed, not the assertions.
+- **Rejected:** showing the page behind on the first dialog turn. It is an extra special case, and it costs tokens.
+
+## 2026-12-04 - Retire formFillTrial's early-submit step
+- **Decision:** remove that step and its assertion.
+- **Why:** with the action cache (AC10), code fills every planned text field in the plan turn, so the step can no longer happen. The guard is still tested in agentCache, using a required checkbox that only the model can tick.
+- **Rejected:** changing the chooser so the early submit happens anyway. That would break the "Planned 4 fields" assertion and the saved fill order.
+
+## 2026-12-04 - Code refills are capped at once per submit
+- **Decision:** the action cache refills a screen at most once per submit, and code fills stop when the URL changes or the person is signed out.
+- **Why:** G3 found two risks.
+  - A field that the page clears after every fill would be refilled every turn with no model call. That could trigger real SMS or callback requests.
+  - A select that navigates to another origin would get the run's data typed into it.
+- **Rejected:** G4's "skip reuse when no model turn since the last reuse". It still allows one refill per model turn; once per submit is stricter.
+
+## 2026-12-04 - Sprint 4 page view: interactive-only was wrong (pending fix)
+- **Finding:** the AC3 page view (interactive lines only) hides state text the model needs: counts, "Select a state" for roleless dropdowns, group labels.
+- **Live cost:** 11 fixture tasks went from 28/33 to 12/33, from stuck repeat clicks.
+- **Direction:** keep short non-interactive text lines in the page view and drop only long prose. AC3 changes and must go to G5 and the user.
+- **Rejected:** showing the full tree when the page is small. It would skip narrowing on every fixture, the bench would not measure it, and the blind spot would stay on real sites.
+
+## 2026-12-04 - Routine turns use "low" effort, not "minimal" (AC12 change)
+- **Why:** the live bisect showed "minimal" makes the model re-click dead buttons until it is stuck: 11/22 against 18/22 with "low".
+- **Decision:** plan turns stay "medium".
+- **Rejected:** "minimal" everywhere for the token saving. It breaks verdicts.
+
+## 2026-12-04 - Agentic discovery: build first, regression later
+- **Decisions (user):**
+  - Build D1 (map), D2 (forms, resume, suggestions) and D3 (run, report, replay) back to back, with minimal targeted tests. One quick demo check per part. Full regression and tuning come after all three.
+  - Harness: a new explorer skill on the existing agent loop, reusing its guards and the purchase/OTP safety, with explorer tools: search the page, inspect a region, act on a reference, read what changed, and a frontier of unexplored actions. The old crawler stays as a fallback.
+  - The map and evidence go in run files on disk under runs/. Supabase tables come later.
+  - Sprint 4 is paused (code on sprint4/merge, unmerged) until the regression phase.
+- **Rejected:**
+  - extending hybridDiscovery rules only, because it has less reasoning on menus and wizards;
+  - Supabase tables now, because the shape isn't settled yet.
+
+## 2026-12-04 - Explorer sign-in and saved cases
+- **Sign-in:** panel-started explore runs take an optional test login per run. It is kept in memory only, never stored, logged or shown. With none, the run uses the sign-in hand-off.
+- **Saved cases:** selected suggested cases are saved as run files under runs/. The case library (database) comes in the regression phase.
+
+## 2026-12-04 - Explorer: code validates `need`, and secret inputs are env references
+- **`need`:** when the model sends `need` for a field the value generator can fill, code rejects it. `need` stands only for secrets or values that cannot be generated, such as a card, coupon or OTP.
+- **Why:** the model asked the person for City/PIN, which blocked the checkout. Prompt wording alone did not hold.
+- **Secret inputs:** saved cases store secret inputs as ${env:TEST_SECRET_INPUT}, supplied in memory at run or replay time. This is the same pattern as the Sprint 2b sign-in. The coupon is treated as a secret.
+
+## 2026-12-04 — Explore final button: code decides, not names
+- **Decision:** in explore, a form's final button (order, pay, submit, confirm) is never refused by the model or by name matching. Only destructive names (delete, remove, publish, sign out…) are refused, via a new destructiveNamed(). The purchase guard and the Test site rule alone decide orders.
+- **Why:** name-based refusal (unsafeNamed) and the SKILL.md "never pays/sends" rule blocked every checkout on every site, even with Test site on. That made sameUrl coverage past Payment impossible.
+- **Rejected:**
+  - changing clickRefused or unsafeNamed globally, because other skills rely on them;
+  - site-specific button lists, against the user's rule for general fixes.
+
+## 2026-12-04 — Normalise tick state in the accessibility tree for all skills
+- **Decision:** loop.ts passes every ariaSnapshot through tickState(): checkbox, radio and switch lines lose the trailing ": on" (the HTML default value) and get an explicit "[not checked]" when unticked.
+- **Why:** the model read ": on" as ticked and looped on uncheck, on any site with plain checkboxes. Nothing in the code parses "[checked]", so the change is safe.
+- **Rejected:** prompt-only wording such as "ignore ': on'", which is weaker than fixing the input the model reads.
+
+## 2026-12-05 — PRD research list: after the open issues; Obscura install allowed
+- **Decision:** the PRD's "where to research" items were not used in the D1–D3 build:
+  - Obscura engine and benchmark;
+  - Vercel agent-browser and Playwright MCP snapshot tools;
+  - the GPT-5-mini vs GPT-4.1-mini comparison.
+  They come as ONE research sprint after the open discovery issues, with a report only and no switch without the user's OK. The user allowed downloading and running Obscura locally, in a separate folder, for the benchmark only.
+- **Why:** the PRD says to set the Chromium baseline first (now done: run 6, 13/13 screens, 9 calls, 19k tokens), then compare with identical tools, model and cases.
+- **Rejected:** research now in parallel, and skipping it.
+
+## 2026-12-05 — Discovery transitions: what counts as an edge
+- **Decision (planned, not built yet):**
+  - A screen gets an inferred edge for every main-region link it shows to a known screen, back-filled when the target is found later.
+  - Header navigation (header links, the account menu) stays recorded once, where it was first clicked, not as an edge from every screen.
+  - A form step's back button (Back, Previous, Go back, "Back to …"; not "Previous month") becomes its own code-clicked item.
+  - Sign-in without a `next` is not forced.
+- **Why:**
+  - Run 6 missed 8 of 18 expected edges because link keys are global and the form item owns every grouped control.
+  - Header edges from every screen would flood the map and the case suggestions.
+  - Calendar grids make "click every unpressed group button" explode (about 33 buttons on Delivery).
+- **Rejected:**
+  - Changing the scorer or expected-map.json to match. That games the benchmark.
+  - Clicking every group button. Too many clicks, and it hits traps.
+  - Per-site rules.
+- **Report:** show the inferred count next to the transitions total, so "seen on the page" is not presented as "clicked".
+
+## 2026-12-05 — Discovery: code records secret-box branches; multi-step replies; thin pages
+- **Decision 1:** when a tick reveals a secret box (card number, password, code) and no test input names it, code records the blocked branch itself, using the same need() the model would call.
+  - **Why:** Greenleaf run 9 showed the model can switch to another option without ever calling need. The branch then disappears from coverage. Recording it must not depend on the model.
+  - **Rejected:** a stronger prompt alone (the model already had the rule); blocking the final button until need is called (that couples the order to a model call).
+- **Decision 2:** a multi-step reply ("sequence", a list of targets under a tool key, a plan whose steps are action objects) is reduced to its first step, with a "one action per reply" note.
+  - **Why:** about 6 of 15 turns on Northwind's time-slot form were lost to such replies.
+  - **Rejected:** running every step in one turn. Each step must pass through act() and its guards one at a time.
+- **Decision 3:** thin sibling record pages (h1 + p only) stay ungrouped. Shape grouping keeps its 3-token minimum.
+  - **Why:** a looser rule would also group a "Page not found" page under a record path and hide the broken-link finding. Real record pages usually have more structure or controls.
+  - **Cost:** Northwind keeps 1 duplicate.
+
+## 2026-12-05: Opt-in "none" reasoning effort; effort stays out of the cache key
+- **What:** `AZURE_OPENAI_REASONING_EFFORT=none` (and the `_LITE` variant) omits `reasoning_effort` from the request (28ec56f). The default is still "low".
+- **Why:** the R3 model comparison has to point the 'main' role at gpt-4.1-mini, which rejects the parameter. It's a general knob for any non-reasoning deployment and needs no Azure or .env change.
+- **Rejected:** adding the effort to the cache key. It would change every key and invalidate all cassettes. The deployment name already separates the R3 runs.
+
+## 2026-12-05: Obscura is not recommended for explore (pending the user's final word)
+- **What:** stay on Chromium. Download Obscura only if the user explicitly wants the 2.5-day benchmark.
+- **Why:** the browser engine is a small share of turn time; our own settle waits and the model dominate. Its benchmark doesn't match how we use a browser. It has open Playwright click/fill bugs, anonymous maintainers, unsigned pre-1.0 releases and in-process page JS.
+
+## 2026-12-05: Keep gpt-5-mini for explore (R3)
+- **What:** no model switch.
+- **Why:** map quality was identical, gpt-5-mini used about 30% fewer calls, and gpt-4.1-mini saves only 0.2–0.3¢ per run while being legacy.
+- **Rejected:** gpt-4.1-mini as the main model.
+- **Open:** a reasoning-effort "minimal" trial.
+
+## 2026-12-05: Resume reaches a screen by setup then full path
+- **What:** goTo tries the short path, the full path, setup+short, then setup+full, with duplicate attempts removed.
+- **Why:** a same-URL step such as Checkout·Payment has an empty short path and can't be reached once the setup's effect, the cart, is gone.
+- **Rejected:** storing cart contents. The setup chain already records how to recreate them.
+
+## 2026-12-05 — Pages that return HTTP 4xx/5xx are broken links, not screens
+- **What:** explore reads the main document's status (`performance` navigation entry, `responseStatus`). A new page at 400 or above keeps its status, gets no frontier items and no suggested cases, and is listed under "Broken links" in coverage. "Screens" counts only good pages.
+- **Why:** on any site, a 404 reached through a link became a screen, and could get a test case asserting "Page not found". The user approved this behaviour.
+- **Rejected:**
+  - Dropping the page entirely: the defect would be lost.
+  - Adding it to the Northwind expected map: that map is held-out ground truth.
+  - A Playwright response listener: more code, and the navigation entry proved reliable for clicks, gotos and Back.
+
+## 2026-12-05 — One settle per explore turn, and it is a full settle
+- **What:** explore's prepare settles the page once and returns "settled", and the loop then skips its own settlePage. That one settle is the full one, waiting for the first control in `<main>` (skipMain=false).
+- **Why:** each turn paid the fixed settle timers twice (about 1 s, roughly 20% of a Greenleaf run; R1). The full settle keeps the old safety for slow client-rendered pages, and it costs nothing when a control is already visible.
+- **Rejected:**
+  - Keeping skipMain=true in prepare: nothing would wait for main content after a navigation.
+  - Removing the loop's settle for every skill: fillForm and uploadFile have no settle of their own.
+
+## 2026-12-05 — Malformed plan replies are normalised, not rejected
+- **What:** `rewrite()` handles a "plan" that has no fields or steps but has tool keys as a one-action reply. It also drops non-field roles (such as a button) from plan fields.
+- **Why:** three such replies in a row made Northwind's room form stuck, and 7 of 16 transitions were lost. The model's intent is clear in both shapes. This follows the same rule as bffa1ec (a multi-step reply becomes its first step).
+- **Rejected:** loosening the agent schema in src/agent. That would change the agent fingerprint and the general skills' validation, for an explore-only problem.
+
+## 2026-12-06 — Live bench runs carry their own task list and a 27-id guard
+- **What:** every `BENCH --live` command defines ENVF, BENCH and IDS (the 27 offline fixture ids, generated from tasks.ts) in the same invocation, and checks `grep -c . == 27` before running.
+- **Why:** tool shells keep no variables between calls. An empty IDS becomes `--only ""`, which runs all 33 tasks, including the public sites. The `--only intake` pre-flight cannot catch this.
+- **Rejected:** a separate `wc -l` check. It prints 1 for an empty string, and it runs in a different call from the run itself.
+- **Also:** build order for harness-r4 (user): build slices 1-7 fully, then test. Implementation goes only through lsfactory agents (Sonnet developers/testers, Opus reviewers), never Fable.
+
+## 2026-12-07: Agent effort levels by role
+- **What:** developer, architect, product-lead and research agents run at high effort; tester, tech-lead, security and helper agents run at low.
+- **Why:** the user wants the feature built quickly. Depth goes into building and planning; checking runs lighter.
+- **Rejected:** one effort level for every role, because it is slower for gates and shallower for builders.
+
+## 2026-12-07: Discovery goal is a stored site model with nightly runs
+- **What:** the explore map becomes a durable per-project site model. Test cases and scripts are generated from it. They run nightly without the user typing credentials; an expired login marks the run blocked with a note.
+- **Why:** the user wants reusable outputs (map, cases, scripts) and a nightly regression, not one-off explore runs.
+- **Rejected:** only saving suggested cases to the case library (too narrow), and asking for the secret at each replay (it blocks unattended nightly runs). The design is in research/site-model-nightly/design.md.
+
+## 2026-12-07: Site model design agreed (phases 1-3); nightly trigger deferred
+- **What:**
+  - A per-project, per-login site model JSON in the private Storage bucket (no migration), with content keys added next to the existing ids.
+  - Cases are built from it with pure code and saved via saveCaseFromIr.
+  - Logins use an encrypted test account per project (secretStore). Salesforce keeps OAuth.
+  - Secret test inputs are sealed per project (test-site values only), which amends the earlier 'ask at every replay' rule.
+  - One migration (project_signin credentials-form + project_test_site) is applied only after the user sees the SQL.
+- **Deferred:** the nightly scheduler, GitHub wake workflow and schedule table. The user will decide when nightly cases are created.
+- **Why:** the user wants reusable map, cases and scripts plus unattended sign-in; the night trigger waits.
+- **Rejected:**
+  - Saved-session login, because it expires often.
+  - A test-login route on each site, because it needs code in every app and risks leaking to production.
+  - Server-wide Azure env logins, because that is one login for every project and an Azure change.
+
+## 2026-12-07: The site model falls back to local disk when the artifact store is off
+- **What:** with DB_ENABLED off (local servers), the site model is kept at .testbench/site-models/<org|local>/<projectId>/<login>/current.json. With the store on, it stays in the private bucket.
+- **Why:** the user's local servers run with the DB off, so the feature stored nothing and every site-model screen was empty. Tests missed it because they stub artifactStore.
+- **Rejected:** turning on DB_ENABLED for the demo server. It would write to the real Supabase project without the user's yes.

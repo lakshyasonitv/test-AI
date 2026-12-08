@@ -1,0 +1,4 @@
+M1 final-screen check reads no errors: CAUGHT | Tests  18 failed | 17 passed (35)
+      finalScreenErrors: the errors on the screen a case ends on (real Chromium replay) > the 8e01a75f shape: an alert in the form after typing "email"
+      finalScreenErrors: the errors on the screen a case ends on (real Chromium replay) > an error marked only by aria-invalid + aria-describedby (the live capture, not the page model)
+      finalScreenErrors: the errors on the screen a case ends on (real Chromium replay) > replays every step when the IR does not end on an assertion

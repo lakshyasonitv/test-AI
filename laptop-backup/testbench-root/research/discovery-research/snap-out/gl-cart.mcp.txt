@@ -1,0 +1,51 @@
+- banner [ref=e1]:
+  - link "Greenleaf Grocer" [ref=e2] [cursor=pointer]:
+    - /url: /
+  - search [ref=e3]:
+    - text: "Search products"
+    - searchbox "Search products" [ref=e5]
+    - button "Search" [ref=e6] [cursor=pointer]
+  - navigation "Categories" [ref=e7]:
+    - list [ref=e8]:
+      - listitem [ref=e9]:
+        - link "Fruits" [ref=e10] [cursor=pointer]:
+          - /url: /c/fruits
+      - listitem [ref=e11]:
+        - link "Dairy" [ref=e12] [cursor=pointer]:
+          - /url: /c/dairy
+  - link "Cart" [ref=e13] [cursor=pointer]:
+    - /url: /checkout
+    - text: "Cart 1"
+  - button "Account" [ref=e15] [cursor=pointer]
+- main [ref=e16]:
+  - heading "Checkout" [level=1] [ref=e17]
+  - list "Checkout steps" [ref=e18]:
+    - listitem [ref=e19]: "Cart"
+    - listitem [ref=e20]: "Delivery"
+    - listitem [ref=e21]: "Payment"
+    - listitem [ref=e22]: "Confirmation"
+  - region "Cart" [ref=e23]:
+    - heading "Cart" [level=2] [ref=e24]
+    - table [ref=e25]:
+      - rowgroup [ref=e26]:
+        - row [ref=e27]:
+          - columnheader "Item" [ref=e28]
+          - columnheader "Qty" [ref=e29]
+          - columnheader "Price" [ref=e30]
+      - rowgroup [ref=e31]:
+        - row [ref=e32]:
+          - cell "Oranges, 1 kg" [ref=e33]
+          - cell "1" [ref=e34]
+          - cell "$4.00" [ref=e35]
+    - text: "Coupon code"
+    - textbox "Coupon code" [ref=e37]
+    - button "Apply coupon" [ref=e38] [cursor=pointer]
+    - paragraph
+    - paragraph [ref=e39]:
+      - text: "Total:"
+      - strong [ref=e40]: "$4.00"
+    - paragraph
+    - button "Continue" [ref=e41] [cursor=pointer]
+- contentinfo [ref=e42]:
+  - paragraph [ref=e43]: "Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered."
+  - paragraph [ref=e44]: "Questions? hello@greenleaf.test"

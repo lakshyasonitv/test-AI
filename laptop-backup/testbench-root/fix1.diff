@@ -1,0 +1,760 @@
+diff --git a/README.md b/README.md
+index 477b00b..c82cd4a 100644
+--- a/README.md
++++ b/README.md
+@@ -247,6 +247,7 @@ in `.env.example` — but that file is not a complete index of this table. `MAX_
+ | `BUTTON_EXPLORER_ENABLED` | No | Set `true` to run the SAFE button explorer after discovery: it clicks tabs, `aria-haspopup`/`aria-expanded` controls and a short list of navigational names (New, Next, Back, View, Open, Show, More, Details, Explore, Expand), never anything with a destructive or committing name, a submit button inside a form, an off-site link, any control inside a Salesforce Screen Flow (`lightning-flow` / `flowruntime-*`, including inside shadow roots), or "Next"/"Finish" on a Salesforce Lightning app (`*.lightning.force.com`, `*.my.salesforce.com`, `/lightning/`); it aborts any non-GET navigation (a form post) while exploring and never types. After each click it settles, records the screen, restores (Escape / Close / Back / reload) and checks the original screen is back. New same-origin pages join the app model; on a Salesforce run with `SCREEN_MAP_ENABLED`, screens and the clicks that open them go into the stored screen map as hints. Every click and skip (with the reason) is written to `runs/<id>/explorer.json`. **Must stay OFF against production orgs:** the network guard cannot block writes, because Aura/LWC send reads AND writes as POST requests, so the name and structure rules are the only protection. Use it only on sandboxes and test sites. Default off |
+ | `EXPLORER_MAX_CLICKS` | No | Clicks the explorer may make per run (default 15) |
+ | `EXPLORER_BUDGET_MS` | No | Wall-clock budget for one exploration (default 120000) |
++| `HOLLOW_PASS_GUARDS_ENABLED` | No | Set `true` so a positive case (category `valid` or `state-change`) cannot PASS without doing what it was asked (TECH_DEBT TD-162). Structural checks only, never the wording. Today: the final-text re-check (`groundTerminalTextAssertion`) never takes a line the page itself marks as an error (a `role="alert"` or `aria-live="assertive"` region inside a form, or the message an `aria-invalid` field points at) as the case's expected text; when that is all the replayed screen offers, the IR is sent back to the model with the reason, and if the attempts run out the case ships truncated ("incomplete"), never passed. Negative and `functional-other` cases are unchanged. The re-check's walk cache key gains a part when on. Default off: exactly the old behaviour |
+ | `MAX_CASES_PER_RUN` | No | Hard ceiling on cases turned into runnable scripts (default: 5) |
+ | `MAX_LOGIN_CASES` | No | Max cases in a suite that may target the login page itself, on an auth-aware run (default: 1) |
+ | `MAX_CONCURRENT_RUNS` | No | Max parallel pipeline runs (default: 3) |
+diff --git a/src/server/index.ts b/src/server/index.ts
+index 9022f36..9cf2795 100644
+--- a/src/server/index.ts
++++ b/src/server/index.ts
+@@ -2234,6 +2234,7 @@ export const BOOLEAN_ENV_FLAGS = [
+   "SCREEN_BEST_MATCH_ENABLED",
+   "VOLATILE_ID_DETECTION_ENABLED",
+   "BUTTON_EXPLORER_ENABLED",
++  "HOLLOW_PASS_GUARDS_ENABLED",
+ ] as const;
+ 
+ /** One malformed flag: the variable, and the value actually found (quoted, so empty is visible). */
+diff --git a/src/stages/hollowPassGuards.ts b/src/stages/hollowPassGuards.ts
+new file mode 100644
+index 0000000..bd1b755
+--- /dev/null
++++ b/src/stages/hollowPassGuards.ts
+@@ -0,0 +1,119 @@
++import type { Page } from "playwright";
++import type { AppModel } from "../schema/appModel.js";
++
++/**
++ * TD-162: a valid case must not PASS without doing what it was asked. Run
++ * 2026-10-19T13-44-20-358Z-8e01a75f typed the literal word "email" into an email field, clicked Next
++ * on step 1 of a 3-step form, and the final assertion became the site's own "Please enter a valid
++ * email address." — so the case passed with nothing submitted. Every guard here is behind
++ * `HOLLOW_PASS_GUARDS_ENABLED` (default off; README) and reads STRUCTURE — ARIA roles and states,
++ * the case's category — never the wording of the page or the model (TD-01).
++ */
++export function hollowPassGuardsEnabled(): boolean {
++  return process.env.HOLLOW_PASS_GUARDS_ENABLED === "true";
++}
++
++/**
++ * Categories whose case must END on its success outcome. Everything else either expects a
++ * rejection on purpose (invalid-input, empty-boundary, security-*: an error message is the point)
++ * or is the catch-all "functional-other", which can legitimately expect either, so it keeps
++ * today's behaviour.
++ */
++export const POSITIVE_CATEGORIES: ReadonlySet<string> = new Set(["valid", "state-change"]);
++
++export function isPositiveCase(testCase: { category?: string }): boolean {
++  return !!testCase.category && POSITIVE_CATEGORIES.has(testCase.category);
++}
++
++const MAX_ERROR_ELEMENTS = 20;
++
++/**
++ * The text of every element the page itself marks as an error, read in the live page at the end of
++ * a replay. Three structural signals, nothing read from wording:
++ *  - the message of an `aria-invalid="true"` field: whatever its `aria-errormessage` and
++ *    `aria-describedby` point at (resolved inside the field's own shadow root, as Lightning renders it);
++ *  - a visible `role="alert"` inside a form;
++ *  - a visible `aria-live="assertive"` region inside a form.
++ *
++ * "Inside a form" is deliberate. A page-level `role="alert"` is not always an error: Next.js's
++ * route announcer is a `role="alert"` that reads out the new page's title after every navigation
++ * (8 such elements in this repo's saved runs), and a Lightning toast can announce a success
++ * through an alert. A form's own alert is its validation.
++ *
++ * Best-effort: a failure returns what was read so far. Evaluate callbacks are fully inlined, with
++ * no inner named functions (TD-40).
++ */
++export async function captureErrorTexts(page: Page): Promise<string[]> {
++  const out = new Set<string>();
++  try {
++    const invalid = page.locator('[aria-invalid="true"]');
++    const n = Math.min(await invalid.count(), MAX_ERROR_ELEMENTS);
++    for (let i = 0; i < n; i++) {
++      const texts = await invalid.nth(i).evaluate((el) => {
++        const root = el.getRootNode() as Document | ShadowRoot;
++        const ids = `${el.getAttribute("aria-errormessage") ?? ""} ${el.getAttribute("aria-describedby") ?? ""}`
++          .split(" ").filter((s) => s.length > 0);
++        const found: string[] = [];
++        for (const id of ids) {
++          const t = root.getElementById(id) as HTMLElement | null;
++          const text = t ? (t.innerText || t.textContent || "").trim() : "";
++          if (text) found.push(text);
++        }
++        return found;
++      }, undefined, { timeout: 1000 }).catch(() => [] as string[]);
++      for (const t of texts) out.add(t);
++    }
++    const alerts = page.locator('[role="alert"]:visible, [aria-live="assertive"]:visible');
++    const m = Math.min(await alerts.count(), MAX_ERROR_ELEMENTS);
++    for (let i = 0; i < m; i++) {
++      const hit = await alerts.nth(i).evaluate((el) => ({
++        text: ((el as HTMLElement).innerText || el.textContent || "").trim(),
++        inForm: !!el.closest('form, [role="form"]'),
++      }), undefined, { timeout: 1000 }).catch(() => null);
++      if (hit?.inForm && hit.text) out.add(hit.text);
++    }
++  } catch {
++    // keep whatever was read before the failure
++  }
++  return [...out].map((t) => t.slice(0, 500));
++}
++
++const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
++
++/**
++ * Every error line on the replayed page, normalised: the live capture above, plus what the page
++ * model already says. The walker tags a `role="alert"` element with the landmark it sits in
++ * (`tagLandmarks`, innermost wins), so a visible alert whose landmark is "form" is a form's own
++ * message. That second source reads a walk cached before the capture existed, and stands in when
++ * the capture timed out. An element's text is split into lines, so a summary box listing two
++ * errors yields both.
++ */
++export function errorLinesOf(result: {
++  errorTexts?: string[];
++  pageModel?: Pick<AppModel["pages"][number], "elements">;
++}): string[] {
++  const texts = [...(result.errorTexts ?? [])];
++  for (const e of result.pageModel?.elements ?? []) {
++    if (e.role === "alert" && e.landmark === "form" && e.visible !== false && e.name) texts.push(e.name);
++  }
++  const lines = new Set<string>();
++  for (const t of texts) {
++    for (const line of t.split("\n")) {
++      const n = norm(line);
++      if (n.length >= 4) lines.add(n);
++    }
++  }
++  return [...lines];
++}
++
++/**
++ * Is this text (a candidate line, or the asserted text) one of the page's error lines? The same
++ * line, a fragment of one ("valid email address" of "Please enter a valid email address."), or a
++ * line that IS mostly an error line plus a little more (an icon's text before it). Text is only
++ * ever compared with lines the page itself marked as errors, never matched against a word list.
++ */
++export function isErrorText(text: string, errorLines: string[]): boolean {
++  const t = norm(text);
++  if (t.length < 4) return false;
++  return errorLines.some((e) => e === t || e.includes(t) || (t.includes(e) && e.length * 2 >= t.length));
++}
+diff --git a/src/stages/ir.ts b/src/stages/ir.ts
+index feaed41..eb1a581 100644
+--- a/src/stages/ir.ts
++++ b/src/stages/ir.ts
+@@ -12,6 +12,7 @@ import { networkSettleEnabled } from "./networkSettle.js";
+ import { screenMapEnabled, loadScreenMap, recordIntoScreenMap, writeRunScreenMap, screenFromPage, edgeForCapture, routeToControl, type ScreenMapControl, type ScreenMapScreen, type ScreenMapEdge } from "./screenMap.js";
+ import { currentRunTargetApp } from "../runTarget.js";
+ import { requestValues, stepsMissingValues } from "./requestValues.js";
++import { hollowPassGuardsEnabled, isPositiveCase } from "./hollowPassGuards.js";
+ import {
+   applyCredentials, credentialPolicyFor, promptCarriesCredentials,
+   credentialFieldMap, credentialKindForTarget, credentialFieldsNeeded, envValueRef,
+@@ -2162,7 +2163,10 @@ Example — handling duplicate selectors with nth:
+     JSON.stringify(testCase), sourcePrompt, JSON.stringify(appModel), credKey,
+     entryUrl, system, cacheModelDimension("main"), llmCacheDimension("main"), llmCacheVersion(), ...mapSignature,
+     // TD-139: an IR cached before the request-values check could replay one that drops the values.
+-    ...(currentRunTargetApp() === "salesforce" ? ["ir-values:1"] : []));
++    ...(currentRunTargetApp() === "salesforce" ? ["ir-values:1"] : []),
++    // TD-162: an IR cached without the hollow-pass guards can end on the page's own error. Appended
++    // only when the guards apply to this case, so every other key is unchanged.
++    ...(hollowPassGuardsEnabled() && isPositiveCase(testCase) ? ["hollow-guards:1"] : []));
+   const cached = llmCacheGet<IR>(cacheKey);
+   if (cached) return { ir: cached, updatedAppModel: appModel };
+ 
+@@ -3017,7 +3021,24 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
+       // banner on a failing case" shape assertionContradictsCase below catches. Best-effort:
+       // on replay failure this returns the IR unchanged and the existing guards still apply.
+       if (isPureTextAssertion(parsed.data.steps[parsed.data.steps.length - 1])) {
+-        const { ir: reground } = await groundTerminalTextAssertion(parsed.data, currentModel, creds, credPolicy);
++        // TD-162 (HOLLOW_PASS_GUARDS_ENABLED): a positive case may not end on the page's own error.
++        // The re-check refuses it and says why; that is a rejection like any other, never a pass.
++        const refuseErrors = hollowPassGuardsEnabled() && isPositiveCase(testCase);
++        const { ir: reground, refused } = await groundTerminalTextAssertion(
++          parsed.data, currentModel, creds, credPolicy, refuseErrors ? { refuseErrorText: true } : undefined);
++        if (refused) {
++          console.log("[ir] final assertion is the page's own error, rejected:", refused);
++          reject("error-assertion", refused);
++          // If every attempt ends here, ship the flow WITHOUT its error assertion: truncated, so the
++          // case reports incomplete. An earlier attempt's contradiction must not ship instead: its
++          // stripped IR can still look complete and pass.
++          const steps = parsed.data.steps.slice(0, -1);
++          if (steps.length > (bestPartial?.steps.length ?? 0)) {
++            bestPartial = { ir: parsed.data, steps, note: refused, kind: "error-assertion" };
++          }
++          lastContradiction = undefined;
++          continue;
++        }
+         // Only take the correction if it doesn't turn a negative case into a success
+         // assertion. groundTerminalTextAssertion picks the message-shaped page line closest
+         // in length to the guess — on a negative case whose replay actually succeeded, that
+diff --git a/src/stages/liveExtend.ts b/src/stages/liveExtend.ts
+index 8dfa31f..23013d4 100644
+--- a/src/stages/liveExtend.ts
++++ b/src/stages/liveExtend.ts
+@@ -19,6 +19,7 @@ import { mergeScreenInto } from "./screens.js";
+ import { currentRunTargetApp } from "../runTarget.js";
+ import { networkSettleEnabled, settleBeforeSnapshot, trackNetwork, waitForScreenSettle } from "./networkSettle.js";
+ import { dropVolatileIdCss, volatileIdDetectionEnabled } from "./volatileIds.js";
++import { captureErrorTexts, errorLinesOf, isErrorText } from "./hollowPassGuards.js";
+ 
+ /** Run one grounded prefix step against a live page. Mirrors generator.ts's emitStep,
+  *  but executed instead of emitted. Assertions are skipped by the caller — they only
+@@ -135,6 +136,9 @@ export interface ReplayResult {
+    *  capture reads it (`settle`), for the screen fingerprint (D-52). Optional for the same
+    *  cached-forever reason as `pageTextRaw`. */
+   tab?: string;
++  /** TD-162: what the page itself marks as an error at capture time (`captureErrorTexts`). Only a
++   *  replay asked for `errorSignals` reads it; optional for the same cached-forever reason. */
++  errorTexts?: string[];
+ }
+ 
+ /** Options for a replay. Each one changes what is captured, so each one used is a cache-key part. */
+@@ -146,6 +150,8 @@ export interface ReplayOptions {
+    * then reads as "not on this screen" for the steps that need it.
+    */
+   settle?: boolean;
++  /** TD-162 (HOLLOW_PASS_GUARDS_ENABLED): also read the page's own error markers (`errorTexts`). */
++  errorSignals?: boolean;
+ }
+ 
+ /**
+@@ -224,6 +230,9 @@ export function walkCacheKey(
+   if (networkSettleEnabled()) keyParts.push("net-settle:1");
+   // Phase 4: walks taken while id evidence is applied pick different css (TD-22).
+   if (volatileIdDetectionEnabled()) keyParts.push("volatile-ids:1");
++  // TD-162: a walk that read the page's error markers holds a field an older one lacks. Appended
++  // only when asked for, so every existing key is unchanged.
++  if (options.errorSignals) keyParts.push("error-signals:1");
+   return makeCacheKey(...keyParts);
+ }
+ 
+@@ -409,6 +418,7 @@ async function replayAndSnapshot(
+     const title = await page.title();
+     const pageText = await capturePageText(page);
+     const pageTextRaw = await capturePageTextContent(page);
++    const errorTexts = options.errorSignals ? await captureErrorTexts(page) : undefined;
+ 
+     // Try DOM-based discovery first for the reached page. Snapshot the replay's OWN page
+     // handle — its session/cookies are intact, so an authenticated URL is modeled as the
+@@ -474,7 +484,8 @@ async function replayAndSnapshot(
+     // cached under runs/_cache and its pageModel ends up inside 04-ir.json, both of which the
+     // server exposes as static files. No-op for the public demo accounts.
+     const result = redactCredentials<ReplayResult>(
+-      { reachedUrl, pageModel, pageText, pageTextRaw, ...(tab !== undefined ? { tab } : {}) }, creds);
++      { reachedUrl, pageModel, pageText, pageTextRaw, ...(tab !== undefined ? { tab } : {}),
++        ...(errorTexts !== undefined ? { errorTexts } : {}) }, creds);
+     if (isCacheableResult(result)) llmCacheSet(cacheKey, result, WALK_CACHE_NS);
+     return result;
+   } finally {
+@@ -787,7 +798,14 @@ export function isPureTextAssertion(step: Step): boolean {
+  */
+ export async function groundTerminalTextAssertion(
+   ir: IR, model: AppModel, creds?: Credentials, policy: CredentialPolicy = "full",
+-): Promise<{ ir: IR; grounded: boolean; corrected: boolean }> {
++  /**
++   * TD-162 (HOLLOW_PASS_GUARDS_ENABLED; toIR passes it for positive cases only). Never take a line the
++   * page itself marks as an error (an alert in a form, an invalid field's message) as the final
++   * expected text, whichever tier would have: return the reason in `refused` instead, and the IR
++   * unchanged. Absent: exactly the old behaviour.
++   */
++  guard?: { refuseErrorText?: boolean },
++): Promise<{ ir: IR; grounded: boolean; corrected: boolean; refused?: string }> {
+   const last = ir.steps[ir.steps.length - 1];
+   if (!isPureTextAssertion(last)) return { ir, grounded: false, corrected: false };
+ 
+@@ -796,13 +814,16 @@ export async function groundTerminalTextAssertion(
+ 
+   let pageText: string;
+   let pageTextRaw: string;
++  let errorLines: string[] = [];
+   try {
+     // Defaulted, not asserted: replayAndSnapshot's result is cached to disk by llmCache, and
+     // only its in-memory half honours the TTL — a pre-`pageText` entry written before this
+     // function existed is returned verbatim, forever. Without the default, norm() below
+     // throws on it, outside this try, escaping toIR's loop instead of degrading to
+     // "leave the assertion alone" like every other failure here.
+-    ({ pageText = "", pageTextRaw = "" } = await replayAndSnapshot(model, prefix, creds, policy));
++    const replay = await replayAndSnapshot(model, prefix, creds, policy, guard?.refuseErrorText ? { errorSignals: true } : {});
++    ({ pageText = "", pageTextRaw = "" } = replay);
++    if (guard?.refuseErrorText) errorLines = errorLinesOf(replay);
+   } catch (err: any) {
+     console.log("[liveExtend] text-assertion grounding: replay failed, leaving assertion as-is:", err?.message ?? err);
+     return { ir, grounded: false, corrected: false };
+@@ -811,6 +832,20 @@ export async function groundTerminalTextAssertion(
+   const assertedRaw = last.target!.text!;
+   const asserted = norm(assertedRaw);
+ 
++  // TD-162. Empty unless guarded, so every check below is a no-op on the old path.
++  const isError = (text: string) => errorLines.length > 0 && isErrorText(text, errorLines);
++  const refuse = (errorText: string) => {
++    const refused = (norm(errorText) === asserted
++      ? `The final assertion expects "${errorText}", but`
++      : `The final assertion "${assertedRaw}" is not on the page after the steps before it, and the only message there is "${errorText}", but`) +
++      ` the page itself marks "${errorText}" as an ERROR (an alert in the form, or an invalid field's message): replaying` +
++      ` the steps before the assertion ends on a screen where the flow did NOT succeed. This case must end on its` +
++      ` success outcome. Find the step that caused the error (for example a value the field rejects, or a required` +
++      ` field left empty) and fix it, or carry the flow on to its real end, then assert what the page shows there.`;
++    console.log(`[liveExtend] text-assertion grounding: refused the page's own error "${errorText}" as the final text of a positive case`);
++    return { ir, grounded: false, corrected: false, refused };
++  };
++
+   // Judge against textContent — the same text the emitted toHaveText/toContainText will read —
+   // falling back to the rendered text when a pre-`pageTextRaw` cache entry has none, so this can
+   // only ever be as good as the old behaviour, never worse.
+@@ -828,6 +863,7 @@ export async function groundTerminalTextAssertion(
+     ? judgeText.split("\n").some((l) => l.trim() === assertedRaw)
+     : judgeText.includes(assertedRaw);
+   if (asserted && verbatimHit) {
++    if (isError(assertedRaw)) return refuse(assertedRaw);
+     return { ir, grounded: true, corrected: false };
+   }
+ 
+@@ -841,6 +877,7 @@ export async function groundTerminalTextAssertion(
+   // exactness), each individually fatal to `toHaveText`.
+   if (asserted) {
+     const actual = findVerbatim(judgeText, assertedRaw);
++    if (actual !== null && isError(actual)) return refuse(actual);
+     if (actual !== null && actual !== assertedRaw) {
+       // States findVerbatim's ACTUAL tolerance, not the narrower one it looks like. Its line and
+       // window scans both accept a candidate up to `max(16, ceil(guess.length * 0.5))` characters
+@@ -869,6 +906,13 @@ export async function groundTerminalTextAssertion(
+   // matcher, for "probably the same message, differently worded").
+   let candidates = candidateMessageLines(pageText);
+   let viaDiff = false;
++  // TD-162: the page's own errors are never candidates for a positive case; if they were the only
++  // ones, the flow failed, and that is the answer.
++  const keywordErrors = candidates.filter(isError);
++  if (keywordErrors.length) {
++    candidates = candidates.filter((c) => !isError(c));
++    if (!candidates.length) return refuse(keywordErrors[0]);
++  }
+ 
+   // The keyword scan found nothing — real confirmation copy doesn't always contain a
+   // MESSAGE_LIKE word (see diffNewMessageLines' doc comment for the real example this was
+@@ -878,6 +922,11 @@ export async function groundTerminalTextAssertion(
+     try {
+       const { pageText: beforeText = "" } = await replayAndSnapshot(model, prefix.slice(0, -1), creds, policy);
+       candidates = diffNewMessageLines(beforeText, pageText, model);
++      const diffErrors = candidates.filter(isError);
++      if (diffErrors.length) {
++        candidates = candidates.filter((c) => !isError(c));
++        if (!candidates.length) return refuse(diffErrors[0]);
++      }
+       if (candidates.length) {
+         viaDiff = true;
+         console.log(`[liveExtend] text-assertion grounding: keyword scan found nothing, structural diff found ${candidates.length} new line(s)`);
+diff --git a/tests/hollowPassGuards.test.ts b/tests/hollowPassGuards.test.ts
+new file mode 100644
+index 0000000..0d2b488
+--- /dev/null
++++ b/tests/hollowPassGuards.test.ts
+@@ -0,0 +1,215 @@
++import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
++import http from "node:http";
++import type { AddressInfo } from "node:net";
++import { chromium, type Browser } from "playwright";
++import {
++  captureErrorTexts, errorLinesOf, isErrorText, isPositiveCase, hollowPassGuardsEnabled,
++} from "../src/stages/hollowPassGuards.js";
++import { groundTerminalTextAssertion, walkCacheKey } from "../src/stages/liveExtend.js";
++
++// TD-162 Fix 1 (HOLLOW_PASS_GUARDS_ENABLED): a positive case's final expected text is never a line
++// the page itself marks as an error. Run 2026-10-19T13-44-20-358Z-8e01a75f typed "email" into an
++// email field, clicked Next, and the re-check took the site's "Please enter a valid email address."
++// as the expected text, so the case PASSED with nothing submitted.
++//
++// Real Chromium against a local server (D-19): the error markers are read by Playwright locators
++// and an evaluate callback, which only a real browser proves. The re-check's replay is the real one.
++// Each test gets its own LLM_CACHE_VERSION (part of the walk key), so no walk is shared between tests.
++
++const FORM = `<!doctype html><html><head><title>Enquiry</title></head><body><main>
++<form id="f" onsubmit="return false">
++  <h2>Your Contact Details</h2>
++  <label for="email">Email Address</label><input id="email" type="email">
++  <button type="button" id="next">Next</button>
++  <p id="err" role="alert" data-msg="Please enter a valid email address."></p>
++</form>
++<p id="done" hidden data-msg="Thank you, your enquiry is complete."></p>
++<script>
++document.getElementById("next").onclick = () => {
++  const v = document.getElementById("email").value;
++  if (!/^[^@ ]+@[^@ ]+$/.test(v)) {
++    const e = document.getElementById("err");
++    e.textContent = e.dataset.msg;
++    return;
++  }
++  document.getElementById("f").hidden = true;
++  const d = document.getElementById("done");
++  d.hidden = false;
++  d.textContent = d.dataset.msg;
++};
++</script></main></body></html>`;
++
++// The same error, plus a message-shaped line that is NOT an error (the 8e01a75f sidebar's shape).
++const MIXED = FORM.replace(`<p id="done" hidden data-msg="Thank you, your enquiry is complete."></p>`,
++  `<p id="done" hidden data-msg="Thank you, your enquiry is complete."></p><aside><p>Your place is held while you complete the form.</p></aside>`);
++
++const SIGNALS = `<!doctype html><html><body><main>
++<div role="alert" aria-live="assertive">Dashboard</div>
++<form>
++  <input id="a" aria-invalid="true" aria-describedby="a-hint a-err"><span id="a-hint">We never share it</span><span id="a-err">Email is not valid</span>
++  <input id="b" aria-invalid="true" aria-errormessage="b-err"><span id="b-err">Phone must be digits</span>
++  <input id="c" aria-describedby="c-hint"><span id="c-hint">Optional</span>
++  <p role="alert">Fix the 2 errors below</p>
++  <div aria-live="assertive">Name is required</div>
++  <p role="alert" style="display:none">Hidden error</p>
++</form>
++<div id="host"></div>
++<script>
++document.getElementById("host").attachShadow({ mode: "open" }).innerHTML =
++  '<form><input aria-invalid="true" aria-describedby="s-err"><div id="s-err">Shadow field error</div>' +
++  '<p role="alert">Shadow alert</p></form>';
++</script></main></body></html>`;
++
++let server: http.Server;
++let base = "";
++let browser: Browser;
++beforeAll(async () => {
++  server = http.createServer((req, res) => {
++    res.setHeader("content-type", "text/html");
++    if (req.url?.startsWith("/form")) res.end(FORM);
++    else if (req.url?.startsWith("/mixed")) res.end(MIXED);
++    else if (req.url?.startsWith("/signals")) res.end(SIGNALS);
++    else { res.statusCode = 404; res.end("nope"); }
++  });
++  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
++  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
++  browser = await chromium.launch();
++});
++afterAll(async () => {
++  await browser?.close();
++  server.closeAllConnections();
++  await new Promise<void>((r) => server.close(() => r()));
++});
++
++const savedVersion = process.env.LLM_CACHE_VERSION;
++beforeEach(() => { process.env.LLM_CACHE_VERSION = `test-hollow-${Date.now()}-${Math.random()}`; });
++afterEach(() => {
++  delete process.env.HOLLOW_PASS_GUARDS_ENABLED;
++  if (savedVersion === undefined) delete process.env.LLM_CACHE_VERSION; else process.env.LLM_CACHE_VERSION = savedVersion;
++});
++
++describe("the flag and the positive-case rule", () => {
++  it("is off unless set to exactly \"true\"", () => {
++    expect(hollowPassGuardsEnabled()).toBe(false);
++    process.env.HOLLOW_PASS_GUARDS_ENABLED = "1";
++    expect(hollowPassGuardsEnabled()).toBe(false);
++    process.env.HOLLOW_PASS_GUARDS_ENABLED = "true";
++    expect(hollowPassGuardsEnabled()).toBe(true);
++  });
++  it("guards valid and state-change cases only; negative and catch-all cases keep today's behaviour", () => {
++    expect(isPositiveCase({ category: "valid" })).toBe(true);
++    expect(isPositiveCase({ category: "state-change" })).toBe(true);
++    for (const category of ["invalid-input", "empty-boundary", "security-injection", "security-xss", "functional-other", undefined]) {
++      expect(isPositiveCase({ category })).toBe(false);
++    }
++  });
++});
++
++describe("captureErrorTexts reads what the page marks as an error (real Chromium)", () => {
++  it("an invalid field's messages, a form's alerts and assertive regions, inside shadow roots too; nothing else", async () => {
++    const page = await browser.newPage();
++    try {
++      await page.goto(base + "/signals");
++      const texts = await captureErrorTexts(page);
++      expect(texts.sort()).toEqual([
++        "Email is not valid", "Fix the 2 errors below", "Name is required", "Phone must be digits",
++        "Shadow alert", "Shadow field error", "We never share it",
++      ]);
++      // Not captured: a page-level alert outside any form (a route announcer reads the new page's
++      // title out this way), a hint on a field that is NOT invalid, and a hidden alert.
++      expect(texts).not.toContain("Dashboard");
++      expect(texts).not.toContain("Optional");
++      expect(texts).not.toContain("Hidden error");
++    } finally { await page.close(); }
++  });
++});
++
++describe("errorLinesOf and isErrorText", () => {
++  const lines = errorLinesOf({
++    errorTexts: ["Fix these:\nEmail is not valid\nName is required"],
++    pageModel: { elements: [
++      { role: "alert", name: "Please enter a valid email address.", landmark: "form", visible: true },
++      { role: "alert", name: "Dashboard", landmark: "main", visible: true },
++      { role: "alert", name: "Gone", landmark: "form", visible: false },
++      { role: "status", name: "Saved", landmark: "form", visible: true },
++    ] as any },
++  });
++  it("collects the capture's lines and the page model's visible alerts inside a form", () => {
++    expect(lines.sort()).toEqual(["email is not valid", "fix these:", "name is required", "please enter a valid email address."]);
++  });
++  it("matches the same line, a fragment of one, or a line that is mostly one", () => {
++    expect(isErrorText("Please enter a valid email address.", lines)).toBe(true);
++    expect(isErrorText("  please ENTER a valid   email address. ", lines)).toBe(true);
++    expect(isErrorText("valid email address", lines)).toBe(true);
++    expect(isErrorText("! Email is not valid", lines)).toBe(true);
++  });
++  it("does not match ordinary text, or a long line that merely contains an error", () => {
++    expect(isErrorText("Thank you, your enquiry is complete.", lines)).toBe(false);
++    expect(isErrorText("Dashboard", lines)).toBe(false);
++    expect(isErrorText("Saved", lines)).toBe(false);
++    expect(isErrorText("Name is required for every guest on the booking, as stated in our terms", lines)).toBe(false);
++    expect(isErrorText("abc", lines)).toBe(false);
++  });
++});
++
++describe("the walk cache key", () => {
++  const model: any = { baseUrl: "https://example.test", pages: [] };
++  it("is unchanged unless the replay asks for error signals", () => {
++    const plain = walkCacheKey(model, [], undefined, "full");
++    expect(walkCacheKey(model, [], undefined, "full", {})).toBe(plain);
++    process.env.HOLLOW_PASS_GUARDS_ENABLED = "true"; // the flag alone changes nothing
++    expect(walkCacheKey(model, [], undefined, "full")).toBe(plain);
++    expect(walkCacheKey(model, [], undefined, "full", { errorSignals: true })).not.toBe(plain);
++  });
++});
++
++/** The re-check on the synthetic enquiry form: type `email`, click Next, assert `asserted`. */
++async function recheck(path: string, email: string, asserted: string, guard?: { refuseErrorText: boolean }) {
++  const model: any = { baseUrl: base, pages: [{ url: base + path, title: "Enquiry", concepts: [], elements: [] }] };
++  const ir: any = {
++    meta: { feature: "Enquiry", title: "Enquiry", priority: "high", sourcePrompt: "p", baseUrl: base },
++    steps: [
++      { id: "s1", action: "navigate", target: { url: path } },
++      { id: "s2", action: "fill", target: { role: "textbox", name: "Email Address" }, value: email },
++      { id: "s3", action: "click", target: { role: "button", name: "Next" } },
++      { id: "s4", action: "wait", value: "200" },
++      { id: "s5", action: "assert", target: { text: asserted }, assertion: "visible" },
++    ],
++  };
++  const out = await groundTerminalTextAssertion(ir, model, undefined, "full", guard);
++  return { ...out, text: out.ir.steps.at(-1)!.target!.text! };
++}
++
++describe("groundTerminalTextAssertion with the guard (real Chromium replay)", () => {
++  it("refuses when the only message on the replayed screen is the page's own error", async () => {
++    const r = await recheck("/form", "email", "Thank You", { refuseErrorText: true });
++    expect(r.refused).toMatch(/Please enter a valid email address\./);
++    expect(r.text).toBe("Thank You"); // the IR is returned unchanged
++    expect(r.corrected).toBe(false);
++  }, 60_000);
++
++  it("refuses when the model asserted the page's own error itself", async () => {
++    const r = await recheck("/form", "email", "Please enter a valid email address.", { refuseErrorText: true });
++    expect(r.refused).toBeTruthy();
++    expect(r.grounded).toBe(false);
++  }, 60_000);
++
++  it("never picks the error when another message is on the screen", async () => {
++    const r = await recheck("/mixed", "email", "Thank You", { refuseErrorText: true });
++    expect(r.refused).toBeUndefined();
++    expect(r.text).toBe("Your place is held while you complete the form.");
++  }, 60_000);
++
++  it("leaves a real success alone", async () => {
++    const r = await recheck("/form", "test.user@example.com", "Thank You", { refuseErrorText: true });
++    expect(r.refused).toBeUndefined();
++    expect(r.text).toBe("Thank you");
++  }, 60_000);
++
++  it("without the guard (flag off, or a negative case) the old rewrite still happens", async () => {
++    const r = await recheck("/form", "email", "Thank You");
++    expect(r.refused).toBeUndefined();
++    expect(r.corrected).toBe(true);
++    expect(r.text).toBe("Please enter a valid email address.");
++  }, 60_000);
++});
+diff --git a/tests/hollowPassIr.test.ts b/tests/hollowPassIr.test.ts
+new file mode 100644
+index 0000000..ba35c2f
+--- /dev/null
++++ b/tests/hollowPassIr.test.ts
+@@ -0,0 +1,178 @@
++import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
++import http from "node:http";
++import type { AddressInfo } from "node:net";
++import { chromium } from "playwright";
++
++// TD-162 Fix 1, end to end through toIR (HOLLOW_PASS_GUARDS_ENABLED). Run 2026-10-19T13-44-20-358Z-8e01a75f:
++// a VALID case typed "email" into an email field, clicked Next, and passed by asserting the site's own
++// "Please enter a valid email address.". With the flag on, a positive case ending there is rejected
++// back to the model and, once the attempts run out, ships truncated (incomplete), never passed; a
++// NEGATIVE case ending on the same alert is accepted, because there the error is the point.
++// Same harness as quotedSuccessText.test.ts: only the LLM is mocked; the replay is real Chromium.
++
++const { geminiMock } = vi.hoisted(() => ({ geminiMock: vi.fn() }));
++vi.mock("../src/llm/gemini.js", () => ({ gemini: geminiMock }));
++
++const { toIR } = await import("../src/stages/ir.js");
++const { extractDomModelFromPage } = await import("../src/stages/domDiscovery.js");
++const { withTargetApp } = await import("../src/runTarget.js");
++const { chromiumLaunchOptions } = await import("../src/browserLaunch.js");
++
++// The messages live in data attributes: the re-check reads the body's textContent, which would
++// otherwise include this inline script's own source text.
++const PAGE = `<!doctype html><html><head><title>Enquiry</title></head><body><main>
++<form id="f" onsubmit="return false">
++  <h2>Your Contact Details</h2>
++  <label for="email">Email Address</label><input id="email" type="email">
++  <button type="button" id="next">Next</button>
++  <p id="err" role="alert" data-msg="Please enter a valid email address."></p>
++</form>
++<p id="done" hidden data-msg="Thank you, your enquiry is complete."></p>
++<script>
++document.getElementById("next").onclick = () => {
++  const v = document.getElementById("email").value;
++  if (!/^[^@ ]+@[^@ ]+$/.test(v)) {
++    const e = document.getElementById("err");
++    e.textContent = e.dataset.msg;
++    return;
++  }
++  document.getElementById("f").hidden = true;
++  const d = document.getElementById("done");
++  d.hidden = false;
++  d.textContent = d.dataset.msg;
++};
++</script></main></body></html>`;
++
++let server: http.Server;
++let base = "";
++let model: any;
++beforeAll(async () => {
++  server = http.createServer((req, res) => {
++    res.setHeader("content-type", "text/html");
++    if (req.url?.startsWith("/form")) res.end(PAGE); else { res.statusCode = 404; res.end("nope"); }
++  });
++  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
++  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
++  const browser = await chromium.launch(chromiumLaunchOptions());
++  try {
++    const page = await browser.newPage();
++    await page.goto(base + "/form");
++    model = await extractDomModelFromPage(page, base + "/form");
++  } finally { await browser.close(); }
++});
++afterAll(async () => {
++  server.closeAllConnections();
++  await new Promise<void>((r) => server.close(() => r()));
++});
++
++const saved = { version: process.env.LLM_CACHE_VERSION, attempts: process.env.MAX_IR_ATTEMPTS };
++beforeEach(() => {
++  geminiMock.mockReset();
++  process.env.LLM_CACHE_VERSION = `test-hollow-ir-${Date.now()}-${Math.random()}`;
++  process.env.MAX_IR_ATTEMPTS = "2";
++});
++afterEach(() => {
++  delete process.env.HOLLOW_PASS_GUARDS_ENABLED;
++  for (const [k, v] of [["LLM_CACHE_VERSION", saved.version], ["MAX_IR_ATTEMPTS", saved.attempts]] as const) {
++    if (v === undefined) delete process.env[k]; else process.env[k] = v;
++  }
++});
++
++const reply = (ir: any) => ({ content: JSON.stringify(ir), usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } });
++const irFor = (email: string) => ({
++  meta: { feature: "Enquiry", title: "Enquiry", priority: "high", sourcePrompt: "p", baseUrl: base },
++  steps: [
++    { id: "s1", action: "navigate", target: { url: "/form" } },
++    { id: "s2", action: "fill", target: { role: "textbox", name: "Email Address" }, value: email },
++    { id: "s3", action: "click", target: { role: "button", name: "Next" } },
++    { id: "s4", action: "wait", value: "300" },
++    { id: "s5", action: "assert", target: { text: "Thank You" }, assertion: "visible" },
++  ],
++});
++const caseOf = (category: string): any => ({
++  title: "Send the enquiry", priority: "high", feature: "Enquiry", steps: ["Fill the form", "Click Next"],
++  expected: "A confirmation is shown", category, generatedFrom: "upfront",
++});
++
++/** Compile with the model always answering `email`'s IR; returns the IR and how often it was asked. */
++async function compile(category: string, email: string, salesforce = false) {
++  geminiMock.mockImplementation(async (_p: string, opts: any) =>
++    /accessibility snapshot/i.test(opts?.systemInstruction ?? "")
++      ? reply({ baseUrl: base, pages: [{ url: base, title: "", concepts: [], elements: [] }] })
++      : reply(irFor(email)));
++  const request = `Fill the enquiry form and submit it. ${Date.now()}-${Math.random()}`;
++  const go = () => toIR(caseOf(category), model, request, base + "/form");
++  const { ir } = salesforce ? await withTargetApp("salesforce", go) : await go();
++  const irCalls = geminiMock.mock.calls.filter(([, o]) => !/accessibility snapshot/i.test(o?.systemInstruction ?? "")).length;
++  return { ir, irCalls, last: ir.steps.at(-1)! };
++}
++
++describe("TD-162 Fix 1 through toIR (real Chromium replay)", () => {
++  it("flag on, VALID case ending on the alert: rejected every attempt, then shipped incomplete", async () => {
++    process.env.HOLLOW_PASS_GUARDS_ENABLED = "true";
++    const { ir, irCalls, last } = await compile("valid", "email");
++    expect(irCalls).toBe(2); // the rejection went back to the model, and the retry was rejected too
++    expect(ir.meta.truncated).toBe(true);
++    expect(ir.meta.truncationKind).toBe("error-assertion");
++    expect(ir.meta.hasTerminalAssertion).toBe(false); // -> truncated_no_assertion: never "passed"
++    expect(last.action).not.toBe("assert");
++    expect(JSON.stringify(ir.steps)).not.toContain("valid email address");
++  }, 180_000);
++
++  it("the same on a Salesforce run (screen mode, as run 8e01a75f)", async () => {
++    process.env.HOLLOW_PASS_GUARDS_ENABLED = "true";
++    const { ir } = await compile("valid", "email", true);
++    expect(ir.meta.truncated).toBe(true);
++    expect(ir.meta.truncationKind).toBe("error-assertion");
++    expect(JSON.stringify(ir.steps)).not.toContain("valid email address");
++  }, 180_000);
++
++  it("flag on, NEGATIVE case ending on the same alert: accepted, the error is its expected outcome", async () => {
++    process.env.HOLLOW_PASS_GUARDS_ENABLED = "true";
++    const { ir, last } = await compile("invalid-input", "email");
++    expect(ir.meta.truncated).toBeFalsy();
++    expect(last.target?.text).toBe("Please enter a valid email address.");
++  }, 180_000);
++
++  it("flag on, VALID case that really succeeds: accepted on the success text", async () => {
++    process.env.HOLLOW_PASS_GUARDS_ENABLED = "true";
++    const { ir, irCalls, last } = await compile("valid", "test.user@example.com");
++    expect(irCalls).toBe(1);
++    expect(ir.meta.truncated).toBeFalsy();
++    expect(last.target?.text).toBe("Thank you");
++  }, 180_000);
++
++  it("flag OFF: the old behaviour, the valid case is re-grounded onto the error and not truncated", async () => {
++    const { ir, irCalls, last } = await compile("valid", "email");
++    expect(irCalls).toBe(1);
++    expect(ir.meta.truncated).toBeFalsy();
++    expect(last.target?.text).toBe("Please enter a valid email address.");
++  }, 180_000);
++
++  it("a hollow IR cached with the flag off is never served once the flag is on (TD-22)", async () => {
++    geminiMock.mockImplementation(async () => reply(irFor("email")));
++    const request = `Fill the enquiry form and submit it. ${Date.now()}-${Math.random()}`;
++    const off = (await toIR(caseOf("valid"), model, request, base + "/form")).ir;
++    expect(off.meta.truncated).toBeFalsy(); // cached: finalize caches every untruncated IR
++    process.env.HOLLOW_PASS_GUARDS_ENABLED = "true";
++    const on = (await toIR(caseOf("valid"), model, request, base + "/form")).ir;
++    expect(on.meta.truncated).toBe(true);
++    expect(on.meta.truncationKind).toBe("error-assertion");
++  }, 180_000);
++
++  it("an earlier attempt's stripped contradiction does not ship in place of the incomplete result", async () => {
++    process.env.HOLLOW_PASS_GUARDS_ENABLED = "true";
++    // Attempt 1: a real assertion on the form, then a vacuous one (rejected as a contradiction; its
++    // stripped IR still asserts, so it would ship as COMPLETE). Attempt 2: ends on the alert.
++    const first = irFor("email");
++    first.steps.splice(1, 0, { id: "s1b", action: "assert", target: { role: "heading", name: "Your Contact Details" }, assertion: "visible" } as any);
++    first.steps[first.steps.length - 1] = { id: "s5", action: "assert", target: { text: "Thank You" }, assertion: "text_contains" } as any;
++    let n = 0;
++    geminiMock.mockImplementation(async () => reply(n++ === 0 ? first : irFor("email")));
++    const request = `Fill the enquiry form and submit it. ${Date.now()}-${Math.random()}`;
++    const { ir } = await toIR(caseOf("valid"), model, request, base + "/form");
++    expect(n).toBe(2);
++    expect(ir.meta.truncated).toBe(true);
++    expect(ir.meta.truncationKind).toBe("error-assertion");
++  }, 180_000);
++});

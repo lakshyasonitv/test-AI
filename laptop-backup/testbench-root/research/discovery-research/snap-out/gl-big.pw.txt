@@ -1,0 +1,911 @@
+- banner:
+  - link "Greenleaf Grocer"
+  - search:
+    - text: Search products
+    - searchbox "Search products"
+    - button "Search"
+  - navigation "Categories":
+    - list:
+      - listitem:
+        - link "Fruits"
+      - listitem:
+        - link "Dairy"
+  - link "Cart": Cart 1
+  - button "Account"
+- main:
+  - heading "Fresh groceries, delivered" [level=1]
+  - paragraph: Shop by category.
+  - list:
+    - listitem:
+      - link "Apples, 1 kg"
+      - paragraph: $5.00
+    - listitem:
+      - link "Whole milk, 1 L"
+      - paragraph: $2.50
+    - listitem:
+      - link "Plain yogurt, 500 g"
+      - paragraph: $3.20
+    - listitem:
+      - link "Pantry item 1"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 2"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 3"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 4"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 5"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 6"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 7"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 8"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 9"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 10"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 11"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 12"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 13"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 14"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 15"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 16"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 17"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 18"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 19"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 20"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 21"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 22"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 23"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 24"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 25"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 26"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 27"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 28"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 29"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 30"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 31"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 32"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 33"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 34"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 35"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 36"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 37"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 38"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 39"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 40"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 41"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 42"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 43"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 44"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 45"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 46"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 47"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 48"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 49"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 50"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 51"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 52"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 53"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 54"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 55"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 56"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 57"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 58"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 59"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 60"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 61"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 62"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 63"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 64"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 65"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 66"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 67"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 68"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 69"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 70"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 71"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 72"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 73"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 74"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 75"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 76"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 77"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 78"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 79"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 80"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 81"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 82"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 83"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 84"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 85"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 86"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 87"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 88"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 89"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 90"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 91"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 92"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 93"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 94"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 95"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 96"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 97"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 98"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 99"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 100"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 101"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 102"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 103"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 104"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 105"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 106"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 107"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 108"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 109"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 110"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 111"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 112"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 113"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 114"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 115"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 116"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 117"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 118"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 119"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 120"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 121"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 122"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 123"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 124"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 125"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 126"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 127"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 128"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 129"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 130"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 131"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 132"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 133"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 134"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 135"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 136"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 137"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 138"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 139"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 140"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 141"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 142"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 143"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 144"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 145"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 146"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 147"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 148"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 149"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 150"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 151"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 152"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 153"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 154"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 155"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 156"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 157"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 158"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 159"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 160"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 161"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 162"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 163"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 164"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 165"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 166"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 167"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 168"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 169"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 170"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 171"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 172"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 173"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 174"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 175"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 176"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 177"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 178"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 179"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 180"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 181"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 182"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 183"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 184"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 185"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 186"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 187"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 188"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 189"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 190"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 191"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 192"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 193"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 194"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 195"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 196"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 197"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 198"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 199"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 200"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 201"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 202"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 203"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 204"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 205"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 206"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 207"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 208"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 209"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 210"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 211"
+      - paragraph: $5.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 212"
+      - paragraph: $6.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 213"
+      - paragraph: $7.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 214"
+      - paragraph: $8.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 215"
+      - paragraph: $9.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 216"
+      - paragraph: $1.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 217"
+      - paragraph: $2.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 218"
+      - paragraph: $3.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 219"
+      - paragraph: $4.50
+      - button "Add to cart"
+    - listitem:
+      - link "Pantry item 220"
+      - paragraph: $5.50
+      - button "Add to cart"
+  - button "Load more products"
+- contentinfo:
+  - paragraph: Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.
+  - paragraph: Questions? hello@greenleaf.test

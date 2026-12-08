@@ -1,8 +1,45 @@
 # Open tasks
 
+## Agentic discovery regression (2026-12-04, discovery/sprint1, wt-disc-s1)
+- [x] Fixes 1 and 2 (7ec49f5, ba252ab), tick state in the tree (599c81f), need blocks only its branch (de0708d), 2026-12-04
+- [x] Greenleaf demo reached Confirmation with exactly 1 order (run 6, e35e8b7), 2026-12-04
+- [x] Card branch hold: continue/final held once while choices are untried (610fab4), 2026-12-05; confirmed live in runs 7 and 8
+- [x] {{phone}} run token: already resolved at replay (liveExtend.ts:154), 2026-12-05
+- [x] Northwind held-out baseline: 13/14 screens, sameUrl 3/4, 11/16 transitions (after the scorer fix 7be7f06), 2026-12-05
+- [x] Transitions 15/18 on Greenleaf (5a92a35 link edges + Back items; e759d16 blocked label), 2026-12-05
+- [x] Sign-in submit selector scoped to its form, report wording, stuck items in coverage, blocked-case steps, shape grouping for control-less record pages (1400fc6..7ddc0ba), 2026-12-05
+- [x] Greenleaf + Northwind re-run on 7ddc0ba: Greenleaf 13/13, 15/18, 0 dup, GL-1004, card branch missed; Northwind 13/14, 13/16, 23 calls, 2026-12-05
+- [x] Card branch recorded by code when a tick reveals a secret box (15bf4f5, 461d334); sprint1 at bffa1ec, 2026-12-05
+- [x] Greenleaf run 10 on bffa1ec: card branch recorded by code, exactly GL-1005, 13/13, 15/18, 13 calls, 2026-12-05
+- [x] Northwind re-run on bffa1ec: 13/14, 13/16, 11 calls / 21k (was 23 / 46k), time-slot form 5 turns, 2026-12-05
+- [ ] Known limit, not fixing: thin sibling record pages (h1 + p only) are not grouped
+- [ ] Flaky tests/exploreCases.test.ts (Worker exited unexpectedly; passes alone)
+- [x] Northwind re-run on 7be7f06: 13/14 screens, 13/16 transitions (every edge reachable without the library card), 15 calls, 30k tokens, 2026-12-05
+- [x] A repeated need ends the item (a0613c0)
+- [x] Coverage card lists stuck items (c275953), 2026-12-05
+- [x] Conditional reveal works (599c81f tick state)
+- [x] Malformed multi-step replies handled (bffa1ec), 2026-12-05
+- [x] "Needs you: sign in" flash: verified gone live (signingIn() in the poll), 2026-12-05
+- [x] Phase-2 resume works (c892099 guard, a47bb5b branch goal): GL-1008 by Test card, exactly one order, 2026-12-05
+- [x] Poll redaction (22f5190), 2026-12-05
+- [x] Northwind expected-map check, 2026-12-05: the extra screen is s11 "Page not found" (/catalogue/arts/colour-theory), a real broken link on the fixture. expected-map.json is held-out ground truth and stays unchanged.
+- [x] Broken-link pages (HTTP 4xx/5xx) in explore: 0429009, live-checked on Northwind (s11 = 404, listed as broken), 2026-12-05
+- [x] Intake turn-1 'Next before filling': gone, both intake cassettes start with a fill plan, 2026-12-05
+- [x] Token tuning: dropped for now (Greenleaf 10 calls/23k, ~1.4¢ a run), 2026-12-05
+- [x] Double settlePage per explore turn: b458857 + be80592; Greenleaf 148 s (was 208–251 s), 2026-12-05
+- [x] Cassettes re-recorded on be80592 and committed (6401d8e, offline 81/81), 2026-12-05
+- [x] Malformed plan replies (479952b): Northwind back to 13/14, 13/16 live, 2026-12-05
+- [x] Harness research (Fable) done: reports/Agentic harness design and optimization.md, 2026-12-06
+- [ ] Factory harness-r4 (.factory/harness-r4 in wt-disc-s1): PRD approved, architecture approved after 2 rounds (2026-12-06). Build slices 1-7 in order (each developer + G1-G3) → slice 8 test phase (T0 build gate, T1 baseline at S3, T2 I6 go/no-go, T3 audit, T4 re-record, T5 after + compare) → G4/G5 → report. Slice 1 APPROVED at 344a396 (3 rounds), sprint1 fast-forwarded. Slices 2-7 + G4 preview running as workflow harness-r4-build (wf_21defb9d-da4).
+- [ ] Site model + nightly (user goal 2026-12-07): stored per-project site map → test cases + scripts → nightly runs with no typed credentials. Design agreed. Phases 1-3 are being built via lsfactory (14 slices, workflow wf_9ac7fc2a-a34, wt-case-lib on discovery/case-library, base 344a396). The nightly trigger (phase 4) is deferred and the SMS code field is dropped.
+- [ ] Idea, not approved: an observed line telling the general skill's model when every success check became true after its own action (basket overshoot 2/5 recently)
+- [x] Bench refuses to save a recording from a run that never reached the model: worthRecording() in src/bench/run.ts (dfd6589), 2026-12-05
+- [x] Long-standing bench misses as general fixes: intake-reworded (stuck before attach), roleless (asks for the state picker), basket-dead (dead button judged inconclusive, should be failed) — fixed 2026-12-05 (9537c28, 0a1ad7f, e24070f, c4c7f81, 070f3e4); live 3x: each 3/3
+- [ ] Resume Sprint 4 (sprint4/merge at 390adde)
+
 ## Agentic sprints (2026-12-02, see sprints.md)
 - [ ] NOW: purchase guard (never place a real order or payment; ask the person) — review, merge
-- [ ] Sprint 3a via lsfactory: PRD → user yes → architect → slices → gates G1–G5 → merge → show
+- [x] Sprint 3a via lsfactory: PRD → user yes → architect → slices → gates G1–G5 → merge → show
 - [ ] Sprint 3 scorecard: rebase on the guard, re-record cassettes, merge, show
 - [ ] User to confirm whether a real ₹336 sabjimitra order was placed
 - [ ] Push Sprint 2b after the user tests it
@@ -212,9 +249,10 @@
 
 - [ ] Sprint 2: one goal box, approved success checks, definite verdicts; live on fileeater, qa-practice, saucedemo (in progress, agent/sprint2-any-goal)
 
-- [ ] (2026-12-03) Sprint 3a: finish G3 slice 3, G1-G3 slices 1-2, G4, G5, merge 1->2->3, live done-check. Decide on the model 'ask' PIN leak (pre-existing).
+- [x] (2026-12-03) Sprint 3a: finish G3 slice 3, G1-G3 slices 1-2, G4, G5, merge 1->2->3, live done-check. Decide on the model 'ask' PIN leak (pre-existing).
 - [x] (2026-12-03) qa-practice 4/5 on fa64a49
 - [x] (2026-12-03) Sprint 3a live done (closed by the user)
 - [x] (2026-12-04) OTP wall fix, scorecard merge + P2a, bench 3a tasks, full suite
-- [ ] (2026-12-04) Sprint 4: re-record cassettes, live baseline, slices 1-3, after-scorecard
+- [ ] (2026-12-04) Sprint 4: re-record DONE (ef478e4); live baseline running; slice 1 built (ada7ef7), slices 2-3 building; then gates, merge 1->2->3, after-scorecard
 - [ ] Backlog: saucedemo.com -> www redirect keeps the run "waiting for sign-in" (origin check); "Open Menu" wasted click; report "Expected"/"Check" text shows the model plan note; repeated "Planned N fields" lines; goal steps not ticked on form-only runs.
+- [ ] (2026-12-04) Agentic discovery D1-D3 build (discovery/sprint1): slices 1-2 done; 3-4 building; then 5-6, 7; then regression phase incl. Sprint 4 resume

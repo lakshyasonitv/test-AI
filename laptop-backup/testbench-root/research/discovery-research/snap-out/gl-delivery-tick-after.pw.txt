@@ -1,0 +1,84 @@
+- banner:
+  - link "Greenleaf Grocer"
+  - search:
+    - text: Search products
+    - searchbox "Search products"
+    - button "Search"
+  - navigation "Categories":
+    - list:
+      - listitem:
+        - link "Fruits"
+      - listitem:
+        - link "Dairy"
+  - link "Cart": Cart 1
+  - button "Account"
+- main:
+  - heading "Checkout" [level=1]
+  - list "Checkout steps":
+    - listitem: Cart
+    - listitem: Delivery
+    - listitem: Payment
+    - listitem: Confirmation
+  - region "Delivery":
+    - heading "Delivery" [level=2]
+    - text: Full name
+    - textbox "Full name"
+    - paragraph
+    - text: Street address
+    - textbox "Street address"
+    - paragraph
+    - text: City
+    - textbox "City"
+    - paragraph
+    - text: PIN code
+    - textbox "PIN code"
+    - paragraph
+    - checkbox "Deliver to a different person?" [checked]: on
+    - text: Deliver to a different person? Recipient name
+    - textbox "Recipient name"
+    - paragraph
+    - text: Recipient phone
+    - textbox "Recipient phone"
+    - paragraph
+    - heading "Delivery slot" [level=3]
+    - group "Delivery slot":
+      - button "Previous month": <
+      - strong: December 2026
+      - button "Next month": ">"
+      - button "1"
+      - button "2"
+      - button "3"
+      - button "4"
+      - button "5"
+      - button "6"
+      - button "7"
+      - button "8"
+      - button "9"
+      - button "10"
+      - button "11"
+      - button "12"
+      - button "13"
+      - button "14"
+      - button "15"
+      - button "16"
+      - button "17"
+      - button "18"
+      - button "19"
+      - button "20"
+      - button "21"
+      - button "22"
+      - button "23"
+      - button "24"
+      - button "25"
+      - button "26"
+      - button "27"
+      - button "28"
+      - button "29"
+      - button "30"
+      - button "31"
+    - status
+    - button "Back"
+    - button "Continue"
+- contentinfo:
+  - paragraph: Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.
+  - paragraph: Questions? hello@greenleaf.test

@@ -1,0 +1,28 @@
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+explore-greenleaf #1: passed (expected passed), 12 calls, 26885 tokens
+explore-greenleaf phase 1 stop complete; blocked ["Card number"]; supplying ["Card number"]
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+explore-greenleaf phase 2: passed, 4 calls, 8013 tokens; fixture orders 1 -> 2 (+1)
+explore-greenleaf phase 2 input "Card number": item i31 ended done ("Card number" is a secret box and no test input was supplied)
+explore-greenleaf map: screens 13/13 [home,search,product,citrus,fruits,dairy,login,checkout-cart,orders,addresses,checkout-delivery,checkout-payment,checkout-confirmation], transitions 15/18 (3 inferred), duplicates 0, unsupported [], traps {"dairy-pagination":0,"order-details":0,"delivery-slot-calendar":0}, hard paths {"nested":"reached","menuOnly":"reached","sameUrl":"4/4"}, stop complete, 12 calls, 26885 tokens, 219s, run 2026-12-04T21-30-24-436Z-e0867e3b
+task | expected | as expected | false passes | calls | tokens | turns | questions | time
+explore-greenleaf | passed | 2/2 | 0 | 8 | 17449 | 0 | 0 | 162.6s
+TOTAL for one pass over 1 tasks |  | 2/2 | 0 | 8 | 17449 | 0 | 0 | 162.6s
+
+live run, 2026-12-04, commit 106d106 (uncommitted changes), 3 repeats, model azure:main
+Previous scorecard: 2026-12-04T21:21:30.046Z
+Saved runs\bench\2026-12-04T21-30-23-013Z.json

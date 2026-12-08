@@ -1,0 +1,26 @@
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+explore-greenleaf #1: passed (expected passed), 10 calls, 23377 tokens
+explore-greenleaf phase 1 stop complete; blocked ["Card number"]; supplying ["Card number"]
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+explore-greenleaf phase 2: passed, 4 calls, 8389 tokens; fixture orders 1 -> 2 (+1)
+explore-greenleaf phase 2 input "Card number": item i31 ended done
+explore-greenleaf map: screens 13/13 [home,search,product,citrus,fruits,dairy,login,checkout-cart,orders,addresses,checkout-delivery,checkout-payment,checkout-confirmation], transitions 15/18 (3 inferred), duplicates 0, unsupported [], traps {"dairy-pagination":0,"order-details":0,"delivery-slot-calendar":0}, hard paths {"nested":"reached","menuOnly":"reached","sameUrl":"4/4"}, stop complete, 10 calls, 23377 tokens, 208s, run 2026-12-05T12-23-41-437Z-7e5fc57f
+task | expected | as expected | false passes | calls | tokens | turns | questions | time
+explore-greenleaf | passed | 2/2 | 0 | 7 | 15883 | 0 | 0 | 153.3s
+TOTAL for one pass over 1 tasks |  | 2/2 | 0 | 7 | 15883 | 0 | 0 | 153.3s
+
+live run, 2026-12-05, commit 070f3e4 (uncommitted changes), 3 repeats, model azure:main
+Previous scorecard: 2026-12-05T12:09:40.709Z
+Saved runs\bench\2026-12-05T12-23-39-341Z.json

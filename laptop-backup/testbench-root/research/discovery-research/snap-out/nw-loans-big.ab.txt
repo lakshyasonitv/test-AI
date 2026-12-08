@@ -1,0 +1,251 @@
+- link "Northwind Library Services" [ref=e1]
+- navigation "Primary" [ref=e2]
+  - link "Catalogue" [ref=e3]
+  - link "Reserve a room" [ref=e4]
+  - link "Opening hours" [ref=e5]
+- button "Profile" [expanded=false, ref=e6]
+- heading "My loans" [level=1, ref=e7]
+- columnheader "Title" [ref=e8]
+- columnheader "Due" [ref=e9]
+- columnheader "Action" [ref=e10]
+- cell "Six Easy Pieces" [ref=e11]
+- cell "2027-03-09" [ref=e12]
+- cell "Renew" [ref=e13]
+  - button "Renew" [ref=e14] hint="in:Six Easy Pieces 2027-03-09 Renew"
+- cell "A Primer of Optics" [ref=e15]
+- cell "2027-01-19" [ref=e16]
+- cell "Renew" [ref=e17]
+  - button "Renew" [ref=e18] hint="in:A Primer of Optics 2027-01-19 Renew"
+- cell "Library title 3" [ref=e19]
+- cell "2027-02-04" [ref=e20]
+- cell "Renew" [ref=e21]
+  - button "Renew" [ref=e22] hint="in:Library title 3 2027-02-04 Renew"
+- cell "Library title 4" [ref=e23]
+- cell "2027-02-05" [ref=e24]
+- cell "Renew" [ref=e25]
+  - button "Renew" [ref=e26] hint="in:Library title 4 2027-02-05 Renew"
+- cell "Library title 5" [ref=e27]
+- cell "2027-02-06" [ref=e28]
+- cell "Renew" [ref=e29]
+  - button "Renew" [ref=e30] hint="in:Library title 5 2027-02-06 Renew"
+- cell "Library title 6" [ref=e31]
+- cell "2027-02-07" [ref=e32]
+- cell "Renew" [ref=e33]
+  - button "Renew" [ref=e34] hint="in:Library title 6 2027-02-07 Renew"
+- cell "Library title 7" [ref=e35]
+- cell "2027-02-08" [ref=e36]
+- cell "Renew" [ref=e37]
+  - button "Renew" [ref=e38] hint="in:Library title 7 2027-02-08 Renew"
+- cell "Library title 8" [ref=e39]
+- cell "2027-02-09" [ref=e40]
+- cell "Renew" [ref=e41]
+  - button "Renew" [ref=e42] hint="in:Library title 8 2027-02-09 Renew"
+- cell "Library title 9" [ref=e43]
+- cell "2027-02-10" [ref=e44]
+- cell "Renew" [ref=e45]
+  - button "Renew" [ref=e46] hint="in:Library title 9 2027-02-10 Renew"
+- cell "Library title 10" [ref=e47]
+- cell "2027-02-11" [ref=e48]
+- cell "Renew" [ref=e49]
+  - button "Renew" [ref=e50] hint="in:Library title 10 2027-02-11 Renew"
+- cell "Library title 11" [ref=e51]
+- cell "2027-02-12" [ref=e52]
+- cell "Renew" [ref=e53]
+  - button "Renew" [ref=e54] hint="in:Library title 11 2027-02-12 Renew"
+- cell "Library title 12" [ref=e55]
+- cell "2027-02-13" [ref=e56]
+- cell "Renew" [ref=e57]
+  - button "Renew" [ref=e58] hint="in:Library title 12 2027-02-13 Renew"
+- cell "Library title 13" [ref=e59]
+- cell "2027-02-14" [ref=e60]
+- cell "Renew" [ref=e61]
+  - button "Renew" [ref=e62] hint="in:Library title 13 2027-02-14 Renew"
+- cell "Library title 14" [ref=e63]
+- cell "2027-02-15" [ref=e64]
+- cell "Renew" [ref=e65]
+  - button "Renew" [ref=e66] hint="in:Library title 14 2027-02-15 Renew"
+- cell "Library title 15" [ref=e67]
+- cell "2027-02-16" [ref=e68]
+- cell "Renew" [ref=e69]
+  - button "Renew" [ref=e70] hint="in:Library title 15 2027-02-16 Renew"
+- cell "Library title 16" [ref=e71]
+- cell "2027-02-17" [ref=e72]
+- cell "Renew" [ref=e73]
+  - button "Renew" [ref=e74] hint="in:Library title 16 2027-02-17 Renew"
+- cell "Library title 17" [ref=e75]
+- cell "2027-02-18" [ref=e76]
+- cell "Renew" [ref=e77]
+  - button "Renew" [ref=e78] hint="in:Library title 17 2027-02-18 Renew"
+- cell "Library title 18" [ref=e79]
+- cell "2027-02-19" [ref=e80]
+- cell "Renew" [ref=e81]
+  - button "Renew" [ref=e82] hint="in:Library title 18 2027-02-19 Renew"
+- cell "Library title 19" [ref=e83]
+- cell "2027-02-20" [ref=e84]
+- cell "Renew" [ref=e85]
+  - button "Renew" [ref=e86] hint="in:Library title 19 2027-02-20 Renew"
+- cell "Library title 20" [ref=e87]
+- cell "2027-02-21" [ref=e88]
+- cell "Renew" [ref=e89]
+  - button "Renew" [ref=e90] hint="in:Library title 20 2027-02-21 Renew"
+- cell "Library title 21" [ref=e91]
+- cell "2027-02-22" [ref=e92]
+- cell "Renew" [ref=e93]
+  - button "Renew" [ref=e94] hint="in:Library title 21 2027-02-22 Renew"
+- cell "Library title 22" [ref=e95]
+- cell "2027-02-23" [ref=e96]
+- cell "Renew" [ref=e97]
+  - button "Renew" [ref=e98] hint="in:Library title 22 2027-02-23 Renew"
+- cell "Library title 23" [ref=e99]
+- cell "2027-02-24" [ref=e100]
+- cell "Renew" [ref=e101]
+  - button "Renew" [ref=e102] hint="in:Library title 23 2027-02-24 Renew"
+- cell "Library title 24" [ref=e103]
+- cell "2027-02-25" [ref=e104]
+- cell "Renew" [ref=e105]
+  - button "Renew" [ref=e106] hint="in:Library title 24 2027-02-25 Renew"
+- cell "Library title 25" [ref=e107]
+- cell "2027-02-26" [ref=e108]
+- cell "Renew" [ref=e109]
+  - button "Renew" [ref=e110] hint="in:Library title 25 2027-02-26 Renew"
+- cell "Library title 26" [ref=e111]
+- cell "2027-02-27" [ref=e112]
+- cell "Renew" [ref=e113]
+  - button "Renew" [ref=e114] hint="in:Library title 26 2027-02-27 Renew"
+- cell "Library title 27" [ref=e115]
+- cell "2027-02-28" [ref=e116]
+- cell "Renew" [ref=e117]
+  - button "Renew" [ref=e118] hint="in:Library title 27 2027-02-28 Renew"
+- cell "Library title 28" [ref=e119]
+- cell "2027-02-01" [ref=e120]
+- cell "Renew" [ref=e121]
+  - button "Renew" [ref=e122] hint="in:Library title 28 2027-02-01 Renew"
+- cell "Library title 29" [ref=e123]
+- cell "2027-02-02" [ref=e124]
+- cell "Renew" [ref=e125]
+  - button "Renew" [ref=e126] hint="in:Library title 29 2027-02-02 Renew"
+- cell "Library title 30" [ref=e127]
+- cell "2027-02-03" [ref=e128]
+- cell "Renew" [ref=e129]
+  - button "Renew" [ref=e130] hint="in:Library title 30 2027-02-03 Renew"
+- cell "Library title 31" [ref=e131]
+- cell "2027-02-04" [ref=e132]
+- cell "Renew" [ref=e133]
+  - button "Renew" [ref=e134] hint="in:Library title 31 2027-02-04 Renew"
+- cell "Library title 32" [ref=e135]
+- cell "2027-02-05" [ref=e136]
+- cell "Renew" [ref=e137]
+  - button "Renew" [ref=e138] hint="in:Library title 32 2027-02-05 Renew"
+- cell "Library title 33" [ref=e139]
+- cell "2027-02-06" [ref=e140]
+- cell "Renew" [ref=e141]
+  - button "Renew" [ref=e142] hint="in:Library title 33 2027-02-06 Renew"
+- cell "Library title 34" [ref=e143]
+- cell "2027-02-07" [ref=e144]
+- cell "Renew" [ref=e145]
+  - button "Renew" [ref=e146] hint="in:Library title 34 2027-02-07 Renew"
+- cell "Library title 35" [ref=e147]
+- cell "2027-02-08" [ref=e148]
+- cell "Renew" [ref=e149]
+  - button "Renew" [ref=e150] hint="in:Library title 35 2027-02-08 Renew"
+- cell "Library title 36" [ref=e151]
+- cell "2027-02-09" [ref=e152]
+- cell "Renew" [ref=e153]
+  - button "Renew" [ref=e154] hint="in:Library title 36 2027-02-09 Renew"
+- cell "Library title 37" [ref=e155]
+- cell "2027-02-10" [ref=e156]
+- cell "Renew" [ref=e157]
+  - button "Renew" [ref=e158] hint="in:Library title 37 2027-02-10 Renew"
+- cell "Library title 38" [ref=e159]
+- cell "2027-02-11" [ref=e160]
+- cell "Renew" [ref=e161]
+  - button "Renew" [ref=e162] hint="in:Library title 38 2027-02-11 Renew"
+- cell "Library title 39" [ref=e163]
+- cell "2027-02-12" [ref=e164]
+- cell "Renew" [ref=e165]
+  - button "Renew" [ref=e166] hint="in:Library title 39 2027-02-12 Renew"
+- cell "Library title 40" [ref=e167]
+- cell "2027-02-13" [ref=e168]
+- cell "Renew" [ref=e169]
+  - button "Renew" [ref=e170] hint="in:Library title 40 2027-02-13 Renew"
+- cell "Library title 41" [ref=e171]
+- cell "2027-02-14" [ref=e172]
+- cell "Renew" [ref=e173]
+  - button "Renew" [ref=e174] hint="in:Library title 41 2027-02-14 Renew"
+- cell "Library title 42" [ref=e175]
+- cell "2027-02-15" [ref=e176]
+- cell "Renew" [ref=e177]
+  - button "Renew" [ref=e178] hint="in:Library title 42 2027-02-15 Renew"
+- cell "Library title 43" [ref=e179]
+- cell "2027-02-16" [ref=e180]
+- cell "Renew" [ref=e181]
+  - button "Renew" [ref=e182] hint="in:Library title 43 2027-02-16 Renew"
+- cell "Library title 44" [ref=e183]
+- cell "2027-02-17" [ref=e184]
+- cell "Renew" [ref=e185]
+  - button "Renew" [ref=e186] hint="in:Library title 44 2027-02-17 Renew"
+- cell "Library title 45" [ref=e187]
+- cell "2027-02-18" [ref=e188]
+- cell "Renew" [ref=e189]
+  - button "Renew" [ref=e190] hint="in:Library title 45 2027-02-18 Renew"
+- cell "Library title 46" [ref=e191]
+- cell "2027-02-19" [ref=e192]
+- cell "Renew" [ref=e193]
+  - button "Renew" [ref=e194] hint="in:Library title 46 2027-02-19 Renew"
+- cell "Library title 47" [ref=e195]
+- cell "2027-02-20" [ref=e196]
+- cell "Renew" [ref=e197]
+  - button "Renew" [ref=e198] hint="in:Library title 47 2027-02-20 Renew"
+- cell "Library title 48" [ref=e199]
+- cell "2027-02-21" [ref=e200]
+- cell "Renew" [ref=e201]
+  - button "Renew" [ref=e202] hint="in:Library title 48 2027-02-21 Renew"
+- cell "Library title 49" [ref=e203]
+- cell "2027-02-22" [ref=e204]
+- cell "Renew" [ref=e205]
+  - button "Renew" [ref=e206] hint="in:Library title 49 2027-02-22 Renew"
+- cell "Library title 50" [ref=e207]
+- cell "2027-02-23" [ref=e208]
+- cell "Renew" [ref=e209]
+  - button "Renew" [ref=e210] hint="in:Library title 50 2027-02-23 Renew"
+- cell "Library title 51" [ref=e211]
+- cell "2027-02-24" [ref=e212]
+- cell "Renew" [ref=e213]
+  - button "Renew" [ref=e214] hint="in:Library title 51 2027-02-24 Renew"
+- cell "Library title 52" [ref=e215]
+- cell "2027-02-25" [ref=e216]
+- cell "Renew" [ref=e217]
+  - button "Renew" [ref=e218] hint="in:Library title 52 2027-02-25 Renew"
+- cell "Library title 53" [ref=e219]
+- cell "2027-02-26" [ref=e220]
+- cell "Renew" [ref=e221]
+  - button "Renew" [ref=e222] hint="in:Library title 53 2027-02-26 Renew"
+- cell "Library title 54" [ref=e223]
+- cell "2027-02-27" [ref=e224]
+- cell "Renew" [ref=e225]
+  - button "Renew" [ref=e226] hint="in:Library title 54 2027-02-27 Renew"
+- cell "Library title 55" [ref=e227]
+- cell "2027-02-28" [ref=e228]
+- cell "Renew" [ref=e229]
+  - button "Renew" [ref=e230] hint="in:Library title 55 2027-02-28 Renew"
+- cell "Library title 56" [ref=e231]
+- cell "2027-02-01" [ref=e232]
+- cell "Renew" [ref=e233]
+  - button "Renew" [ref=e234] hint="in:Library title 56 2027-02-01 Renew"
+- cell "Library title 57" [ref=e235]
+- cell "2027-02-02" [ref=e236]
+- cell "Renew" [ref=e237]
+  - button "Renew" [ref=e238] hint="in:Library title 57 2027-02-02 Renew"
+- cell "Library title 58" [ref=e239]
+- cell "2027-02-03" [ref=e240]
+- cell "Renew" [ref=e241]
+  - button "Renew" [ref=e242] hint="in:Library title 58 2027-02-03 Renew"
+- cell "Library title 59" [ref=e243]
+- cell "2027-02-04" [ref=e244]
+- cell "Renew" [ref=e245]
+  - button "Renew" [ref=e246] hint="in:Library title 59 2027-02-04 Renew"
+- cell "Library title 60" [ref=e247]
+- cell "2027-02-05" [ref=e248]
+- cell "Renew" [ref=e249]
+  - button "Renew" [ref=e250] hint="in:Library title 60 2027-02-05 Renew"
+- heading "Room reservations" [level=2, ref=e251]

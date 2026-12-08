@@ -1,0 +1,43 @@
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+explore-greenleaf #1: passed (expected passed), 14 calls, 25074 tokens
+explore-greenleaf phase 1 stop complete; blocked ["Card number"]; supplying ["Card number"]
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+explore-greenleaf phase 2: passed, 1 calls, 1546 tokens; fixture orders 1 -> 1 (+0)
+explore-greenleaf map: screens 13/13 [home,search,product,citrus,fruits,dairy,login,checkout-cart,orders,addresses,checkout-delivery,checkout-payment,checkout-confirmation], transitions 15/18 (3 inferred), duplicates 0, unsupported [], traps {"dairy-pagination":0,"order-details":0,"delivery-slot-calendar":0}, hard paths {"nested":"reached","menuOnly":"reached","sameUrl":"4/4"}, stop complete, 14 calls, 25074 tokens, 197s, run 2026-12-04T21-13-25-934Z-3ec742c1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+explore-northwind #1: passed (expected passed), 14 calls, 22859 tokens
+explore-northwind map: screens 13/14 [home,catalogue,science,physics,book,signin,reserve-room,opening-hours,loans,arts,preferences,reserve-slot,reserve-confirm], transitions 13/16 (0 inferred), duplicates 1, unsupported ["/catalogue/arts/colour-theory"], traps {"physics-pagination":0}, hard paths {"nested":"reached","menuOnly":"reached","sameUrl":"3/4"}, stop complete, 14 calls, 22859 tokens, 162s, run 2026-12-04T21-17-37-359Z-4b1862e8
+task | expected | as expected | false passes | calls | tokens | turns | questions | time
+explore-greenleaf | passed | 2/2 | 0 | 8 | 13310 | 0 | 0 | 126.4s
+explore-northwind | passed | 1/1 | 0 | 14 | 22859 | 0 | 0 | 161.8s
+TOTAL for one pass over 2 tasks |  | 3/3 | 0 | 22 | 36169 | 0 | 0 | 288.2s
+
+live run, 2026-12-04, commit 3a76d01 (uncommitted changes), 3 repeats, model azure:lite
+Previous scorecard: 2026-12-04T21:07:06.496Z
+Saved runs\bench\2026-12-04T21-13-23-449Z.json

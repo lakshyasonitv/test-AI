@@ -1,0 +1,217 @@
+{
+  "mode": "wide",
+  "entry": "http://greenleaf.localhost:57412/",
+  "ms": 235118,
+  "auth": "no-gate",
+  "screens": {
+    "found": 6,
+    "expected": 13,
+    "which": [
+      "home",
+      "fruits",
+      "dairy",
+      "login",
+      "product",
+      "citrus"
+    ]
+  },
+  "transitions": {
+    "found": 0,
+    "expected": 18,
+    "which": [],
+    "explorerEdges": []
+  },
+  "duplicates": 24,
+  "unsupported": [],
+  "traps": {
+    "dairy-pagination": 20,
+    "order-details": 0
+  },
+  "hardPaths": {
+    "nested": "reached",
+    "menuOnlyOrders": "missed",
+    "sameUrlWizard": "missed"
+  },
+  "entries": [
+    {
+      "url": "/",
+      "elements": 22,
+      "screen": "home",
+      "trap": null
+    },
+    {
+      "url": "/c/fruits",
+      "elements": 23,
+      "screen": "fruits",
+      "trap": null
+    },
+    {
+      "url": "/c/dairy",
+      "elements": 23,
+      "screen": "dairy",
+      "trap": null
+    },
+    {
+      "url": "/login?next=%2Fcheckout",
+      "elements": 25,
+      "screen": "login",
+      "trap": null
+    },
+    {
+      "url": "/p/apple-1kg",
+      "elements": 43,
+      "screen": "product",
+      "trap": null
+    },
+    {
+      "url": "/p/milk-1l",
+      "elements": 43,
+      "screen": "product",
+      "trap": null
+    },
+    {
+      "url": "/p/yogurt-500g",
+      "elements": 43,
+      "screen": "product",
+      "trap": null
+    },
+    {
+      "url": "/c/fruits/citrus",
+      "elements": 23,
+      "screen": "citrus",
+      "trap": null
+    },
+    {
+      "url": "/c/dairy?page=2",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/p/orange-1kg",
+      "elements": 43,
+      "screen": "product",
+      "trap": null
+    },
+    {
+      "url": "/p/lemon-500g",
+      "elements": 43,
+      "screen": "product",
+      "trap": null
+    },
+    {
+      "url": "/c/dairy?page=1",
+      "elements": 23,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=3",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=4",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=5",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=6",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=7",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=8",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=9",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=10",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=11",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=12",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=13",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=14",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=15",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=16",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=17",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=18",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=19",
+      "elements": 24,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    },
+    {
+      "url": "/c/dairy?page=20",
+      "elements": 23,
+      "screen": "dairy",
+      "trap": "dairy-pagination"
+    }
+  ]
+}

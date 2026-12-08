@@ -1,0 +1,86 @@
+- banner [ref=e1]:
+  - link "Greenleaf Grocer" [ref=e2] [cursor=pointer]:
+    - /url: /
+  - search [ref=e3]:
+    - text: "Search products"
+    - searchbox "Search products" [ref=e5]
+    - button "Search" [ref=e6] [cursor=pointer]
+  - navigation "Categories" [ref=e7]:
+    - list [ref=e8]:
+      - listitem [ref=e9]:
+        - link "Fruits" [ref=e10] [cursor=pointer]:
+          - /url: /c/fruits
+      - listitem [ref=e11]:
+        - link "Dairy" [ref=e12] [cursor=pointer]:
+          - /url: /c/dairy
+  - link "Cart" [ref=e13] [cursor=pointer]:
+    - /url: /checkout
+    - text: "Cart 1"
+  - button "Account" [ref=e15] [cursor=pointer]
+- main [ref=e16]:
+  - heading "Checkout" [level=1] [ref=e17]
+  - list "Checkout steps" [ref=e18]:
+    - listitem [ref=e19]: "Cart"
+    - listitem [ref=e20]: "Delivery"
+    - listitem [ref=e21]: "Payment"
+    - listitem [ref=e22]: "Confirmation"
+  - region "Delivery" [ref=e45]:
+    - heading "Delivery" [active] [level=2] [ref=e46]
+    - text: "Full name"
+    - textbox "Full name" [ref=e48]
+    - paragraph
+    - text: "Street address"
+    - textbox "Street address" [ref=e50]
+    - paragraph
+    - text: "City"
+    - textbox "City" [ref=e52]
+    - paragraph
+    - text: "PIN code"
+    - textbox "PIN code" [ref=e54]
+    - paragraph
+    - checkbox "Deliver to a different person?" [ref=e56]
+    - text: "Deliver to a different person?"
+    - heading "Delivery slot" [level=3] [ref=e57]
+    - group "Delivery slot" [ref=e58]:
+      - generic [ref=e59]:
+        - button "Previous month" [ref=e60]: "<"
+        - strong [ref=e61]: "December 2026"
+        - button "Next month" [ref=e62]: ">"
+      - generic [ref=e63]:
+        - button "1" [ref=e64] [cursor=pointer]
+        - button "2" [ref=e65] [cursor=pointer]
+        - button "3" [ref=e66] [cursor=pointer]
+        - button "4" [ref=e67] [cursor=pointer]
+        - button "5" [ref=e68] [cursor=pointer]
+        - button "6" [ref=e69] [cursor=pointer]
+        - button "7" [ref=e70] [cursor=pointer]
+        - button "8" [ref=e71] [cursor=pointer]
+        - button "9" [ref=e72] [cursor=pointer]
+        - button "10" [ref=e73] [cursor=pointer]
+        - button "11" [ref=e74] [cursor=pointer]
+        - button "12" [ref=e75] [cursor=pointer]
+        - button "13" [ref=e76] [cursor=pointer]
+        - button "14" [ref=e77] [cursor=pointer]
+        - button "15" [ref=e78] [cursor=pointer]
+        - button "16" [ref=e79] [cursor=pointer]
+        - button "17" [ref=e80] [cursor=pointer]
+        - button "18" [ref=e81] [cursor=pointer]
+        - button "19" [ref=e82] [cursor=pointer]
+        - button "20" [ref=e83] [cursor=pointer]
+        - button "21" [ref=e84] [cursor=pointer]
+        - button "22" [ref=e85] [cursor=pointer]
+        - button "23" [ref=e86] [cursor=pointer]
+        - button "24" [ref=e87] [cursor=pointer]
+        - button "25" [ref=e88] [cursor=pointer]
+        - button "26" [ref=e89] [cursor=pointer]
+        - button "27" [ref=e90] [cursor=pointer]
+        - button "28" [ref=e91] [cursor=pointer]
+        - button "29" [ref=e92] [cursor=pointer]
+        - button "30" [ref=e93] [cursor=pointer]
+        - button "31" [ref=e94] [cursor=pointer]
+    - status
+    - button "Back" [ref=e95] [cursor=pointer]
+    - button "Continue" [ref=e96] [cursor=pointer]
+- contentinfo [ref=e42]:
+  - paragraph [ref=e43]: "Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered."
+  - paragraph [ref=e44]: "Questions? hello@greenleaf.test"

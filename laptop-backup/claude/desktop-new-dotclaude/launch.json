@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "testbench-prototype",
+      "runtimeExecutable": "C:\\Users\\Lakshya Soni\\Desktop\\new\\.claude\\start-testbench.cmd",
+      "runtimeArgs": [],
+      "port": 3001
+    },
+    {
+      "name": "testbench-discovery",
+      "runtimeExecutable": "C:/Users/Lakshya Soni/Desktop/new/.claude/start-discovery.cmd",
+      "runtimeArgs": [],
+      "port": 3002
+    },
+    {
+      "name": "testbench-sitemap",
+      "runtimeExecutable": "C:/Users/Lakshya Soni/Desktop/new/.claude/start-sitemap.cmd",
+      "runtimeArgs": [],
+      "port": 3003
+    }
+  ]
+}

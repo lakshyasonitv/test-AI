@@ -1,0 +1,43 @@
+- banner [ref=e1]:
+  - link "Greenleaf Grocer" [ref=e2] [cursor=pointer]:
+    - /url: /
+  - search [ref=e3]:
+    - text: "Search products"
+    - searchbox "Search products" [ref=e5]
+    - button "Search" [ref=e6] [cursor=pointer]
+  - navigation "Categories" [ref=e7]:
+    - list [ref=e8]:
+      - listitem [ref=e9]:
+        - link "Fruits" [ref=e10] [cursor=pointer]:
+          - /url: /c/fruits
+      - listitem [ref=e11]:
+        - link "Dairy" [ref=e12] [cursor=pointer]:
+          - /url: /c/dairy
+  - link "Cart" [ref=e13] [cursor=pointer]:
+    - /url: /checkout
+    - text: "Cart 0"
+  - generic [ref=e14]:
+    - button "Account" [expanded] [active] [ref=e15] [cursor=pointer]
+    - menu [ref=e32]:
+      - menuitem "Orders" [ref=e34] [cursor=pointer]
+      - menuitem "Addresses" [ref=e36] [cursor=pointer]
+      - menuitem "Sign out" [ref=e39] [cursor=pointer]
+- main [ref=e16]:
+  - heading "Fresh groceries, delivered" [level=1] [ref=e17]
+  - paragraph [ref=e18]: "Shop by category."
+  - list [ref=e19]:
+    - listitem [ref=e20]:
+      - link "Apples, 1 kg" [ref=e21] [cursor=pointer]:
+        - /url: /p/apple-1kg
+      - paragraph [ref=e22]: "$5.00"
+    - listitem [ref=e23]:
+      - link "Whole milk, 1 L" [ref=e24] [cursor=pointer]:
+        - /url: /p/milk-1l
+      - paragraph [ref=e25]: "$2.50"
+    - listitem [ref=e26]:
+      - link "Plain yogurt, 500 g" [ref=e27] [cursor=pointer]:
+        - /url: /p/yogurt-500g
+      - paragraph [ref=e28]: "$3.20"
+- contentinfo [ref=e29]:
+  - paragraph [ref=e30]: "Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered."
+  - paragraph [ref=e31]: "Questions? hello@greenleaf.test"

@@ -1,0 +1,330 @@
+- banner [ref=e1]:
+  - link "Northwind Library Services" [ref=e2] [cursor=pointer]:
+    - /url: /
+  - navigation "Primary" [ref=e3]:
+    - list [ref=e4]:
+      - listitem [ref=e5]:
+        - link "Catalogue" [ref=e6] [cursor=pointer]:
+          - /url: /catalogue
+      - listitem [ref=e7]:
+        - link "Reserve a room" [ref=e8] [cursor=pointer]:
+          - /url: /reserve
+      - listitem [ref=e9]:
+        - link "Opening hours" [ref=e10] [cursor=pointer]:
+          - /url: /opening-hours
+  - button "Profile" [ref=e12] [cursor=pointer]
+- generic [ref=e13]:
+  - heading "My loans" [level=1] [ref=e14]
+  - status
+  - table [ref=e15]:
+    - rowgroup [ref=e16]:
+      - row [ref=e17]:
+        - columnheader "Title" [ref=e18]
+        - columnheader "Due" [ref=e19]
+        - columnheader "Action" [ref=e20]
+    - generic [ref=e21]:
+      - row [ref=e22]:
+        - cell "Six Easy Pieces" [ref=e23]
+        - cell "2027-03-09" [ref=e24]
+        - cell "Renew" [ref=e25]:
+          - button "Renew" [ref=e26] [cursor=pointer]
+      - row [ref=e27]:
+        - cell "A Primer of Optics" [ref=e28]
+        - cell "2027-01-19" [ref=e29]
+        - cell "Renew" [ref=e30]:
+          - button "Renew" [ref=e31] [cursor=pointer]
+      - row [ref=e32]:
+        - cell "Library title 3" [ref=e33]
+        - cell "2027-02-04" [ref=e34]
+        - cell "Renew" [ref=e35]:
+          - button "Renew" [ref=e36] [cursor=pointer]
+      - row [ref=e37]:
+        - cell "Library title 4" [ref=e38]
+        - cell "2027-02-05" [ref=e39]
+        - cell "Renew" [ref=e40]:
+          - button "Renew" [ref=e41] [cursor=pointer]
+      - row [ref=e42]:
+        - cell "Library title 5" [ref=e43]
+        - cell "2027-02-06" [ref=e44]
+        - cell "Renew" [ref=e45]:
+          - button "Renew" [ref=e46] [cursor=pointer]
+      - row [ref=e47]:
+        - cell "Library title 6" [ref=e48]
+        - cell "2027-02-07" [ref=e49]
+        - cell "Renew" [ref=e50]:
+          - button "Renew" [ref=e51] [cursor=pointer]
+      - row [ref=e52]:
+        - cell "Library title 7" [ref=e53]
+        - cell "2027-02-08" [ref=e54]
+        - cell "Renew" [ref=e55]:
+          - button "Renew" [ref=e56] [cursor=pointer]
+      - row [ref=e57]:
+        - cell "Library title 8" [ref=e58]
+        - cell "2027-02-09" [ref=e59]
+        - cell "Renew" [ref=e60]:
+          - button "Renew" [ref=e61] [cursor=pointer]
+      - row [ref=e62]:
+        - cell "Library title 9" [ref=e63]
+        - cell "2027-02-10" [ref=e64]
+        - cell "Renew" [ref=e65]:
+          - button "Renew" [ref=e66] [cursor=pointer]
+      - row [ref=e67]:
+        - cell "Library title 10" [ref=e68]
+        - cell "2027-02-11" [ref=e69]
+        - cell "Renew" [ref=e70]:
+          - button "Renew" [ref=e71] [cursor=pointer]
+      - row [ref=e72]:
+        - cell "Library title 11" [ref=e73]
+        - cell "2027-02-12" [ref=e74]
+        - cell "Renew" [ref=e75]:
+          - button "Renew" [ref=e76] [cursor=pointer]
+      - row [ref=e77]:
+        - cell "Library title 12" [ref=e78]
+        - cell "2027-02-13" [ref=e79]
+        - cell "Renew" [ref=e80]:
+          - button "Renew" [ref=e81] [cursor=pointer]
+      - row [ref=e82]:
+        - cell "Library title 13" [ref=e83]
+        - cell "2027-02-14" [ref=e84]
+        - cell "Renew" [ref=e85]:
+          - button "Renew" [ref=e86] [cursor=pointer]
+      - row [ref=e87]:
+        - cell "Library title 14" [ref=e88]
+        - cell "2027-02-15" [ref=e89]
+        - cell "Renew" [ref=e90]:
+          - button "Renew" [ref=e91] [cursor=pointer]
+      - row [ref=e92]:
+        - cell "Library title 15" [ref=e93]
+        - cell "2027-02-16" [ref=e94]
+        - cell "Renew" [ref=e95]:
+          - button "Renew" [ref=e96] [cursor=pointer]
+      - row [ref=e97]:
+        - cell "Library title 16" [ref=e98]
+        - cell "2027-02-17" [ref=e99]
+        - cell "Renew" [ref=e100]:
+          - button "Renew" [ref=e101] [cursor=pointer]
+      - row [ref=e102]:
+        - cell "Library title 17" [ref=e103]
+        - cell "2027-02-18" [ref=e104]
+        - cell "Renew" [ref=e105]:
+          - button "Renew" [ref=e106] [cursor=pointer]
+      - row [ref=e107]:
+        - cell "Library title 18" [ref=e108]
+        - cell "2027-02-19" [ref=e109]
+        - cell "Renew" [ref=e110]:
+          - button "Renew" [ref=e111] [cursor=pointer]
+      - row [ref=e112]:
+        - cell "Library title 19" [ref=e113]
+        - cell "2027-02-20" [ref=e114]
+        - cell "Renew" [ref=e115]:
+          - button "Renew" [ref=e116] [cursor=pointer]
+      - row [ref=e117]:
+        - cell "Library title 20" [ref=e118]
+        - cell "2027-02-21" [ref=e119]
+        - cell "Renew" [ref=e120]:
+          - button "Renew" [ref=e121] [cursor=pointer]
+      - row [ref=e122]:
+        - cell "Library title 21" [ref=e123]
+        - cell "2027-02-22" [ref=e124]
+        - cell "Renew" [ref=e125]:
+          - button "Renew" [ref=e126] [cursor=pointer]
+      - row [ref=e127]:
+        - cell "Library title 22" [ref=e128]
+        - cell "2027-02-23" [ref=e129]
+        - cell "Renew" [ref=e130]:
+          - button "Renew" [ref=e131] [cursor=pointer]
+      - row [ref=e132]:
+        - cell "Library title 23" [ref=e133]
+        - cell "2027-02-24" [ref=e134]
+        - cell "Renew" [ref=e135]:
+          - button "Renew" [ref=e136] [cursor=pointer]
+      - row [ref=e137]:
+        - cell "Library title 24" [ref=e138]
+        - cell "2027-02-25" [ref=e139]
+        - cell "Renew" [ref=e140]:
+          - button "Renew" [ref=e141] [cursor=pointer]
+      - row [ref=e142]:
+        - cell "Library title 25" [ref=e143]
+        - cell "2027-02-26" [ref=e144]
+        - cell "Renew" [ref=e145]:
+          - button "Renew" [ref=e146] [cursor=pointer]
+      - row [ref=e147]:
+        - cell "Library title 26" [ref=e148]
+        - cell "2027-02-27" [ref=e149]
+        - cell "Renew" [ref=e150]:
+          - button "Renew" [ref=e151] [cursor=pointer]
+      - row [ref=e152]:
+        - cell "Library title 27" [ref=e153]
+        - cell "2027-02-28" [ref=e154]
+        - cell "Renew" [ref=e155]:
+          - button "Renew" [ref=e156] [cursor=pointer]
+      - row [ref=e157]:
+        - cell "Library title 28" [ref=e158]
+        - cell "2027-02-01" [ref=e159]
+        - cell "Renew" [ref=e160]:
+          - button "Renew" [ref=e161] [cursor=pointer]
+      - row [ref=e162]:
+        - cell "Library title 29" [ref=e163]
+        - cell "2027-02-02" [ref=e164]
+        - cell "Renew" [ref=e165]:
+          - button "Renew" [ref=e166] [cursor=pointer]
+      - row [ref=e167]:
+        - cell "Library title 30" [ref=e168]
+        - cell "2027-02-03" [ref=e169]
+        - cell "Renew" [ref=e170]:
+          - button "Renew" [ref=e171] [cursor=pointer]
+      - row [ref=e172]:
+        - cell "Library title 31" [ref=e173]
+        - cell "2027-02-04" [ref=e174]
+        - cell "Renew" [ref=e175]:
+          - button "Renew" [ref=e176] [cursor=pointer]
+      - row [ref=e177]:
+        - cell "Library title 32" [ref=e178]
+        - cell "2027-02-05" [ref=e179]
+        - cell "Renew" [ref=e180]:
+          - button "Renew" [ref=e181] [cursor=pointer]
+      - row [ref=e182]:
+        - cell "Library title 33" [ref=e183]
+        - cell "2027-02-06" [ref=e184]
+        - cell "Renew" [ref=e185]:
+          - button "Renew" [ref=e186] [cursor=pointer]
+      - row [ref=e187]:
+        - cell "Library title 34" [ref=e188]
+        - cell "2027-02-07" [ref=e189]
+        - cell "Renew" [ref=e190]:
+          - button "Renew" [ref=e191] [cursor=pointer]
+      - row [ref=e192]:
+        - cell "Library title 35" [ref=e193]
+        - cell "2027-02-08" [ref=e194]
+        - cell "Renew" [ref=e195]:
+          - button "Renew" [ref=e196] [cursor=pointer]
+      - row [ref=e197]:
+        - cell "Library title 36" [ref=e198]
+        - cell "2027-02-09" [ref=e199]
+        - cell "Renew" [ref=e200]:
+          - button "Renew" [ref=e201] [cursor=pointer]
+      - row [ref=e202]:
+        - cell "Library title 37" [ref=e203]
+        - cell "2027-02-10" [ref=e204]
+        - cell "Renew" [ref=e205]:
+          - button "Renew" [ref=e206] [cursor=pointer]
+      - row [ref=e207]:
+        - cell "Library title 38" [ref=e208]
+        - cell "2027-02-11" [ref=e209]
+        - cell "Renew" [ref=e210]:
+          - button "Renew" [ref=e211] [cursor=pointer]
+      - row [ref=e212]:
+        - cell "Library title 39" [ref=e213]
+        - cell "2027-02-12" [ref=e214]
+        - cell "Renew" [ref=e215]:
+          - button "Renew" [ref=e216] [cursor=pointer]
+      - row [ref=e217]:
+        - cell "Library title 40" [ref=e218]
+        - cell "2027-02-13" [ref=e219]
+        - cell "Renew" [ref=e220]:
+          - button "Renew" [ref=e221] [cursor=pointer]
+      - row [ref=e222]:
+        - cell "Library title 41" [ref=e223]
+        - cell "2027-02-14" [ref=e224]
+        - cell "Renew" [ref=e225]:
+          - button "Renew" [ref=e226] [cursor=pointer]
+      - row [ref=e227]:
+        - cell "Library title 42" [ref=e228]
+        - cell "2027-02-15" [ref=e229]
+        - cell "Renew" [ref=e230]:
+          - button "Renew" [ref=e231] [cursor=pointer]
+      - row [ref=e232]:
+        - cell "Library title 43" [ref=e233]
+        - cell "2027-02-16" [ref=e234]
+        - cell "Renew" [ref=e235]:
+          - button "Renew" [ref=e236] [cursor=pointer]
+      - row [ref=e237]:
+        - cell "Library title 44" [ref=e238]
+        - cell "2027-02-17" [ref=e239]
+        - cell "Renew" [ref=e240]:
+          - button "Renew" [ref=e241] [cursor=pointer]
+      - row [ref=e242]:
+        - cell "Library title 45" [ref=e243]
+        - cell "2027-02-18" [ref=e244]
+        - cell "Renew" [ref=e245]:
+          - button "Renew" [ref=e246] [cursor=pointer]
+      - row [ref=e247]:
+        - cell "Library title 46" [ref=e248]
+        - cell "2027-02-19" [ref=e249]
+        - cell "Renew" [ref=e250]:
+          - button "Renew" [ref=e251] [cursor=pointer]
+      - row [ref=e252]:
+        - cell "Library title 47" [ref=e253]
+        - cell "2027-02-20" [ref=e254]
+        - cell "Renew" [ref=e255]:
+          - button "Renew" [ref=e256] [cursor=pointer]
+      - row [ref=e257]:
+        - cell "Library title 48" [ref=e258]
+        - cell "2027-02-21" [ref=e259]
+        - cell "Renew" [ref=e260]:
+          - button "Renew" [ref=e261] [cursor=pointer]
+      - row [ref=e262]:
+        - cell "Library title 49" [ref=e263]
+        - cell "2027-02-22" [ref=e264]
+        - cell "Renew" [ref=e265]:
+          - button "Renew" [ref=e266] [cursor=pointer]
+      - row [ref=e267]:
+        - cell "Library title 50" [ref=e268]
+        - cell "2027-02-23" [ref=e269]
+        - cell "Renew" [ref=e270]:
+          - button "Renew" [ref=e271] [cursor=pointer]
+      - row [ref=e272]:
+        - cell "Library title 51" [ref=e273]
+        - cell "2027-02-24" [ref=e274]
+        - cell "Renew" [ref=e275]:
+          - button "Renew" [ref=e276] [cursor=pointer]
+      - row [ref=e277]:
+        - cell "Library title 52" [ref=e278]
+        - cell "2027-02-25" [ref=e279]
+        - cell "Renew" [ref=e280]:
+          - button "Renew" [ref=e281] [cursor=pointer]
+      - row [ref=e282]:
+        - cell "Library title 53" [ref=e283]
+        - cell "2027-02-26" [ref=e284]
+        - cell "Renew" [ref=e285]:
+          - button "Renew" [ref=e286] [cursor=pointer]
+      - row [ref=e287]:
+        - cell "Library title 54" [ref=e288]
+        - cell "2027-02-27" [ref=e289]
+        - cell "Renew" [ref=e290]:
+          - button "Renew" [ref=e291] [cursor=pointer]
+      - row [ref=e292]:
+        - cell "Library title 55" [ref=e293]
+        - cell "2027-02-28" [ref=e294]
+        - cell "Renew" [ref=e295]:
+          - button "Renew" [ref=e296] [cursor=pointer]
+      - row [ref=e297]:
+        - cell "Library title 56" [ref=e298]
+        - cell "2027-02-01" [ref=e299]
+        - cell "Renew" [ref=e300]:
+          - button "Renew" [ref=e301] [cursor=pointer]
+      - row [ref=e302]:
+        - cell "Library title 57" [ref=e303]
+        - cell "2027-02-02" [ref=e304]
+        - cell "Renew" [ref=e305]:
+          - button "Renew" [ref=e306] [cursor=pointer]
+      - row [ref=e307]:
+        - cell "Library title 58" [ref=e308]
+        - cell "2027-02-03" [ref=e309]
+        - cell "Renew" [ref=e310]:
+          - button "Renew" [ref=e311] [cursor=pointer]
+      - row [ref=e312]:
+        - cell "Library title 59" [ref=e313]
+        - cell "2027-02-04" [ref=e314]
+        - cell "Renew" [ref=e315]:
+          - button "Renew" [ref=e316] [cursor=pointer]
+      - row [ref=e317]:
+        - cell "Library title 60" [ref=e318]
+        - cell "2027-02-05" [ref=e319]
+        - cell "Renew" [ref=e320]:
+          - button "Renew" [ref=e321] [cursor=pointer]
+  - heading "Room reservations" [level=2] [ref=e322]
+  - paragraph [ref=e323]: "No reservations."
+- contentinfo [ref=e324]:
+  - paragraph [ref=e325]: "Northwind Library Services. Books, study rooms and quiet."
+  - paragraph [ref=e326]: "Ask a librarian: ask@northwind.test"

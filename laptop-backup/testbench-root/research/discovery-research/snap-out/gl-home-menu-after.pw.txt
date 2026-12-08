@@ -1,0 +1,34 @@
+- banner:
+  - link "Greenleaf Grocer"
+  - search:
+    - text: Search products
+    - searchbox "Search products"
+    - button "Search"
+  - navigation "Categories":
+    - list:
+      - listitem:
+        - link "Fruits"
+      - listitem:
+        - link "Dairy"
+  - link "Cart": Cart 0
+  - button "Account" [expanded]
+  - menu:
+    - menuitem "Orders"
+    - menuitem "Addresses"
+    - menuitem "Sign out"
+- main:
+  - heading "Fresh groceries, delivered" [level=1]
+  - paragraph: Shop by category.
+  - list:
+    - listitem:
+      - link "Apples, 1 kg"
+      - paragraph: $5.00
+    - listitem:
+      - link "Whole milk, 1 L"
+      - paragraph: $2.50
+    - listitem:
+      - link "Plain yogurt, 500 g"
+      - paragraph: $3.20
+- contentinfo:
+  - paragraph: Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.
+  - paragraph: Questions? hello@greenleaf.test

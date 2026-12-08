@@ -1,0 +1,27 @@
+- banner:
+  - [e1] link "Northwind Library Services"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - [e2] link "Catalogue"
+      - listitem:
+        - [e3] link "Reserve a room"
+      - listitem:
+        - [e4] link "Opening hours"
+  - [e5] button "Profile"
+- heading "Reserve a room" [level=1]
+- list "Reservation steps":
+  - listitem: Room
+  - listitem: Time slot
+  - listitem: Confirm
+- region "Confirm your reservation":
+  - heading "Confirm your reservation" [level=2]
+  - paragraph: Study room A, Tue 14:00-15:00
+  - text: Library card number
+  - [e6] textbox "Library card number"
+  - paragraph
+  - [e7] button "Back"
+  - [e8] button "Reserve room"
+- contentinfo:
+  - paragraph: Northwind Library Services. Books, study rooms and quiet.
+  - paragraph: "Ask a librarian: ask@northwind.test"

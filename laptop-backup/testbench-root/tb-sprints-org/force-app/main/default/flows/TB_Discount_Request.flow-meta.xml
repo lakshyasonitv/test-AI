@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>62.0</apiVersion>
+    <decisions>
+        <name>Over_Limit</name><label>Over Limit</label><locationX>50</locationX><locationY>300</locationY>
+        <defaultConnector><targetReference>Apply_Discount</targetReference></defaultConnector>
+        <defaultConnectorLabel>Within limit</defaultConnectorLabel>
+        <rules>
+            <name>Above_20</name><conditionLogic>and</conditionLogic>
+            <conditions><leftValueReference>Discount</leftValueReference><operator>GreaterThan</operator><rightValue><numberValue>20.0</numberValue></rightValue></conditions>
+            <connector><targetReference>Too_High</targetReference></connector>
+            <label>Above 20</label>
+        </rules>
+    </decisions>
+    <description>Sprint 2: screen flow from the Opportunity "Request Discount" button. Up to 20% is applied; above 20% needs manager approval.</description>
+    <label>TB Discount Request</label>
+    <processType>Flow</processType>
+    <recordUpdates>
+        <name>Apply_Discount</name><label>Apply Discount</label><locationX>182</locationX><locationY>450</locationY>
+        <connector><targetReference>Done</targetReference></connector>
+        <filterLogic>and</filterLogic>
+        <filters><field>Id</field><operator>EqualTo</operator><value><elementReference>recordId</elementReference></value></filters>
+        <inputAssignments><field>TB_Discount_Percent__c</field><value><elementReference>Discount</elementReference></value></inputAssignments>
+        <object>Opportunity</object>
+    </recordUpdates>
+    <screens>
+        <name>Ask_Discount</name><label>Ask Discount</label><locationX>50</locationX><locationY>150</locationY>
+        <allowBack>false</allowBack><allowFinish>true</allowFinish><allowPause>false</allowPause>
+        <connector><targetReference>Over_Limit</targetReference></connector>
+        <fields>
+            <name>Discount</name><dataType>Number</dataType><fieldText>Discount %</fieldText><fieldType>InputField</fieldType><isRequired>true</isRequired><scale>0</scale>
+        </fields>
+        <showFooter>true</showFooter><showHeader>true</showHeader>
+    </screens>
+    <screens>
+        <name>Done</name><label>Done</label><locationX>182</locationX><locationY>600</locationY>
+        <allowBack>false</allowBack><allowFinish>true</allowFinish><allowPause>false</allowPause>
+        <fields><name>Done_Message</name><fieldText>&lt;p&gt;Discount applied.&lt;/p&gt;</fieldText><fieldType>DisplayText</fieldType></fields>
+        <showFooter>true</showFooter><showHeader>true</showHeader>
+    </screens>
+    <screens>
+        <name>Too_High</name><label>Too High</label><locationX>50</locationX><locationY>450</locationY>
+        <allowBack>false</allowBack><allowFinish>true</allowFinish><allowPause>false</allowPause>
+        <fields><name>Too_High_Message</name><fieldText>&lt;p&gt;Discounts above 20% need manager approval.&lt;/p&gt;</fieldText><fieldType>DisplayText</fieldType></fields>
+        <showFooter>true</showFooter><showHeader>true</showHeader>
+    </screens>
+    <start>
+        <locationX>50</locationX><locationY>0</locationY>
+        <connector><targetReference>Ask_Discount</targetReference></connector>
+    </start>
+    <status>Active</status>
+    <variables>
+        <name>recordId</name><dataType>String</dataType><isCollection>false</isCollection><isInput>true</isInput><isOutput>false</isOutput>
+    </variables>
+</Flow>

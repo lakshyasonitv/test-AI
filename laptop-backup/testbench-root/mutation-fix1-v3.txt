@@ -1,0 +1,54 @@
+M5 alerts outside forms counted: CAUGHT | Tests  1 failed | 12 passed (13)
+      captureErrorMarkers reads what the page marks as an error (real Chromium) > only alerts, assertive regions, invalid fields and their linked messages, inside shadow roots too
+M7 walk key loses the error-signals part: CAUGHT | Tests  1 failed | 12 passed (13)
+      the walk cache key > is unchanged unless the replay asks for error signals
+M12 opacity-0 alerts count as shown: CAUGHT | Tests  1 failed | 12 passed (13)
+      captureErrorMarkers reads what the page marks as an error (real Chromium) > only alerts, assertive regions, invalid fields and their linked messages, inside shadow roots too
+M13 error-assertion truncations healable: CAUGHT | Tests  1 failed | 12 passed (13)
+      heal > never heals an error-assertion truncation (a passing heal would turn incomplete into passed)
+M18 role="status" counted: CAUGHT | Tests  1 failed | 12 passed (13)
+      captureErrorMarkers reads what the page marks as an error (real Chromium) > only alerts, assertive regions, invalid fields and their linked messages, inside shadow roots too
+M19 aria-describedby counted on a field that is not invalid: CAUGHT | Tests  1 failed | 12 passed (13)
+      captureErrorMarkers reads what the page marks as an error (real Chromium) > only alerts, assertive regions, invalid fields and their linked messages, inside shadow roots too
+M20 aria-errormessage counted when not on screen: CAUGHT | Tests  1 failed | 12 passed (13)
+      captureErrorMarkers reads what the page marks as an error (real Chromium) > only alerts, assertive regions, invalid fields and their linked messages, inside shadow roots too
+M22 an invalid field with no message is not a marker: CAUGHT | Tests  1 failed | 12 passed (13)
+      captureErrorMarkers reads what the page marks as an error (real Chromium) > only alerts, assertive regions, invalid fields and their linked messages, inside shadow roots too
+M23 aria-live="polite" counted: CAUGHT | Tests  1 failed | 12 passed (13)
+      captureErrorMarkers reads what the page marks as an error (real Chromium) > only alerts, assertive regions, invalid fields and their linked messages, inside shadow roots too
+M4 IR cache key loses the guard part: CAUGHT | Tests  1 failed | 15 passed (16)
+      flag OFF and the cache > a hollow IR cached with the flag off is never served once the flag is on (TD-22)
+M9 side exits never check: CAUGHT | Tests  2 failed | 14 passed (16)
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > a refusal first, then a contradiction on the last attempt: the strip is checked at the exit
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > the best-effort exit for unverified text targets is checked too
+M14 the reason never reaches the model: CAUGHT | Tests  1 failed | 15 passed (16)
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > a VALID case ending on the alert: rejected with the reason, retried, then shipped incomplete
+M15 side exits skip untruncated IRs with no final assertion: CAUGHT | Tests  1 failed | 15 passed (16)
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > a refusal first, then a contradiction on the last attempt: the strip is checked at the exit
+M3 earlier contradiction kept: CAUGHT | Tests  1 failed | 15 passed (16)
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > an earlier contradiction does not ship in place of a later refusal
+M16 side-exit result not truncated: CAUGHT | Tests  2 failed | 14 passed (16)
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > a refusal first, then a contradiction on the last attempt: the strip is checked at the exit
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > the best-effort exit for unverified text targets is checked too
+M21 the marker is not logged or kept: CAUGHT | Tests  1 failed | 15 passed (16)
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > a VALID case ending on the alert: rejected with the reason, retried, then shipped incomplete
+M6 every case counts as positive: CAUGHT | Tests  2 failed | 27 passed (29)
+      the flag and the positive-case rule > guards valid and state-change cases only; negative and catch-all cases keep today's behaviour
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > a NEGATIVE case ending on the same alert is accepted: the error is its expected outcome
+M11 invalid fields and linked messages ignored: CAUGHT | Tests  3 failed | 26 passed (29)
+      captureErrorMarkers reads what the page marks as an error (real Chromium) > only alerts, assertive regions, invalid fields and their linked messages, inside shadow roots too
+      finalScreenErrors: the errors on the screen a case ends on (real Chromium replay) > an error marked only by aria-invalid + aria-describedby (the live capture, not the page model)
+M2 main path ignores the refusal: CAUGHT | Tests  14 failed | 10 passed (24)
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > a VALID case ending on the alert: rejected with the reason, retried, then shipped incomplete
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > the same on a Salesforce run (screen mode, as run 8e01a75f)
+M8 only the last step is dropped: CAUGHT | Tests  1 failed | 23 passed (24)
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > an earlier assertion before the final one is dropped too, so the result cannot count as passed
+M17 main path keeps no partial: CAUGHT | Tests  11 failed | 13 passed (24)
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > a VALID case ending on the alert: rejected with the reason, retried, then shipped incomplete
+      TD-162 Fix 1 through toIR, flag on (real Chromium replay) > the same on a Salesforce run (screen mode, as run 8e01a75f)
+M10 page-model alerts ignored: CAUGHT | Tests  4 failed | 17 passed (21)
+      errorMarkersOf and describeMarkers > joins the capture and the page model's shown alerts inside a form, once per text, capture first
+      decision level: the re-check on the run's own replay snapshot > the final-screen check reads the run's error off its own snapshot
+M1 final-screen check reads no markers: CAUGHT | Tests  18 failed | 19 passed (37)
+      finalScreenErrors: the errors on the screen a case ends on (real Chromium replay) > the 8e01a75f shape: an alert in the form after typing "email"
+      finalScreenErrors: the errors on the screen a case ends on (real Chromium replay) > an error marked only by aria-invalid + aria-describedby (the live capture, not the page model)

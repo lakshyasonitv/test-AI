@@ -1,0 +1,46 @@
+- banner:
+  - [e1] link "Greenleaf Grocer"
+  - search:
+    - text: Search products
+    - [e2] searchbox "Search products"
+    - [e3] button "Search"
+  - navigation "Categories":
+    - list:
+      - listitem:
+        - [e4] link "Fruits"
+      - listitem:
+        - [e5] link "Dairy"
+  - [e6] link "Cart": Cart 1
+  - [e7] button "Account"
+- main:
+  - heading "Checkout" [level=1]
+  - list "Checkout steps":
+    - listitem: Cart
+    - listitem: Delivery
+    - listitem: Payment
+    - listitem: Confirmation
+  - region "Cart":
+    - heading "Cart" [level=2]
+    - table:
+      - rowgroup:
+        - row "Item Qty Price":
+          - cell "Item"
+          - cell "Qty"
+          - cell "Price"
+      - rowgroup:
+        - row "Oranges, 1 kg 1 $4.00":
+          - cell "Oranges, 1 kg"
+          - cell "1"
+          - cell "$4.00"
+    - text: Coupon code
+    - [e8] textbox "Coupon code"
+    - [e9] button "Apply coupon"
+    - paragraph
+    - paragraph:
+      - text: "Total:"
+      - strong: $4.00
+    - paragraph
+    - [e10] button "Continue"
+- contentinfo:
+  - paragraph: Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.
+  - paragraph: Questions? hello@greenleaf.test

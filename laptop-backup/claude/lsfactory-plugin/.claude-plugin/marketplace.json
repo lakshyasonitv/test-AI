@@ -1,0 +1,16 @@
+{
+  "name": "lsfactory",
+  "owner": {
+    "name": "Vaibhav Parmar"
+  },
+  "plugins": [
+    {
+      "name": "lsfactory",
+      "source": "./plugins/lsfactory",
+      "description": "Hierarchical software factory: Product Lead, Architect, Designer, Tech Lead, Security, Developers and Tester agents that build and review code layer by layer."
+    }
+  ],
+  "metadata": {
+    "description": "lsfactory - software factory plugin for Claude Code"
+  }
+}

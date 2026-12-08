@@ -1,0 +1,43 @@
+M1 re-check never treats a line as an error: CAUGHT | Tests  10 failed | 16 passed (26)
+      guard on, the run's final IR: REFUSED 6ms
+      guard on, the same guess: the error is skipped, and the sidebar line is taken instead 167ms
+      flag on: rejected on every attempt, then shipped truncated without the error: INCOMPLETE 30ms
+      refuses when the only message on the replayed screen is the page's own error 4079ms
+M2 ir.ts ignores the refusal: CAUGHT | Tests  5 failed | 21 passed (26)
+      flag on: rejected on every attempt, then shipped truncated without the error: INCOMPLETE 34ms
+      flag on, VALID case ending on the alert: rejected every attempt, then shipped incomplete 4080ms
+      the same on a Salesforce run (screen mode, as run 8e01a75f) 4013ms
+      a hollow IR cached with the flag off is never served once the flag is on (TD-22) 7799ms
+M3 ir.ts keeps an earlier contradiction: NOT APPLIED (0 matches)
+M4 ir.ts cache key loses the guard part: CAUGHT | Tests  1 failed | 25 passed (26)
+      a hollow IR cached with the flag off is never served once the flag is on (TD-22) 3896ms
+      tests/hollowPassIr.test.ts > TD-162 Fix 1 through toIR (real Chromium replay) > a hollow IR cached with the flag off is never served once the flag is on (TD-22)
+M5 capture takes alerts outside forms: CAUGHT | Tests  1 failed | 25 passed (26)
+      an invalid field's messages, a form's alerts and assertive regions, inside shadow roots too; nothing else 455ms
+      tests/hollowPassGuards.test.ts > captureErrorTexts reads what the page marks as an error (real Chromium) > an invalid field's messages, a form's alerts and assertive regions, inside shadow roots too; nothing else
+M6 every case counts as positive: CAUGHT | Tests  2 failed | 24 passed (26)
+      guards valid and state-change cases only; negative and catch-all cases keep today's behaviour 8ms
+      flag on, NEGATIVE case ending on the same alert: accepted, the error is its expected outcome 4010ms
+      tests/hollowPassGuards.test.ts > the flag and the positive-case rule > guards valid and state-change cases only; negative and catch-all cases keep today's behaviour
+      tests/hollowPassIr.test.ts > TD-162 Fix 1 through toIR (real Chromium replay) > flag on, NEGATIVE case ending on the same alert: accepted, the error is its expected outcome
+M7 walk key loses the error-signals part: CAUGHT | Tests  1 failed | 25 passed (26)
+      is unchanged unless the replay asks for error signals 4ms
+      tests/hollowPassGuards.test.ts > the walk cache key > is unchanged unless the replay asks for error signals
+M8 tier 1 accepts the error verbatim: CAUGHT | Tests  3 failed | 23 passed (26)
+      guard on, the run's final IR: REFUSED 7ms
+      flag on: rejected on every attempt, then shipped truncated without the error: INCOMPLETE 33ms
+      refuses when the model asserted the page's own error itself 3946ms
+      tests/hollowPassGuards.test.ts > groundTerminalTextAssertion with the guard (real Chromium replay) > refuses when the model asserted the page's own error itself
+M9 only-error candidates are not refused: CAUGHT | Tests  5 failed | 21 passed (26)
+      refuses when the only message on the replayed screen is the page's own error 7628ms
+      flag on, VALID case ending on the alert: rejected every attempt, then shipped incomplete 7736ms
+      the same on a Salesforce run (screen mode, as run 8e01a75f) 7851ms
+      a hollow IR cached with the flag off is never served once the flag is on (TD-22) 11613ms
+M10 page-model alerts ignored: CAUGHT | Tests  5 failed | 21 passed (26)
+      guard on, the run's final IR: REFUSED 11ms
+      guard on, the same guess: the error is skipped, and the sidebar line is taken instead 350ms
+      flag on: rejected on every attempt, then shipped truncated without the error: INCOMPLETE 65ms
+      collects the capture's lines and the page model's visible alerts inside a form 12ms
+M11 invalid fields ignored: CAUGHT | Tests  1 failed | 25 passed (26)
+      an invalid field's messages, a form's alerts and assertive regions, inside shadow roots too; nothing else 551ms
+      tests/hollowPassGuards.test.ts > captureErrorTexts reads what the page marks as an error (real Chromium) > an invalid field's messages, a form's alerts and assertive regions, inside shadow roots too; nothing else

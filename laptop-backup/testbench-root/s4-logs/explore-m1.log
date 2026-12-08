@@ -1,0 +1,32 @@
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+explore-greenleaf #1: passed (expected passed), 16 calls, 29660 tokens
+explore-greenleaf map: screens 11/13 [home,search,product,citrus,fruits,dairy,login,checkout-cart,orders,addresses,checkout-delivery], transitions 8/18 (0 inferred), duplicates 0, unsupported [], traps {"dairy-pagination":0,"order-details":0,"delivery-slot-calendar":0}, hard paths {"nested":"reached","menuOnly":"reached","sameUrl":"2/4"}, stop complete, 16 calls, 29660 tokens, 214s, run 2026-12-04T16-22-31-203Z-12b3ac03
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+explore-northwind #1: passed (expected passed), 4 calls, 4940 tokens
+explore-northwind map: screens 11/14 [home,catalogue,science,physics,book,signin,reserve-room,opening-hours,loans,arts,preferences], transitions 9/16 (0 inferred), duplicates 1, unsupported ["/catalogue/arts/colour-theory"], traps {"physics-pagination":0}, hard paths {"nested":"reached","menuOnly":"reached","sameUrl":"1/4"}, stop complete, 4 calls, 4940 tokens, 75s, run 2026-12-04T16-26-04-700Z-4a63e5f7
+task | expected | as expected | false passes | calls | tokens | turns | questions | time
+explore-greenleaf | passed | 1/1 | 0 | 16 | 29660 | 0 | 0 | 214.0s
+explore-northwind | passed | 1/1 | 0 | 4 | 4940 | 0 | 0 | 74.5s
+TOTAL for one pass over 2 tasks |  | 2/2 | 0 | 20 | 34600 | 0 | 0 | 288.5s
+
+live run, 2026-12-04, commit ea4818d, 3 repeats, model azure:main
+Previous scorecard: none
+Saved runs\bench\2026-12-04T16-22-29-939Z.json

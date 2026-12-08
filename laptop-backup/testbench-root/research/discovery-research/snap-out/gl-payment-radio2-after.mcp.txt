@@ -1,0 +1,40 @@
+- banner [ref=e1]:
+  - link "Greenleaf Grocer" [ref=e2] [cursor=pointer]:
+    - /url: /
+  - search [ref=e3]:
+    - text: "Search products"
+    - searchbox "Search products" [ref=e5]
+    - button "Search" [ref=e6] [cursor=pointer]
+  - navigation "Categories" [ref=e7]:
+    - list [ref=e8]:
+      - listitem [ref=e9]:
+        - link "Fruits" [ref=e10] [cursor=pointer]:
+          - /url: /c/fruits
+      - listitem [ref=e11]:
+        - link "Dairy" [ref=e12] [cursor=pointer]:
+          - /url: /c/dairy
+  - link "Cart" [ref=e13] [cursor=pointer]:
+    - /url: /checkout
+    - text: "Cart 1"
+  - button "Account" [ref=e15] [cursor=pointer]
+- main [ref=e16]:
+  - heading "Checkout" [level=1] [ref=e17]
+  - list "Checkout steps" [ref=e18]:
+    - listitem [ref=e19]: "Cart"
+    - listitem [ref=e20]: "Delivery"
+    - listitem [ref=e21]: "Payment"
+    - listitem [ref=e22]: "Confirmation"
+  - region "Payment" [ref=e102]:
+    - heading "Payment" [level=2] [ref=e103]
+    - group "Payment method" [ref=e104]:
+      - Legend [ref=e105]: "Payment method"
+      - radio "Cash on delivery" [checked] [active] [ref=e107]
+      - text: "Cash on delivery"
+      - radio "Test card" [ref=e109]
+      - text: "Test card"
+    - alert
+    - button "Back" [ref=e110] [cursor=pointer]
+    - button "Place order" [ref=e111] [cursor=pointer]
+- contentinfo [ref=e42]:
+  - paragraph [ref=e43]: "Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered."
+  - paragraph [ref=e44]: "Questions? hello@greenleaf.test"

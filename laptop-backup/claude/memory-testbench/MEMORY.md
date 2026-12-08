@@ -1,0 +1,7 @@
+- [Always update the project brain](always-update-the-project-brain.md) — every session that changes anything, unprompted, and the instant any block lifts.
+- [Azure deploys go to a teammate](azure-deploys-go-to-a-teammate.md) — no az/gh locally; hand off a self-contained command block, stop at the push.
+- [Never commit or push without asking](never-commit-or-push-without-asking.md) — ask every time; a hook or green tests are not consent.
+- [Work on shadowdom, test locally](work-on-shadowdom-test-locally.md) — test-AI: every change on shadowdom, tested on localhost; only the finished result goes to main, when asked.
+- [Salesforce work is general-purpose](salesforce-work-is-general-purpose.md) — test-AI: must work on any Salesforce site (Lightning + Experience Cloud), never tailored to the EOI test site.
+- [Shell collapses backslashes](shell-collapses-backslashes.md) — write code with backslashes via Write/Edit, never heredoc/sed/node -e; print only names when checking .env.
+- [Fixtures use made-up canaries](fixtures-use-made-up-canaries.md) — never a real or demo credential in tests, docs, examples or commands; scan via .env, print counts only.

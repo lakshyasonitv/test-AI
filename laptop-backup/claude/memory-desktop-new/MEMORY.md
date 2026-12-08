@@ -1,0 +1,18 @@
+- [Testbench project location](testbench-project-location.md) — real code is in Documents\testbench\test-AI, brain + memory paths listed
+- [Case gate: no auto-pick](testbench-runs-primary-case-only.md) — don't auto-pick only the primary case; user ticks (2026-10-27)
+- [Regression research: doc only](regression-research-doc-only.md) — 2026-10-26 research ends in a team doc; do not implement it
+- [No commit attribution](no-commit-attribution.md) — never add Co-Authored-By/Claude lines to commits or PRs (2026-11-10)
+- [No second connection refresh](no-second-connection-refresh.md) — fsl2/restoreConnection outside the server revokes the SF connection (2026-11-14)
+- [First principles research](first-principles-research.md) — 2026-11-19 demo gaps → doc + phased roadmap; no code yet
+- [Recorder/agent decisions](recorder-agent-decisions.md) — shared prototype branch, encrypted test secrets OK, features on by default, SF sign-in first (2026-12-01)
+- [Agent model roles](agent-model-roles.md) — Opus research/debug, Sonnet code; Fable only when user asks (harness research 2026-12-06)
+- [Ask before main; no Azure gates](no-main-changes-no-azure-gates.md) — feature branches, ask before main; features must not need Azure env changes (2026-11-18)
+- [Keep sprints going](keep-sprints-going.md) — continue sprint after sprint; show each; fileeater uses sign-in hand-off (2026-12-02)
+- [Check before restart](check-before-restart.md) — look for a running agent run before restarting 3001 (2026-12-02)
+- [Test sites: orders OK](test-sites-real-orders-ok.md) — sabjimitra etc. are user's dev sites; per-project switch allows orders (2026-12-02)
+- [Short status lines](short-status-lines.md) — keep user in loop with one line per 'who is doing what', no paragraphs (2026-12-03)
+- [Build first, test later](build-first-test-later.md) — discovery feature: build full harness, minimal tests, regression after (2026-12-04)
+- [PRD research list](prd-research-list.md) — Obscura/agent-browser/model compare unused so far; one research sprint after open issues, Obscura install OK (2026-12-05)
+- [Explore cases → library](explore-cases-library-decisions.md) — reuse tables, suite picker, secrets sealed per project, run link (2026-12-07)
+- [Discovery goal: site model + nightly](discovery-goal-site-model-nightly.md) — agreed: stored map → cases + scripts, sealed test login; nightly trigger deferred (2026-12-07)
+- [Agent effort levels](agent-effort-levels.md) — dev/planning/research/manager agents high; testers and other agents low (2026-12-07)

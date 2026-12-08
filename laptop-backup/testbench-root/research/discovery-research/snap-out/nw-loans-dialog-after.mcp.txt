@@ -1,0 +1,49 @@
+- banner [ref=e1]:
+  - link "Northwind Library Services" [ref=e2] [cursor=pointer]:
+    - /url: /
+  - navigation "Primary" [ref=e3]:
+    - list [ref=e4]:
+      - listitem [ref=e5]:
+        - link "Catalogue" [ref=e6] [cursor=pointer]:
+          - /url: /catalogue
+      - listitem [ref=e7]:
+        - link "Reserve a room" [ref=e8] [cursor=pointer]:
+          - /url: /reserve
+      - listitem [ref=e9]:
+        - link "Opening hours" [ref=e10] [cursor=pointer]:
+          - /url: /opening-hours
+  - button "Profile" [ref=e12] [cursor=pointer]
+- generic [ref=e13]:
+  - heading "My loans" [level=1] [ref=e14]
+  - status
+  - table [ref=e15]:
+    - rowgroup [ref=e16]:
+      - row [ref=e17]:
+        - columnheader "Title" [ref=e18]
+        - columnheader "Due" [ref=e19]
+        - columnheader "Action" [ref=e20]
+    - generic [ref=e21]:
+      - row [ref=e22]:
+        - cell "Six Easy Pieces" [ref=e23]
+        - cell "2027-03-09" [ref=e24]
+        - cell "Renew" [ref=e25]:
+          - button "Renew" [ref=e26] [cursor=pointer]
+      - row [ref=e27]:
+        - cell "A Primer of Optics" [ref=e28]
+        - cell "2027-01-19" [ref=e29]
+        - cell "Renew" [ref=e30]:
+          - button "Renew" [ref=e31] [cursor=pointer]
+  - heading "Room reservations" [level=2] [ref=e32]
+  - paragraph [ref=e33]: "No reservations."
+  - dialog "Renew Six Easy Pieces" [ref=e37]:
+    - heading "Renew Six Easy Pieces" [level=2] [ref=e38]
+    - generic [ref=e39]:
+      - text: "Renew for"
+      - combobox "Renew for" [active] [ref=e41]:
+        - option "2 weeks" [selected] [ref=e42]
+        - option "4 weeks" [ref=e43]
+      - button "Confirm renewal" [ref=e44] [cursor=pointer]
+      - button "Cancel" [ref=e45] [cursor=pointer]
+- contentinfo [ref=e34]:
+  - paragraph [ref=e35]: "Northwind Library Services. Books, study rooms and quiet."
+  - paragraph [ref=e36]: "Ask a librarian: ask@northwind.test"

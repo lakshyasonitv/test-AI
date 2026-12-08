@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>TB Sprint Access</label>
+    <description>Field access for the sprint test project.</description>
+    <fieldPermissions><editable>true</editable><field>Opportunity.TB_Discount_Percent__c</field><readable>true</readable></fieldPermissions>
+    <fieldPermissions><editable>true</editable><field>Lead.TB_Region__c</field><readable>true</readable></fieldPermissions>
+</PermissionSet>

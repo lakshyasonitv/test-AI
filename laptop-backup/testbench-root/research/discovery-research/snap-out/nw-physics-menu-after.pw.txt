@@ -1,0 +1,28 @@
+- banner:
+  - link "Northwind Library Services"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - link "Catalogue"
+      - listitem:
+        - link "Reserve a room"
+      - listitem:
+        - link "Opening hours"
+  - button "Profile" [expanded]
+  - menu:
+    - menuitem "My loans"
+    - menuitem "Preferences"
+    - menuitem "Sign out"
+- heading "Physics" [level=1]
+- list:
+  - listitem:
+    - link "Six Easy Pieces"
+    - text: by R. Feynman
+  - listitem:
+    - link "A Primer of Optics"
+    - text: by E. Hale
+- paragraph: Results page 1 of 10
+- link "More results"
+- contentinfo:
+  - paragraph: Northwind Library Services. Books, study rooms and quiet.
+  - paragraph: "Ask a librarian: ask@northwind.test"

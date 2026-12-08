@@ -1,0 +1,39 @@
+- banner [ref=e1]:
+  - link "Northwind Library Services" [ref=e2] [cursor=pointer]:
+    - /url: /
+  - navigation "Primary" [ref=e3]:
+    - list [ref=e4]:
+      - listitem [ref=e5]:
+        - link "Catalogue" [ref=e6] [cursor=pointer]:
+          - /url: /catalogue
+      - listitem [ref=e7]:
+        - link "Reserve a room" [ref=e8] [cursor=pointer]:
+          - /url: /reserve
+      - listitem [ref=e9]:
+        - link "Opening hours" [ref=e10] [cursor=pointer]:
+          - /url: /opening-hours
+  - button "Profile" [ref=e12] [cursor=pointer]
+- generic [ref=e13]:
+  - heading "Reserve a room" [level=1] [ref=e14]
+  - list "Reservation steps" [ref=e15]:
+    - listitem [ref=e16]: "Room"
+    - listitem [ref=e17]: "Time slot"
+    - listitem [ref=e18]: "Confirm"
+  - region "Pick a time slot" [ref=e33]:
+    - heading "Pick a time slot" [active] [level=2] [ref=e34]
+    - group "Time slot" [ref=e35]:
+      - Legend [ref=e36]: "Time slot"
+      - radio "Mon 09:00-10:00" [ref=e38]
+      - text: "Mon 09:00-10:00"
+      - radio "Mon 10:00-11:00" [ref=e40]
+      - text: "Mon 10:00-11:00"
+      - radio "Tue 14:00-15:00" [ref=e42]
+      - text: "Tue 14:00-15:00"
+    - paragraph
+    - checkbox "Accessibility needs" [ref=e44]
+    - text: "Accessibility needs"
+    - button "Back" [ref=e45] [cursor=pointer]
+    - button "Next" [ref=e46] [cursor=pointer]
+- contentinfo [ref=e30]:
+  - paragraph [ref=e31]: "Northwind Library Services. Books, study rooms and quiet."
+  - paragraph [ref=e32]: "Ask a librarian: ask@northwind.test"

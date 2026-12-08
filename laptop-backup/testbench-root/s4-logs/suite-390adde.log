@@ -1,0 +1,54 @@
+
+ RUN  v4.1.10 C:/Users/Lakshya Soni/Documents/testbench/wt-s4-merge
+
+ ❯ tests/bench.test.ts (35 tests | 3 failed) 11110ms
+     × replays a passing task, a broken twin and the sign-in wall with no model, and scores them 1933ms
+     × calls a cassette stale when its fingerprint differs or is missing 244ms
+     × runs a current recording as before 2749ms
+ ❯ tests/interactiveAgent.test.ts (10 tests | 1 failed) 64690ms
+     × waits for the action in flight, lets the person type, and carries on after hand back with a fresh read 3712ms
+ ❯ tests/lookupLive.test.ts (7 tests | 1 failed) 38967ms
+     × the generated spec's lookupPick runs the same way 11036ms
+ ❯ tests/targetlessPress.test.ts (3 tests | 1 failed) 25011ms
+     × the live replay presses the key on the focused field 4510ms
+ ❯ tests/otpWall.test.ts (4 tests | 4 failed) 2836ms
+     × refuses the proposed fill and click, and waits for a person 1774ms
+     × waits for a person; 0 fills of the phone box and 0 clicks on the send button, even when the model proposes both 376ms
+     × waits for a person; 0 fills of the phone box and 0 clicks on the send button, even when the model proposes both 365ms
+     × waits for a person; 0 fills of the phone box and 0 clicks on the send button, even when the model proposes both 296ms
+ ❯ tests/agentWanderG1.test.ts (2 tests | 1 failed) 9144ms
+     × a dead + with field errors on screen keeps the old stuck opening and leads the stop with 'The form shows' 265ms
+ ❯ tests/genericClickables.test.ts (10 tests | 10 skipped) 728ms
+ ❯ tests/liveDomDiscovery.test.ts (41 tests | 1 failed) 26144ms
+     × runs under real tsx (esbuild keepNames) in a real browser without ReferenceError 17528ms
+stdout | tests/generalAgent.test.ts > result offer: a run with no typed checks > offers the address and the heading after 'done', and passes only on a tick; the saved test has no order number and replays
+[executor] runSpec() called, runDir: runs\zq-general-36692
+[executor] cliPath: C:\Users\Lakshya Soni\Documents\testbench\wt-s4-merge\node_modules\@playwright\test\cli.js | exists: true
+[executor] specArg: runs/zq-general-36692/generated/test.spec.ts
+[executor] Spawning Playwright...
+[executor] Spawned pid = 19472
+
+stdout | tests/generalAgent.test.ts > result offer: a run with no typed checks > offers the address and the heading after 'done', and passes only on a tick; the saved test has no order number and replays
+[executor] event: spawn
+
+stdout | tests/generalAgent.test.ts > result offer: a run with no typed checks > offers the address and the heading after 'done', and passes only on a tick; the saved test has no order number and replays
+[executor] event: exit 3221225794
+[executor] event: close 3221225794
+
+stdout | tests/generalAgent.test.ts > result offer: a run with no typed checks > offers the address and the heading after 'done', and passes only on a tick; the saved test has no order number and replays
+[executor] Results parsed: yes | exitCode: 3221225794
+[executor] runSpec() returning, passed: false
+
+ ❯ tests/generalAgent.test.ts (53 tests | 12 failed) 802488ms
+     × offers the address and the heading after 'done', and passes only on a tick; the saved test has no order number and replays 22189ms
+     × offers the address and the heading after 'stop', and passes only on a tick; the saved test has no order number and replays 242ms
+     × a ticked answer while the state is polled still ends Passed, stores the ticks, and calls no model 212ms
+     × a bare Yes never passes 162ms
+     × None of these ends Failed 255ms
+     × ends Inconclusive, never Passed, when the page changed after the offer so a ticked item no longer holds 218ms
+     × broken twin 'Hindi error after Confirm' fails every time and never asks 183ms
+     × broken twin 'unserved PIN' fails every time and never asks 184ms
+     × broken twin 'plain paragraph, button stays' shows the stuck card with that text 204ms
+     × broken twin '#done by navigate' ends Inconclusive with no question 234ms
+     × broken twin 'heading on the first screen' never passes and never asks 236ms
+     × broken twin 'done with no click' ends Inconclusive 512ms

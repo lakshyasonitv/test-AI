@@ -1,0 +1,31 @@
+- banner:
+  - link "Northwind Library Services"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - link "Catalogue"
+      - listitem:
+        - link "Reserve a room"
+      - listitem:
+        - link "Opening hours"
+  - button "Profile"
+- heading "Reserve a room" [level=1]
+- list "Reservation steps":
+  - listitem: Room
+  - listitem: Time slot
+  - listitem: Confirm
+- region "Choose a room":
+  - heading "Choose a room" [level=2]
+  - group "Room":
+    - text: Room
+    - radio "Study room A" [checked]
+    - text: Study room A
+    - radio "Study room B"
+    - text: Study room B
+    - radio "Seminar room"
+    - text: Seminar room
+  - paragraph
+  - button "Next"
+- contentinfo:
+  - paragraph: Northwind Library Services. Books, study rooms and quiet.
+  - paragraph: "Ask a librarian: ask@northwind.test"

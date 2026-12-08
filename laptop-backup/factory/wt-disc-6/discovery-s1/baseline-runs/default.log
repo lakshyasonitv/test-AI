@@ -1,0 +1,36 @@
+[hybrid] discovering site http://greenleaf.localhost:54110/
+[hybrid] http://greenleaf.localhost:54110/login?next=%2Fcheckout: no crawlable links from its hrefs (none found, or all already visited/filtered) — found 3 route(s) by clicking nav buttons
+{
+  "mode": "default",
+  "entry": "http://greenleaf.localhost:54110/",
+  "ms": 13591,
+  "auth": "no-gate",
+  "screens": {
+    "found": 5,
+    "expected": 13,
+    "which": [
+      "home",
+      "fruits",
+      "dairy",
+      "login",
+      "product"
+    ]
+  },
+  "transitions": {
+    "found": 0,
+    "expected": 18,
+    "which": [],
+    "explorerEdges": []
+  },
+  "duplicates": 0,
+  "unsupported": [],
+  "traps": {
+    "dairy-pagination": 0,
+    "order-details": 0
+  },
+  "hardPaths": {
+    "nested": "partial (a product page, not /p/orange-1kg)",
+    "menuOnlyOrders": "missed",
+    "sameUrlWizard": "missed"
+  }
+}

@@ -1,0 +1,84 @@
+- banner:
+  - [e1] link "Greenleaf Grocer"
+  - search:
+    - text: Search products
+    - [e2] searchbox "Search products"
+    - [e3] button "Search"
+  - navigation "Categories":
+    - list:
+      - listitem:
+        - [e4] link "Fruits"
+      - listitem:
+        - [e5] link "Dairy"
+  - [e6] link "Cart": Cart 1
+  - [e7] button "Account"
+- main:
+  - heading "Checkout" [level=1]
+  - list "Checkout steps":
+    - listitem: Cart
+    - listitem: Delivery
+    - listitem: Payment
+    - listitem: Confirmation
+  - region "Delivery":
+    - heading "Delivery" [level=2]
+    - text: Full name
+    - [e8] textbox "Full name"
+    - paragraph
+    - text: Street address
+    - [e9] textbox "Street address"
+    - paragraph
+    - text: City
+    - [e10] textbox "City"
+    - paragraph
+    - text: PIN code
+    - [e11] textbox "PIN code"
+    - paragraph
+    - [e12] checkbox "Deliver to a different person?" [checked]
+    - text: Deliver to a different person? Recipient name
+    - [e13] textbox "Recipient name"
+    - paragraph
+    - text: Recipient phone
+    - [e14] textbox "Recipient phone"
+    - paragraph
+    - heading "Delivery slot" [level=3]
+    - group "Delivery slot":
+      - [e15] button "Previous month": <
+      - strong: December 2026
+      - [e16] button "Next month": ">"
+      - [e17] button "1"
+      - [e18] button "2"
+      - [e19] button "3"
+      - [e20] button "4"
+      - [e21] button "5"
+      - [e22] button "6"
+      - [e23] button "7"
+      - [e24] button "8"
+      - [e25] button "9"
+      - [e26] button "10"
+      - [e27] button "11"
+      - [e28] button "12"
+      - [e29] button "13"
+      - [e30] button "14"
+      - [e31] button "15"
+      - [e32] button "16"
+      - [e33] button "17"
+      - [e34] button "18"
+      - [e35] button "19"
+      - [e36] button "20"
+      - [e37] button "21"
+      - [e38] button "22"
+      - [e39] button "23"
+      - [e40] button "24"
+      - [e41] button "25"
+      - [e42] button "26"
+      - [e43] button "27"
+      - [e44] button "28"
+      - [e45] button "29"
+      - [e46] button "30"
+      - [e47] button "31"
+    - status
+    - [e48] button "Back"
+    - [e49] button "Continue"
+- contentinfo:
+  - paragraph: Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.
+  - paragraph: Questions? hello@greenleaf.test

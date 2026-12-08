@@ -1,0 +1,56 @@
+[hybrid] discovering site http://greenleaf.localhost:58244/
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[hybrid] http://greenleaf.localhost:58244/login?next=%2Fcheckout: no crawlable links from its hrefs (none found, or all already visited/filtered) — found 3 route(s) by clicking nav buttons
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[settle] explorer baseline: network quiet after 512ms
+[settle] explorer click: network quiet after 546ms
+[settle] explorer baseline: network quiet after 532ms
+[settle] explorer click: network quiet after 547ms
+[settle] explorer baseline: network quiet after 543ms
+[settle] explorer click: network quiet after 532ms
+[settle] explorer click: network quiet after 520ms
+[settle] explorer baseline: network quiet after 530ms
+[settle] explorer click: network quiet after 535ms
+[explorer] 5 click(s), 62 skipped, 0 new page(s), 0 screen(s) / 0 edge(s) recorded, 11369ms
+{
+  "mode": "explorer",
+  "entry": "http://greenleaf.localhost:58244/",
+  "ms": 43258,
+  "auth": "no-gate",
+  "screens": {
+    "found": 5,
+    "expected": 13,
+    "which": [
+      "home",
+      "fruits",
+      "dairy",
+      "login",
+      "product"
+    ]
+  },
+  "transitions": {
+    "found": 0,
+    "expected": 18,
+    "which": [],
+    "explorerEdges": []
+  },
+  "duplicates": 0,
+  "unsupported": [],
+  "traps": {
+    "dairy-pagination": 0,
+    "order-details": 0
+  },
+  "hardPaths": {
+    "nested": "partial (a product page, not /p/orange-1kg)",
+    "menuOnlyOrders": "missed",
+    "sameUrlWizard": "missed"
+  },
+  "explorer": {
+    "clicks": 5,
+    "skipped": 62,
+    "newPages": []
+  }
+}

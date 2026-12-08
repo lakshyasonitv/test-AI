@@ -1,0 +1,325 @@
+- banner:
+  - [e1] link "Northwind Library Services"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - [e2] link "Catalogue"
+      - listitem:
+        - [e3] link "Reserve a room"
+      - listitem:
+        - [e4] link "Opening hours"
+  - [e5] button "Profile"
+- heading "My loans" [level=1]
+- status
+- table:
+  - rowgroup:
+    - row "Title Due Action":
+      - cell "Title"
+      - cell "Due"
+      - cell "Action"
+  - rowgroup:
+    - row "Six Easy Pieces 2027-03-09 Renew":
+      - cell "Six Easy Pieces"
+      - cell "2027-03-09"
+      - cell "Renew":
+        - [e6] button "Renew"
+    - row "A Primer of Optics 2027-01-19 Renew":
+      - cell "A Primer of Optics"
+      - cell "2027-01-19"
+      - cell "Renew":
+        - [e7] button "Renew"
+    - row "Library title 3 2027-02-04 Renew":
+      - cell "Library title 3"
+      - cell "2027-02-04"
+      - cell "Renew":
+        - [e8] button "Renew"
+    - row "Library title 4 2027-02-05 Renew":
+      - cell "Library title 4"
+      - cell "2027-02-05"
+      - cell "Renew":
+        - [e9] button "Renew"
+    - row "Library title 5 2027-02-06 Renew":
+      - cell "Library title 5"
+      - cell "2027-02-06"
+      - cell "Renew":
+        - [e10] button "Renew"
+    - row "Library title 6 2027-02-07 Renew":
+      - cell "Library title 6"
+      - cell "2027-02-07"
+      - cell "Renew":
+        - [e11] button "Renew"
+    - row "Library title 7 2027-02-08 Renew":
+      - cell "Library title 7"
+      - cell "2027-02-08"
+      - cell "Renew":
+        - [e12] button "Renew"
+    - row "Library title 8 2027-02-09 Renew":
+      - cell "Library title 8"
+      - cell "2027-02-09"
+      - cell "Renew":
+        - [e13] button "Renew"
+    - row "Library title 9 2027-02-10 Renew":
+      - cell "Library title 9"
+      - cell "2027-02-10"
+      - cell "Renew":
+        - [e14] button "Renew"
+    - row "Library title 10 2027-02-11 Renew":
+      - cell "Library title 10"
+      - cell "2027-02-11"
+      - cell "Renew":
+        - [e15] button "Renew"
+    - row "Library title 11 2027-02-12 Renew":
+      - cell "Library title 11"
+      - cell "2027-02-12"
+      - cell "Renew":
+        - [e16] button "Renew"
+    - row "Library title 12 2027-02-13 Renew":
+      - cell "Library title 12"
+      - cell "2027-02-13"
+      - cell "Renew":
+        - [e17] button "Renew"
+    - row "Library title 13 2027-02-14 Renew":
+      - cell "Library title 13"
+      - cell "2027-02-14"
+      - cell "Renew":
+        - [e18] button "Renew"
+    - row "Library title 14 2027-02-15 Renew":
+      - cell "Library title 14"
+      - cell "2027-02-15"
+      - cell "Renew":
+        - [e19] button "Renew"
+    - row "Library title 15 2027-02-16 Renew":
+      - cell "Library title 15"
+      - cell "2027-02-16"
+      - cell "Renew":
+        - [e20] button "Renew"
+    - row "Library title 16 2027-02-17 Renew":
+      - cell "Library title 16"
+      - cell "2027-02-17"
+      - cell "Renew":
+        - [e21] button "Renew"
+    - row "Library title 17 2027-02-18 Renew":
+      - cell "Library title 17"
+      - cell "2027-02-18"
+      - cell "Renew":
+        - [e22] button "Renew"
+    - row "Library title 18 2027-02-19 Renew":
+      - cell "Library title 18"
+      - cell "2027-02-19"
+      - cell "Renew":
+        - [e23] button "Renew"
+    - row "Library title 19 2027-02-20 Renew":
+      - cell "Library title 19"
+      - cell "2027-02-20"
+      - cell "Renew":
+        - [e24] button "Renew"
+    - row "Library title 20 2027-02-21 Renew":
+      - cell "Library title 20"
+      - cell "2027-02-21"
+      - cell "Renew":
+        - [e25] button "Renew"
+    - row "Library title 21 2027-02-22 Renew":
+      - cell "Library title 21"
+      - cell "2027-02-22"
+      - cell "Renew":
+        - [e26] button "Renew"
+    - row "Library title 22 2027-02-23 Renew":
+      - cell "Library title 22"
+      - cell "2027-02-23"
+      - cell "Renew":
+        - [e27] button "Renew"
+    - row "Library title 23 2027-02-24 Renew":
+      - cell "Library title 23"
+      - cell "2027-02-24"
+      - cell "Renew":
+        - [e28] button "Renew"
+    - row "Library title 24 2027-02-25 Renew":
+      - cell "Library title 24"
+      - cell "2027-02-25"
+      - cell "Renew":
+        - [e29] button "Renew"
+    - row "Library title 25 2027-02-26 Renew":
+      - cell "Library title 25"
+      - cell "2027-02-26"
+      - cell "Renew":
+        - [e30] button "Renew"
+    - row "Library title 26 2027-02-27 Renew":
+      - cell "Library title 26"
+      - cell "2027-02-27"
+      - cell "Renew":
+        - [e31] button "Renew"
+    - row "Library title 27 2027-02-28 Renew":
+      - cell "Library title 27"
+      - cell "2027-02-28"
+      - cell "Renew":
+        - [e32] button "Renew"
+    - row "Library title 28 2027-02-01 Renew":
+      - cell "Library title 28"
+      - cell "2027-02-01"
+      - cell "Renew":
+        - [e33] button "Renew"
+    - row "Library title 29 2027-02-02 Renew":
+      - cell "Library title 29"
+      - cell "2027-02-02"
+      - cell "Renew":
+        - [e34] button "Renew"
+    - row "Library title 30 2027-02-03 Renew":
+      - cell "Library title 30"
+      - cell "2027-02-03"
+      - cell "Renew":
+        - [e35] button "Renew"
+    - row "Library title 31 2027-02-04 Renew":
+      - cell "Library title 31"
+      - cell "2027-02-04"
+      - cell "Renew":
+        - [e36] button "Renew"
+    - row "Library title 32 2027-02-05 Renew":
+      - cell "Library title 32"
+      - cell "2027-02-05"
+      - cell "Renew":
+        - [e37] button "Renew"
+    - row "Library title 33 2027-02-06 Renew":
+      - cell "Library title 33"
+      - cell "2027-02-06"
+      - cell "Renew":
+        - [e38] button "Renew"
+    - row "Library title 34 2027-02-07 Renew":
+      - cell "Library title 34"
+      - cell "2027-02-07"
+      - cell "Renew":
+        - [e39] button "Renew"
+    - row "Library title 35 2027-02-08 Renew":
+      - cell "Library title 35"
+      - cell "2027-02-08"
+      - cell "Renew":
+        - [e40] button "Renew"
+    - row "Library title 36 2027-02-09 Renew":
+      - cell "Library title 36"
+      - cell "2027-02-09"
+      - cell "Renew":
+        - [e41] button "Renew"
+    - row "Library title 37 2027-02-10 Renew":
+      - cell "Library title 37"
+      - cell "2027-02-10"
+      - cell "Renew":
+        - [e42] button "Renew"
+    - row "Library title 38 2027-02-11 Renew":
+      - cell "Library title 38"
+      - cell "2027-02-11"
+      - cell "Renew":
+        - [e43] button "Renew"
+    - row "Library title 39 2027-02-12 Renew":
+      - cell "Library title 39"
+      - cell "2027-02-12"
+      - cell "Renew":
+        - [e44] button "Renew"
+    - row "Library title 40 2027-02-13 Renew":
+      - cell "Library title 40"
+      - cell "2027-02-13"
+      - cell "Renew":
+        - [e45] button "Renew"
+    - row "Library title 41 2027-02-14 Renew":
+      - cell "Library title 41"
+      - cell "2027-02-14"
+      - cell "Renew":
+        - [e46] button "Renew"
+    - row "Library title 42 2027-02-15 Renew":
+      - cell "Library title 42"
+      - cell "2027-02-15"
+      - cell "Renew":
+        - [e47] button "Renew"
+    - row "Library title 43 2027-02-16 Renew":
+      - cell "Library title 43"
+      - cell "2027-02-16"
+      - cell "Renew":
+        - [e48] button "Renew"
+    - row "Library title 44 2027-02-17 Renew":
+      - cell "Library title 44"
+      - cell "2027-02-17"
+      - cell "Renew":
+        - [e49] button "Renew"
+    - row "Library title 45 2027-02-18 Renew":
+      - cell "Library title 45"
+      - cell "2027-02-18"
+      - cell "Renew":
+        - [e50] button "Renew"
+    - row "Library title 46 2027-02-19 Renew":
+      - cell "Library title 46"
+      - cell "2027-02-19"
+      - cell "Renew":
+        - [e51] button "Renew"
+    - row "Library title 47 2027-02-20 Renew":
+      - cell "Library title 47"
+      - cell "2027-02-20"
+      - cell "Renew":
+        - [e52] button "Renew"
+    - row "Library title 48 2027-02-21 Renew":
+      - cell "Library title 48"
+      - cell "2027-02-21"
+      - cell "Renew":
+        - [e53] button "Renew"
+    - row "Library title 49 2027-02-22 Renew":
+      - cell "Library title 49"
+      - cell "2027-02-22"
+      - cell "Renew":
+        - [e54] button "Renew"
+    - row "Library title 50 2027-02-23 Renew":
+      - cell "Library title 50"
+      - cell "2027-02-23"
+      - cell "Renew":
+        - [e55] button "Renew"
+    - row "Library title 51 2027-02-24 Renew":
+      - cell "Library title 51"
+      - cell "2027-02-24"
+      - cell "Renew":
+        - [e56] button "Renew"
+    - row "Library title 52 2027-02-25 Renew":
+      - cell "Library title 52"
+      - cell "2027-02-25"
+      - cell "Renew":
+        - [e57] button "Renew"
+    - row "Library title 53 2027-02-26 Renew":
+      - cell "Library title 53"
+      - cell "2027-02-26"
+      - cell "Renew":
+        - [e58] button "Renew"
+    - row "Library title 54 2027-02-27 Renew":
+      - cell "Library title 54"
+      - cell "2027-02-27"
+      - cell "Renew":
+        - [e59] button "Renew"
+    - row "Library title 55 2027-02-28 Renew":
+      - cell "Library title 55"
+      - cell "2027-02-28"
+      - cell "Renew":
+        - [e60] button "Renew"
+    - row "Library title 56 2027-02-01 Renew":
+      - cell "Library title 56"
+      - cell "2027-02-01"
+      - cell "Renew":
+        - [e61] button "Renew"
+    - row "Library title 57 2027-02-02 Renew":
+      - cell "Library title 57"
+      - cell "2027-02-02"
+      - cell "Renew":
+        - [e62] button "Renew"
+    - row "Library title 58 2027-02-03 Renew":
+      - cell "Library title 58"
+      - cell "2027-02-03"
+      - cell "Renew":
+        - [e63] button "Renew"
+    - row "Library title 59 2027-02-04 Renew":
+      - cell "Library title 59"
+      - cell "2027-02-04"
+      - cell "Renew":
+        - [e64] button "Renew"
+    - row "Library title 60 2027-02-05 Renew":
+      - cell "Library title 60"
+      - cell "2027-02-05"
+      - cell "Renew":
+        - [e65] button "Renew"
+- heading "Room reservations" [level=2]
+- paragraph: No reservations.
+- contentinfo:
+  - paragraph: Northwind Library Services. Books, study rooms and quiet.
+  - paragraph: "Ask a librarian: ask@northwind.test"

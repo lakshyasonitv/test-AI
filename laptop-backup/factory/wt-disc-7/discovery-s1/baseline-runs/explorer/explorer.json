@@ -1,0 +1,431 @@
+{
+  "enabled": true,
+  "maxClicks": 15,
+  "budgetMs": 120000,
+  "durationMs": 11369,
+  "pagesExplored": [
+    "http://greenleaf.localhost:58244/",
+    "http://greenleaf.localhost:58244/c/fruits",
+    "http://greenleaf.localhost:58244/c/dairy",
+    "http://greenleaf.localhost:58244/login?next=%2Fcheckout"
+  ],
+  "clicks": [
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "button",
+      "name": "Account",
+      "why": "allow: aria-haspopup",
+      "outcome": "no-change",
+      "restored": "n/a"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "button",
+      "name": "Account",
+      "why": "allow: aria-haspopup",
+      "outcome": "no-change",
+      "restored": "n/a"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "button",
+      "name": "Account",
+      "why": "allow: aria-haspopup",
+      "outcome": "no-change",
+      "restored": "n/a"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "link",
+      "name": "Next page",
+      "why": "allow: navigational name",
+      "outcome": "no-change",
+      "restored": "n/a"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "button",
+      "name": "Account",
+      "why": "allow: aria-haspopup",
+      "outcome": "no-change",
+      "restored": "n/a"
+    }
+  ],
+  "skipped": [
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "link",
+      "name": "Greenleaf Grocer",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "button",
+      "name": "Search",
+      "reason": "deny: submit button inside a form"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "link",
+      "name": "Fruits",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "link",
+      "name": "Dairy",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "link",
+      "name": "Cart",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "menuitem",
+      "name": "Orders",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "menuitem",
+      "name": "Addresses",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "menuitem",
+      "name": "Sign out",
+      "reason": "deny: destructive or committing name"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "link",
+      "name": "Apples, 1 kg",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "link",
+      "name": "Whole milk, 1 L",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "link",
+      "name": "Plain yogurt, 500 g",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "button",
+      "name": "Orders",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "button",
+      "name": "Addresses",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "button",
+      "name": "Sign out",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "link",
+      "name": "Cart 0",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/",
+      "role": "button",
+      "name": "0",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "link",
+      "name": "Greenleaf Grocer",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "button",
+      "name": "Search",
+      "reason": "deny: submit button inside a form"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "link",
+      "name": "Fruits",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "link",
+      "name": "Dairy",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "link",
+      "name": "Cart",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "menuitem",
+      "name": "Orders",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "menuitem",
+      "name": "Addresses",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "menuitem",
+      "name": "Sign out",
+      "reason": "deny: destructive or committing name"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "link",
+      "name": "Home",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "link",
+      "name": "Citrus",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "link",
+      "name": "Apples, 1 kg",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "button",
+      "name": "Orders",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "button",
+      "name": "Addresses",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "button",
+      "name": "Sign out",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "link",
+      "name": "Cart 0",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/fruits",
+      "role": "button",
+      "name": "0",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "link",
+      "name": "Greenleaf Grocer",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "button",
+      "name": "Search",
+      "reason": "deny: submit button inside a form"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "link",
+      "name": "Fruits",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "link",
+      "name": "Dairy",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "link",
+      "name": "Cart",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "menuitem",
+      "name": "Orders",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "menuitem",
+      "name": "Addresses",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "menuitem",
+      "name": "Sign out",
+      "reason": "deny: destructive or committing name"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "link",
+      "name": "Home",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "link",
+      "name": "Whole milk, 1 L",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "link",
+      "name": "Plain yogurt, 500 g",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "button",
+      "name": "Orders",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "button",
+      "name": "Addresses",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "button",
+      "name": "Sign out",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "link",
+      "name": "Cart 0",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/c/dairy",
+      "role": "button",
+      "name": "0",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "link",
+      "name": "Greenleaf Grocer",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "button",
+      "name": "Search",
+      "reason": "deny: submit button inside a form"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "link",
+      "name": "Fruits",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "link",
+      "name": "Dairy",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "link",
+      "name": "Cart",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "menuitem",
+      "name": "Orders",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "menuitem",
+      "name": "Addresses",
+      "reason": "skip: not on the allow list"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "menuitem",
+      "name": "Sign out",
+      "reason": "deny: destructive or committing name"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "button",
+      "name": "Sign in",
+      "reason": "deny: submit button inside a form"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "button",
+      "name": "Orders",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "button",
+      "name": "Addresses",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "button",
+      "name": "Sign out",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "link",
+      "name": "Cart 0",
+      "reason": "skip: not uniquely locatable"
+    },
+    {
+      "page": "http://greenleaf.localhost:58244/login?next=%2Fcheckout",
+      "role": "button",
+      "name": "0",
+      "reason": "skip: not on the allow list"
+    }
+  ],
+  "newPages": [],
+  "screensRecorded": 0,
+  "edgesRecorded": 0
+}

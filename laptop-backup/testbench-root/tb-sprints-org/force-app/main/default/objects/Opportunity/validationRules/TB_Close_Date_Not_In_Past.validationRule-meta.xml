@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>TB_Close_Date_Not_In_Past</fullName>
+    <active>true</active>
+    <description>Sprint 2: a new Opportunity cannot close in the past.</description>
+    <errorConditionFormula>AND(ISNEW(), CloseDate &lt; TODAY())</errorConditionFormula>
+    <errorDisplayField>CloseDate</errorDisplayField>
+    <errorMessage>Close Date cannot be in the past.</errorMessage>
+</ValidationRule>

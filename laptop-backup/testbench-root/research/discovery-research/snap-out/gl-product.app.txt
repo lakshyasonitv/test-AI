@@ -1,0 +1,38 @@
+- banner:
+  - [e1] link "Greenleaf Grocer"
+  - search:
+    - text: Search products
+    - [e2] searchbox "Search products"
+    - [e3] button "Search"
+  - navigation "Categories":
+    - list:
+      - listitem:
+        - [e4] link "Fruits"
+      - listitem:
+        - [e5] link "Dairy"
+  - [e6] link "Cart": Cart 0
+  - [e7] button "Account"
+- main:
+  - navigation "Breadcrumb":
+    - paragraph:
+      - [e8] link "Home"
+      - text: /
+      - [e9] link "citrus"
+      - text: / Oranges, 1 kg
+  - heading "Oranges, 1 kg" [level=1]
+  - paragraph: $4.00
+  - text: Quantity
+  - [e10] button "Decrease quantity": -
+  - [e11] spinbutton "Quantity": 1
+  - [e12] button "Increase quantity": +
+  - [e13] button "Add to cart"
+  - status
+  - tablist "Product information":
+    - [e14] tab "Description" [selected]
+    - [e15] tab "Reviews"
+    - [e16] tab "Delivery"
+  - tabpanel "Description":
+    - paragraph: Fresh Oranges, 1 kg, picked this week.
+- contentinfo:
+  - paragraph: Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.
+  - paragraph: Questions? hello@greenleaf.test

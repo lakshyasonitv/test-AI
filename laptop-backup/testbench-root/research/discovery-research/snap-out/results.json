@@ -1,0 +1,817 @@
+{
+ "pages": [
+  {
+   "id": "gl-home",
+   "label": "Greenleaf home",
+   "controls": 10,
+   "appChars": 830,
+   "appWhole": 779,
+   "pwChars": 779,
+   "mcpChars": 1426,
+   "abChars": 418,
+   "factsChars": 1036,
+   "appRefs": 10,
+   "appCovered": 10,
+   "appUnresolved": 0,
+   "appNthWrong": 0,
+   "mcpRefs": 31,
+   "mcpCovered": 10,
+   "abRefs": 12,
+   "abCovered": 10
+  },
+  {
+   "id": "gl-product",
+   "label": "Greenleaf product /p/orange-1kg",
+   "controls": 16,
+   "appChars": 1095,
+   "appWhole": 1008,
+   "pwChars": 1008,
+   "mcpChars": 1746,
+   "abChars": 630,
+   "factsChars": 1339,
+   "appRefs": 16,
+   "appCovered": 16,
+   "appUnresolved": 0,
+   "appNthWrong": 0,
+   "mcpRefs": 37,
+   "mcpCovered": 16,
+   "abRefs": 19,
+   "abCovered": 16
+  },
+  {
+   "id": "gl-cart",
+   "label": "Greenleaf /checkout Cart step",
+   "controls": 10,
+   "appChars": 1197,
+   "appWhole": 1146,
+   "pwChars": 1146,
+   "mcpChars": 1793,
+   "abChars": 649,
+   "factsChars": 1002,
+   "appRefs": 10,
+   "appCovered": 10,
+   "appUnresolved": 0,
+   "appNthWrong": 0,
+   "mcpRefs": 44,
+   "mcpCovered": 10,
+   "abRefs": 20,
+   "abCovered": 10
+  },
+  {
+   "id": "gl-delivery",
+   "label": "Greenleaf /checkout Delivery step",
+   "controls": 47,
+   "appChars": 2152,
+   "appWhole": 1879,
+   "pwChars": 1869,
+   "mcpChars": 3467,
+   "abChars": 1548,
+   "factsChars": 3661,
+   "appRefs": 47,
+   "appCovered": 47,
+   "appUnresolved": 0,
+   "appNthWrong": 0,
+   "mcpRefs": 77,
+   "mcpCovered": 47,
+   "abRefs": 52,
+   "abCovered": 47
+  },
+  {
+   "id": "gl-payment",
+   "label": "Greenleaf /checkout Payment step",
+   "controls": 11,
+   "appChars": 1011,
+   "appWhole": 954,
+   "pwChars": 926,
+   "mcpChars": 1500,
+   "abChars": 528,
+   "factsChars": 1064,
+   "appRefs": 11,
+   "appCovered": 11,
+   "appUnresolved": 0,
+   "appNthWrong": 0,
+   "mcpRefs": 35,
+   "mcpCovered": 11,
+   "abRefs": 15,
+   "abCovered": 11
+  },
+  {
+   "id": "gl-big",
+   "label": "SYNTHETIC: Greenleaf home + 220 cards",
+   "controls": 451,
+   "appChars": 18141,
+   "appWhole": 22923,
+   "pwChars": 22923,
+   "mcpChars": 43645,
+   "abChars": 25236,
+   "factsChars": 23053,
+   "appRefs": 316,
+   "appCovered": 316,
+   "appUnresolved": 0,
+   "appNthWrong": 0,
+   "mcpRefs": 912,
+   "mcpCovered": 451,
+   "abRefs": 453,
+   "abCovered": 451
+  },
+  {
+   "id": "nw-physics",
+   "label": "Northwind /catalogue/science/physics",
+   "controls": 8,
+   "appChars": 663,
+   "appWhole": 623,
+   "pwChars": 623,
+   "mcpChars": 1292,
+   "abChars": 360,
+   "factsChars": 1116,
+   "appRefs": 8,
+   "appCovered": 8,
+   "appUnresolved": 0,
+   "appNthWrong": 0,
+   "mcpRefs": 24,
+   "mcpCovered": 8,
+   "abRefs": 10,
+   "abCovered": 8
+  },
+  {
+   "id": "nw-loans",
+   "label": "Northwind /account/loans",
+   "controls": 7,
+   "appChars": 971,
+   "appWhole": 936,
+   "pwChars": 936,
+   "mcpChars": 1491,
+   "abChars": 733,
+   "factsChars": 822,
+   "appRefs": 7,
+   "appCovered": 7,
+   "appUnresolved": 0,
+   "appNthWrong": 0,
+   "mcpRefs": 36,
+   "mcpCovered": 7,
+   "abRefs": 19,
+   "abCovered": 7
+  },
+  {
+   "id": "nw-reserve-room",
+   "label": "Northwind /reserve step 1 (room)",
+   "controls": 9,
+   "appChars": 895,
+   "appWhole": 850,
+   "pwChars": 808,
+   "mcpChars": 1351,
+   "abChars": 522,
+   "factsChars": 1061,
+   "appRefs": 9,
+   "appCovered": 9,
+   "appUnresolved": 0,
+   "appNthWrong": 0,
+   "mcpRefs": 32,
+   "mcpCovered": 9,
+   "abRefs": 13,
+   "abCovered": 9
+  },
+  {
+   "id": "nw-reserve-slot",
+   "label": "Northwind /reserve step 2 (time slot)",
+   "controls": 11,
+   "appChars": 1038,
+   "appWhole": 981,
+   "pwChars": 929,
+   "mcpChars": 1522,
+   "abChars": 627,
+   "factsChars": 1237,
+   "appRefs": 11,
+   "appCovered": 11,
+   "appUnresolved": 0,
+   "appNthWrong": 0,
+   "mcpRefs": 35,
+   "mcpCovered": 11,
+   "abRefs": 15,
+   "abCovered": 11
+  },
+  {
+   "id": "nw-reserve-confirm",
+   "label": "Northwind /reserve step 3 (confirm)",
+   "controls": 8,
+   "appChars": 814,
+   "appWhole": 774,
+   "pwChars": 774,
+   "mcpChars": 1309,
+   "abChars": 476,
+   "factsChars": 993,
+   "appRefs": 8,
+   "appCovered": 8,
+   "appUnresolved": 0,
+   "appNthWrong": 0,
+   "mcpRefs": 28,
+   "mcpCovered": 8,
+   "abRefs": 12,
+   "abCovered": 8
+  },
+  {
+   "id": "nw-loans-big",
+   "label": "SYNTHETIC: loans with 60 rows",
+   "controls": 65,
+   "appChars": 10119,
+   "appWhole": 9738,
+   "pwChars": 9738,
+   "mcpChars": 12905,
+   "abChars": 10383,
+   "factsChars": 822,
+   "appRefs": 65,
+   "appCovered": 65,
+   "appUnresolved": 0,
+   "appNthWrong": 0,
+   "mcpRefs": 326,
+   "mcpCovered": 65,
+   "abRefs": 251,
+   "abCovered": 65
+  }
+ ],
+ "stability": [
+  {
+   "id": "gl-home-menu",
+   "label": "Greenleaf home: open Account menu",
+   "app": {
+    "same": 7,
+    "misdirected": 3,
+    "gone": 0,
+    "refUnchangedForSurvivors": "7/10"
+   },
+   "mcp": {
+    "same": 10,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "10/10"
+   },
+   "ab": {
+    "same": 10,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "10/10"
+   },
+   "diffLines": {
+    "app": 12,
+    "mcp": 7,
+    "ab": 5,
+    "pwNoRefs": 6
+   },
+   "afterLines": {
+    "app": 34,
+    "mcp": 43,
+    "ab": 15
+   }
+  },
+  {
+   "id": "gl-product-tab",
+   "label": "Greenleaf product: Delivery tab",
+   "app": {
+    "same": 16,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "16/16"
+   },
+   "mcp": {
+    "same": 16,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "16/16"
+   },
+   "ab": {
+    "same": 16,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "16/16"
+   },
+   "diffLines": {
+    "app": 9,
+    "mcp": 9,
+    "ab": 5,
+    "pwNoRefs": 9
+   },
+   "afterLines": {
+    "app": 39,
+    "mcp": 47,
+    "ab": 20
+   }
+  },
+  {
+   "id": "gl-delivery-tick",
+   "label": "Delivery: tick 'Deliver to a different person?'",
+   "app": {
+    "same": 12,
+    "misdirected": 35,
+    "gone": 0,
+    "refUnchangedForSurvivors": "12/47"
+   },
+   "mcp": {
+    "same": 47,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "47/47"
+   },
+   "ab": {
+    "same": 47,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "47/47"
+   },
+   "diffLines": {
+    "app": 79,
+    "mcp": 11,
+    "ab": 4,
+    "pwNoRefs": 9
+   },
+   "afterLines": {
+    "app": 84,
+    "mcp": 93,
+    "ab": 54
+   }
+  },
+  {
+   "id": "gl-payment-radio",
+   "label": "Payment: tick 'Test card' radio",
+   "app": {
+    "same": 9,
+    "misdirected": 2,
+    "gone": 0,
+    "refUnchangedForSurvivors": "9/11"
+   },
+   "mcp": {
+    "same": 11,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "11/11"
+   },
+   "ab": {
+    "same": 11,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "11/11"
+   },
+   "diffLines": {
+    "app": 9,
+    "mcp": 8,
+    "ab": 3,
+    "pwNoRefs": 5
+   },
+   "afterLines": {
+    "app": 38,
+    "mcp": 44,
+    "ab": 16
+   }
+  },
+  {
+   "id": "gl-payment-radio2",
+   "label": "Payment: back to 'Cash on delivery'",
+   "app": {
+    "same": 9,
+    "misdirected": 2,
+    "gone": 1,
+    "refUnchangedForSurvivors": "9/11"
+   },
+   "mcp": {
+    "same": 11,
+    "misdirected": 0,
+    "gone": 1,
+    "refUnchangedForSurvivors": "11/11"
+   },
+   "ab": {
+    "same": 11,
+    "misdirected": 0,
+    "gone": 1,
+    "refUnchangedForSurvivors": "11/11"
+   },
+   "diffLines": {
+    "app": 11,
+    "mcp": 8,
+    "ab": 5,
+    "pwNoRefs": 7
+   },
+   "afterLines": {
+    "app": 35,
+    "mcp": 40,
+    "ab": 15
+   }
+  },
+  {
+   "id": "gl-big-menu",
+   "label": "SYNTHETIC big home: open Account menu",
+   "app": {
+    "same": 7,
+    "misdirected": 309,
+    "gone": 0,
+    "refUnchangedForSurvivors": "7/314"
+   },
+   "mcp": {
+    "same": 451,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "451/451"
+   },
+   "ab": {
+    "same": 451,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "451/451"
+   },
+   "diffLines": {
+    "app": 626,
+    "mcp": 7,
+    "ab": 5,
+    "pwNoRefs": 6
+   },
+   "afterLines": {
+    "app": 642,
+    "mcp": 1144,
+    "ab": 456
+   }
+  },
+  {
+   "id": "nw-physics-menu",
+   "label": "Physics: open Profile menu",
+   "app": {
+    "same": 5,
+    "misdirected": 3,
+    "gone": 0,
+    "refUnchangedForSurvivors": "5/8"
+   },
+   "mcp": {
+    "same": 8,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "8/8"
+   },
+   "ab": {
+    "same": 8,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "8/8"
+   },
+   "diffLines": {
+    "app": 12,
+    "mcp": 7,
+    "ab": 5,
+    "pwNoRefs": 6
+   },
+   "afterLines": {
+    "app": 28,
+    "mcp": 37,
+    "ab": 13
+   }
+  },
+  {
+   "id": "nw-loans-dialog",
+   "label": "Loans: click first Renew (opens dialog)",
+   "app": {
+    "same": 7,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "7/7"
+   },
+   "mcp": {
+    "same": 7,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "7/7"
+   },
+   "ab": {
+    "same": 7,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "7/7"
+   },
+   "diffLines": {
+    "app": 8,
+    "mcp": 9,
+    "ab": 6,
+    "pwNoRefs": 8
+   },
+   "afterLines": {
+    "app": 43,
+    "mcp": 49,
+    "ab": 25
+   }
+  },
+  {
+   "id": "nw-reserve-room-radio",
+   "label": "Reserve step 1: tick 'Study room A'",
+   "app": {
+    "same": 9,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "9/9"
+   },
+   "mcp": {
+    "same": 9,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "9/9"
+   },
+   "ab": {
+    "same": 9,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "9/9"
+   },
+   "diffLines": {
+    "app": 2,
+    "mcp": 2,
+    "ab": 2,
+    "pwNoRefs": 2
+   },
+   "afterLines": {
+    "app": 31,
+    "mcp": 36,
+    "ab": 13
+   }
+  },
+  {
+   "id": "nw-reserve-slot-tick",
+   "label": "Reserve step 2: tick 'Accessibility needs'",
+   "app": {
+    "same": 9,
+    "misdirected": 2,
+    "gone": 0,
+    "refUnchangedForSurvivors": "9/11"
+   },
+   "mcp": {
+    "same": 11,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "11/11"
+   },
+   "ab": {
+    "same": 11,
+    "misdirected": 0,
+    "gone": 0,
+    "refUnchangedForSurvivors": "11/11"
+   },
+   "diffLines": {
+    "app": 10,
+    "mcp": 8,
+    "ab": 3,
+    "pwNoRefs": 6
+   },
+   "afterLines": {
+    "app": 36,
+    "mcp": 43,
+    "ab": 16
+   }
+  }
+ ],
+ "finds": [
+  {
+   "id": "gl-delivery",
+   "q": "Continue",
+   "app": {
+    "hits": 1,
+    "withRef": 1,
+    "distinctRefs": 1,
+    "chars": 60
+   },
+   "mcp": {
+    "matches": 1,
+    "withRef": 1,
+    "chars": 521
+   },
+   "appSample": [
+    "[e49] button \"Continue\" under \"Delivery slot\""
+   ],
+   "mcpSample": [
+    "Found 1 match for \"Continue\":",
+    "",
+    "- main [ref=e16]:",
+    "  - region \"Delivery\" [ref=e45]:",
+    "    - group \"Delivery slot\" [ref=e58]:",
+    "      ...",
+    "      - generic [ref=e63]:",
+    "        ..."
+   ]
+  },
+  {
+   "id": "gl-payment",
+   "q": "Cash on delivery",
+   "app": {
+    "hits": 1,
+    "withRef": 0,
+    "distinctRefs": 0,
+    "chars": 54
+   },
+   "mcp": {
+    "matches": 2,
+    "withRef": 1,
+    "chars": 382
+   },
+   "appSample": [
+    "text \"Cash on delivery\" under \"Payment\""
+   ],
+   "mcpSample": [
+    "Found 2 matches for \"Cash on delivery\":",
+    "",
+    "- main [ref=e16]:",
+    "  - region \"Payment\" [ref=e102]:",
+    "    - heading \"Payment\" [active] [level=2] [ref=e103]",
+    "    - group \"Payment method\" [ref=e104]:",
+    "      - Legend [ref=e105]: \"Payment method\"",
+    "      - radio \"Cash on delivery\" [ref=e107]"
+   ]
+  },
+  {
+   "id": "gl-big",
+   "q": "Load more",
+   "app": {
+    "hits": 1,
+    "withRef": 0,
+    "distinctRefs": 0,
+    "chars": 77
+   },
+   "mcp": {
+    "matches": 1,
+    "withRef": 1,
+    "chars": 508
+   },
+   "appSample": [
+    "button \"Load more products\" under \"Fresh groceries, delivered\""
+   ],
+   "mcpSample": [
+    "Found 1 match for \"Load more\":",
+    "",
+    "- main [ref=e16]:",
+    "  - list [ref=e19]:",
+    "    ...",
+    "    - listitem [ref=e905]:",
+    "      - link \"Pantry item 220\" [ref=e906] [cursor=pointer]:",
+    "        - /url: /p/item-220"
+   ]
+  },
+  {
+   "id": "gl-big",
+   "q": "Add to cart",
+   "app": {
+    "hits": 10,
+    "withRef": 10,
+    "distinctRefs": 1,
+    "chars": 688
+   },
+   "mcp": {
+    "matches": 220,
+    "withRef": 220,
+    "chars": 42426
+   },
+   "appSample": [
+    "[e12] button \"Add to cart\" under \"Fresh groceries, delivered\"",
+    "[e12] button \"Add to cart\" under \"Fresh groceries, delivered\"",
+    "[e12] button \"Add to cart\" under \"Fresh groceries, delivered\""
+   ],
+   "mcpSample": [
+    "Found 220 matches for \"Add to cart\":",
+    "",
+    "- main [ref=e16]:",
+    "  - list [ref=e19]:",
+    "    - listitem [ref=e29]:",
+    "      - link \"Pantry item 1\" [ref=e30] [cursor=pointer]:",
+    "        - /url: /p/item-1",
+    "      - paragraph [ref=e31]: \"$2.50\""
+   ]
+  },
+  {
+   "id": "nw-loans",
+   "q": "Renew",
+   "app": {
+    "hits": 2,
+    "withRef": 2,
+    "distinctRefs": 1,
+    "chars": 94
+   },
+   "mcp": {
+    "matches": 4,
+    "withRef": 4,
+    "chars": 604
+   },
+   "appSample": [
+    "[e6] button \"Renew\" under \"My loans\"",
+    "[e6] button \"Renew\" under \"My loans\""
+   ],
+   "mcpSample": [
+    "Found 4 matches for \"Renew\":",
+    "",
+    "- generic [ref=e13]:",
+    "  - table [ref=e15]:",
+    "    - generic [ref=e21]:",
+    "      - row [ref=e22]:",
+    "        - cell \"Six Easy Pieces\" [ref=e23]",
+    "        - cell \"2027-03-09\" [ref=e24]"
+   ]
+  },
+  {
+   "id": "nw-reserve-slot",
+   "q": "Accessibility",
+   "app": {
+    "hits": 1,
+    "withRef": 0,
+    "distinctRefs": 0,
+    "chars": 66
+   },
+   "mcp": {
+    "matches": 2,
+    "withRef": 1,
+    "chars": 434
+   },
+   "appSample": [
+    "text \"Accessibility needs\" under \"Pick a time slot\""
+   ],
+   "mcpSample": [
+    "Found 2 matches for \"Accessibility\":",
+    "",
+    "- generic [ref=e13]:",
+    "  - region \"Pick a time slot\" [ref=e33]:",
+    "    - group \"Time slot\" [ref=e35]:",
+    "      ...",
+    "      - radio \"Tue 14:00-15:00\" [ref=e42]",
+    "      - text: \"Tue 14:00-15:00\""
+   ]
+  },
+  {
+   "id": "nw-loans-big",
+   "q": "Renew",
+   "app": {
+    "hits": 10,
+    "withRef": 10,
+    "distinctRefs": 1,
+    "chars": 438
+   },
+   "mcp": {
+    "matches": 120,
+    "withRef": 120,
+    "chars": 12018
+   },
+   "appSample": [
+    "[e6] button \"Renew\" under \"My loans\"",
+    "[e6] button \"Renew\" under \"My loans\"",
+    "[e6] button \"Renew\" under \"My loans\""
+   ],
+   "mcpSample": [
+    "Found 120 matches for \"Renew\":",
+    "",
+    "- generic [ref=e13]:",
+    "  - table [ref=e15]:",
+    "    - generic [ref=e21]:",
+    "      - row [ref=e22]:",
+    "        - cell \"Six Easy Pieces\" [ref=e23]",
+    "        - cell \"2027-03-09\" [ref=e24]"
+   ]
+  }
+ ],
+ "dups": [
+  {
+   "id": "gl-big",
+   "control": "button \"Add to cart\"",
+   "count": 220,
+   "appRefsWithNth": 153,
+   "abUniqueHints": 220,
+   "abHintSample": [
+    "in:Pantry item 1 $2.50 Add to cart",
+    "in:Pantry item 2 $3.50 Add to cart"
+   ],
+   "appReplayIdentityFound": "8/8",
+   "appReplaySample": [
+    "li:has(:text-is(\"Pantry item 1\")) >> internal:role=button[name=\"Add to cart\"s] >> visible=true",
+    "li:has(:text-is(\"Pantry item 2\")) >> internal:role=button[name=\"Add to cart\"s] >> visible=true"
+   ]
+  },
+  {
+   "id": "nw-loans",
+   "control": "button \"Renew\"",
+   "count": 2,
+   "appRefsWithNth": 2,
+   "abUniqueHints": 2,
+   "abHintSample": [
+    "in:Six Easy Pieces 2027-03-09 Renew",
+    "in:A Primer of Optics 2027-01-19 Renew"
+   ],
+   "appReplayIdentityFound": "2/2",
+   "appReplaySample": [
+    "tr:has(:text-is(\"Six Easy Pieces\")) >> internal:role=button[name=\"Renew\"s] >> visible=true",
+    "tr:has(:text-is(\"A Primer of Optics\")) >> internal:role=button[name=\"Renew\"s] >> visible=true"
+   ]
+  },
+  {
+   "id": "nw-loans-big",
+   "control": "button \"Renew\"",
+   "count": 60,
+   "appRefsWithNth": 60,
+   "abUniqueHints": 60,
+   "abHintSample": [
+    "in:Six Easy Pieces 2027-03-09 Renew",
+    "in:A Primer of Optics 2027-01-19 Renew"
+   ],
+   "appReplayIdentityFound": "8/8",
+   "appReplaySample": [
+    "tr:has(:text-is(\"Six Easy Pieces\")) >> internal:role=button[name=\"Renew\"s] >> visible=true",
+    "tr:has(:text-is(\"A Primer of Optics\")) >> internal:role=button[name=\"Renew\"s] >> visible=true"
+   ]
+  }
+ ]
+}

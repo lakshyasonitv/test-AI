@@ -1,0 +1,36 @@
+- banner [ref=e1]:
+  - link "Northwind Library Services" [ref=e2] [cursor=pointer]:
+    - /url: /
+  - navigation "Primary" [ref=e3]:
+    - list [ref=e4]:
+      - listitem [ref=e5]:
+        - link "Catalogue" [ref=e6] [cursor=pointer]:
+          - /url: /catalogue
+      - listitem [ref=e7]:
+        - link "Reserve a room" [ref=e8] [cursor=pointer]:
+          - /url: /reserve
+      - listitem [ref=e9]:
+        - link "Opening hours" [ref=e10] [cursor=pointer]:
+          - /url: /opening-hours
+  - button "Profile" [ref=e12] [cursor=pointer]
+- generic [ref=e13]:
+  - heading "Reserve a room" [level=1] [ref=e14]
+  - list "Reservation steps" [ref=e15]:
+    - listitem [ref=e16]: "Room"
+    - listitem [ref=e17]: "Time slot"
+    - listitem [ref=e18]: "Confirm"
+  - region "Choose a room" [ref=e19]:
+    - heading "Choose a room" [level=2] [ref=e20]
+    - group "Room" [ref=e21]:
+      - Legend [ref=e22]: "Room"
+      - radio "Study room A" [checked] [active] [ref=e24]
+      - text: "Study room A"
+      - radio "Study room B" [ref=e26]
+      - text: "Study room B"
+      - radio "Seminar room" [ref=e28]
+      - text: "Seminar room"
+    - paragraph
+    - button "Next" [ref=e29] [cursor=pointer]
+- contentinfo [ref=e30]:
+  - paragraph [ref=e31]: "Northwind Library Services. Books, study rooms and quiet."
+  - paragraph [ref=e32]: "Ask a librarian: ask@northwind.test"

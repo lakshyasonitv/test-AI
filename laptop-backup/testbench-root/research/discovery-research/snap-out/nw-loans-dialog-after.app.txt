@@ -1,0 +1,43 @@
+- banner:
+  - [e1] link "Northwind Library Services"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - [e2] link "Catalogue"
+      - listitem:
+        - [e3] link "Reserve a room"
+      - listitem:
+        - [e4] link "Opening hours"
+  - [e5] button "Profile"
+- heading "My loans" [level=1]
+- status
+- table:
+  - rowgroup:
+    - row "Title Due Action":
+      - cell "Title"
+      - cell "Due"
+      - cell "Action"
+  - rowgroup:
+    - row "Six Easy Pieces 2027-03-09 Renew":
+      - cell "Six Easy Pieces"
+      - cell "2027-03-09"
+      - cell "Renew":
+        - [e6] button "Renew"
+    - row "A Primer of Optics 2027-01-19 Renew":
+      - cell "A Primer of Optics"
+      - cell "2027-01-19"
+      - cell "Renew":
+        - [e7] button "Renew"
+- heading "Room reservations" [level=2]
+- paragraph: No reservations.
+- dialog "Renew Six Easy Pieces":
+  - heading "Renew Six Easy Pieces" [level=2]
+  - text: Renew for
+  - [e8] combobox "Renew for":
+    - [e9] option "2 weeks" [selected]
+    - [e10] option "4 weeks"
+  - [e11] button "Confirm renewal"
+  - [e12] button "Cancel"
+- contentinfo:
+  - paragraph: Northwind Library Services. Books, study rooms and quiet.
+  - paragraph: "Ask a librarian: ask@northwind.test"

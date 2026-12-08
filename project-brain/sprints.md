@@ -303,3 +303,32 @@ regression replay with no AI, and the scorecard.
     - Open Menu waste
     - "Expected" text in the report
     - repeated "Planned" lines
+
+## Agentic website discovery (from the 2026-12-04 handoff PRD)
+User choices (2026-12-04):
+- the fixture is a local, realistic site with sign-in and real store features;
+- the held-out site is a second local site that I build;
+- the map shows in the Agentic panel;
+- the model is azure:main only, and the GPT-4.1-mini comparison waits.
+
+- **D1 · Map an unfamiliar site.**
+  - Demo: give only a URL. The map grows through:
+    - a nested page;
+    - a menu-only page;
+    - a same-URL wizard.
+  - Click an entry to see its evidence.
+  - Score:
+    - screens and transitions found / expected;
+    - duplicate entries;
+    - unsupported entries.
+  - The baseline is the current discovery on the same build. Held-out: Northwind Library.
+- **D2 · Explore forms and resume.** Conditional field, validation, pause at a missing prerequisite, then resume. Map-linked case suggestions, coupons included.
+- **D3 · Execute and report.** Run 2 generated cases in the background, with screenshots and video, then replay them with no AI. Broken twin, 0 false passes, 0 model calls on replay.
+
+Status 2026-12-04:
+- D1 started on branch discovery/sprint1, worktree ../wt-disc-s1.
+  - Spec: .factory/discovery-s1/fixture-spec.md.
+- Running:
+  - Developer (Sonnet) building the Greenleaf Grocer fixture and the Northwind Library held-out site, with expected-map.json for each;
+  - Opus tracing the current discovery code.
+- Sprint 4 finishing moved to its own session.

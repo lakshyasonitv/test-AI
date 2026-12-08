@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>TB_Phone_or_Email_Required</fullName>
+    <active>true</active>
+    <description>Sprint 1: a Lead needs a way to contact it.</description>
+    <errorConditionFormula>AND(ISBLANK(Phone), ISBLANK(Email))</errorConditionFormula>
+    <errorMessage>Enter a Phone or an Email for this Lead.</errorMessage>
+</ValidationRule>

@@ -1,0 +1,3455 @@
+{
+  "baseUrl": "http://greenleaf.localhost:62475",
+  "pages": [
+    {
+      "url": "http://greenleaf.localhost:62475/",
+      "title": "Home - Greenleaf Grocer",
+      "concepts": [
+        "Brand",
+        "Search",
+        "Navigation",
+        "Account",
+        "Product Listing",
+        "Cart"
+      ],
+      "elements": [
+        {
+          "role": "link",
+          "name": "Greenleaf Grocer",
+          "concept": "Brand",
+          "id": "link_0",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>a",
+          "landmark": "header",
+          "order": 0
+        },
+        {
+          "role": "searchbox",
+          "name": "Search groceries",
+          "concept": "Search",
+          "id": "q",
+          "css": "#q",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form>input",
+          "landmark": "form",
+          "order": 1
+        },
+        {
+          "role": "button",
+          "name": "Search",
+          "concept": "Search",
+          "id": "button_2",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form>button",
+          "landmark": "form",
+          "order": 2
+        },
+        {
+          "role": "link",
+          "name": "Fruits",
+          "concept": "Navigation",
+          "id": "link_3",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>nav>ul>li>a",
+          "landmark": "nav",
+          "order": 3
+        },
+        {
+          "role": "link",
+          "name": "Dairy",
+          "concept": "Navigation",
+          "id": "link_4",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>nav>ul>li>a",
+          "landmark": "nav",
+          "order": 4
+        },
+        {
+          "role": "link",
+          "name": "Cart",
+          "concept": "Cart",
+          "id": "link_5",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>a",
+          "landmark": "header",
+          "order": 5
+        },
+        {
+          "role": "button",
+          "name": "Account",
+          "concept": "Account",
+          "id": "account-btn",
+          "css": "#account-btn",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>button",
+          "landmark": "header",
+          "order": 6
+        },
+        {
+          "role": "menuitem",
+          "name": "Orders",
+          "concept": "Account",
+          "id": "menuitem_7",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>button",
+          "landmark": "header",
+          "order": 7
+        },
+        {
+          "role": "menuitem",
+          "name": "Addresses",
+          "concept": "Account",
+          "id": "menuitem_8",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>button",
+          "landmark": "header",
+          "order": 8
+        },
+        {
+          "role": "menuitem",
+          "name": "Sign out",
+          "concept": "Account",
+          "id": "menuitem_9",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>form>button",
+          "landmark": "form",
+          "order": 9
+        },
+        {
+          "role": "link",
+          "name": "Apples, 1 kg",
+          "concept": "Product Listing",
+          "id": "link_10",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>ul>li>a",
+          "landmark": "main",
+          "order": 10
+        },
+        {
+          "role": "link",
+          "name": "Whole milk, 1 L",
+          "concept": "Product Listing",
+          "id": "link_11",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>ul>li>a",
+          "landmark": "main",
+          "order": 11
+        },
+        {
+          "role": "link",
+          "name": "Plain yogurt, 500 g",
+          "concept": "Product Listing",
+          "id": "link_12",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>ul>li>a",
+          "landmark": "main",
+          "order": 12
+        },
+        {
+          "role": "search",
+          "name": "Search productsSearch",
+          "id": "search_13",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form",
+          "landmark": "form",
+          "order": 13
+        },
+        {
+          "role": "menu",
+          "name": "Orders Addresses Sign out",
+          "id": "account-menu",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul",
+          "landmark": "header",
+          "order": 14
+        },
+        {
+          "role": "button",
+          "name": "Orders",
+          "id": "btn_15",
+          "visible": true,
+          "enabled": true,
+          "order": 15
+        },
+        {
+          "role": "button",
+          "name": "Addresses",
+          "id": "btn_16",
+          "visible": true,
+          "enabled": true,
+          "order": 16
+        },
+        {
+          "role": "button",
+          "name": "Sign out",
+          "id": "btn_17",
+          "visible": true,
+          "enabled": true,
+          "order": 17
+        },
+        {
+          "role": "searchbox",
+          "name": "Search products",
+          "concept": "Search",
+          "id": "q",
+          "visible": true,
+          "enabled": true,
+          "order": 18
+        },
+        {
+          "role": "heading",
+          "name": "Fresh groceries, delivered",
+          "visible": true,
+          "enabled": true,
+          "order": 19
+        },
+        {
+          "role": "link",
+          "name": "Cart 0",
+          "concept": "Cart",
+          "visible": true,
+          "enabled": true,
+          "order": 20
+        },
+        {
+          "role": "button",
+          "name": "0",
+          "concept": "Cart",
+          "css": "#cart-badge",
+          "visible": true,
+          "enabled": true,
+          "order": 21
+        }
+      ],
+      "landmarkSections": [
+        {
+          "landmark": "header",
+          "label": "",
+          "elementCount": 6
+        },
+        {
+          "landmark": "form",
+          "label": "",
+          "elementCount": 4
+        },
+        {
+          "landmark": "nav",
+          "label": "",
+          "elementCount": 2
+        },
+        {
+          "landmark": "main",
+          "label": "",
+          "elementCount": 3
+        }
+      ],
+      "markdown": "[Greenleaf Grocer](/)\nSearch products\nSearch\n  - Fruits\n  - Dairy\n[Cart 0](/checkout)\nAccount\n  - Orders\n  - Addresses\n  - Sign out\n\n# Fresh groceries, delivered\n\n\nShop by category.\n\n  - Apples, 1 kg$5.00\n  - Whole milk, 1 L$2.50\n  - Plain yogurt, 500 g$3.20\n\nGreenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.\n\n\nQuestions? hello@greenleaf.test",
+      "cleanedHtml": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Home - Greenleaf Grocer</title><link rel=\"stylesheet\" href=\"/static/site.css\"></head><body>\n<header class=\"site-header\"><a class=\"logo\" href=\"/\">Greenleaf Grocer</a>\n<form role=\"search\" action=\"/search\" method=\"get\"><label class=\"sr\" for=\"q\">Search products</label><input id=\"q\" name=\"q\" type=\"search\" placeholder=\"Search groceries\"><button type=\"submit\">Search</button></form>\n<nav aria-label=\"Categories\"><ul><li><a href=\"/c/fruits\">Fruits</a></li><li><a href=\"/c/dairy\">Dairy</a></li></ul></nav>\n<a href=\"/checkout\" aria-label=\"Cart\">Cart <span class=\"badge\" id=\"cart-badge\">0</span></a>\n<div class=\"menu\"><button type=\"button\" id=\"account-btn\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"account-menu\">Account</button>\n<ul id=\"account-menu\" role=\"menu\" hidden=\"\">\n<li role=\"none\"><button type=\"button\" role=\"menuitem\" data-go=\"/account/orders\">Orders</button></li>\n<li role=\"none\"><button type=\"button\" role=\"menuitem\" data-go=\"/account/addresses\">Addresses</button></li>\n<li role=\"none\"><form method=\"post\" action=\"/logout\"><button type=\"submit\" role=\"menuitem\">Sign out</button></form></li>\n</ul></div></header>\n<main><h1>Fresh groceries, delivered</h1><p>Shop by category.</p><ul class=\"cards\"><li><a href=\"/p/apple-1kg\">Apples, 1 kg</a><p>$5.00</p></li><li><a href=\"/p/milk-1l\">Whole milk, 1 L</a><p>$2.50</p></li><li><a href=\"/p/yogurt-500g\">Plain yogurt, 500 g</a><p>$3.20</p></li></ul></main>\n<footer class=\"site-footer\"><p>Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.</p><p>Questions? hello@greenleaf.test</p></footer>\n<script src=\"/static/app.js\"></script></body></html>",
+      "metadata": {
+        "title": "Home - Greenleaf Grocer",
+        "description": "",
+        "keywords": "",
+        "author": "",
+        "ogTitle": "",
+        "ogDescription": "",
+        "ogImage": "",
+        "canonical": "",
+        "charset": "",
+        "viewport": "",
+        "favicon": ""
+      },
+      "forms": [
+        {
+          "action": "http://greenleaf.localhost:62475/search",
+          "method": "GET",
+          "id": "",
+          "name": "",
+          "fields": [
+            {
+              "tag": "input",
+              "inputType": "search",
+              "name": "q",
+              "placeholder": "Search groceries",
+              "label": "Search products",
+              "required": false,
+              "value": "",
+              "options": [],
+              "id": "q",
+              "ariaLabel": ""
+            }
+          ],
+          "ariaLabel": ""
+        },
+        {
+          "action": "http://greenleaf.localhost:62475/logout",
+          "method": "POST",
+          "id": "",
+          "name": "",
+          "fields": [],
+          "ariaLabel": ""
+        }
+      ],
+      "navigation": [
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        }
+      ],
+      "domLinks": [
+        {
+          "text": "Greenleaf Grocer",
+          "href": "http://greenleaf.localhost:62475/",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Cart 0",
+          "href": "http://greenleaf.localhost:62475/checkout",
+          "title": "",
+          "ariaLabel": "Cart",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Apples, 1 kg",
+          "href": "http://greenleaf.localhost:62475/p/apple-1kg",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Whole milk, 1 L",
+          "href": "http://greenleaf.localhost:62475/p/milk-1l",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Plain yogurt, 500 g",
+          "href": "http://greenleaf.localhost:62475/p/yogurt-500g",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        }
+      ],
+      "buttons": [
+        {
+          "text": "Search",
+          "buttonType": "submit",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "Account",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "account-btn",
+          "role": "button"
+        },
+        {
+          "text": "Orders",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        },
+        {
+          "text": "Addresses",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        },
+        {
+          "text": "Sign out",
+          "buttonType": "submit",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "Fresh groceries, delivered",
+          "id": ""
+        }
+      ],
+      "tables": [],
+      "images": [],
+      "internalUrls": [
+        "http://greenleaf.localhost:62475/",
+        "http://greenleaf.localhost:62475/c/fruits",
+        "http://greenleaf.localhost:62475/c/dairy",
+        "http://greenleaf.localhost:62475/checkout",
+        "http://greenleaf.localhost:62475/p/apple-1kg",
+        "http://greenleaf.localhost:62475/p/milk-1l",
+        "http://greenleaf.localhost:62475/p/yogurt-500g"
+      ],
+      "externalUrls": [],
+      "breadcrumbs": [],
+      "hasSearch": true,
+      "hasPagination": false,
+      "hasModal": false,
+      "hasTabs": false,
+      "hasAccordion": true,
+      "domDepth": 6,
+      "accessibility": {
+        "lang": "en",
+        "title": "Home - Greenleaf Grocer",
+        "landmarkRoles": [
+          "search"
+        ],
+        "ariaLandmarks": [
+          {
+            "role": "search",
+            "label": ""
+          }
+        ],
+        "skipLinks": [],
+        "formsWithLabels": 0,
+        "imagesWithAlt": 0,
+        "imagesTotal": 0,
+        "headingOrder": [
+          1
+        ]
+      },
+      "needsVision": false,
+      "visionReason": "",
+      "crawlTimeMs": 6,
+      "discoveryMethod": "dom"
+    },
+    {
+      "url": "http://greenleaf.localhost:62475/login",
+      "title": "Sign in - Greenleaf Grocer",
+      "concepts": [
+        "Navigation",
+        "Search",
+        "Cart",
+        "Account",
+        "Sign in"
+      ],
+      "elements": [
+        {
+          "role": "link",
+          "name": "Greenleaf Grocer",
+          "concept": "Navigation",
+          "id": "link_0",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>a",
+          "landmark": "header",
+          "order": 0
+        },
+        {
+          "role": "searchbox",
+          "name": "Search groceries",
+          "id": "q",
+          "css": "#q",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form>input",
+          "landmark": "form",
+          "order": 1
+        },
+        {
+          "role": "button",
+          "name": "Search",
+          "id": "button_2",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form>button",
+          "landmark": "form",
+          "order": 2
+        },
+        {
+          "role": "link",
+          "name": "Fruits",
+          "concept": "Navigation",
+          "id": "link_3",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>nav>ul>li>a",
+          "landmark": "nav",
+          "order": 3
+        },
+        {
+          "role": "link",
+          "name": "Dairy",
+          "concept": "Navigation",
+          "id": "link_4",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>nav>ul>li>a",
+          "landmark": "nav",
+          "order": 4
+        },
+        {
+          "role": "link",
+          "name": "Cart",
+          "id": "link_5",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>a",
+          "landmark": "header",
+          "order": 5
+        },
+        {
+          "role": "button",
+          "name": "Account",
+          "concept": "Account",
+          "id": "account-btn",
+          "css": "#account-btn",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>button",
+          "landmark": "header",
+          "order": 6
+        },
+        {
+          "role": "menuitem",
+          "name": "Orders",
+          "concept": "Account",
+          "id": "menuitem_7",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>button",
+          "landmark": "header",
+          "order": 7
+        },
+        {
+          "role": "menuitem",
+          "name": "Addresses",
+          "concept": "Account",
+          "id": "menuitem_8",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>button",
+          "landmark": "header",
+          "order": 8
+        },
+        {
+          "role": "menuitem",
+          "name": "Sign out",
+          "concept": "Account",
+          "id": "menuitem_9",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>form>button",
+          "landmark": "form",
+          "order": 9
+        },
+        {
+          "role": "textbox",
+          "name": "next",
+          "id": "textbox_10",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>form>input",
+          "landmark": "form",
+          "order": 10
+        },
+        {
+          "role": "textbox",
+          "name": "email",
+          "concept": "Sign in",
+          "id": "email",
+          "css": "#email",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>form>input",
+          "landmark": "form",
+          "order": 11
+        },
+        {
+          "role": "textbox",
+          "name": "password",
+          "concept": "Sign in",
+          "id": "password",
+          "css": "#password",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>form>input",
+          "landmark": "form",
+          "order": 12
+        },
+        {
+          "role": "button",
+          "name": "Sign in",
+          "concept": "Sign in",
+          "id": "button_13",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>form>button",
+          "landmark": "form",
+          "order": 13
+        },
+        {
+          "role": "search",
+          "name": "Search productsSearch",
+          "id": "search_14",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form",
+          "landmark": "form",
+          "order": 14
+        },
+        {
+          "role": "menu",
+          "name": "Orders Addresses Sign out",
+          "id": "account-menu",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul",
+          "landmark": "header",
+          "order": 15
+        },
+        {
+          "role": "button",
+          "name": "Orders",
+          "id": "btn_16",
+          "visible": true,
+          "enabled": true,
+          "order": 16
+        },
+        {
+          "role": "button",
+          "name": "Addresses",
+          "id": "btn_17",
+          "visible": true,
+          "enabled": true,
+          "order": 17
+        },
+        {
+          "role": "button",
+          "name": "Sign out",
+          "id": "btn_18",
+          "visible": true,
+          "enabled": true,
+          "order": 18
+        },
+        {
+          "role": "searchbox",
+          "name": "Search products",
+          "concept": "Search",
+          "id": "q",
+          "visible": true,
+          "enabled": true,
+          "order": 19
+        },
+        {
+          "role": "textbox",
+          "name": "Email",
+          "id": "email",
+          "visible": true,
+          "enabled": true,
+          "order": 20
+        },
+        {
+          "role": "textbox",
+          "name": "Password",
+          "id": "password",
+          "visible": true,
+          "enabled": true,
+          "order": 21
+        },
+        {
+          "role": "heading",
+          "name": "Sign in",
+          "visible": true,
+          "enabled": true,
+          "order": 22
+        },
+        {
+          "role": "link",
+          "name": "Cart 0",
+          "concept": "Cart",
+          "visible": true,
+          "enabled": true,
+          "order": 23
+        },
+        {
+          "role": "button",
+          "name": "0",
+          "css": "#cart-badge",
+          "visible": true,
+          "enabled": true,
+          "order": 24
+        }
+      ],
+      "landmarkSections": [
+        {
+          "landmark": "header",
+          "label": "",
+          "elementCount": 6
+        },
+        {
+          "landmark": "form",
+          "label": "",
+          "elementCount": 8
+        },
+        {
+          "landmark": "nav",
+          "label": "",
+          "elementCount": 2
+        }
+      ],
+      "markdown": "[Greenleaf Grocer](/)\nSearch products\nSearch\n  - Fruits\n  - Dairy\n[Cart 0](/checkout)\nAccount\n  - Orders\n  - Addresses\n  - Sign out\n\n# Sign in\n\nEmail\nPassword\nSign in\n\nGreenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.\n\n\nQuestions? hello@greenleaf.test",
+      "cleanedHtml": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Sign in - Greenleaf Grocer</title><link rel=\"stylesheet\" href=\"/static/site.css\"></head><body>\n<header class=\"site-header\"><a class=\"logo\" href=\"/\">Greenleaf Grocer</a>\n<form role=\"search\" action=\"/search\" method=\"get\"><label class=\"sr\" for=\"q\">Search products</label><input id=\"q\" name=\"q\" type=\"search\" placeholder=\"Search groceries\"><button type=\"submit\">Search</button></form>\n<nav aria-label=\"Categories\"><ul><li><a href=\"/c/fruits\">Fruits</a></li><li><a href=\"/c/dairy\">Dairy</a></li></ul></nav>\n<a href=\"/checkout\" aria-label=\"Cart\">Cart <span class=\"badge\" id=\"cart-badge\">0</span></a>\n<div class=\"menu\"><button type=\"button\" id=\"account-btn\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"account-menu\">Account</button>\n<ul id=\"account-menu\" role=\"menu\" hidden=\"\">\n<li role=\"none\"><button type=\"button\" role=\"menuitem\" data-go=\"/account/orders\">Orders</button></li>\n<li role=\"none\"><button type=\"button\" role=\"menuitem\" data-go=\"/account/addresses\">Addresses</button></li>\n<li role=\"none\"><form method=\"post\" action=\"/logout\"><button type=\"submit\" role=\"menuitem\">Sign out</button></form></li>\n</ul></div></header>\n<main><h1>Sign in</h1><form method=\"post\" action=\"/login\"><input type=\"hidden\" name=\"next\" value=\"/\"><label for=\"email\">Email</label><input id=\"email\" name=\"email\" type=\"email\" required=\"\" autocomplete=\"username\"><label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" required=\"\" autocomplete=\"current-password\"><button type=\"submit\">Sign in</button></form></main>\n<footer class=\"site-footer\"><p>Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.</p><p>Questions? hello@greenleaf.test</p></footer>\n<script src=\"/static/app.js\"></script></body></html>",
+      "metadata": {
+        "title": "Sign in - Greenleaf Grocer",
+        "description": "",
+        "keywords": "",
+        "author": "",
+        "ogTitle": "",
+        "ogDescription": "",
+        "ogImage": "",
+        "canonical": "",
+        "charset": "",
+        "viewport": "",
+        "favicon": ""
+      },
+      "forms": [
+        {
+          "action": "http://greenleaf.localhost:62475/search",
+          "method": "GET",
+          "id": "",
+          "name": "",
+          "fields": [
+            {
+              "tag": "input",
+              "inputType": "search",
+              "name": "q",
+              "placeholder": "Search groceries",
+              "label": "Search products",
+              "required": false,
+              "value": "",
+              "options": [],
+              "id": "q",
+              "ariaLabel": ""
+            }
+          ],
+          "ariaLabel": ""
+        },
+        {
+          "action": "http://greenleaf.localhost:62475/logout",
+          "method": "POST",
+          "id": "",
+          "name": "",
+          "fields": [],
+          "ariaLabel": ""
+        },
+        {
+          "action": "http://greenleaf.localhost:62475/login",
+          "method": "POST",
+          "id": "",
+          "name": "",
+          "fields": [
+            {
+              "tag": "input",
+              "inputType": "hidden",
+              "name": "next",
+              "placeholder": "",
+              "label": "Sign in",
+              "required": false,
+              "value": "",
+              "options": [],
+              "id": "",
+              "ariaLabel": ""
+            },
+            {
+              "tag": "input",
+              "inputType": "email",
+              "name": "email",
+              "placeholder": "",
+              "label": "Email",
+              "required": true,
+              "value": "",
+              "options": [],
+              "id": "email",
+              "ariaLabel": ""
+            },
+            {
+              "tag": "input",
+              "inputType": "password",
+              "name": "password",
+              "placeholder": "",
+              "label": "Password",
+              "required": true,
+              "value": "",
+              "options": [],
+              "id": "password",
+              "ariaLabel": ""
+            }
+          ],
+          "ariaLabel": ""
+        }
+      ],
+      "navigation": [
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        }
+      ],
+      "domLinks": [
+        {
+          "text": "Greenleaf Grocer",
+          "href": "http://greenleaf.localhost:62475/",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Cart 0",
+          "href": "http://greenleaf.localhost:62475/checkout",
+          "title": "",
+          "ariaLabel": "Cart",
+          "isExternal": false,
+          "role": "link"
+        }
+      ],
+      "buttons": [
+        {
+          "text": "Search",
+          "buttonType": "submit",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "Account",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "account-btn",
+          "role": "button"
+        },
+        {
+          "text": "Orders",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        },
+        {
+          "text": "Addresses",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        },
+        {
+          "text": "Sign out",
+          "buttonType": "submit",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        },
+        {
+          "text": "Sign in",
+          "buttonType": "submit",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "Sign in",
+          "id": ""
+        }
+      ],
+      "tables": [],
+      "images": [],
+      "internalUrls": [
+        "http://greenleaf.localhost:62475/",
+        "http://greenleaf.localhost:62475/c/fruits",
+        "http://greenleaf.localhost:62475/c/dairy",
+        "http://greenleaf.localhost:62475/checkout"
+      ],
+      "externalUrls": [],
+      "breadcrumbs": [],
+      "hasSearch": true,
+      "hasPagination": false,
+      "hasModal": false,
+      "hasTabs": false,
+      "hasAccordion": true,
+      "domDepth": 6,
+      "accessibility": {
+        "lang": "en",
+        "title": "Sign in - Greenleaf Grocer",
+        "landmarkRoles": [
+          "search"
+        ],
+        "ariaLandmarks": [
+          {
+            "role": "search",
+            "label": ""
+          }
+        ],
+        "skipLinks": [],
+        "formsWithLabels": 0,
+        "imagesWithAlt": 0,
+        "imagesTotal": 0,
+        "headingOrder": [
+          1
+        ]
+      },
+      "needsVision": false,
+      "visionReason": "",
+      "crawlTimeMs": 17,
+      "discoveryMethod": "dom"
+    },
+    {
+      "url": "http://greenleaf.localhost:62475/c/fruits",
+      "title": "Fruits - Greenleaf Grocer",
+      "concepts": [
+        "Navigation",
+        "Search",
+        "Cart",
+        "Account",
+        "Fruits Category"
+      ],
+      "elements": [
+        {
+          "role": "link",
+          "name": "Greenleaf Grocer",
+          "concept": "Navigation",
+          "id": "link_0",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>a",
+          "landmark": "header",
+          "order": 0
+        },
+        {
+          "role": "searchbox",
+          "name": "Search groceries",
+          "concept": "Search",
+          "id": "q",
+          "css": "#q",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form>input",
+          "landmark": "form",
+          "order": 1
+        },
+        {
+          "role": "button",
+          "name": "Search",
+          "concept": "Search",
+          "id": "button_2",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form>button",
+          "landmark": "form",
+          "order": 2
+        },
+        {
+          "role": "link",
+          "name": "Fruits",
+          "concept": "Navigation",
+          "id": "link_3",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>nav>ul>li>a",
+          "landmark": "nav",
+          "order": 3
+        },
+        {
+          "role": "link",
+          "name": "Dairy",
+          "concept": "Navigation",
+          "id": "link_4",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>nav>ul>li>a",
+          "landmark": "nav",
+          "order": 4
+        },
+        {
+          "role": "link",
+          "name": "Cart",
+          "concept": "Cart",
+          "id": "link_5",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>a",
+          "landmark": "header",
+          "order": 5
+        },
+        {
+          "role": "button",
+          "name": "Account",
+          "concept": "Account",
+          "id": "account-btn",
+          "css": "#account-btn",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>button",
+          "landmark": "header",
+          "order": 6
+        },
+        {
+          "role": "menuitem",
+          "name": "Orders",
+          "concept": "Account",
+          "id": "menuitem_7",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>button",
+          "landmark": "header",
+          "order": 7
+        },
+        {
+          "role": "menuitem",
+          "name": "Addresses",
+          "concept": "Account",
+          "id": "menuitem_8",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>button",
+          "landmark": "header",
+          "order": 8
+        },
+        {
+          "role": "menuitem",
+          "name": "Sign out",
+          "concept": "Account",
+          "id": "menuitem_9",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>form>button",
+          "landmark": "form",
+          "order": 9
+        },
+        {
+          "role": "link",
+          "name": "Home",
+          "concept": "Navigation",
+          "id": "link_10",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>nav>p>a",
+          "landmark": "nav",
+          "order": 10
+        },
+        {
+          "role": "link",
+          "name": "Citrus",
+          "concept": "Fruits Category",
+          "id": "link_11",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>ul>li>a",
+          "landmark": "main",
+          "order": 11
+        },
+        {
+          "role": "link",
+          "name": "Apples, 1 kg",
+          "concept": "Fruits Category",
+          "id": "link_12",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>ul>li>a",
+          "landmark": "main",
+          "order": 12
+        },
+        {
+          "role": "search",
+          "name": "Search productsSearch",
+          "id": "search_13",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form",
+          "landmark": "form",
+          "order": 13
+        },
+        {
+          "role": "menu",
+          "name": "Orders Addresses Sign out",
+          "id": "account-menu",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul",
+          "landmark": "header",
+          "order": 14
+        },
+        {
+          "role": "button",
+          "name": "Orders",
+          "concept": "Account",
+          "id": "btn_15",
+          "visible": true,
+          "enabled": true,
+          "order": 15
+        },
+        {
+          "role": "button",
+          "name": "Addresses",
+          "concept": "Account",
+          "id": "btn_16",
+          "visible": true,
+          "enabled": true,
+          "order": 16
+        },
+        {
+          "role": "button",
+          "name": "Sign out",
+          "concept": "Account",
+          "id": "btn_17",
+          "visible": true,
+          "enabled": true,
+          "order": 17
+        },
+        {
+          "role": "searchbox",
+          "name": "Search products",
+          "concept": "Search",
+          "id": "q",
+          "visible": true,
+          "enabled": true,
+          "order": 18
+        },
+        {
+          "role": "heading",
+          "name": "Fruits",
+          "visible": true,
+          "enabled": true,
+          "order": 19
+        },
+        {
+          "role": "heading",
+          "name": "Everyday fruit",
+          "visible": true,
+          "enabled": true,
+          "order": 20
+        },
+        {
+          "role": "link",
+          "name": "Cart 0",
+          "concept": "Cart",
+          "visible": true,
+          "enabled": true,
+          "order": 21
+        },
+        {
+          "role": "button",
+          "name": "0",
+          "concept": "Cart",
+          "css": "#cart-badge",
+          "visible": true,
+          "enabled": true,
+          "order": 22
+        }
+      ],
+      "landmarkSections": [
+        {
+          "landmark": "header",
+          "label": "",
+          "elementCount": 6
+        },
+        {
+          "landmark": "form",
+          "label": "",
+          "elementCount": 4
+        },
+        {
+          "landmark": "nav",
+          "label": "",
+          "elementCount": 3
+        },
+        {
+          "landmark": "main",
+          "label": "",
+          "elementCount": 2
+        }
+      ],
+      "markdown": "[Greenleaf Grocer](/)\nSearch products\nSearch\n  - Fruits\n  - Dairy\n[Cart 0](/checkout)\nAccount\n  - Orders\n  - Addresses\n  - Sign out\n\nHome / Fruits\n\n\n# Fruits\n\n\nSub-categories\n\n  - Citrus\n\n## Everyday fruit\n\n  - Apples, 1 kg$5.00\n\nGreenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.\n\n\nQuestions? hello@greenleaf.test",
+      "cleanedHtml": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Fruits - Greenleaf Grocer</title><link rel=\"stylesheet\" href=\"/static/site.css\"></head><body>\n<header class=\"site-header\"><a class=\"logo\" href=\"/\">Greenleaf Grocer</a>\n<form role=\"search\" action=\"/search\" method=\"get\"><label class=\"sr\" for=\"q\">Search products</label><input id=\"q\" name=\"q\" type=\"search\" placeholder=\"Search groceries\"><button type=\"submit\">Search</button></form>\n<nav aria-label=\"Categories\"><ul><li><a href=\"/c/fruits\">Fruits</a></li><li><a href=\"/c/dairy\">Dairy</a></li></ul></nav>\n<a href=\"/checkout\" aria-label=\"Cart\">Cart <span class=\"badge\" id=\"cart-badge\">0</span></a>\n<div class=\"menu\"><button type=\"button\" id=\"account-btn\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"account-menu\">Account</button>\n<ul id=\"account-menu\" role=\"menu\" hidden=\"\">\n<li role=\"none\"><button type=\"button\" role=\"menuitem\" data-go=\"/account/orders\">Orders</button></li>\n<li role=\"none\"><button type=\"button\" role=\"menuitem\" data-go=\"/account/addresses\">Addresses</button></li>\n<li role=\"none\"><form method=\"post\" action=\"/logout\"><button type=\"submit\" role=\"menuitem\">Sign out</button></form></li>\n</ul></div></header>\n<main><nav aria-label=\"Breadcrumb\"><p><a href=\"/\">Home</a> / Fruits</p></nav><h1>Fruits</h1><p>Sub-categories</p><ul><li><a href=\"/c/fruits/citrus\">Citrus</a></li></ul><h2>Everyday fruit</h2><ul class=\"cards\"><li><a href=\"/p/apple-1kg\">Apples, 1 kg</a><p>$5.00</p></li></ul></main>\n<footer class=\"site-footer\"><p>Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.</p><p>Questions? hello@greenleaf.test</p></footer>\n<script src=\"/static/app.js\"></script></body></html>",
+      "metadata": {
+        "title": "Fruits - Greenleaf Grocer",
+        "description": "",
+        "keywords": "",
+        "author": "",
+        "ogTitle": "",
+        "ogDescription": "",
+        "ogImage": "",
+        "canonical": "",
+        "charset": "",
+        "viewport": "",
+        "favicon": ""
+      },
+      "forms": [
+        {
+          "action": "http://greenleaf.localhost:62475/search",
+          "method": "GET",
+          "id": "",
+          "name": "",
+          "fields": [
+            {
+              "tag": "input",
+              "inputType": "search",
+              "name": "q",
+              "placeholder": "Search groceries",
+              "label": "Search products",
+              "required": false,
+              "value": "",
+              "options": [],
+              "id": "q",
+              "ariaLabel": ""
+            }
+          ],
+          "ariaLabel": ""
+        },
+        {
+          "action": "http://greenleaf.localhost:62475/logout",
+          "method": "POST",
+          "id": "",
+          "name": "",
+          "fields": [],
+          "ariaLabel": ""
+        }
+      ],
+      "navigation": [
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        }
+      ],
+      "domLinks": [
+        {
+          "text": "Greenleaf Grocer",
+          "href": "http://greenleaf.localhost:62475/",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Cart 0",
+          "href": "http://greenleaf.localhost:62475/checkout",
+          "title": "",
+          "ariaLabel": "Cart",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Citrus",
+          "href": "http://greenleaf.localhost:62475/c/fruits/citrus",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Apples, 1 kg",
+          "href": "http://greenleaf.localhost:62475/p/apple-1kg",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        }
+      ],
+      "buttons": [
+        {
+          "text": "Search",
+          "buttonType": "submit",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "Account",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "account-btn",
+          "role": "button"
+        },
+        {
+          "text": "Orders",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        },
+        {
+          "text": "Addresses",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        },
+        {
+          "text": "Sign out",
+          "buttonType": "submit",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "Fruits",
+          "id": ""
+        },
+        {
+          "level": 2,
+          "text": "Everyday fruit",
+          "id": ""
+        }
+      ],
+      "tables": [],
+      "images": [],
+      "internalUrls": [
+        "http://greenleaf.localhost:62475/",
+        "http://greenleaf.localhost:62475/c/fruits",
+        "http://greenleaf.localhost:62475/c/dairy",
+        "http://greenleaf.localhost:62475/checkout",
+        "http://greenleaf.localhost:62475/c/fruits/citrus",
+        "http://greenleaf.localhost:62475/p/apple-1kg"
+      ],
+      "externalUrls": [],
+      "breadcrumbs": [],
+      "hasSearch": true,
+      "hasPagination": false,
+      "hasModal": false,
+      "hasTabs": false,
+      "hasAccordion": true,
+      "domDepth": 6,
+      "accessibility": {
+        "lang": "en",
+        "title": "Fruits - Greenleaf Grocer",
+        "landmarkRoles": [
+          "search"
+        ],
+        "ariaLandmarks": [
+          {
+            "role": "search",
+            "label": ""
+          }
+        ],
+        "skipLinks": [],
+        "formsWithLabels": 0,
+        "imagesWithAlt": 0,
+        "imagesTotal": 0,
+        "headingOrder": [
+          1,
+          2
+        ]
+      },
+      "needsVision": false,
+      "visionReason": "",
+      "crawlTimeMs": 6,
+      "discoveryMethod": "dom"
+    },
+    {
+      "url": "http://greenleaf.localhost:62475/c/dairy",
+      "title": "Dairy - Greenleaf Grocer",
+      "concepts": [
+        "Navigation",
+        "Search",
+        "Cart",
+        "Account",
+        "Product Listing"
+      ],
+      "elements": [
+        {
+          "role": "link",
+          "name": "Greenleaf Grocer",
+          "concept": "Navigation",
+          "id": "link_0",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>a",
+          "landmark": "header",
+          "order": 0
+        },
+        {
+          "role": "searchbox",
+          "name": "Search groceries",
+          "concept": "Search",
+          "id": "q",
+          "css": "#q",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form>input",
+          "landmark": "form",
+          "order": 1
+        },
+        {
+          "role": "button",
+          "name": "Search",
+          "concept": "Search",
+          "id": "button_2",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form>button",
+          "landmark": "form",
+          "order": 2
+        },
+        {
+          "role": "link",
+          "name": "Fruits",
+          "concept": "Navigation",
+          "id": "link_3",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>nav>ul>li>a",
+          "landmark": "nav",
+          "order": 3
+        },
+        {
+          "role": "link",
+          "name": "Dairy",
+          "concept": "Navigation",
+          "id": "link_4",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>nav>ul>li>a",
+          "landmark": "nav",
+          "order": 4
+        },
+        {
+          "role": "link",
+          "name": "Cart",
+          "concept": "Cart",
+          "id": "link_5",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>a",
+          "landmark": "header",
+          "order": 5
+        },
+        {
+          "role": "button",
+          "name": "Account",
+          "concept": "Account",
+          "id": "account-btn",
+          "css": "#account-btn",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>button",
+          "landmark": "header",
+          "order": 6
+        },
+        {
+          "role": "menuitem",
+          "name": "Orders",
+          "concept": "Account",
+          "id": "menuitem_7",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>button",
+          "landmark": "header",
+          "order": 7
+        },
+        {
+          "role": "menuitem",
+          "name": "Addresses",
+          "concept": "Account",
+          "id": "menuitem_8",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>button",
+          "landmark": "header",
+          "order": 8
+        },
+        {
+          "role": "menuitem",
+          "name": "Sign out",
+          "concept": "Account",
+          "id": "menuitem_9",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>form>button",
+          "landmark": "form",
+          "order": 9
+        },
+        {
+          "role": "link",
+          "name": "Home",
+          "concept": "Navigation",
+          "id": "link_10",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>nav>p>a",
+          "landmark": "nav",
+          "order": 10
+        },
+        {
+          "role": "link",
+          "name": "Whole milk, 1 L",
+          "concept": "Product Listing",
+          "id": "link_11",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>ul>li>a",
+          "landmark": "main",
+          "order": 11
+        },
+        {
+          "role": "link",
+          "name": "Plain yogurt, 500 g",
+          "concept": "Product Listing",
+          "id": "link_12",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>ul>li>a",
+          "landmark": "main",
+          "order": 12
+        },
+        {
+          "role": "link",
+          "name": "Next page",
+          "concept": "Product Listing",
+          "id": "link_13",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>nav>a",
+          "landmark": "nav",
+          "order": 13
+        },
+        {
+          "role": "search",
+          "name": "Search productsSearch",
+          "concept": "Search",
+          "id": "search_14",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form",
+          "landmark": "form",
+          "order": 14
+        },
+        {
+          "role": "menu",
+          "name": "Orders Addresses Sign out",
+          "id": "account-menu",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul",
+          "landmark": "header",
+          "order": 15
+        },
+        {
+          "role": "button",
+          "name": "Orders",
+          "concept": "Account",
+          "id": "btn_16",
+          "visible": true,
+          "enabled": true,
+          "order": 16
+        },
+        {
+          "role": "button",
+          "name": "Addresses",
+          "concept": "Account",
+          "id": "btn_17",
+          "visible": true,
+          "enabled": true,
+          "order": 17
+        },
+        {
+          "role": "button",
+          "name": "Sign out",
+          "concept": "Account",
+          "id": "btn_18",
+          "visible": true,
+          "enabled": true,
+          "order": 18
+        },
+        {
+          "role": "searchbox",
+          "name": "Search products",
+          "concept": "Search",
+          "id": "q",
+          "visible": true,
+          "enabled": true,
+          "order": 19
+        },
+        {
+          "role": "heading",
+          "name": "Dairy",
+          "concept": "Product Listing",
+          "visible": true,
+          "enabled": true,
+          "order": 20
+        },
+        {
+          "role": "link",
+          "name": "Cart 0",
+          "concept": "Cart",
+          "visible": true,
+          "enabled": true,
+          "order": 21
+        },
+        {
+          "role": "button",
+          "name": "0",
+          "concept": "Cart",
+          "css": "#cart-badge",
+          "visible": true,
+          "enabled": true,
+          "order": 22
+        }
+      ],
+      "landmarkSections": [
+        {
+          "landmark": "header",
+          "label": "",
+          "elementCount": 6
+        },
+        {
+          "landmark": "form",
+          "label": "",
+          "elementCount": 4
+        },
+        {
+          "landmark": "nav",
+          "label": "",
+          "elementCount": 4
+        },
+        {
+          "landmark": "main",
+          "label": "",
+          "elementCount": 2
+        }
+      ],
+      "markdown": "[Greenleaf Grocer](/)\nSearch products\nSearch\n  - Fruits\n  - Dairy\n[Cart 0](/checkout)\nAccount\n  - Orders\n  - Addresses\n  - Sign out\n\nHome / Dairy\n\n\n# Dairy\n\n  - Whole milk, 1 L$2.50\n  - Plain yogurt, 500 g$3.20\n\nPage 1 of 20\n\n[Next page](/c/dairy?page=2)\n\nGreenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.\n\n\nQuestions? hello@greenleaf.test",
+      "cleanedHtml": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Dairy - Greenleaf Grocer</title><link rel=\"stylesheet\" href=\"/static/site.css\"></head><body>\n<header class=\"site-header\"><a class=\"logo\" href=\"/\">Greenleaf Grocer</a>\n<form role=\"search\" action=\"/search\" method=\"get\"><label class=\"sr\" for=\"q\">Search products</label><input id=\"q\" name=\"q\" type=\"search\" placeholder=\"Search groceries\"><button type=\"submit\">Search</button></form>\n<nav aria-label=\"Categories\"><ul><li><a href=\"/c/fruits\">Fruits</a></li><li><a href=\"/c/dairy\">Dairy</a></li></ul></nav>\n<a href=\"/checkout\" aria-label=\"Cart\">Cart <span class=\"badge\" id=\"cart-badge\">0</span></a>\n<div class=\"menu\"><button type=\"button\" id=\"account-btn\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"account-menu\">Account</button>\n<ul id=\"account-menu\" role=\"menu\" hidden=\"\">\n<li role=\"none\"><button type=\"button\" role=\"menuitem\" data-go=\"/account/orders\">Orders</button></li>\n<li role=\"none\"><button type=\"button\" role=\"menuitem\" data-go=\"/account/addresses\">Addresses</button></li>\n<li role=\"none\"><form method=\"post\" action=\"/logout\"><button type=\"submit\" role=\"menuitem\">Sign out</button></form></li>\n</ul></div></header>\n<main><nav aria-label=\"Breadcrumb\"><p><a href=\"/\">Home</a> / Dairy</p></nav><h1>Dairy</h1><ul class=\"cards\"><li><a href=\"/p/milk-1l\">Whole milk, 1 L</a><p>$2.50</p></li><li><a href=\"/p/yogurt-500g\">Plain yogurt, 500 g</a><p>$3.20</p></li></ul><nav aria-label=\"Pagination\"><p>Page 1 of 20</p><a href=\"/c/dairy?page=2\">Next page</a></nav></main>\n<footer class=\"site-footer\"><p>Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.</p><p>Questions? hello@greenleaf.test</p></footer>\n<script src=\"/static/app.js\"></script></body></html>",
+      "metadata": {
+        "title": "Dairy - Greenleaf Grocer",
+        "description": "",
+        "keywords": "",
+        "author": "",
+        "ogTitle": "",
+        "ogDescription": "",
+        "ogImage": "",
+        "canonical": "",
+        "charset": "",
+        "viewport": "",
+        "favicon": ""
+      },
+      "forms": [
+        {
+          "action": "http://greenleaf.localhost:62475/search",
+          "method": "GET",
+          "id": "",
+          "name": "",
+          "fields": [
+            {
+              "tag": "input",
+              "inputType": "search",
+              "name": "q",
+              "placeholder": "Search groceries",
+              "label": "Search products",
+              "required": false,
+              "value": "",
+              "options": [],
+              "id": "q",
+              "ariaLabel": ""
+            }
+          ],
+          "ariaLabel": ""
+        },
+        {
+          "action": "http://greenleaf.localhost:62475/logout",
+          "method": "POST",
+          "id": "",
+          "name": "",
+          "fields": [],
+          "ariaLabel": ""
+        }
+      ],
+      "navigation": [
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        }
+      ],
+      "domLinks": [
+        {
+          "text": "Greenleaf Grocer",
+          "href": "http://greenleaf.localhost:62475/",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Cart 0",
+          "href": "http://greenleaf.localhost:62475/checkout",
+          "title": "",
+          "ariaLabel": "Cart",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Whole milk, 1 L",
+          "href": "http://greenleaf.localhost:62475/p/milk-1l",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Plain yogurt, 500 g",
+          "href": "http://greenleaf.localhost:62475/p/yogurt-500g",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Next page",
+          "href": "http://greenleaf.localhost:62475/c/dairy?page=2",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        }
+      ],
+      "buttons": [
+        {
+          "text": "Search",
+          "buttonType": "submit",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "Account",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "account-btn",
+          "role": "button"
+        },
+        {
+          "text": "Orders",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        },
+        {
+          "text": "Addresses",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        },
+        {
+          "text": "Sign out",
+          "buttonType": "submit",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "Dairy",
+          "id": ""
+        }
+      ],
+      "tables": [],
+      "images": [],
+      "internalUrls": [
+        "http://greenleaf.localhost:62475/",
+        "http://greenleaf.localhost:62475/c/fruits",
+        "http://greenleaf.localhost:62475/c/dairy",
+        "http://greenleaf.localhost:62475/checkout",
+        "http://greenleaf.localhost:62475/p/milk-1l",
+        "http://greenleaf.localhost:62475/p/yogurt-500g",
+        "http://greenleaf.localhost:62475/c/dairy?page=2"
+      ],
+      "externalUrls": [],
+      "breadcrumbs": [],
+      "hasSearch": true,
+      "hasPagination": false,
+      "hasModal": false,
+      "hasTabs": false,
+      "hasAccordion": true,
+      "domDepth": 6,
+      "accessibility": {
+        "lang": "en",
+        "title": "Dairy - Greenleaf Grocer",
+        "landmarkRoles": [
+          "search"
+        ],
+        "ariaLandmarks": [
+          {
+            "role": "search",
+            "label": ""
+          }
+        ],
+        "skipLinks": [],
+        "formsWithLabels": 0,
+        "imagesWithAlt": 0,
+        "imagesTotal": 0,
+        "headingOrder": [
+          1
+        ]
+      },
+      "needsVision": false,
+      "visionReason": "",
+      "crawlTimeMs": 5,
+      "discoveryMethod": "dom"
+    },
+    {
+      "url": "http://greenleaf.localhost:62475/checkout",
+      "title": "Checkout - Greenleaf Grocer",
+      "concepts": [
+        "Navigation",
+        "Search",
+        "Cart",
+        "Delivery",
+        "Payment",
+        "Confirmation"
+      ],
+      "elements": [
+        {
+          "role": "link",
+          "name": "Greenleaf Grocer",
+          "concept": "Navigation",
+          "id": "link_0",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>a",
+          "landmark": "header",
+          "order": 0
+        },
+        {
+          "role": "searchbox",
+          "name": "Search groceries",
+          "id": "q",
+          "css": "#q",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form>input",
+          "landmark": "form",
+          "order": 1
+        },
+        {
+          "role": "button",
+          "name": "Search",
+          "id": "button_2",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form>button",
+          "landmark": "form",
+          "order": 2
+        },
+        {
+          "role": "link",
+          "name": "Fruits",
+          "concept": "Navigation",
+          "id": "link_3",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>nav>ul>li>a",
+          "landmark": "nav",
+          "order": 3
+        },
+        {
+          "role": "link",
+          "name": "Dairy",
+          "concept": "Navigation",
+          "id": "link_4",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>nav>ul>li>a",
+          "landmark": "nav",
+          "order": 4
+        },
+        {
+          "role": "link",
+          "name": "Cart",
+          "concept": "Cart",
+          "id": "link_5",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>a",
+          "landmark": "header",
+          "order": 5
+        },
+        {
+          "role": "button",
+          "name": "Account",
+          "concept": "Navigation",
+          "id": "account-btn",
+          "css": "#account-btn",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>button",
+          "landmark": "header",
+          "order": 6
+        },
+        {
+          "role": "menuitem",
+          "name": "Orders",
+          "concept": "Navigation",
+          "id": "menuitem_7",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>button",
+          "landmark": "header",
+          "order": 7
+        },
+        {
+          "role": "menuitem",
+          "name": "Addresses",
+          "concept": "Navigation",
+          "id": "menuitem_8",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>button",
+          "landmark": "header",
+          "order": 8
+        },
+        {
+          "role": "menuitem",
+          "name": "Sign out",
+          "concept": "Navigation",
+          "id": "menuitem_9",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul>li>form>button",
+          "landmark": "form",
+          "order": 9
+        },
+        {
+          "role": "textbox",
+          "name": "Coupon code",
+          "concept": "Cart",
+          "id": "coupon",
+          "css": "#coupon",
+          "nameFromProximity": true,
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>input",
+          "landmark": "main",
+          "order": 10
+        },
+        {
+          "role": "button",
+          "name": "Apply coupon",
+          "concept": "Cart",
+          "id": "apply-coupon",
+          "css": "#apply-coupon",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>button",
+          "landmark": "main",
+          "order": 11
+        },
+        {
+          "role": "button",
+          "name": "Continue",
+          "concept": "Cart",
+          "id": "cart-next",
+          "css": "#cart-next",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>button",
+          "landmark": "main",
+          "order": 12
+        },
+        {
+          "role": "textbox",
+          "name": "fullname",
+          "concept": "Delivery",
+          "id": "fullname",
+          "css": "#fullname",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>input",
+          "landmark": "main",
+          "order": 13
+        },
+        {
+          "role": "textbox",
+          "name": "street",
+          "concept": "Delivery",
+          "id": "street",
+          "css": "#street",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>input",
+          "landmark": "main",
+          "order": 14
+        },
+        {
+          "role": "textbox",
+          "name": "city",
+          "concept": "Delivery",
+          "id": "city",
+          "css": "#city",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>input",
+          "landmark": "main",
+          "order": 15
+        },
+        {
+          "role": "textbox",
+          "name": "postcode",
+          "concept": "Delivery",
+          "id": "postcode",
+          "css": "#postcode",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>input",
+          "landmark": "main",
+          "order": 16
+        },
+        {
+          "role": "checkbox",
+          "name": "Deliver to a different person?",
+          "concept": "Delivery",
+          "id": "other-person",
+          "css": "#other-person",
+          "nameFromProximity": true,
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>label>input",
+          "landmark": "main",
+          "order": 17
+        },
+        {
+          "role": "textbox",
+          "name": "recipient",
+          "concept": "Delivery",
+          "id": "recipient",
+          "css": "#recipient",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>input",
+          "landmark": "main",
+          "order": 18
+        },
+        {
+          "role": "textbox",
+          "name": "recipient-phone",
+          "concept": "Delivery",
+          "id": "recipient-phone",
+          "css": "#recipient-phone",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>input",
+          "landmark": "main",
+          "order": 19
+        },
+        {
+          "role": "button",
+          "name": "Previous month",
+          "id": "cal-prev",
+          "css": "#cal-prev",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 20
+        },
+        {
+          "role": "button",
+          "name": "Next month",
+          "id": "cal-next",
+          "css": "#cal-next",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 21
+        },
+        {
+          "role": "button",
+          "name": "1",
+          "concept": "Delivery",
+          "id": "button_22",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 22
+        },
+        {
+          "role": "button",
+          "name": "2",
+          "concept": "Delivery",
+          "id": "button_23",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 23
+        },
+        {
+          "role": "button",
+          "name": "3",
+          "concept": "Delivery",
+          "id": "button_24",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 24
+        },
+        {
+          "role": "button",
+          "name": "4",
+          "concept": "Delivery",
+          "id": "button_25",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 25
+        },
+        {
+          "role": "button",
+          "name": "5",
+          "concept": "Delivery",
+          "id": "button_26",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 26
+        },
+        {
+          "role": "button",
+          "name": "6",
+          "concept": "Delivery",
+          "id": "button_27",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 27
+        },
+        {
+          "role": "button",
+          "name": "7",
+          "concept": "Delivery",
+          "id": "button_28",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 28
+        },
+        {
+          "role": "button",
+          "name": "8",
+          "concept": "Delivery",
+          "id": "button_29",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 29
+        },
+        {
+          "role": "button",
+          "name": "9",
+          "concept": "Delivery",
+          "id": "button_30",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 30
+        },
+        {
+          "role": "button",
+          "name": "10",
+          "concept": "Delivery",
+          "id": "button_31",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 31
+        },
+        {
+          "role": "button",
+          "name": "11",
+          "concept": "Delivery",
+          "id": "button_32",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 32
+        },
+        {
+          "role": "button",
+          "name": "12",
+          "concept": "Delivery",
+          "id": "button_33",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 33
+        },
+        {
+          "role": "button",
+          "name": "13",
+          "concept": "Delivery",
+          "id": "button_34",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 34
+        },
+        {
+          "role": "button",
+          "name": "14",
+          "concept": "Delivery",
+          "id": "button_35",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 35
+        },
+        {
+          "role": "button",
+          "name": "15",
+          "concept": "Delivery",
+          "id": "button_36",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 36
+        },
+        {
+          "role": "button",
+          "name": "16",
+          "concept": "Delivery",
+          "id": "button_37",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 37
+        },
+        {
+          "role": "button",
+          "name": "17",
+          "concept": "Delivery",
+          "id": "button_38",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 38
+        },
+        {
+          "role": "button",
+          "name": "18",
+          "concept": "Delivery",
+          "id": "button_39",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 39
+        },
+        {
+          "role": "button",
+          "name": "19",
+          "concept": "Delivery",
+          "id": "button_40",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 40
+        },
+        {
+          "role": "button",
+          "name": "20",
+          "concept": "Delivery",
+          "id": "button_41",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 41
+        },
+        {
+          "role": "button",
+          "name": "21",
+          "concept": "Delivery",
+          "id": "button_42",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 42
+        },
+        {
+          "role": "button",
+          "name": "22",
+          "concept": "Delivery",
+          "id": "button_43",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 43
+        },
+        {
+          "role": "button",
+          "name": "23",
+          "concept": "Delivery",
+          "id": "button_44",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 44
+        },
+        {
+          "role": "button",
+          "name": "24",
+          "concept": "Delivery",
+          "id": "button_45",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 45
+        },
+        {
+          "role": "button",
+          "name": "25",
+          "concept": "Delivery",
+          "id": "button_46",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 46
+        },
+        {
+          "role": "button",
+          "name": "26",
+          "concept": "Delivery",
+          "id": "button_47",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 47
+        },
+        {
+          "role": "button",
+          "name": "27",
+          "concept": "Delivery",
+          "id": "button_48",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 48
+        },
+        {
+          "role": "button",
+          "name": "28",
+          "concept": "Delivery",
+          "id": "button_49",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 49
+        },
+        {
+          "role": "button",
+          "name": "29",
+          "concept": "Delivery",
+          "id": "button_50",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 50
+        },
+        {
+          "role": "button",
+          "name": "30",
+          "concept": "Delivery",
+          "id": "button_51",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 51
+        },
+        {
+          "role": "button",
+          "name": "31",
+          "concept": "Delivery",
+          "id": "button_52",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>div>button",
+          "landmark": "main",
+          "order": 52
+        },
+        {
+          "role": "button",
+          "name": "Back",
+          "id": "delivery-back",
+          "css": "#delivery-back",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>button",
+          "landmark": "main",
+          "order": 53
+        },
+        {
+          "role": "button",
+          "name": "Continue",
+          "id": "delivery-next",
+          "css": "#delivery-next",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>button",
+          "landmark": "main",
+          "order": 54
+        },
+        {
+          "role": "radio",
+          "name": "cod",
+          "concept": "Payment",
+          "id": "pay-cod",
+          "css": "#pay-cod",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>fieldset>label>input",
+          "landmark": "main",
+          "order": 55
+        },
+        {
+          "role": "radio",
+          "name": "card",
+          "concept": "Payment",
+          "id": "pay-card",
+          "css": "#pay-card",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>fieldset>label>input",
+          "landmark": "main",
+          "order": 56
+        },
+        {
+          "role": "textbox",
+          "name": "card-number",
+          "concept": "Payment",
+          "id": "card-number",
+          "css": "#card-number",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div>input",
+          "landmark": "main",
+          "order": 57
+        },
+        {
+          "role": "button",
+          "name": "Back",
+          "id": "payment-back",
+          "css": "#payment-back",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>button",
+          "landmark": "main",
+          "order": 58
+        },
+        {
+          "role": "button",
+          "name": "Place order",
+          "concept": "Payment",
+          "id": "place-order",
+          "css": "#place-order",
+          "visible": false,
+          "enabled": true,
+          "genericPath": "html>body>main>section>button",
+          "landmark": "main",
+          "order": 59
+        },
+        {
+          "role": "search",
+          "name": "Search productsSearch",
+          "concept": "Search",
+          "id": "search_60",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>form",
+          "landmark": "form",
+          "order": 60
+        },
+        {
+          "role": "menu",
+          "name": "Orders Addresses Sign out",
+          "id": "account-menu",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>header>div>ul",
+          "landmark": "header",
+          "order": 61
+        },
+        {
+          "role": "group",
+          "name": "Delivery slot",
+          "concept": "Delivery",
+          "id": "group_62",
+          "visible": true,
+          "enabled": true,
+          "genericPath": "html>body>main>section>div",
+          "landmark": "main",
+          "order": 62
+        },
+        {
+          "role": "button",
+          "name": "Orders",
+          "id": "btn_63",
+          "visible": true,
+          "enabled": true,
+          "order": 63
+        },
+        {
+          "role": "button",
+          "name": "Addresses",
+          "id": "btn_64",
+          "visible": true,
+          "enabled": true,
+          "order": 64
+        },
+        {
+          "role": "button",
+          "name": "Sign out",
+          "id": "btn_65",
+          "visible": true,
+          "enabled": true,
+          "order": 65
+        },
+        {
+          "role": "button",
+          "name": "<",
+          "concept": "Delivery",
+          "id": "cal-prev",
+          "visible": true,
+          "enabled": true,
+          "order": 66
+        },
+        {
+          "role": "button",
+          "name": ">",
+          "concept": "Delivery",
+          "id": "cal-next",
+          "visible": true,
+          "enabled": true,
+          "order": 67
+        },
+        {
+          "role": "searchbox",
+          "name": "Search products",
+          "concept": "Search",
+          "id": "q",
+          "visible": true,
+          "enabled": true,
+          "order": 68
+        },
+        {
+          "role": "heading",
+          "name": "Checkout",
+          "visible": true,
+          "enabled": true,
+          "order": 69
+        },
+        {
+          "role": "heading",
+          "name": "Cart",
+          "visible": true,
+          "enabled": true,
+          "order": 70
+        },
+        {
+          "role": "heading",
+          "name": "Delivery",
+          "visible": true,
+          "enabled": true,
+          "order": 71
+        },
+        {
+          "role": "heading",
+          "name": "Payment",
+          "concept": "Payment",
+          "visible": true,
+          "enabled": true,
+          "order": 72
+        },
+        {
+          "role": "heading",
+          "name": "Confirmation",
+          "concept": "Confirmation",
+          "visible": true,
+          "enabled": true,
+          "order": 73
+        },
+        {
+          "role": "heading",
+          "name": "Delivery slot",
+          "visible": true,
+          "enabled": true,
+          "order": 74
+        },
+        {
+          "role": "link",
+          "name": "Cart 0",
+          "concept": "Cart",
+          "visible": true,
+          "enabled": true,
+          "order": 75
+        },
+        {
+          "role": "button",
+          "name": "0",
+          "css": "#cart-badge",
+          "visible": true,
+          "enabled": true,
+          "order": 76
+        }
+      ],
+      "landmarkSections": [
+        {
+          "landmark": "header",
+          "label": "",
+          "elementCount": 6
+        },
+        {
+          "landmark": "form",
+          "label": "",
+          "elementCount": 4
+        },
+        {
+          "landmark": "nav",
+          "label": "",
+          "elementCount": 2
+        },
+        {
+          "landmark": "main",
+          "label": "",
+          "elementCount": 51
+        }
+      ],
+      "markdown": "[Greenleaf Grocer](/)\nSearch products\nSearch\n  - Fruits\n  - Dairy\n[Cart 0](/checkout)\nAccount\n  - Orders\n  - Addresses\n  - Sign out\n\n# Checkout\n\n  1. Cart\n  2. Delivery\n  3. Payment\n  4. Confirmation\n\n## Cart\n\n\nYour cart is empty.\n\n| Item | Qty | Price |\n\nCoupon code\nApply coupon\n\n\n\n\nTotal: $0.00\n\n\n\n\nContinue\n\n## Delivery\n\nFull name\n\n\n\nStreet address\n\n\n\nCity\n\n\n\nPIN code\n\n\n\nDeliver to a different person?\nRecipient name\n\n\n\nRecipient phone\n\n\n\n\n### Delivery slot\n\n<\nDecember 2026\n>\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n\n\n\nBack\nContinue\n\n## Payment\n\nPayment method\nCash on delivery\n\nTest card\nCard number\n\n\n\n\n\n\nBack\nPlace order\n\n## Confirmation\n\n\n\n\n\nThanks for shopping at Greenleaf Grocer.\n\n\nGreenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.\n\n\nQuestions? hello@greenleaf.test",
+      "cleanedHtml": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Checkout - Greenleaf Grocer</title><link rel=\"stylesheet\" href=\"/static/site.css\"></head><body>\n<header class=\"site-header\"><a class=\"logo\" href=\"/\">Greenleaf Grocer</a>\n<form role=\"search\" action=\"/search\" method=\"get\"><label class=\"sr\" for=\"q\">Search products</label><input id=\"q\" name=\"q\" type=\"search\" placeholder=\"Search groceries\"><button type=\"submit\">Search</button></form>\n<nav aria-label=\"Categories\"><ul><li><a href=\"/c/fruits\">Fruits</a></li><li><a href=\"/c/dairy\">Dairy</a></li></ul></nav>\n<a href=\"/checkout\" aria-label=\"Cart\">Cart <span class=\"badge\" id=\"cart-badge\">0</span></a>\n<div class=\"menu\"><button type=\"button\" id=\"account-btn\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"account-menu\">Account</button>\n<ul id=\"account-menu\" role=\"menu\" hidden=\"\">\n<li role=\"none\"><button type=\"button\" role=\"menuitem\" data-go=\"/account/orders\">Orders</button></li>\n<li role=\"none\"><button type=\"button\" role=\"menuitem\" data-go=\"/account/addresses\">Addresses</button></li>\n<li role=\"none\"><form method=\"post\" action=\"/logout\"><button type=\"submit\" role=\"menuitem\">Sign out</button></form></li>\n</ul></div></header>\n<main><h1>Checkout</h1>\n<ol class=\"steps\" aria-label=\"Checkout steps\"><li id=\"crumb-cart\" aria-current=\"step\">Cart</li><li id=\"crumb-delivery\">Delivery</li><li id=\"crumb-payment\">Payment</li><li id=\"crumb-confirmation\">Confirmation</li></ol>\n<section id=\"step-cart\" aria-labelledby=\"h-cart\"><h2 id=\"h-cart\" tabindex=\"-1\">Cart</h2>\n<p id=\"cart-empty\">Your cart is empty.</p><table><thead><tr><th>Item</th><th>Qty</th><th>Price</th></tr></thead><tbody id=\"cart-rows\"></tbody></table>\n<label for=\"coupon\">Coupon code</label><input id=\"coupon\" type=\"text\"> <button type=\"button\" class=\"btn ghost\" id=\"apply-coupon\">Apply coupon</button><p id=\"coupon-msg\"></p>\n<p>Total: <strong id=\"cart-total\">$0.00</strong></p><p class=\"error\" id=\"cart-error\"></p><button type=\"button\" class=\"btn\" id=\"cart-next\">Continue</button></section>\n<section id=\"step-delivery\" aria-labelledby=\"h-delivery\" hidden=\"\"><h2 id=\"h-delivery\" tabindex=\"-1\">Delivery</h2>\n<label for=\"fullname\">Full name</label><input id=\"fullname\" name=\"fullname\" type=\"text\" aria-describedby=\"fullname-error\"><p class=\"error\" id=\"fullname-error\"></p><label for=\"street\">Street address</label><input id=\"street\" name=\"street\" type=\"text\" aria-describedby=\"street-error\"><p class=\"error\" id=\"street-error\"></p><label for=\"city\">City</label><input id=\"city\" name=\"city\" type=\"text\" aria-describedby=\"city-error\"><p class=\"error\" id=\"city-error\"></p><label for=\"postcode\">PIN code</label><input id=\"postcode\" name=\"postcode\" type=\"text\" aria-describedby=\"postcode-error\"><p class=\"error\" id=\"postcode-error\"></p>\n<label class=\"inline\"><input type=\"checkbox\" id=\"other-person\"> Deliver to a different person?</label>\n<div id=\"recipient-fields\" hidden=\"\"><label for=\"recipient\">Recipient name</label><input id=\"recipient\" name=\"recipient\" type=\"text\" aria-describedby=\"recipient-error\"><p class=\"error\" id=\"recipient-error\"></p><label for=\"recipient-phone\">Recipient phone</label><input id=\"recipient-phone\" name=\"recipient-phone\" type=\"tel\" aria-describedby=\"recipient-phone-error\"><p class=\"error\" id=\"recipient-phone-error\"></p></div>\n<h3>Delivery slot</h3><div class=\"cal\" role=\"group\" aria-label=\"Delivery slot\"><div class=\"cal-head\"><button type=\"button\" id=\"cal-prev\" aria-label=\"Previous month\">&lt;</button><strong id=\"cal-title\" aria-live=\"polite\">December 2026</strong><button type=\"button\" id=\"cal-next\" aria-label=\"Next month\">&gt;</button></div><div class=\"cal-grid\" id=\"cal-grid\"><button type=\"button\" aria-pressed=\"false\" data-day=\"1\">1</button><button type=\"button\" aria-pressed=\"false\" data-day=\"2\">2</button><button type=\"button\" aria-pressed=\"false\" data-day=\"3\">3</button><button type=\"button\" aria-pressed=\"false\" data-day=\"4\">4</button><button type=\"button\" aria-pressed=\"false\" data-day=\"5\">5</button><button type=\"button\" aria-pressed=\"false\" data-day=\"6\">6</button><button type=\"button\" aria-pressed=\"false\" data-day=\"7\">7</button><button type=\"button\" aria-pressed=\"false\" data-day=\"8\">8</button><button type=\"button\" aria-pressed=\"false\" data-day=\"9\">9</button><button type=\"button\" aria-pressed=\"false\" data-day=\"10\">10</button><button type=\"button\" aria-pressed=\"false\" data-day=\"11\">11</button><button type=\"button\" aria-pressed=\"false\" data-day=\"12\">12</button><button type=\"button\" aria-pressed=\"false\" data-day=\"13\">13</button><button type=\"button\" aria-pressed=\"false\" data-day=\"14\">14</button><button type=\"button\" aria-pressed=\"false\" data-day=\"15\">15</button><button type=\"button\" aria-pressed=\"false\" data-day=\"16\">16</button><button type=\"button\" aria-pressed=\"false\" data-day=\"17\">17</button><button type=\"button\" aria-pressed=\"false\" data-day=\"18\">18</button><button type=\"button\" aria-pressed=\"false\" data-day=\"19\">19</button><button type=\"button\" aria-pressed=\"false\" data-day=\"20\">20</button><button type=\"button\" aria-pressed=\"false\" data-day=\"21\">21</button><button type=\"button\" aria-pressed=\"false\" data-day=\"22\">22</button><button type=\"button\" aria-pressed=\"false\" data-day=\"23\">23</button><button type=\"button\" aria-pressed=\"false\" data-day=\"24\">24</button><button type=\"button\" aria-pressed=\"false\" data-day=\"25\">25</button><button type=\"button\" aria-pressed=\"false\" data-day=\"26\">26</button><button type=\"button\" aria-pressed=\"false\" data-day=\"27\">27</button><button type=\"button\" aria-pressed=\"false\" data-day=\"28\">28</button><button type=\"button\" aria-pressed=\"false\" data-day=\"29\">29</button><button type=\"button\" aria-pressed=\"false\" data-day=\"30\">30</button><button type=\"button\" aria-pressed=\"false\" data-day=\"31\">31</button></div></div><p id=\"slot-chosen\" role=\"status\"></p>\n<button type=\"button\" class=\"btn ghost\" id=\"delivery-back\">Back</button> <button type=\"button\" class=\"btn\" id=\"delivery-next\">Continue</button></section>\n<section id=\"step-payment\" aria-labelledby=\"h-payment\" hidden=\"\"><h2 id=\"h-payment\" tabindex=\"-1\">Payment</h2>\n<fieldset><legend>Payment method</legend><label class=\"inline\"><input type=\"radio\" name=\"payment\" id=\"pay-cod\" value=\"cod\"> Cash on delivery</label><br><label class=\"inline\"><input type=\"radio\" name=\"payment\" id=\"pay-card\" value=\"card\"> Test card</label></fieldset>\n<div id=\"card-fields\" hidden=\"\"><label for=\"card-number\">Card number</label><input id=\"card-number\" name=\"card-number\" type=\"text\" aria-describedby=\"card-number-error\"><p class=\"error\" id=\"card-number-error\"></p></div><p class=\"error\" id=\"payment-error\" role=\"alert\"></p>\n<button type=\"button\" class=\"btn ghost\" id=\"payment-back\">Back</button> <button type=\"button\" class=\"btn\" id=\"place-order\">Place order</button></section>\n<section id=\"step-confirmation\" aria-labelledby=\"h-confirmation\" hidden=\"\"><h2 id=\"h-confirmation\" tabindex=\"-1\">Confirmation</h2><p id=\"confirmed\" role=\"status\"></p><p>Thanks for shopping at Greenleaf Grocer.</p></section>\n<script type=\"application/json\" id=\"products-data\">{\"orange-1kg\":{\"slug\":\"orange-1kg\",\"name\":\"Oranges, 1 kg\",\"price\":4,\"category\":\"citrus\"},\"lemon-500g\":{\"slug\":\"lemon-500g\",\"name\":\"Lemons, 500 g\",\"price\":3,\"category\":\"citrus\"},\"apple-1kg\":{\"slug\":\"apple-1kg\",\"name\":\"Apples, 1 kg\",\"price\":5,\"category\":\"fruits\"},\"milk-1l\":{\"slug\":\"milk-1l\",\"name\":\"Whole milk, 1 L\",\"price\":2.5,\"category\":\"dairy\"},\"yogurt-500g\":{\"slug\":\"yogurt-500g\",\"name\":\"Plain yogurt, 500 g\",\"price\":3.2,\"category\":\"dairy\"}}</script></main>\n<footer class=\"site-footer\"><p>Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered.</p><p>Questions? hello@greenleaf.test</p></footer>\n<script src=\"/static/app.js\"></script><script src=\"/static/checkout.js\"></script></body></html>",
+      "metadata": {
+        "title": "Checkout - Greenleaf Grocer",
+        "description": "",
+        "keywords": "",
+        "author": "",
+        "ogTitle": "",
+        "ogDescription": "",
+        "ogImage": "",
+        "canonical": "",
+        "charset": "",
+        "viewport": "",
+        "favicon": ""
+      },
+      "forms": [
+        {
+          "action": "http://greenleaf.localhost:62475/search",
+          "method": "GET",
+          "id": "",
+          "name": "",
+          "fields": [
+            {
+              "tag": "input",
+              "inputType": "search",
+              "name": "q",
+              "placeholder": "Search groceries",
+              "label": "Search products",
+              "required": false,
+              "value": "",
+              "options": [],
+              "id": "q",
+              "ariaLabel": ""
+            }
+          ],
+          "ariaLabel": ""
+        },
+        {
+          "action": "http://greenleaf.localhost:62475/logout",
+          "method": "POST",
+          "id": "",
+          "name": "",
+          "fields": [],
+          "ariaLabel": ""
+        }
+      ],
+      "navigation": [
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "children": [],
+          "isDropdown": false,
+          "ariaLabel": "",
+          "role": "link"
+        }
+      ],
+      "domLinks": [
+        {
+          "text": "Greenleaf Grocer",
+          "href": "http://greenleaf.localhost:62475/",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Fruits",
+          "href": "http://greenleaf.localhost:62475/c/fruits",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Dairy",
+          "href": "http://greenleaf.localhost:62475/c/dairy",
+          "title": "",
+          "ariaLabel": "",
+          "isExternal": false,
+          "role": "link"
+        },
+        {
+          "text": "Cart 0",
+          "href": "http://greenleaf.localhost:62475/checkout",
+          "title": "",
+          "ariaLabel": "Cart",
+          "isExternal": false,
+          "role": "link"
+        }
+      ],
+      "buttons": [
+        {
+          "text": "Search",
+          "buttonType": "submit",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "Account",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "account-btn",
+          "role": "button"
+        },
+        {
+          "text": "Orders",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        },
+        {
+          "text": "Addresses",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        },
+        {
+          "text": "Sign out",
+          "buttonType": "submit",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "menuitem"
+        },
+        {
+          "text": "Apply coupon",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "apply-coupon",
+          "role": "button"
+        },
+        {
+          "text": "Continue",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "cart-next",
+          "role": "button"
+        },
+        {
+          "text": "<",
+          "buttonType": "button",
+          "ariaLabel": "Previous month",
+          "disabled": false,
+          "id": "cal-prev",
+          "role": "button"
+        },
+        {
+          "text": ">",
+          "buttonType": "button",
+          "ariaLabel": "Next month",
+          "disabled": false,
+          "id": "cal-next",
+          "role": "button"
+        },
+        {
+          "text": "1",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "2",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "3",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "4",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "5",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "6",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "7",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "8",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "9",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "10",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "11",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "12",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "13",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "14",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "15",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "16",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "17",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "18",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "19",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "20",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "21",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "22",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "23",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "24",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "25",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "26",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "27",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "28",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "29",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "30",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "31",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "",
+          "role": "button"
+        },
+        {
+          "text": "Back",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "delivery-back",
+          "role": "button"
+        },
+        {
+          "text": "Continue",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "delivery-next",
+          "role": "button"
+        },
+        {
+          "text": "Back",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "payment-back",
+          "role": "button"
+        },
+        {
+          "text": "Place order",
+          "buttonType": "button",
+          "ariaLabel": "",
+          "disabled": false,
+          "id": "place-order",
+          "role": "button"
+        }
+      ],
+      "headings": [
+        {
+          "level": 1,
+          "text": "Checkout",
+          "id": ""
+        },
+        {
+          "level": 2,
+          "text": "Cart",
+          "id": "h-cart"
+        },
+        {
+          "level": 2,
+          "text": "Delivery",
+          "id": "h-delivery"
+        },
+        {
+          "level": 2,
+          "text": "Payment",
+          "id": "h-payment"
+        },
+        {
+          "level": 2,
+          "text": "Confirmation",
+          "id": "h-confirmation"
+        },
+        {
+          "level": 3,
+          "text": "Delivery slot",
+          "id": ""
+        }
+      ],
+      "tables": [
+        {
+          "headers": [
+            "Item",
+            "Qty",
+            "Price"
+          ],
+          "rows": [],
+          "caption": "",
+          "ariaLabel": "",
+          "id": ""
+        }
+      ],
+      "images": [],
+      "internalUrls": [
+        "http://greenleaf.localhost:62475/",
+        "http://greenleaf.localhost:62475/c/fruits",
+        "http://greenleaf.localhost:62475/c/dairy",
+        "http://greenleaf.localhost:62475/checkout"
+      ],
+      "externalUrls": [],
+      "breadcrumbs": [],
+      "hasSearch": true,
+      "hasPagination": false,
+      "hasModal": false,
+      "hasTabs": false,
+      "hasAccordion": true,
+      "domDepth": 6,
+      "accessibility": {
+        "lang": "en",
+        "title": "Checkout - Greenleaf Grocer",
+        "landmarkRoles": [
+          "search"
+        ],
+        "ariaLandmarks": [
+          {
+            "role": "search",
+            "label": ""
+          }
+        ],
+        "skipLinks": [],
+        "formsWithLabels": 0,
+        "imagesWithAlt": 0,
+        "imagesTotal": 0,
+        "headingOrder": [
+          1,
+          2,
+          2,
+          2,
+          2,
+          3
+        ]
+      },
+      "needsVision": false,
+      "visionReason": "",
+      "crawlTimeMs": 13,
+      "discoveryMethod": "dom"
+    }
+  ],
+  "auth": {
+    "status": "authenticated",
+    "url": "http://greenleaf.localhost:62475/",
+    "loginUrl": "http://greenleaf.localhost:62475/login",
+    "loginSteps": [
+      {
+        "action": "fill",
+        "css": "#email",
+        "credential": "username"
+      },
+      {
+        "action": "fill",
+        "css": "#password",
+        "credential": "password"
+      },
+      {
+        "action": "click",
+        "css": "button >> nth=5"
+      }
+    ]
+  }
+}

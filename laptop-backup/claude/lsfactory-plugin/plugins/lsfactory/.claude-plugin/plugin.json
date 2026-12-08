@@ -1,0 +1,9 @@
+{
+  "name": "lsfactory",
+  "version": "1.0.0",
+  "description": "Hierarchical software factory: senior roles on Opus judge and slim the code that Sonnet builders write, layer by layer.",
+  "author": {
+    "name": "Vaibhav Parmar"
+  },
+  "license": "MIT"
+}

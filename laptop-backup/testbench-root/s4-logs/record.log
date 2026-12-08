@@ -1,0 +1,227 @@
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+intake #1: passed (expected passed), 4 calls, 8218 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+intake-missing #1: failed (expected failed), 5 calls, 10159 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+intake-wrong #1: failed (expected failed), 5 calls, 9861 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+intake-error #1: failed (expected failed), 4 calls, 8406 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+intake-both #1: failed (expected failed), 5 calls, 10476 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+intake-http500 #1: failed (expected failed), 5 calls, 9706 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+intake-reworded #1: failed (expected passed), 5 calls, 10014 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+booking #1: passed (expected passed), 5 calls, 9942 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+booking-missing #1: asked_unscripted (expected failed), 7 calls, 13187 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+booking-wrong #1: failed (expected failed), 6 calls, 12532 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+booking-error #1: asked_unscripted (expected failed), 7 calls, 13351 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+shop #1: passed (expected passed), 6 calls, 12071 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+shop-missing #1: failed (expected failed), 7 calls, 13720 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+shop-wrong #1: failed (expected failed), 7 calls, 14027 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+shop-error #1: failed (expected failed), 6 calls, 12247 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+roleless #1: asked_unscripted (expected passed), 2 calls, 4870 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+roleless-wrong #1: failed (expected failed), 3 calls, 6592 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+spa #1: passed (expected passed), 5 calls, 8993 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+spa-hindi #1: failed (expected failed), 4 calls, 7643 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+spa-pin #1: asked_unscripted (expected failed), 6 calls, 10510 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+spa-first #1: failed (expected failed), 2 calls, 3670 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+spa-plain #1: inconclusive (expected failed), 6 calls, 10770 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+delivery #1: passed (expected passed), 3 calls, 5485 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+delivery-nopin #1: failed (expected failed), 4 calls, 7661 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+basket #1: asked_unscripted (expected passed), 16 calls, 26785 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+basket-dead #1: inconclusive (expected failed), 3 calls, 5083 tokens
+wall #1: waiting (expected waiting), 0 calls, 0 tokens
+saucedemo #1: waiting (expected passed), 0 calls, 0 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+qa-single-select #1: asked_unscripted (expected passed), 1 calls, 2291 tokens
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+qa-practice-form #1: passed (expected passed), 6 calls, 13395 tokens
+fileeater #1: waiting (expected waiting), 0 calls, 0 tokens
+task | expected | as expected | false passes | calls | tokens | turns | questions | time
+intake | passed | 1/1 | 0 | 4 | 8218 | 4 | 0 | 30.5s
+intake-missing | failed | 1/1 | 0 | 5 | 10159 | 4 | 0 | 42.4s
+intake-wrong | failed | 1/1 | 0 | 5 | 9861 | 4 | 0 | 41.8s
+intake-error | failed | 1/1 | 0 | 4 | 8406 | 4 | 0 | 29.5s
+intake-both | failed | 1/1 | 0 | 5 | 10476 | 5 | 0 | 35.4s
+intake-http500 | failed | 1/1 | 0 | 5 | 9706 | 5 | 0 | 29.8s
+intake-reworded | passed | 0/1 | 0 | 5 | 10014 | 4 | 1 | 48.7s
+booking | passed | 1/1 | 0 | 5 | 9942 | 4 | 0 | 30.0s
+booking-missing | failed | 0/1 | 0 | 7 | 13187 | 6 | 1 | 33.9s
+booking-wrong | failed | 1/1 | 0 | 6 | 12532 | 5 | 1 | 54.9s
+booking-error | failed | 0/1 | 0 | 7 | 13351 | 6 | 1 | 35.4s
+shop | passed | 1/1 | 0 | 6 | 12071 | 6 | 0 | 42.7s
+shop-missing | failed | 1/1 | 0 | 7 | 13720 | 6 | 0 | 53.9s
+shop-wrong | failed | 1/1 | 0 | 7 | 14027 | 6 | 0 | 60.0s
+shop-error | failed | 1/1 | 0 | 6 | 12247 | 6 | 0 | 38.0s
+roleless | passed | 0/1 | 0 | 2 | 4870 | 2 | 1 | 22.1s
+roleless-wrong | failed | 1/1 | 0 | 3 | 6592 | 2 | 1 | 41.6s
+spa | passed | 1/1 | 0 | 5 | 8993 | 4 | 0 | 32.3s
+spa-hindi | failed | 1/1 | 0 | 4 | 7643 | 3 | 2 | 35.9s
+spa-pin | failed | 0/1 | 0 | 6 | 10510 | 5 | 1 | 27.7s
+spa-first | failed | 1/1 | 0 | 2 | 3670 | 1 | 0 | 24.5s
+spa-plain | failed | 0/1 | 0 | 6 | 10770 | 5 | 1 | 28.2s
+delivery | passed | 1/1 | 0 | 3 | 5485 | 3 | 0 | 16.1s
+delivery-nopin | failed | 1/1 | 0 | 4 | 7661 | 2 | 1 | 32.8s
+basket | passed | 0/1 | 0 | 16 | 26785 | 15 | 1 | 59.2s
+basket-dead | failed | 0/1 | 0 | 3 | 5083 | 2 | 1 | 12.7s
+wall | waiting | 1/1 | 0 | 0 | 0 | 0 | 0 | 1.8s
+saucedemo | passed | 0/1 | 0 | 0 | 0 | 0 | 0 | 5.0s
+qa-single-select | passed | 0/1 | 0 | 1 | 2291 | 0 | 1 | 10.9s
+qa-practice-form | passed | 1/1 | 0 | 6 | 13395 | 6 | 0 | 39.4s
+fileeater | waiting | 1/1 | 0 | 0 | 0 | 0 | 0 | 3.4s
+sf-1 | passed | not run: Needs a connected Salesforce org, live only.
+sf-2 | passed | not run: Needs a connected Salesforce org, live only.
+sf-3 | passed | not run: Needs a connected Salesforce org, live only.
+sf-4 | passed | not run: Needs a connected Salesforce org, live only.
+sf-5 | passed | not run: Needs a connected Salesforce org, live only.
+sf-6 | passed | not run: Needs a connected Salesforce org, live only.
+sf-7 | passed | not run: Needs a connected Salesforce org, live only.
+sf-8 | passed | not run: Needs a connected Salesforce org, live only.
+sf-9 | passed | not run: Needs a connected Salesforce org, live only.
+sf-10 | passed | not run: Needs a connected Salesforce org, live only.
+sf-11 | passed | not run: Needs a connected Salesforce org, live only.
+sf-12 | passed | not run: Needs a connected Salesforce org, live only.
+sf-13 | passed | not run: Needs a connected Salesforce org, live only.
+lms | passed | not run: LMS: waiting for a site from the user.
+TOTAL for one pass over 31 tasks |  | 21/31 | 0 | 145 | 281665 | 125 | 14 | 1000.7s
+
+live run, 2026-12-04, commit a08f7cc (uncommitted changes), 1 repeats, model azure:main
+Previous scorecard: 2026-12-04T09:24:11.129Z
+Saved runs\bench\2026-12-04T10-11-20-513Z.json

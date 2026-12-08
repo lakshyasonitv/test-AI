@@ -1,0 +1,7 @@
+A1 a banner already on screen counts (the before-set ignored): CAUGHT | Tests  5 failed | 3 passed (8)
+A2 page-level alerts never count: CAUGHT | Tests  4 failed | 4 passed (8)
+A3 a 1px screen-reader-only region counts (the route announcer): CAUGHT | Tests  5 failed | 3 passed (8)
+A4 role="status" counts: CAUGHT | Tests  1 failed | 7 passed (8)
+A5 the before-set is taken AFTER the last interaction: CAUGHT | Tests  5 failed | 3 passed (8)
+A6 opening a page counts as an interaction: CAUGHT | Tests  1 failed | 7 passed (8)
+A7 the before-set skips nothing (hidden-then-shown toast counts as already there): CAUGHT | Tests  1 failed | 7 passed (8)

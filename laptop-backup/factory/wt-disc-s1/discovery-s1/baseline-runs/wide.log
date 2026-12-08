@@ -1,0 +1,72 @@
+[hybrid] discovering site http://greenleaf.localhost:57412/
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[hybrid] http://greenleaf.localhost:57412/login?next=%2Fcheckout: no crawlable links from its hrefs (none found, or all already visited/filtered) — found 3 route(s) by clicking nav buttons
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[hybrid] http://greenleaf.localhost:57412/p/apple-1kg: no crawlable links from its hrefs (none found, or all already visited/filtered) — found 6 route(s) by clicking nav buttons
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[hybrid] http://greenleaf.localhost:57412/p/milk-1l: no crawlable links from its hrefs (none found, or all already visited/filtered) — found 6 route(s) by clicking nav buttons
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[hybrid] http://greenleaf.localhost:57412/p/yogurt-500g: no crawlable links from its hrefs (none found, or all already visited/filtered) — found 6 route(s) by clicking nav buttons
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[hybrid] http://greenleaf.localhost:57412/p/orange-1kg: no crawlable links from its hrefs (none found, or all already visited/filtered) — found 7 route(s) by clicking nav buttons
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[hybrid] http://greenleaf.localhost:57412/p/lemon-500g: no crawlable links from its hrefs (none found, or all already visited/filtered) — found 7 route(s) by clicking nav buttons
+[hybrid] http://greenleaf.localhost:57412/c/dairy?page=1: no crawlable links from its hrefs (none found, or all already visited/filtered) — found 9 route(s) by clicking nav buttons
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+[backoff] attempt 1 / 6 | provider: azure | key 1 of 1
+{
+  "mode": "wide",
+  "entry": "http://greenleaf.localhost:57412/",
+  "ms": 235118,
+  "auth": "no-gate",
+  "screens": {
+    "found": 6,
+    "expected": 13,
+    "which": [
+      "home",
+      "fruits",
+      "dairy",
+      "login",
+      "product",
+      "citrus"
+    ]
+  },
+  "transitions": {
+    "found": 0,
+    "expected": 18,
+    "which": [],
+    "explorerEdges": []
+  },
+  "duplicates": 24,
+  "unsupported": [],
+  "traps": {
+    "dairy-pagination": 20,
+    "order-details": 0
+  },
+  "hardPaths": {
+    "nested": "reached",
+    "menuOnlyOrders": "missed",
+    "sameUrlWizard": "missed"
+  }
+}

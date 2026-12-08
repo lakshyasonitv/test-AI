@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>TB_Discount_Max_30</fullName>
+    <active>true</active>
+    <description>Sprint 2: discounts are capped at 30%.</description>
+    <errorConditionFormula>TB_Discount_Percent__c &gt; 0.3</errorConditionFormula>
+    <errorDisplayField>TB_Discount_Percent__c</errorDisplayField>
+    <errorMessage>Discount cannot be more than 30%.</errorMessage>
+</ValidationRule>

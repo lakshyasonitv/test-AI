@@ -1,0 +1,1144 @@
+- banner [ref=e1]:
+  - link "Greenleaf Grocer" [ref=e2] [cursor=pointer]:
+    - /url: /
+  - search [ref=e3]:
+    - text: "Search products"
+    - searchbox "Search products" [ref=e5]
+    - button "Search" [ref=e6] [cursor=pointer]
+  - navigation "Categories" [ref=e7]:
+    - list [ref=e8]:
+      - listitem [ref=e9]:
+        - link "Fruits" [ref=e10] [cursor=pointer]:
+          - /url: /c/fruits
+      - listitem [ref=e11]:
+        - link "Dairy" [ref=e12] [cursor=pointer]:
+          - /url: /c/dairy
+  - link "Cart" [ref=e13] [cursor=pointer]:
+    - /url: /checkout
+    - text: "Cart 1"
+  - generic [ref=e14]:
+    - button "Account" [expanded] [active] [ref=e15] [cursor=pointer]
+    - menu [ref=e913]:
+      - menuitem "Orders" [ref=e915] [cursor=pointer]
+      - menuitem "Addresses" [ref=e917] [cursor=pointer]
+      - menuitem "Sign out" [ref=e920] [cursor=pointer]
+- main [ref=e16]:
+  - heading "Fresh groceries, delivered" [level=1] [ref=e17]
+  - paragraph [ref=e18]: "Shop by category."
+  - list [ref=e19]:
+    - listitem [ref=e20]:
+      - link "Apples, 1 kg" [ref=e21] [cursor=pointer]:
+        - /url: /p/apple-1kg
+      - paragraph [ref=e22]: "$5.00"
+    - listitem [ref=e23]:
+      - link "Whole milk, 1 L" [ref=e24] [cursor=pointer]:
+        - /url: /p/milk-1l
+      - paragraph [ref=e25]: "$2.50"
+    - listitem [ref=e26]:
+      - link "Plain yogurt, 500 g" [ref=e27] [cursor=pointer]:
+        - /url: /p/yogurt-500g
+      - paragraph [ref=e28]: "$3.20"
+    - listitem [ref=e29]:
+      - link "Pantry item 1" [ref=e30] [cursor=pointer]:
+        - /url: /p/item-1
+      - paragraph [ref=e31]: "$2.50"
+      - button "Add to cart" [ref=e32]
+    - listitem [ref=e33]:
+      - link "Pantry item 2" [ref=e34] [cursor=pointer]:
+        - /url: /p/item-2
+      - paragraph [ref=e35]: "$3.50"
+      - button "Add to cart" [ref=e36]
+    - listitem [ref=e37]:
+      - link "Pantry item 3" [ref=e38] [cursor=pointer]:
+        - /url: /p/item-3
+      - paragraph [ref=e39]: "$4.50"
+      - button "Add to cart" [ref=e40]
+    - listitem [ref=e41]:
+      - link "Pantry item 4" [ref=e42] [cursor=pointer]:
+        - /url: /p/item-4
+      - paragraph [ref=e43]: "$5.50"
+      - button "Add to cart" [ref=e44]
+    - listitem [ref=e45]:
+      - link "Pantry item 5" [ref=e46] [cursor=pointer]:
+        - /url: /p/item-5
+      - paragraph [ref=e47]: "$6.50"
+      - button "Add to cart" [ref=e48]
+    - listitem [ref=e49]:
+      - link "Pantry item 6" [ref=e50] [cursor=pointer]:
+        - /url: /p/item-6
+      - paragraph [ref=e51]: "$7.50"
+      - button "Add to cart" [ref=e52]
+    - listitem [ref=e53]:
+      - link "Pantry item 7" [ref=e54] [cursor=pointer]:
+        - /url: /p/item-7
+      - paragraph [ref=e55]: "$8.50"
+      - button "Add to cart" [ref=e56]
+    - listitem [ref=e57]:
+      - link "Pantry item 8" [ref=e58] [cursor=pointer]:
+        - /url: /p/item-8
+      - paragraph [ref=e59]: "$9.50"
+      - button "Add to cart" [ref=e60]
+    - listitem [ref=e61]:
+      - link "Pantry item 9" [ref=e62] [cursor=pointer]:
+        - /url: /p/item-9
+      - paragraph [ref=e63]: "$1.50"
+      - button "Add to cart" [ref=e64]
+    - listitem [ref=e65]:
+      - link "Pantry item 10" [ref=e66] [cursor=pointer]:
+        - /url: /p/item-10
+      - paragraph [ref=e67]: "$2.50"
+      - button "Add to cart" [ref=e68]
+    - listitem [ref=e69]:
+      - link "Pantry item 11" [ref=e70] [cursor=pointer]:
+        - /url: /p/item-11
+      - paragraph [ref=e71]: "$3.50"
+      - button "Add to cart" [ref=e72]
+    - listitem [ref=e73]:
+      - link "Pantry item 12" [ref=e74] [cursor=pointer]:
+        - /url: /p/item-12
+      - paragraph [ref=e75]: "$4.50"
+      - button "Add to cart" [ref=e76]
+    - listitem [ref=e77]:
+      - link "Pantry item 13" [ref=e78] [cursor=pointer]:
+        - /url: /p/item-13
+      - paragraph [ref=e79]: "$5.50"
+      - button "Add to cart" [ref=e80]
+    - listitem [ref=e81]:
+      - link "Pantry item 14" [ref=e82] [cursor=pointer]:
+        - /url: /p/item-14
+      - paragraph [ref=e83]: "$6.50"
+      - button "Add to cart" [ref=e84]
+    - listitem [ref=e85]:
+      - link "Pantry item 15" [ref=e86] [cursor=pointer]:
+        - /url: /p/item-15
+      - paragraph [ref=e87]: "$7.50"
+      - button "Add to cart" [ref=e88]
+    - listitem [ref=e89]:
+      - link "Pantry item 16" [ref=e90] [cursor=pointer]:
+        - /url: /p/item-16
+      - paragraph [ref=e91]: "$8.50"
+      - button "Add to cart" [ref=e92]
+    - listitem [ref=e93]:
+      - link "Pantry item 17" [ref=e94] [cursor=pointer]:
+        - /url: /p/item-17
+      - paragraph [ref=e95]: "$9.50"
+      - button "Add to cart" [ref=e96]
+    - listitem [ref=e97]:
+      - link "Pantry item 18" [ref=e98] [cursor=pointer]:
+        - /url: /p/item-18
+      - paragraph [ref=e99]: "$1.50"
+      - button "Add to cart" [ref=e100]
+    - listitem [ref=e101]:
+      - link "Pantry item 19" [ref=e102] [cursor=pointer]:
+        - /url: /p/item-19
+      - paragraph [ref=e103]: "$2.50"
+      - button "Add to cart" [ref=e104]
+    - listitem [ref=e105]:
+      - link "Pantry item 20" [ref=e106] [cursor=pointer]:
+        - /url: /p/item-20
+      - paragraph [ref=e107]: "$3.50"
+      - button "Add to cart" [ref=e108]
+    - listitem [ref=e109]:
+      - link "Pantry item 21" [ref=e110] [cursor=pointer]:
+        - /url: /p/item-21
+      - paragraph [ref=e111]: "$4.50"
+      - button "Add to cart" [ref=e112]
+    - listitem [ref=e113]:
+      - link "Pantry item 22" [ref=e114] [cursor=pointer]:
+        - /url: /p/item-22
+      - paragraph [ref=e115]: "$5.50"
+      - button "Add to cart" [ref=e116]
+    - listitem [ref=e117]:
+      - link "Pantry item 23" [ref=e118] [cursor=pointer]:
+        - /url: /p/item-23
+      - paragraph [ref=e119]: "$6.50"
+      - button "Add to cart" [ref=e120]
+    - listitem [ref=e121]:
+      - link "Pantry item 24" [ref=e122] [cursor=pointer]:
+        - /url: /p/item-24
+      - paragraph [ref=e123]: "$7.50"
+      - button "Add to cart" [ref=e124]
+    - listitem [ref=e125]:
+      - link "Pantry item 25" [ref=e126] [cursor=pointer]:
+        - /url: /p/item-25
+      - paragraph [ref=e127]: "$8.50"
+      - button "Add to cart" [ref=e128]
+    - listitem [ref=e129]:
+      - link "Pantry item 26" [ref=e130] [cursor=pointer]:
+        - /url: /p/item-26
+      - paragraph [ref=e131]: "$9.50"
+      - button "Add to cart" [ref=e132]
+    - listitem [ref=e133]:
+      - link "Pantry item 27" [ref=e134] [cursor=pointer]:
+        - /url: /p/item-27
+      - paragraph [ref=e135]: "$1.50"
+      - button "Add to cart" [ref=e136]
+    - listitem [ref=e137]:
+      - link "Pantry item 28" [ref=e138] [cursor=pointer]:
+        - /url: /p/item-28
+      - paragraph [ref=e139]: "$2.50"
+      - button "Add to cart" [ref=e140]
+    - listitem [ref=e141]:
+      - link "Pantry item 29" [ref=e142] [cursor=pointer]:
+        - /url: /p/item-29
+      - paragraph [ref=e143]: "$3.50"
+      - button "Add to cart" [ref=e144]
+    - listitem [ref=e145]:
+      - link "Pantry item 30" [ref=e146] [cursor=pointer]:
+        - /url: /p/item-30
+      - paragraph [ref=e147]: "$4.50"
+      - button "Add to cart" [ref=e148]
+    - listitem [ref=e149]:
+      - link "Pantry item 31" [ref=e150] [cursor=pointer]:
+        - /url: /p/item-31
+      - paragraph [ref=e151]: "$5.50"
+      - button "Add to cart" [ref=e152]
+    - listitem [ref=e153]:
+      - link "Pantry item 32" [ref=e154] [cursor=pointer]:
+        - /url: /p/item-32
+      - paragraph [ref=e155]: "$6.50"
+      - button "Add to cart" [ref=e156]
+    - listitem [ref=e157]:
+      - link "Pantry item 33" [ref=e158] [cursor=pointer]:
+        - /url: /p/item-33
+      - paragraph [ref=e159]: "$7.50"
+      - button "Add to cart" [ref=e160]
+    - listitem [ref=e161]:
+      - link "Pantry item 34" [ref=e162] [cursor=pointer]:
+        - /url: /p/item-34
+      - paragraph [ref=e163]: "$8.50"
+      - button "Add to cart" [ref=e164]
+    - listitem [ref=e165]:
+      - link "Pantry item 35" [ref=e166] [cursor=pointer]:
+        - /url: /p/item-35
+      - paragraph [ref=e167]: "$9.50"
+      - button "Add to cart" [ref=e168]
+    - listitem [ref=e169]:
+      - link "Pantry item 36" [ref=e170] [cursor=pointer]:
+        - /url: /p/item-36
+      - paragraph [ref=e171]: "$1.50"
+      - button "Add to cart" [ref=e172]
+    - listitem [ref=e173]:
+      - link "Pantry item 37" [ref=e174] [cursor=pointer]:
+        - /url: /p/item-37
+      - paragraph [ref=e175]: "$2.50"
+      - button "Add to cart" [ref=e176]
+    - listitem [ref=e177]:
+      - link "Pantry item 38" [ref=e178] [cursor=pointer]:
+        - /url: /p/item-38
+      - paragraph [ref=e179]: "$3.50"
+      - button "Add to cart" [ref=e180]
+    - listitem [ref=e181]:
+      - link "Pantry item 39" [ref=e182] [cursor=pointer]:
+        - /url: /p/item-39
+      - paragraph [ref=e183]: "$4.50"
+      - button "Add to cart" [ref=e184]
+    - listitem [ref=e185]:
+      - link "Pantry item 40" [ref=e186] [cursor=pointer]:
+        - /url: /p/item-40
+      - paragraph [ref=e187]: "$5.50"
+      - button "Add to cart" [ref=e188]
+    - listitem [ref=e189]:
+      - link "Pantry item 41" [ref=e190] [cursor=pointer]:
+        - /url: /p/item-41
+      - paragraph [ref=e191]: "$6.50"
+      - button "Add to cart" [ref=e192]
+    - listitem [ref=e193]:
+      - link "Pantry item 42" [ref=e194] [cursor=pointer]:
+        - /url: /p/item-42
+      - paragraph [ref=e195]: "$7.50"
+      - button "Add to cart" [ref=e196]
+    - listitem [ref=e197]:
+      - link "Pantry item 43" [ref=e198] [cursor=pointer]:
+        - /url: /p/item-43
+      - paragraph [ref=e199]: "$8.50"
+      - button "Add to cart" [ref=e200]
+    - listitem [ref=e201]:
+      - link "Pantry item 44" [ref=e202] [cursor=pointer]:
+        - /url: /p/item-44
+      - paragraph [ref=e203]: "$9.50"
+      - button "Add to cart" [ref=e204]
+    - listitem [ref=e205]:
+      - link "Pantry item 45" [ref=e206] [cursor=pointer]:
+        - /url: /p/item-45
+      - paragraph [ref=e207]: "$1.50"
+      - button "Add to cart" [ref=e208]
+    - listitem [ref=e209]:
+      - link "Pantry item 46" [ref=e210] [cursor=pointer]:
+        - /url: /p/item-46
+      - paragraph [ref=e211]: "$2.50"
+      - button "Add to cart" [ref=e212]
+    - listitem [ref=e213]:
+      - link "Pantry item 47" [ref=e214] [cursor=pointer]:
+        - /url: /p/item-47
+      - paragraph [ref=e215]: "$3.50"
+      - button "Add to cart" [ref=e216]
+    - listitem [ref=e217]:
+      - link "Pantry item 48" [ref=e218] [cursor=pointer]:
+        - /url: /p/item-48
+      - paragraph [ref=e219]: "$4.50"
+      - button "Add to cart" [ref=e220]
+    - listitem [ref=e221]:
+      - link "Pantry item 49" [ref=e222] [cursor=pointer]:
+        - /url: /p/item-49
+      - paragraph [ref=e223]: "$5.50"
+      - button "Add to cart" [ref=e224]
+    - listitem [ref=e225]:
+      - link "Pantry item 50" [ref=e226] [cursor=pointer]:
+        - /url: /p/item-50
+      - paragraph [ref=e227]: "$6.50"
+      - button "Add to cart" [ref=e228]
+    - listitem [ref=e229]:
+      - link "Pantry item 51" [ref=e230] [cursor=pointer]:
+        - /url: /p/item-51
+      - paragraph [ref=e231]: "$7.50"
+      - button "Add to cart" [ref=e232]
+    - listitem [ref=e233]:
+      - link "Pantry item 52" [ref=e234] [cursor=pointer]:
+        - /url: /p/item-52
+      - paragraph [ref=e235]: "$8.50"
+      - button "Add to cart" [ref=e236]
+    - listitem [ref=e237]:
+      - link "Pantry item 53" [ref=e238] [cursor=pointer]:
+        - /url: /p/item-53
+      - paragraph [ref=e239]: "$9.50"
+      - button "Add to cart" [ref=e240]
+    - listitem [ref=e241]:
+      - link "Pantry item 54" [ref=e242] [cursor=pointer]:
+        - /url: /p/item-54
+      - paragraph [ref=e243]: "$1.50"
+      - button "Add to cart" [ref=e244]
+    - listitem [ref=e245]:
+      - link "Pantry item 55" [ref=e246] [cursor=pointer]:
+        - /url: /p/item-55
+      - paragraph [ref=e247]: "$2.50"
+      - button "Add to cart" [ref=e248]
+    - listitem [ref=e249]:
+      - link "Pantry item 56" [ref=e250] [cursor=pointer]:
+        - /url: /p/item-56
+      - paragraph [ref=e251]: "$3.50"
+      - button "Add to cart" [ref=e252]
+    - listitem [ref=e253]:
+      - link "Pantry item 57" [ref=e254] [cursor=pointer]:
+        - /url: /p/item-57
+      - paragraph [ref=e255]: "$4.50"
+      - button "Add to cart" [ref=e256]
+    - listitem [ref=e257]:
+      - link "Pantry item 58" [ref=e258] [cursor=pointer]:
+        - /url: /p/item-58
+      - paragraph [ref=e259]: "$5.50"
+      - button "Add to cart" [ref=e260]
+    - listitem [ref=e261]:
+      - link "Pantry item 59" [ref=e262] [cursor=pointer]:
+        - /url: /p/item-59
+      - paragraph [ref=e263]: "$6.50"
+      - button "Add to cart" [ref=e264]
+    - listitem [ref=e265]:
+      - link "Pantry item 60" [ref=e266] [cursor=pointer]:
+        - /url: /p/item-60
+      - paragraph [ref=e267]: "$7.50"
+      - button "Add to cart" [ref=e268]
+    - listitem [ref=e269]:
+      - link "Pantry item 61" [ref=e270] [cursor=pointer]:
+        - /url: /p/item-61
+      - paragraph [ref=e271]: "$8.50"
+      - button "Add to cart" [ref=e272]
+    - listitem [ref=e273]:
+      - link "Pantry item 62" [ref=e274] [cursor=pointer]:
+        - /url: /p/item-62
+      - paragraph [ref=e275]: "$9.50"
+      - button "Add to cart" [ref=e276]
+    - listitem [ref=e277]:
+      - link "Pantry item 63" [ref=e278] [cursor=pointer]:
+        - /url: /p/item-63
+      - paragraph [ref=e279]: "$1.50"
+      - button "Add to cart" [ref=e280]
+    - listitem [ref=e281]:
+      - link "Pantry item 64" [ref=e282] [cursor=pointer]:
+        - /url: /p/item-64
+      - paragraph [ref=e283]: "$2.50"
+      - button "Add to cart" [ref=e284]
+    - listitem [ref=e285]:
+      - link "Pantry item 65" [ref=e286] [cursor=pointer]:
+        - /url: /p/item-65
+      - paragraph [ref=e287]: "$3.50"
+      - button "Add to cart" [ref=e288]
+    - listitem [ref=e289]:
+      - link "Pantry item 66" [ref=e290] [cursor=pointer]:
+        - /url: /p/item-66
+      - paragraph [ref=e291]: "$4.50"
+      - button "Add to cart" [ref=e292]
+    - listitem [ref=e293]:
+      - link "Pantry item 67" [ref=e294] [cursor=pointer]:
+        - /url: /p/item-67
+      - paragraph [ref=e295]: "$5.50"
+      - button "Add to cart" [ref=e296]
+    - listitem [ref=e297]:
+      - link "Pantry item 68" [ref=e298] [cursor=pointer]:
+        - /url: /p/item-68
+      - paragraph [ref=e299]: "$6.50"
+      - button "Add to cart" [ref=e300]
+    - listitem [ref=e301]:
+      - link "Pantry item 69" [ref=e302] [cursor=pointer]:
+        - /url: /p/item-69
+      - paragraph [ref=e303]: "$7.50"
+      - button "Add to cart" [ref=e304]
+    - listitem [ref=e305]:
+      - link "Pantry item 70" [ref=e306] [cursor=pointer]:
+        - /url: /p/item-70
+      - paragraph [ref=e307]: "$8.50"
+      - button "Add to cart" [ref=e308]
+    - listitem [ref=e309]:
+      - link "Pantry item 71" [ref=e310] [cursor=pointer]:
+        - /url: /p/item-71
+      - paragraph [ref=e311]: "$9.50"
+      - button "Add to cart" [ref=e312]
+    - listitem [ref=e313]:
+      - link "Pantry item 72" [ref=e314] [cursor=pointer]:
+        - /url: /p/item-72
+      - paragraph [ref=e315]: "$1.50"
+      - button "Add to cart" [ref=e316]
+    - listitem [ref=e317]:
+      - link "Pantry item 73" [ref=e318] [cursor=pointer]:
+        - /url: /p/item-73
+      - paragraph [ref=e319]: "$2.50"
+      - button "Add to cart" [ref=e320]
+    - listitem [ref=e321]:
+      - link "Pantry item 74" [ref=e322] [cursor=pointer]:
+        - /url: /p/item-74
+      - paragraph [ref=e323]: "$3.50"
+      - button "Add to cart" [ref=e324]
+    - listitem [ref=e325]:
+      - link "Pantry item 75" [ref=e326] [cursor=pointer]:
+        - /url: /p/item-75
+      - paragraph [ref=e327]: "$4.50"
+      - button "Add to cart" [ref=e328]
+    - listitem [ref=e329]:
+      - link "Pantry item 76" [ref=e330] [cursor=pointer]:
+        - /url: /p/item-76
+      - paragraph [ref=e331]: "$5.50"
+      - button "Add to cart" [ref=e332]
+    - listitem [ref=e333]:
+      - link "Pantry item 77" [ref=e334] [cursor=pointer]:
+        - /url: /p/item-77
+      - paragraph [ref=e335]: "$6.50"
+      - button "Add to cart" [ref=e336]
+    - listitem [ref=e337]:
+      - link "Pantry item 78" [ref=e338] [cursor=pointer]:
+        - /url: /p/item-78
+      - paragraph [ref=e339]: "$7.50"
+      - button "Add to cart" [ref=e340]
+    - listitem [ref=e341]:
+      - link "Pantry item 79" [ref=e342] [cursor=pointer]:
+        - /url: /p/item-79
+      - paragraph [ref=e343]: "$8.50"
+      - button "Add to cart" [ref=e344]
+    - listitem [ref=e345]:
+      - link "Pantry item 80" [ref=e346] [cursor=pointer]:
+        - /url: /p/item-80
+      - paragraph [ref=e347]: "$9.50"
+      - button "Add to cart" [ref=e348]
+    - listitem [ref=e349]:
+      - link "Pantry item 81" [ref=e350] [cursor=pointer]:
+        - /url: /p/item-81
+      - paragraph [ref=e351]: "$1.50"
+      - button "Add to cart" [ref=e352]
+    - listitem [ref=e353]:
+      - link "Pantry item 82" [ref=e354] [cursor=pointer]:
+        - /url: /p/item-82
+      - paragraph [ref=e355]: "$2.50"
+      - button "Add to cart" [ref=e356]
+    - listitem [ref=e357]:
+      - link "Pantry item 83" [ref=e358] [cursor=pointer]:
+        - /url: /p/item-83
+      - paragraph [ref=e359]: "$3.50"
+      - button "Add to cart" [ref=e360]
+    - listitem [ref=e361]:
+      - link "Pantry item 84" [ref=e362] [cursor=pointer]:
+        - /url: /p/item-84
+      - paragraph [ref=e363]: "$4.50"
+      - button "Add to cart" [ref=e364]
+    - listitem [ref=e365]:
+      - link "Pantry item 85" [ref=e366] [cursor=pointer]:
+        - /url: /p/item-85
+      - paragraph [ref=e367]: "$5.50"
+      - button "Add to cart" [ref=e368]
+    - listitem [ref=e369]:
+      - link "Pantry item 86" [ref=e370] [cursor=pointer]:
+        - /url: /p/item-86
+      - paragraph [ref=e371]: "$6.50"
+      - button "Add to cart" [ref=e372]
+    - listitem [ref=e373]:
+      - link "Pantry item 87" [ref=e374] [cursor=pointer]:
+        - /url: /p/item-87
+      - paragraph [ref=e375]: "$7.50"
+      - button "Add to cart" [ref=e376]
+    - listitem [ref=e377]:
+      - link "Pantry item 88" [ref=e378] [cursor=pointer]:
+        - /url: /p/item-88
+      - paragraph [ref=e379]: "$8.50"
+      - button "Add to cart" [ref=e380]
+    - listitem [ref=e381]:
+      - link "Pantry item 89" [ref=e382] [cursor=pointer]:
+        - /url: /p/item-89
+      - paragraph [ref=e383]: "$9.50"
+      - button "Add to cart" [ref=e384]
+    - listitem [ref=e385]:
+      - link "Pantry item 90" [ref=e386] [cursor=pointer]:
+        - /url: /p/item-90
+      - paragraph [ref=e387]: "$1.50"
+      - button "Add to cart" [ref=e388]
+    - listitem [ref=e389]:
+      - link "Pantry item 91" [ref=e390] [cursor=pointer]:
+        - /url: /p/item-91
+      - paragraph [ref=e391]: "$2.50"
+      - button "Add to cart" [ref=e392]
+    - listitem [ref=e393]:
+      - link "Pantry item 92" [ref=e394] [cursor=pointer]:
+        - /url: /p/item-92
+      - paragraph [ref=e395]: "$3.50"
+      - button "Add to cart" [ref=e396]
+    - listitem [ref=e397]:
+      - link "Pantry item 93" [ref=e398] [cursor=pointer]:
+        - /url: /p/item-93
+      - paragraph [ref=e399]: "$4.50"
+      - button "Add to cart" [ref=e400]
+    - listitem [ref=e401]:
+      - link "Pantry item 94" [ref=e402] [cursor=pointer]:
+        - /url: /p/item-94
+      - paragraph [ref=e403]: "$5.50"
+      - button "Add to cart" [ref=e404]
+    - listitem [ref=e405]:
+      - link "Pantry item 95" [ref=e406] [cursor=pointer]:
+        - /url: /p/item-95
+      - paragraph [ref=e407]: "$6.50"
+      - button "Add to cart" [ref=e408]
+    - listitem [ref=e409]:
+      - link "Pantry item 96" [ref=e410] [cursor=pointer]:
+        - /url: /p/item-96
+      - paragraph [ref=e411]: "$7.50"
+      - button "Add to cart" [ref=e412]
+    - listitem [ref=e413]:
+      - link "Pantry item 97" [ref=e414] [cursor=pointer]:
+        - /url: /p/item-97
+      - paragraph [ref=e415]: "$8.50"
+      - button "Add to cart" [ref=e416]
+    - listitem [ref=e417]:
+      - link "Pantry item 98" [ref=e418] [cursor=pointer]:
+        - /url: /p/item-98
+      - paragraph [ref=e419]: "$9.50"
+      - button "Add to cart" [ref=e420]
+    - listitem [ref=e421]:
+      - link "Pantry item 99" [ref=e422] [cursor=pointer]:
+        - /url: /p/item-99
+      - paragraph [ref=e423]: "$1.50"
+      - button "Add to cart" [ref=e424]
+    - listitem [ref=e425]:
+      - link "Pantry item 100" [ref=e426] [cursor=pointer]:
+        - /url: /p/item-100
+      - paragraph [ref=e427]: "$2.50"
+      - button "Add to cart" [ref=e428]
+    - listitem [ref=e429]:
+      - link "Pantry item 101" [ref=e430] [cursor=pointer]:
+        - /url: /p/item-101
+      - paragraph [ref=e431]: "$3.50"
+      - button "Add to cart" [ref=e432]
+    - listitem [ref=e433]:
+      - link "Pantry item 102" [ref=e434] [cursor=pointer]:
+        - /url: /p/item-102
+      - paragraph [ref=e435]: "$4.50"
+      - button "Add to cart" [ref=e436]
+    - listitem [ref=e437]:
+      - link "Pantry item 103" [ref=e438] [cursor=pointer]:
+        - /url: /p/item-103
+      - paragraph [ref=e439]: "$5.50"
+      - button "Add to cart" [ref=e440]
+    - listitem [ref=e441]:
+      - link "Pantry item 104" [ref=e442] [cursor=pointer]:
+        - /url: /p/item-104
+      - paragraph [ref=e443]: "$6.50"
+      - button "Add to cart" [ref=e444]
+    - listitem [ref=e445]:
+      - link "Pantry item 105" [ref=e446] [cursor=pointer]:
+        - /url: /p/item-105
+      - paragraph [ref=e447]: "$7.50"
+      - button "Add to cart" [ref=e448]
+    - listitem [ref=e449]:
+      - link "Pantry item 106" [ref=e450] [cursor=pointer]:
+        - /url: /p/item-106
+      - paragraph [ref=e451]: "$8.50"
+      - button "Add to cart" [ref=e452]
+    - listitem [ref=e453]:
+      - link "Pantry item 107" [ref=e454] [cursor=pointer]:
+        - /url: /p/item-107
+      - paragraph [ref=e455]: "$9.50"
+      - button "Add to cart" [ref=e456]
+    - listitem [ref=e457]:
+      - link "Pantry item 108" [ref=e458] [cursor=pointer]:
+        - /url: /p/item-108
+      - paragraph [ref=e459]: "$1.50"
+      - button "Add to cart" [ref=e460]
+    - listitem [ref=e461]:
+      - link "Pantry item 109" [ref=e462] [cursor=pointer]:
+        - /url: /p/item-109
+      - paragraph [ref=e463]: "$2.50"
+      - button "Add to cart" [ref=e464]
+    - listitem [ref=e465]:
+      - link "Pantry item 110" [ref=e466] [cursor=pointer]:
+        - /url: /p/item-110
+      - paragraph [ref=e467]: "$3.50"
+      - button "Add to cart" [ref=e468]
+    - listitem [ref=e469]:
+      - link "Pantry item 111" [ref=e470] [cursor=pointer]:
+        - /url: /p/item-111
+      - paragraph [ref=e471]: "$4.50"
+      - button "Add to cart" [ref=e472]
+    - listitem [ref=e473]:
+      - link "Pantry item 112" [ref=e474] [cursor=pointer]:
+        - /url: /p/item-112
+      - paragraph [ref=e475]: "$5.50"
+      - button "Add to cart" [ref=e476]
+    - listitem [ref=e477]:
+      - link "Pantry item 113" [ref=e478] [cursor=pointer]:
+        - /url: /p/item-113
+      - paragraph [ref=e479]: "$6.50"
+      - button "Add to cart" [ref=e480]
+    - listitem [ref=e481]:
+      - link "Pantry item 114" [ref=e482] [cursor=pointer]:
+        - /url: /p/item-114
+      - paragraph [ref=e483]: "$7.50"
+      - button "Add to cart" [ref=e484]
+    - listitem [ref=e485]:
+      - link "Pantry item 115" [ref=e486] [cursor=pointer]:
+        - /url: /p/item-115
+      - paragraph [ref=e487]: "$8.50"
+      - button "Add to cart" [ref=e488]
+    - listitem [ref=e489]:
+      - link "Pantry item 116" [ref=e490] [cursor=pointer]:
+        - /url: /p/item-116
+      - paragraph [ref=e491]: "$9.50"
+      - button "Add to cart" [ref=e492]
+    - listitem [ref=e493]:
+      - link "Pantry item 117" [ref=e494] [cursor=pointer]:
+        - /url: /p/item-117
+      - paragraph [ref=e495]: "$1.50"
+      - button "Add to cart" [ref=e496]
+    - listitem [ref=e497]:
+      - link "Pantry item 118" [ref=e498] [cursor=pointer]:
+        - /url: /p/item-118
+      - paragraph [ref=e499]: "$2.50"
+      - button "Add to cart" [ref=e500]
+    - listitem [ref=e501]:
+      - link "Pantry item 119" [ref=e502] [cursor=pointer]:
+        - /url: /p/item-119
+      - paragraph [ref=e503]: "$3.50"
+      - button "Add to cart" [ref=e504]
+    - listitem [ref=e505]:
+      - link "Pantry item 120" [ref=e506] [cursor=pointer]:
+        - /url: /p/item-120
+      - paragraph [ref=e507]: "$4.50"
+      - button "Add to cart" [ref=e508]
+    - listitem [ref=e509]:
+      - link "Pantry item 121" [ref=e510] [cursor=pointer]:
+        - /url: /p/item-121
+      - paragraph [ref=e511]: "$5.50"
+      - button "Add to cart" [ref=e512]
+    - listitem [ref=e513]:
+      - link "Pantry item 122" [ref=e514] [cursor=pointer]:
+        - /url: /p/item-122
+      - paragraph [ref=e515]: "$6.50"
+      - button "Add to cart" [ref=e516]
+    - listitem [ref=e517]:
+      - link "Pantry item 123" [ref=e518] [cursor=pointer]:
+        - /url: /p/item-123
+      - paragraph [ref=e519]: "$7.50"
+      - button "Add to cart" [ref=e520]
+    - listitem [ref=e521]:
+      - link "Pantry item 124" [ref=e522] [cursor=pointer]:
+        - /url: /p/item-124
+      - paragraph [ref=e523]: "$8.50"
+      - button "Add to cart" [ref=e524]
+    - listitem [ref=e525]:
+      - link "Pantry item 125" [ref=e526] [cursor=pointer]:
+        - /url: /p/item-125
+      - paragraph [ref=e527]: "$9.50"
+      - button "Add to cart" [ref=e528]
+    - listitem [ref=e529]:
+      - link "Pantry item 126" [ref=e530] [cursor=pointer]:
+        - /url: /p/item-126
+      - paragraph [ref=e531]: "$1.50"
+      - button "Add to cart" [ref=e532]
+    - listitem [ref=e533]:
+      - link "Pantry item 127" [ref=e534] [cursor=pointer]:
+        - /url: /p/item-127
+      - paragraph [ref=e535]: "$2.50"
+      - button "Add to cart" [ref=e536]
+    - listitem [ref=e537]:
+      - link "Pantry item 128" [ref=e538] [cursor=pointer]:
+        - /url: /p/item-128
+      - paragraph [ref=e539]: "$3.50"
+      - button "Add to cart" [ref=e540]
+    - listitem [ref=e541]:
+      - link "Pantry item 129" [ref=e542] [cursor=pointer]:
+        - /url: /p/item-129
+      - paragraph [ref=e543]: "$4.50"
+      - button "Add to cart" [ref=e544]
+    - listitem [ref=e545]:
+      - link "Pantry item 130" [ref=e546] [cursor=pointer]:
+        - /url: /p/item-130
+      - paragraph [ref=e547]: "$5.50"
+      - button "Add to cart" [ref=e548]
+    - listitem [ref=e549]:
+      - link "Pantry item 131" [ref=e550] [cursor=pointer]:
+        - /url: /p/item-131
+      - paragraph [ref=e551]: "$6.50"
+      - button "Add to cart" [ref=e552]
+    - listitem [ref=e553]:
+      - link "Pantry item 132" [ref=e554] [cursor=pointer]:
+        - /url: /p/item-132
+      - paragraph [ref=e555]: "$7.50"
+      - button "Add to cart" [ref=e556]
+    - listitem [ref=e557]:
+      - link "Pantry item 133" [ref=e558] [cursor=pointer]:
+        - /url: /p/item-133
+      - paragraph [ref=e559]: "$8.50"
+      - button "Add to cart" [ref=e560]
+    - listitem [ref=e561]:
+      - link "Pantry item 134" [ref=e562] [cursor=pointer]:
+        - /url: /p/item-134
+      - paragraph [ref=e563]: "$9.50"
+      - button "Add to cart" [ref=e564]
+    - listitem [ref=e565]:
+      - link "Pantry item 135" [ref=e566] [cursor=pointer]:
+        - /url: /p/item-135
+      - paragraph [ref=e567]: "$1.50"
+      - button "Add to cart" [ref=e568]
+    - listitem [ref=e569]:
+      - link "Pantry item 136" [ref=e570] [cursor=pointer]:
+        - /url: /p/item-136
+      - paragraph [ref=e571]: "$2.50"
+      - button "Add to cart" [ref=e572]
+    - listitem [ref=e573]:
+      - link "Pantry item 137" [ref=e574] [cursor=pointer]:
+        - /url: /p/item-137
+      - paragraph [ref=e575]: "$3.50"
+      - button "Add to cart" [ref=e576]
+    - listitem [ref=e577]:
+      - link "Pantry item 138" [ref=e578] [cursor=pointer]:
+        - /url: /p/item-138
+      - paragraph [ref=e579]: "$4.50"
+      - button "Add to cart" [ref=e580]
+    - listitem [ref=e581]:
+      - link "Pantry item 139" [ref=e582] [cursor=pointer]:
+        - /url: /p/item-139
+      - paragraph [ref=e583]: "$5.50"
+      - button "Add to cart" [ref=e584]
+    - listitem [ref=e585]:
+      - link "Pantry item 140" [ref=e586] [cursor=pointer]:
+        - /url: /p/item-140
+      - paragraph [ref=e587]: "$6.50"
+      - button "Add to cart" [ref=e588]
+    - listitem [ref=e589]:
+      - link "Pantry item 141" [ref=e590] [cursor=pointer]:
+        - /url: /p/item-141
+      - paragraph [ref=e591]: "$7.50"
+      - button "Add to cart" [ref=e592]
+    - listitem [ref=e593]:
+      - link "Pantry item 142" [ref=e594] [cursor=pointer]:
+        - /url: /p/item-142
+      - paragraph [ref=e595]: "$8.50"
+      - button "Add to cart" [ref=e596]
+    - listitem [ref=e597]:
+      - link "Pantry item 143" [ref=e598] [cursor=pointer]:
+        - /url: /p/item-143
+      - paragraph [ref=e599]: "$9.50"
+      - button "Add to cart" [ref=e600]
+    - listitem [ref=e601]:
+      - link "Pantry item 144" [ref=e602] [cursor=pointer]:
+        - /url: /p/item-144
+      - paragraph [ref=e603]: "$1.50"
+      - button "Add to cart" [ref=e604]
+    - listitem [ref=e605]:
+      - link "Pantry item 145" [ref=e606] [cursor=pointer]:
+        - /url: /p/item-145
+      - paragraph [ref=e607]: "$2.50"
+      - button "Add to cart" [ref=e608]
+    - listitem [ref=e609]:
+      - link "Pantry item 146" [ref=e610] [cursor=pointer]:
+        - /url: /p/item-146
+      - paragraph [ref=e611]: "$3.50"
+      - button "Add to cart" [ref=e612]
+    - listitem [ref=e613]:
+      - link "Pantry item 147" [ref=e614] [cursor=pointer]:
+        - /url: /p/item-147
+      - paragraph [ref=e615]: "$4.50"
+      - button "Add to cart" [ref=e616]
+    - listitem [ref=e617]:
+      - link "Pantry item 148" [ref=e618] [cursor=pointer]:
+        - /url: /p/item-148
+      - paragraph [ref=e619]: "$5.50"
+      - button "Add to cart" [ref=e620]
+    - listitem [ref=e621]:
+      - link "Pantry item 149" [ref=e622] [cursor=pointer]:
+        - /url: /p/item-149
+      - paragraph [ref=e623]: "$6.50"
+      - button "Add to cart" [ref=e624]
+    - listitem [ref=e625]:
+      - link "Pantry item 150" [ref=e626] [cursor=pointer]:
+        - /url: /p/item-150
+      - paragraph [ref=e627]: "$7.50"
+      - button "Add to cart" [ref=e628]
+    - listitem [ref=e629]:
+      - link "Pantry item 151" [ref=e630] [cursor=pointer]:
+        - /url: /p/item-151
+      - paragraph [ref=e631]: "$8.50"
+      - button "Add to cart" [ref=e632]
+    - listitem [ref=e633]:
+      - link "Pantry item 152" [ref=e634] [cursor=pointer]:
+        - /url: /p/item-152
+      - paragraph [ref=e635]: "$9.50"
+      - button "Add to cart" [ref=e636]
+    - listitem [ref=e637]:
+      - link "Pantry item 153" [ref=e638] [cursor=pointer]:
+        - /url: /p/item-153
+      - paragraph [ref=e639]: "$1.50"
+      - button "Add to cart" [ref=e640]
+    - listitem [ref=e641]:
+      - link "Pantry item 154" [ref=e642] [cursor=pointer]:
+        - /url: /p/item-154
+      - paragraph [ref=e643]: "$2.50"
+      - button "Add to cart" [ref=e644]
+    - listitem [ref=e645]:
+      - link "Pantry item 155" [ref=e646] [cursor=pointer]:
+        - /url: /p/item-155
+      - paragraph [ref=e647]: "$3.50"
+      - button "Add to cart" [ref=e648]
+    - listitem [ref=e649]:
+      - link "Pantry item 156" [ref=e650] [cursor=pointer]:
+        - /url: /p/item-156
+      - paragraph [ref=e651]: "$4.50"
+      - button "Add to cart" [ref=e652]
+    - listitem [ref=e653]:
+      - link "Pantry item 157" [ref=e654] [cursor=pointer]:
+        - /url: /p/item-157
+      - paragraph [ref=e655]: "$5.50"
+      - button "Add to cart" [ref=e656]
+    - listitem [ref=e657]:
+      - link "Pantry item 158" [ref=e658] [cursor=pointer]:
+        - /url: /p/item-158
+      - paragraph [ref=e659]: "$6.50"
+      - button "Add to cart" [ref=e660]
+    - listitem [ref=e661]:
+      - link "Pantry item 159" [ref=e662] [cursor=pointer]:
+        - /url: /p/item-159
+      - paragraph [ref=e663]: "$7.50"
+      - button "Add to cart" [ref=e664]
+    - listitem [ref=e665]:
+      - link "Pantry item 160" [ref=e666] [cursor=pointer]:
+        - /url: /p/item-160
+      - paragraph [ref=e667]: "$8.50"
+      - button "Add to cart" [ref=e668]
+    - listitem [ref=e669]:
+      - link "Pantry item 161" [ref=e670] [cursor=pointer]:
+        - /url: /p/item-161
+      - paragraph [ref=e671]: "$9.50"
+      - button "Add to cart" [ref=e672]
+    - listitem [ref=e673]:
+      - link "Pantry item 162" [ref=e674] [cursor=pointer]:
+        - /url: /p/item-162
+      - paragraph [ref=e675]: "$1.50"
+      - button "Add to cart" [ref=e676]
+    - listitem [ref=e677]:
+      - link "Pantry item 163" [ref=e678] [cursor=pointer]:
+        - /url: /p/item-163
+      - paragraph [ref=e679]: "$2.50"
+      - button "Add to cart" [ref=e680]
+    - listitem [ref=e681]:
+      - link "Pantry item 164" [ref=e682] [cursor=pointer]:
+        - /url: /p/item-164
+      - paragraph [ref=e683]: "$3.50"
+      - button "Add to cart" [ref=e684]
+    - listitem [ref=e685]:
+      - link "Pantry item 165" [ref=e686] [cursor=pointer]:
+        - /url: /p/item-165
+      - paragraph [ref=e687]: "$4.50"
+      - button "Add to cart" [ref=e688]
+    - listitem [ref=e689]:
+      - link "Pantry item 166" [ref=e690] [cursor=pointer]:
+        - /url: /p/item-166
+      - paragraph [ref=e691]: "$5.50"
+      - button "Add to cart" [ref=e692]
+    - listitem [ref=e693]:
+      - link "Pantry item 167" [ref=e694] [cursor=pointer]:
+        - /url: /p/item-167
+      - paragraph [ref=e695]: "$6.50"
+      - button "Add to cart" [ref=e696]
+    - listitem [ref=e697]:
+      - link "Pantry item 168" [ref=e698] [cursor=pointer]:
+        - /url: /p/item-168
+      - paragraph [ref=e699]: "$7.50"
+      - button "Add to cart" [ref=e700]
+    - listitem [ref=e701]:
+      - link "Pantry item 169" [ref=e702] [cursor=pointer]:
+        - /url: /p/item-169
+      - paragraph [ref=e703]: "$8.50"
+      - button "Add to cart" [ref=e704]
+    - listitem [ref=e705]:
+      - link "Pantry item 170" [ref=e706] [cursor=pointer]:
+        - /url: /p/item-170
+      - paragraph [ref=e707]: "$9.50"
+      - button "Add to cart" [ref=e708]
+    - listitem [ref=e709]:
+      - link "Pantry item 171" [ref=e710] [cursor=pointer]:
+        - /url: /p/item-171
+      - paragraph [ref=e711]: "$1.50"
+      - button "Add to cart" [ref=e712]
+    - listitem [ref=e713]:
+      - link "Pantry item 172" [ref=e714] [cursor=pointer]:
+        - /url: /p/item-172
+      - paragraph [ref=e715]: "$2.50"
+      - button "Add to cart" [ref=e716]
+    - listitem [ref=e717]:
+      - link "Pantry item 173" [ref=e718] [cursor=pointer]:
+        - /url: /p/item-173
+      - paragraph [ref=e719]: "$3.50"
+      - button "Add to cart" [ref=e720]
+    - listitem [ref=e721]:
+      - link "Pantry item 174" [ref=e722] [cursor=pointer]:
+        - /url: /p/item-174
+      - paragraph [ref=e723]: "$4.50"
+      - button "Add to cart" [ref=e724]
+    - listitem [ref=e725]:
+      - link "Pantry item 175" [ref=e726] [cursor=pointer]:
+        - /url: /p/item-175
+      - paragraph [ref=e727]: "$5.50"
+      - button "Add to cart" [ref=e728]
+    - listitem [ref=e729]:
+      - link "Pantry item 176" [ref=e730] [cursor=pointer]:
+        - /url: /p/item-176
+      - paragraph [ref=e731]: "$6.50"
+      - button "Add to cart" [ref=e732]
+    - listitem [ref=e733]:
+      - link "Pantry item 177" [ref=e734] [cursor=pointer]:
+        - /url: /p/item-177
+      - paragraph [ref=e735]: "$7.50"
+      - button "Add to cart" [ref=e736]
+    - listitem [ref=e737]:
+      - link "Pantry item 178" [ref=e738] [cursor=pointer]:
+        - /url: /p/item-178
+      - paragraph [ref=e739]: "$8.50"
+      - button "Add to cart" [ref=e740]
+    - listitem [ref=e741]:
+      - link "Pantry item 179" [ref=e742] [cursor=pointer]:
+        - /url: /p/item-179
+      - paragraph [ref=e743]: "$9.50"
+      - button "Add to cart" [ref=e744]
+    - listitem [ref=e745]:
+      - link "Pantry item 180" [ref=e746] [cursor=pointer]:
+        - /url: /p/item-180
+      - paragraph [ref=e747]: "$1.50"
+      - button "Add to cart" [ref=e748]
+    - listitem [ref=e749]:
+      - link "Pantry item 181" [ref=e750] [cursor=pointer]:
+        - /url: /p/item-181
+      - paragraph [ref=e751]: "$2.50"
+      - button "Add to cart" [ref=e752]
+    - listitem [ref=e753]:
+      - link "Pantry item 182" [ref=e754] [cursor=pointer]:
+        - /url: /p/item-182
+      - paragraph [ref=e755]: "$3.50"
+      - button "Add to cart" [ref=e756]
+    - listitem [ref=e757]:
+      - link "Pantry item 183" [ref=e758] [cursor=pointer]:
+        - /url: /p/item-183
+      - paragraph [ref=e759]: "$4.50"
+      - button "Add to cart" [ref=e760]
+    - listitem [ref=e761]:
+      - link "Pantry item 184" [ref=e762] [cursor=pointer]:
+        - /url: /p/item-184
+      - paragraph [ref=e763]: "$5.50"
+      - button "Add to cart" [ref=e764]
+    - listitem [ref=e765]:
+      - link "Pantry item 185" [ref=e766] [cursor=pointer]:
+        - /url: /p/item-185
+      - paragraph [ref=e767]: "$6.50"
+      - button "Add to cart" [ref=e768]
+    - listitem [ref=e769]:
+      - link "Pantry item 186" [ref=e770] [cursor=pointer]:
+        - /url: /p/item-186
+      - paragraph [ref=e771]: "$7.50"
+      - button "Add to cart" [ref=e772]
+    - listitem [ref=e773]:
+      - link "Pantry item 187" [ref=e774] [cursor=pointer]:
+        - /url: /p/item-187
+      - paragraph [ref=e775]: "$8.50"
+      - button "Add to cart" [ref=e776]
+    - listitem [ref=e777]:
+      - link "Pantry item 188" [ref=e778] [cursor=pointer]:
+        - /url: /p/item-188
+      - paragraph [ref=e779]: "$9.50"
+      - button "Add to cart" [ref=e780]
+    - listitem [ref=e781]:
+      - link "Pantry item 189" [ref=e782] [cursor=pointer]:
+        - /url: /p/item-189
+      - paragraph [ref=e783]: "$1.50"
+      - button "Add to cart" [ref=e784]
+    - listitem [ref=e785]:
+      - link "Pantry item 190" [ref=e786] [cursor=pointer]:
+        - /url: /p/item-190
+      - paragraph [ref=e787]: "$2.50"
+      - button "Add to cart" [ref=e788]
+    - listitem [ref=e789]:
+      - link "Pantry item 191" [ref=e790] [cursor=pointer]:
+        - /url: /p/item-191
+      - paragraph [ref=e791]: "$3.50"
+      - button "Add to cart" [ref=e792]
+    - listitem [ref=e793]:
+      - link "Pantry item 192" [ref=e794] [cursor=pointer]:
+        - /url: /p/item-192
+      - paragraph [ref=e795]: "$4.50"
+      - button "Add to cart" [ref=e796]
+    - listitem [ref=e797]:
+      - link "Pantry item 193" [ref=e798] [cursor=pointer]:
+        - /url: /p/item-193
+      - paragraph [ref=e799]: "$5.50"
+      - button "Add to cart" [ref=e800]
+    - listitem [ref=e801]:
+      - link "Pantry item 194" [ref=e802] [cursor=pointer]:
+        - /url: /p/item-194
+      - paragraph [ref=e803]: "$6.50"
+      - button "Add to cart" [ref=e804]
+    - listitem [ref=e805]:
+      - link "Pantry item 195" [ref=e806] [cursor=pointer]:
+        - /url: /p/item-195
+      - paragraph [ref=e807]: "$7.50"
+      - button "Add to cart" [ref=e808]
+    - listitem [ref=e809]:
+      - link "Pantry item 196" [ref=e810] [cursor=pointer]:
+        - /url: /p/item-196
+      - paragraph [ref=e811]: "$8.50"
+      - button "Add to cart" [ref=e812]
+    - listitem [ref=e813]:
+      - link "Pantry item 197" [ref=e814] [cursor=pointer]:
+        - /url: /p/item-197
+      - paragraph [ref=e815]: "$9.50"
+      - button "Add to cart" [ref=e816]
+    - listitem [ref=e817]:
+      - link "Pantry item 198" [ref=e818] [cursor=pointer]:
+        - /url: /p/item-198
+      - paragraph [ref=e819]: "$1.50"
+      - button "Add to cart" [ref=e820]
+    - listitem [ref=e821]:
+      - link "Pantry item 199" [ref=e822] [cursor=pointer]:
+        - /url: /p/item-199
+      - paragraph [ref=e823]: "$2.50"
+      - button "Add to cart" [ref=e824]
+    - listitem [ref=e825]:
+      - link "Pantry item 200" [ref=e826] [cursor=pointer]:
+        - /url: /p/item-200
+      - paragraph [ref=e827]: "$3.50"
+      - button "Add to cart" [ref=e828]
+    - listitem [ref=e829]:
+      - link "Pantry item 201" [ref=e830] [cursor=pointer]:
+        - /url: /p/item-201
+      - paragraph [ref=e831]: "$4.50"
+      - button "Add to cart" [ref=e832]
+    - listitem [ref=e833]:
+      - link "Pantry item 202" [ref=e834] [cursor=pointer]:
+        - /url: /p/item-202
+      - paragraph [ref=e835]: "$5.50"
+      - button "Add to cart" [ref=e836]
+    - listitem [ref=e837]:
+      - link "Pantry item 203" [ref=e838] [cursor=pointer]:
+        - /url: /p/item-203
+      - paragraph [ref=e839]: "$6.50"
+      - button "Add to cart" [ref=e840]
+    - listitem [ref=e841]:
+      - link "Pantry item 204" [ref=e842] [cursor=pointer]:
+        - /url: /p/item-204
+      - paragraph [ref=e843]: "$7.50"
+      - button "Add to cart" [ref=e844]
+    - listitem [ref=e845]:
+      - link "Pantry item 205" [ref=e846] [cursor=pointer]:
+        - /url: /p/item-205
+      - paragraph [ref=e847]: "$8.50"
+      - button "Add to cart" [ref=e848]
+    - listitem [ref=e849]:
+      - link "Pantry item 206" [ref=e850] [cursor=pointer]:
+        - /url: /p/item-206
+      - paragraph [ref=e851]: "$9.50"
+      - button "Add to cart" [ref=e852]
+    - listitem [ref=e853]:
+      - link "Pantry item 207" [ref=e854] [cursor=pointer]:
+        - /url: /p/item-207
+      - paragraph [ref=e855]: "$1.50"
+      - button "Add to cart" [ref=e856]
+    - listitem [ref=e857]:
+      - link "Pantry item 208" [ref=e858] [cursor=pointer]:
+        - /url: /p/item-208
+      - paragraph [ref=e859]: "$2.50"
+      - button "Add to cart" [ref=e860]
+    - listitem [ref=e861]:
+      - link "Pantry item 209" [ref=e862] [cursor=pointer]:
+        - /url: /p/item-209
+      - paragraph [ref=e863]: "$3.50"
+      - button "Add to cart" [ref=e864]
+    - listitem [ref=e865]:
+      - link "Pantry item 210" [ref=e866] [cursor=pointer]:
+        - /url: /p/item-210
+      - paragraph [ref=e867]: "$4.50"
+      - button "Add to cart" [ref=e868]
+    - listitem [ref=e869]:
+      - link "Pantry item 211" [ref=e870] [cursor=pointer]:
+        - /url: /p/item-211
+      - paragraph [ref=e871]: "$5.50"
+      - button "Add to cart" [ref=e872]
+    - listitem [ref=e873]:
+      - link "Pantry item 212" [ref=e874] [cursor=pointer]:
+        - /url: /p/item-212
+      - paragraph [ref=e875]: "$6.50"
+      - button "Add to cart" [ref=e876]
+    - listitem [ref=e877]:
+      - link "Pantry item 213" [ref=e878] [cursor=pointer]:
+        - /url: /p/item-213
+      - paragraph [ref=e879]: "$7.50"
+      - button "Add to cart" [ref=e880]
+    - listitem [ref=e881]:
+      - link "Pantry item 214" [ref=e882] [cursor=pointer]:
+        - /url: /p/item-214
+      - paragraph [ref=e883]: "$8.50"
+      - button "Add to cart" [ref=e884]
+    - listitem [ref=e885]:
+      - link "Pantry item 215" [ref=e886] [cursor=pointer]:
+        - /url: /p/item-215
+      - paragraph [ref=e887]: "$9.50"
+      - button "Add to cart" [ref=e888]
+    - listitem [ref=e889]:
+      - link "Pantry item 216" [ref=e890] [cursor=pointer]:
+        - /url: /p/item-216
+      - paragraph [ref=e891]: "$1.50"
+      - button "Add to cart" [ref=e892]
+    - listitem [ref=e893]:
+      - link "Pantry item 217" [ref=e894] [cursor=pointer]:
+        - /url: /p/item-217
+      - paragraph [ref=e895]: "$2.50"
+      - button "Add to cart" [ref=e896]
+    - listitem [ref=e897]:
+      - link "Pantry item 218" [ref=e898] [cursor=pointer]:
+        - /url: /p/item-218
+      - paragraph [ref=e899]: "$3.50"
+      - button "Add to cart" [ref=e900]
+    - listitem [ref=e901]:
+      - link "Pantry item 219" [ref=e902] [cursor=pointer]:
+        - /url: /p/item-219
+      - paragraph [ref=e903]: "$4.50"
+      - button "Add to cart" [ref=e904]
+    - listitem [ref=e905]:
+      - link "Pantry item 220" [ref=e906] [cursor=pointer]:
+        - /url: /p/item-220
+      - paragraph [ref=e907]: "$5.50"
+      - button "Add to cart" [ref=e908]
+  - button "Load more products" [ref=e909]
+- contentinfo [ref=e910]:
+  - paragraph [ref=e911]: "Greenleaf Grocer, a small neighbourhood store. Fresh fruit and dairy, delivered."
+  - paragraph [ref=e912]: "Questions? hello@greenleaf.test"
