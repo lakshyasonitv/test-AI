@@ -1,5 +1,15 @@
 # Open tasks
 
+
+## Agentic IR (D-89, branch vaibhav/intelligent-edison-l6061z) — test before merge
+
+- [x] Built behind AGENTIC_IR_ENABLED with five stops + run budget; 27 tests; docs; test plan written (2026-12-08).
+- [ ] Plan step 1-2 (free): offline checks; flag off shows no `ir_agent` anywhere.
+- [ ] Plan step 3 (costs AI, ask first): A/B on SauceDemo, Demoblaze, the Salesforce Experience site, 2 runs each mode.
+- [ ] Plan step 4: misbehaviour drills (tiny turn/token budget, exhausted run budget, flag typo, each provider).
+- [ ] Plan step 5: PR with the flag off only if every pass criterion holds; then a week on in Azure.
+- [ ] TD-205: fix the double count of IR calls in its own PR; then correct the pricing document's IR figures.
+
 ## "Browse Jira" (D-87, 2026-12-01)
 
 - [x] Built and tested on `pro/salesforce-org-context` (uncommitted).

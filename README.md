@@ -263,6 +263,8 @@ with its default and its cost/reliability tradeoff; this table is the short vers
 | `LLM_TIMEOUT_MS` | No | Per-attempt abort timeout for any Gemini call (default: 45000) |
 | `MAX_LLM_CALLS_PER_RUN` | No | Hard cap on total LLM calls per run, across every stage (default: 60) |
 | `MAX_IR_ATTEMPTS` | No | Max IR generate/validate retries per test case (default: 4) |
+| `AGENTIC_IR_ENABLED` | No | `true` lets the model look things up (pages, controls, a draft pre-check) before it writes a case's steps, on the first attempt only (D-89). Off by default; any stop falls back to the normal single call. Not merged to `main` yet: see `docs/phases/PHASE_AGENTIC_IR_REPORT.md` |
+| `AGENTIC_IR_MAX_TURNS` / `AGENTIC_IR_MAX_TOKENS` / `AGENTIC_IR_TIMEOUT_MS` | No | The agent's limits per case: turns (default 6, 1–12), tokens (default 60000, 5000–300000), time in ms (default 90000, 10000–600000). Out-of-range values are clamped |
 | `MAX_LIVE_EXTENSIONS` | No | Max browser replays per case to discover pages behind a login/click (default: 5) |
 | `MAX_DISCOVERY_PAGES` | No | Max pages a single site crawl may collect (default: 5). Part of the site-model cache key when not 5, so raising it takes effect at once instead of after `APPMODEL_CACHE_TTL_MS` |
 | `SCREEN_MODE_ALL_SITES` | No | Set `true` to use screen mode (`DECISIONS.md` D-52) on every site, not only Salesforce: a link to a page the crawl never reached, and each screen of a multi-step form, is captured live before the steps on it are grounded, instead of grounding on the page the flow already left (D-85). Costs one browser replay per screen (`MAX_SCREEN_CAPTURES`). Part of the IR cache key when on. Default off — every non-Salesforce run then takes exactly the path it took before |

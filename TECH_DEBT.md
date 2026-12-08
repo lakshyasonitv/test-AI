@@ -6648,3 +6648,25 @@ reported" record lives in `runs/<id>/cases/<case>/jira-bugs.json`, so it is lost
 permanent storage (the Azure note of 2026-11-03), and a second issue can then be filed for the same case. (3) Never
 run against a real Atlassian site. Remediation when it bites: add `read:jira-user` and a user search for person
 fields; keep the record in the database; one live check on a real Jira project before clients use it.
+
+### TD-205. Every IR call is counted twice in the run budget and in `08-llm-usage.json` — Medium / Accidental — **Open**
+
+**Found** while adding the agentic first attempt (D-89). `toIR` records each IR call explicitly
+(`budget?.record("ir", …)`), and the provider records the same call again through its ambient hook
+(`recordAmbient` in `gemini.ts` / `azureOpenAI.ts` / `claude.ts`). In a real run the ambient budget IS the
+`budget` passed to `toIR` (the orchestrator enters it with `enterWithBudget` and passes the same object to
+`toIR`, `heal.ts` and `suiteRunner.ts`), so both land on one counter.
+
+**Measured** (a throwaway test with `fetch` stubbed, one `toIR` call): 4 real HTTP requests were counted as
+**8 calls**, and the tokens as double the real figure, all under stage `ir`.
+
+**Why it hurts.** (1) `MAX_LLM_CALLS_PER_RUN` is reached twice as fast by IR work, so long suites stop
+early for a budget they have not spent. (2) Every per-run token and call figure read from
+`08-llm-usage.json` overstates IR: the cost figures in the pricing analysis (2026-11-18) are likely too
+high for the IR stage. The catch path (`budget?.record("ir", undefined, …)` after a thrown call) double-
+counts the same way, since the provider also records failures.
+
+**Remediation.** Drop the explicit `record` calls in `ir.ts` (and check `heal.ts`), keeping the ambient
+one, which every other stage already relies on; or skip the ambient record when the caller records
+explicitly. Changes the call ceiling's effective size and every usage figure, so: its own PR, with a test
+that one real request is one counted call, and a note in the pricing document.

@@ -2888,6 +2888,9 @@ export const BOOLEAN_ENV_FLAGS = [
   "DETERMINISTIC_HEAL",
   // Live-DOM discovery (src/stages/liveDomDiscovery.ts): element lists read from the live page.
   "DISCOVERY_LIVE_DOM",
+  // D-89: agentic IR — the model may look things up (pages, controls, a draft pre-check) before it
+  // writes a case's steps, on the first attempt only, inside hard turn/token/time limits.
+  "AGENTIC_IR_ENABLED",
   "ENABLE_CASE_SELECTION_GATE",
   // Phase 2: gates the new diagnostic OUTPUT only (per-call provider/model/token line, per-run
   // token summary, widened startup block). The Phase 2 FIXES — credential redaction, corrected

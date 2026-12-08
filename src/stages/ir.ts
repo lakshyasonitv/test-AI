@@ -30,6 +30,7 @@ import {
 import { FRONTDOOR_REF, SECOND_USER_REF, currentFrontdoor, isFrontdoorRef, isSecondUserRef, recordRefObject } from "./salesforceFrontdoor.js";
 import { extractPromptSelectors, verifyAgainstModel, promptSelectorHint } from "./promptSelectors.js";
 import { llmCacheDimension } from "../llm/llmContext.js";
+import { agenticIrEnabled, agentLimitsFromEnv, runIrAgent } from "./agenticIr.js";
 // The generator's OWN rule for when a step becomes `field(page, hint, …)` and which slot supplies
 // the hint — imported, never restated, so the guard below cannot drift from what is emitted (TD-07).
 import { fieldHint, isFieldAction } from "./targetResolver.js";
@@ -2461,7 +2462,11 @@ Example — handling duplicate selectors with nth:
     // D-65: a fixed-login compile swaps a login case's own login for the recorded one, so it must
     // never share a cache entry with a compile that does not. Absent when off: every key unchanged.
     // D-70 adds sf-post-login: IRs cached before the post-login correction must not be served again.
-    ...(fixedLoginRun() ? ["sf-fixed-login:1", "sf-post-login:1"] : []));
+    ...(fixedLoginRun() ? ["sf-fixed-login:1", "sf-post-login:1"] : []),
+    // D-89: an agentic compile is a different way of asking, so it never shares an entry with a
+    // one-shot compile — otherwise an A/B run would measure cache hits, not the agent. Absent when
+    // off: every key unchanged.
+    ...(agenticIrEnabled() ? ["agentic-ir:1"] : []));
   const cached = llmCacheGet<IR>(cacheKey);
   if (cached) return { ir: cached, updatedAppModel: appModel };
 
@@ -2747,6 +2752,54 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
   // real requests (originally against Groq; the same shape applies to Gemini now — see
   // DECISIONS.md D-21). Now env-overridable like MAX_LIVE_EXTENSIONS above.
   const MAX_ATTEMPTS = Number(process.env.MAX_IR_ATTEMPTS ?? 4);
+
+  /**
+   * D-89: the agentic first attempt. Returns the submitted IR as JSON text, or undefined when the
+   * agent stopped for any reason (a limit, unreadable replies, a thrown error) — the caller then makes
+   * the normal one-shot call, so a stop costs only the turns already spent. Every turn is recorded
+   * in the run budget under its own stage, "ir_agent" (ambiently, by the provider), so
+   * 08-llm-usage.json separates its spend.
+   *
+   * The pre-check is ADVISORY: schema, groundingError (without the screen scope, which only exists
+   * once an attempt is being validated) and missingActions. The authoritative checks are the loop's
+   * own, which the submitted IR goes through unchanged.
+   */
+  const agentFirstAttempt = async (task: string, model: AppModel): Promise<string | undefined> => {
+    const checkIr = (raw: unknown): string[] => {
+      const parsedDraft = IR.safeParse(normalizeIR(raw));
+      if (!parsedDraft.success) {
+        return parsedDraft.error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "ir"}: ${i.message}`);
+      }
+      const problems: string[] = [];
+      const ungrounded = groundingError(parsedDraft.data, model);
+      if (ungrounded) problems.push(`step ${ungrounded.index + 1}: ${ungrounded.message}`);
+      const incomplete = missingActions(parsedDraft.data, testCase);
+      if (incomplete) problems.push(incomplete.message);
+      return problems;
+    };
+    try {
+      const result = await runIrAgent({
+        system, task, model, checkIr,
+        // Recorded once, by the provider's own ambient hook (stage "ir_agent"), like every stage but
+        // "ir" — no explicit budget.record here: in a real run the ambient budget IS `budget`, and
+        // recording twice would spend two of MAX_LLM_CALLS_PER_RUN per turn (TD-205).
+        call: (prompt, sys) => llm(prompt, { systemInstruction: sys, json: true, temperature: 0.2, role: "main", stage: "ir_agent" }),
+        hasBudget: () => !budget || budget.hasBudget,
+        limits: agentLimitsFromEnv(),
+        log: (line) => console.log(line),
+      });
+      if (result.outcome === "submitted") return result.content;
+      console.log(`[ir-agent] ${testCase.title}: ${result.reason}; attempt 1 makes the normal call`);
+      return undefined;
+    } catch (err: any) {
+      // A failed turn is still a spent call (the budget already counted any that returned). The
+      // normal call that follows meets the same provider and is handled by the loop's own error path
+      // (rate limit, infrastructure error), so nothing is decided here.
+      console.warn(`[ir-agent] ${testCase.title}: stopped by an error (${err?.message ?? err}); attempt 1 makes the normal call`);
+      return undefined;
+    }
+  };
+
   let lastErr = "";
   // Feedback for the NEXT attempt's prompt. Separate from lastErr, which also carries
   // live-extend failures that the model can't act on.
@@ -2950,11 +3003,21 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
       // whatever Gemini's own default is. model: GEMINI_MODEL (the full model, not LITE) —
       // IR is the hardest structured-output task in the pipeline (DOM + test case combined
       // into strict JSON), the same reason it needed a bigger context window under Groq.
-      const { content, usage } = await llm(buildUser(currentModel, correction), {
-        systemInstruction: system, json: true, temperature: 0.2,
-        role: "main", stage: "ir",
-      });
-      budget?.record("ir", usage, providerFor("main"));
+      // D-89 (AGENTIC_IR_ENABLED): on the FIRST attempt only, the model may look things up before it
+      // writes. What it submits is handled below exactly like a one-shot reply. Any stop — a limit, an
+      // unreadable reply, an error — leaves `content` unset and the normal call runs instead.
+      let content: string | undefined;
+      if (attempt === 0 && agenticIrEnabled()) {
+        content = await agentFirstAttempt(buildUser(currentModel, correction), currentModel);
+      }
+      if (content === undefined) {
+        const reply = await llm(buildUser(currentModel, correction), {
+          systemInstruction: system, json: true, temperature: 0.2,
+          role: "main", stage: "ir",
+        });
+        budget?.record("ir", reply.usage, providerFor("main"));
+        content = reply.content;
+      }
       console.log("[ir] gemini returned, length:", content.length);
       parsed = IR.safeParse(normalizeIR(parseJson(content)));
       console.log("[ir] parsed:", parsed.success ? "valid" : "INVALID");

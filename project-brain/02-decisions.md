@@ -123,3 +123,9 @@ Reused Salesforce's screen mode for ordinary sites rather than a new mechanism, 
 (6 screens, one URL, behind a link the crawl never reached) is the same shape. Off by default (platform rule 2);
 on locally. Fixing the page tracker alone was rejected: an unknown page falls back to every page's elements, which
 still holds /home's search box.
+
+## 2026-12-08 — Muse dropped; agentic work is tested on a branch before it moves forward (user)
+- The user dropped Meta's Muse models after the review: no new capability for this pipeline by itself.
+- Agentic step-writing (D-89) is built behind a flag on the working branch and stays there until the test plan
+  in docs/phases/PHASE_AGENTIC_IR_REPORT.md passes. No PR, no merge, no Azure change until then.
+- A bug found while building something (TD-205) is filed and fixed in its own PR, not folded into the feature.

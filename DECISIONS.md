@@ -2760,3 +2760,50 @@ annoyance. *A setting to turn it off* — the user asked for none.
 
 **Not verified yet.** Never run against a real Atlassian site; Atlassian was faked in `tests/jiraRefresh.test.ts`
 (renewal body, rotation, one shared renewal, refusal, outage, no token, disconnect, nothing in logs).
+
+## D-89. Agentic IR: on a case's first attempt the model may look things up before it writes, inside hard limits
+
+**Context.** `toIR` asks once and gets one IR back, written against the page excerpt the prompt shows
+(`toMicroModel`, one page). A step naming a control that is not there is rejected by grounding and the
+whole IR is asked for again, up to `MAX_IR_ATTEMPTS`; a model that cannot see the right page repeats the
+mistake. The user asked for "agentic" behaviour, with no way to loop forever, behind an on/off flag,
+tested on a branch before it moves forward.
+
+**Decision.** Behind `AGENTIC_IR_ENABLED` (default off), the FIRST attempt of each case runs a short
+conversation (`src/stages/agenticIr.ts`). Each turn the model replies with one JSON action:
+`list_pages`, `list_elements` (a page's controls, optional filter), `find_element` (search every page by
+name, optional role), `check_ir` (an advisory pre-check of a draft: schema, `groundingError`,
+`missingActions`) or `submit`. The submitted IR is handed to the existing attempt loop as that attempt's
+reply, so every check, retry, truncation and fallback after it is unchanged. Tools read the in-memory
+AppModel only: names and roles, never values, hidden inputs or anything the prompt does not already carry.
+
+**Limits — five independent stops, each enough alone.** Turns (`AGENTIC_IR_MAX_TURNS`, default 6,
+clamped 1–12; the last turn must submit), tokens per case (`AGENTIC_IR_MAX_TOKENS`, default 60,000,
+clamped 5,000–300,000), time per case (`AGENTIC_IR_TIMEOUT_MS`, default 90 s, clamped 10 s–10 min), the
+same action asked a third time, and two unreadable replies in a row. The loop also checks the run's
+`MAX_LLM_CALLS_PER_RUN` before every turn, and every turn is a real call against it. Tool results are cut
+at 4,000 characters. There is no browser and no network in a tool, so nothing can be explored without end.
+
+**A stop is never a failure.** Any stop, or a thrown error, makes the attempt fall back to the normal
+one-shot call: the worst case is today's behaviour plus the turns spent.
+
+**Accounting.** Turns are recorded once, by the provider's ambient hook, under their own stage
+`ir_agent`, so `08-llm-usage.json` separates the agent's spend from `ir`. The explicit `budget.record`
+the one-shot path uses is deliberately not copied: it double-counts (TD-205).
+
+**Cache.** Flag on adds `agentic-ir:1` to the IR cache key, so an A/B run never measures a cache hit
+from the other mode (TD-22 / D-10). Flag off: every key byte-identical.
+
+**Rejected.**
+- *Native tool calling.* Three providers, three tool-call formats, three sets of tests; the JSON-action
+  protocol runs on all three through the one `llm()` entry point and is pinned by pure tests. Revisit if
+  parallel tool calls or streaming turn out to matter.
+- *The agent on every attempt.* Retries already carry the exact rejection reason; a second conversation
+  per retry multiplies cost for little gain. Measure first.
+- *Live browsing tools* (open a page, click, read). That is exploration (a later step) and needs its own
+  limits on browsers and pages; here the world is what discovery already found.
+- *Trusting `check_ir`.* It is advisory: it runs without the screen scope that only exists once an attempt
+  is validated, so the loop's own checks stay the authority (D-27, CLAUDE.md's central rule).
+
+**Status.** Built and tested on branch `vaibhav/intelligent-edison-l6061z`, not merged. The test plan in
+`docs/phases/PHASE_AGENTIC_IR_REPORT.md` must pass before it moves forward.

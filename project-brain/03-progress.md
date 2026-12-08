@@ -1,5 +1,7 @@
 # Progress — where we are
 
+*Last updated: 2026-12-08. Agentic IR (D-89, AGENTIC_IR_ENABLED, off by default) built and tested offline on branch `vaibhav/intelligent-edison-l6061z` (from main 17685a9), NOT merged: its test plan is `docs/phases/PHASE_AGENTIC_IR_REPORT.md`. Found TD-205 (every IR call counted twice in the budget and usage). Full suite on that branch: 3,388 passed / 1 failed (safeClickBrowser) / 23 skipped, 256 files. See journal/2026-12-08.md.*
+
 *Last updated: 2026-12-02. Browse Jira (D-87) committed + pushed on `pro/salesforce-org-context` (474ed09), not on main. New, UNCOMMITTED: the Jira sign-in renews itself (D-88), memory only, for every user, no setting. See journal/2026-12-01.md.*
 
 *Last updated: 2026-12-01. "Create Jira bug" (D-86) is on main (206952f, deployed, flag off). New on `pro/salesforce-org-context`, UNCOMMITTED: "Browse Jira" (D-87, JIRA_BROWSE_ENABLED, off by default) — pick a Jira project, tick up to 10 tickets, one run each with review on. Not yet tried on real Jira. See journal/2026-12-01.md.*
