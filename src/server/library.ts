@@ -5,6 +5,7 @@ import { IR } from "../schema/ir.js";
 import { generateSpec } from "../stages/generator.js";
 import { AccessError, roleAtLeast, visibleProjectIds, type Role } from "./authz.js";
 import { assertProjectVisible } from "./projects.js";
+import { listConnections } from "./salesforceOAuth.js";
 
 /**
  * The test-case library — implentationplan.md Steps 5.2 and 5.5.
@@ -673,6 +674,8 @@ export async function saveCaseFromRun(
   return toCaseRow(data);
 }
 
+const RUN_ID = /^[\dT-]+Z-[0-9a-f]{8}$/;
+
 /**
  * Save a case whose IR did not come from a run — a recording (RECORDER_ENABLED). Same insert,
  * same version-1 row and same suite filing as `saveCaseFromRun`; the IR is validated through the
@@ -681,7 +684,7 @@ export async function saveCaseFromRun(
 export async function saveCaseFromIr(
   userId: string, orgId: string, role: Role,
   projectId: string, rawIr: unknown,
-  opts: { title?: string; suiteId?: string; changeNote: string },
+  opts: { title?: string; suiteId?: string; changeNote: string; sourceRunId?: string },
 ): Promise<CaseRow> {
   await assertProjectVisible(userId, orgId, role, projectId);
   const ir = parseIr(rawIr, "the recorded steps");
@@ -695,7 +698,7 @@ export async function saveCaseFromIr(
       feature: ir.meta.feature ?? null,
       ir,
       current_version: 1,
-      source_run_id: null,
+      source_run_id: opts.sourceRunId && RUN_ID.test(opts.sourceRunId) ? opts.sourceRunId : null,
       updated_at: new Date().toISOString(),
       updated_by: userId,
     })
@@ -1102,4 +1105,137 @@ export function assertCanAuthor(role: Role): void {
   if (!roleAtLeast(role, "tester")) {
     throw new AccessError(403, "this action requires the tester role or higher");
   }
+}
+
+// ---------------------------------------------------------------------------
+// How a project's saved tests sign in when nobody is there (D-87)
+// ---------------------------------------------------------------------------
+
+/**
+ * A project's sign-in binding. Today one kind only: the project's Salesforce org connection, used
+ * by a replay that names no connection and by a live trial on the project (index.ts). The id is
+ * opaque; no token or secret is stored or returned (the refresh token stays sealed in
+ * salesforce_connections). No binding = every path behaves exactly as before.
+ */
+export interface ProjectSignIn {
+  projectId: string;
+  kind: "salesforce-connection";
+  salesforceConnectionId: string;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+const SIGNIN_COLUMNS = "project_id, organisation_id, kind, salesforce_connection_id, updated_by, updated_at";
+let signInUnavailableLogged = false;
+
+/** A read that could not happen (no table yet, an old schema cache): "no binding", logged once. */
+function signInUnavailable(why: string): null {
+  if (!signInUnavailableLogged) {
+    signInUnavailableLogged = true;
+    console.warn(`[library] project sign-in bindings are unavailable (${why.slice(0, 200)}); every project is treated as having none. Apply supabase/migrations/20261201120000_project_signin.sql to enable them.`);
+  }
+  return null;
+}
+
+/** Test seam: log the "unavailable" line again. */
+export function resetProjectSignInLogForTests(): void { signInUnavailableLogged = false; }
+
+export const missingTable = (e: { code?: string; message?: string }) =>
+  e.code === "PGRST205" || e.code === "42P01" || /does not exist|schema cache|could not find the table/i.test(e.message ?? "");
+
+/**
+ * The project's binding WITHOUT an access check, for a caller that has already proven the project
+ * visible (the replay route through loadCasesForReplay, the recording route through
+ * assertProjectVisible). The organisation is part of the query, so a row can never cross tenants.
+ * No database or a missing table is "no binding"; any other read error throws (the route answers 500).
+ */
+export async function boundProjectSignIn(orgId: string, projectId: string): Promise<ProjectSignIn | null> {
+  const client = getServiceClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.from("project_signin").select(SIGNIN_COLUMNS)
+      .eq("project_id", projectId).eq("organisation_id", orgId).maybeSingle();
+    if (error) {
+      if (missingTable(error)) return signInUnavailable(error.message ?? String(error.code ?? "read error"));
+      throw new AccessError(500, `could not read the project's sign-in: ${error.message}`);
+    }
+    const row = data as {
+      project_id: string; organisation_id: string; kind: string; salesforce_connection_id: string | null;
+      updated_by: string | null; updated_at: string | null;
+    } | null;
+    if (!row || row.organisation_id !== orgId || row.kind !== "salesforce-connection" || !row.salesforce_connection_id) return null;
+    return {
+      projectId: row.project_id, kind: "salesforce-connection", salesforceConnectionId: row.salesforce_connection_id,
+      updatedBy: row.updated_by ?? null, updatedAt: row.updated_at ?? null,
+    };
+  } catch (err) {
+    if (err instanceof AccessError || !missingTable(err as Error)) throw err;
+    return signInUnavailable((err as Error)?.message ?? String(err));
+  }
+}
+
+/** The project's binding, for anyone who may see the project. */
+export async function getProjectSignIn(
+  userId: string, orgId: string, role: Role, projectId: string,
+): Promise<ProjectSignIn | null> {
+  await assertProjectVisible(userId, orgId, role, projectId);
+  return boundProjectSignIn(orgId, projectId);
+}
+
+/** Changing how a project signs in is project administration — the same role PATCH /api/projects needs. */
+function assertCanManageProject(role: Role): void {
+  if (!roleAtLeast(role, "admin")) {
+    throw new AccessError(403, "changing a project's sign-in requires the admin role or higher");
+  }
+}
+
+/**
+ * Bind one of the ORGANISATION'S OWN Salesforce connections to the project. The connection must be
+ * listed for the caller's organisation (`connectionsOf`, default listConnections — the database
+ * rows, the local file and memory, filtered by organisation); anything else is refused with 404
+ * exactly as forgetConnection refuses it, so a connection id from another organisation is never
+ * stored. The connection is NOT restored or refreshed here (a refresh outside a run can rotate the
+ * token away from the other servers that share it).
+ */
+export async function setProjectSignIn(
+  userId: string, orgId: string, role: Role, projectId: string, connectionId: unknown,
+  deps: { connectionsOf?: (orgId: string) => Promise<ReadonlyArray<{ id: string }>> } = {},
+): Promise<ProjectSignIn> {
+  assertCanManageProject(role);
+  await assertProjectVisible(userId, orgId, role, projectId);
+  if (typeof connectionId !== "string" || !connectionId.trim() || connectionId.length > 200) {
+    throw new AccessError(400, "send the Salesforce connection to use as `salesforceConnectionId`");
+  }
+  const connectionsOf = deps.connectionsOf ?? ((o: string) => listConnections(o));
+  const mine = (await connectionsOf(orgId)).some((c) => c.id === connectionId);
+  if (!mine) throw new AccessError(404, "no such Salesforce connection for your organisation");
+  const client = requireClient();
+  const row = {
+    project_id: projectId, organisation_id: orgId, kind: "salesforce-connection",
+    salesforce_connection_id: connectionId, updated_by: userId, updated_at: new Date().toISOString(),
+  };
+  const { error } = await client.from("project_signin").upsert(row, { onConflict: "project_id" });
+  if (error) {
+    if (missingTable(error)) {
+      throw new AccessError(503, "project sign-in is not set up on this database yet: apply supabase/migrations/20261201120000_project_signin.sql");
+    }
+    throw new AccessError(500, `could not save the project's sign-in: ${error.message}`);
+  }
+  return {
+    projectId, kind: "salesforce-connection", salesforceConnectionId: connectionId,
+    updatedBy: userId, updatedAt: row.updated_at,
+  };
+}
+
+/** Remove the project's binding: its saved tests then sign in exactly as before (a connection per request). */
+export async function clearProjectSignIn(
+  userId: string, orgId: string, role: Role, projectId: string,
+): Promise<void> {
+  assertCanManageProject(role);
+  await assertProjectVisible(userId, orgId, role, projectId);
+  const client = requireClient();
+  const { error } = await client.from("project_signin").delete()
+    .eq("project_id", projectId).eq("organisation_id", orgId);
+  // No table: there is nothing to clear.
+  if (error && !missingTable(error)) throw new AccessError(500, `could not clear the project's sign-in: ${error.message}`);
 }

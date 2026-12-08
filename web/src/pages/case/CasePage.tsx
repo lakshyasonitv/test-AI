@@ -10,6 +10,8 @@ import { RunsTab } from "./components/RunsTab";
 import { SaveButton } from "./components/SaveButton";
 import { ScriptTab } from "./components/ScriptTab";
 import { Spin } from "./components/Spin";
+import { NeededSecretInputs, secretInputName } from "../suite/SuitePage";
+import { useSiteModel } from "../../lib/useSiteModel";
 import { Editor } from "./types";
 import "./Case.css";
 
@@ -47,6 +49,14 @@ export function CasePage({ caseId }: { caseId: string }) {
   const [title, setTitle] = useState("");
   const [actionError, setActionError] = useState("");
   const [cred, setCredState] = useState<CredRequest | null>(null);
+  const siteModel = useSiteModel();
+  const [isStale, setIsStale] = useState(false);
+  const projectId = data?.detail.projectId;
+  useEffect(() => {
+    if (!projectId || !siteModel) { setIsStale(false); return; }
+    api<{ caseIds: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/site-model/stale-cases`).then((r) => setIsStale(r.caseIds.includes(caseId)), () => setIsStale(false));
+  }, [projectId, caseId, siteModel]);
+  const [inputValues, setInputValues] = useState<Record<string, string>>({});
 
   // The editor is mutable state held in a ref (as app.js's `caseEditor`), so async callbacks —
   // the estimate, the job poll — always see the current draft, never a stale closure. Every
@@ -408,7 +418,7 @@ export function CasePage({ caseId }: { caseId: string }) {
   const canDelete = !perm.authRequired || roleAtLeast(perm.role, "admin");
   const isDirtyNow = isDirty(ed);
   const busy = !!ed.job;
-  const meta = (detail.ir?.meta ?? {}) as CaseDetail["ir"]["meta"] & { hasTerminalAssertion?: boolean };
+  const meta = (detail.ir?.meta ?? {}) as CaseDetail["ir"]["meta"] & { hasTerminalAssertion?: boolean; source?: { kind?: string } };
   const suiteName = suites?.find((s) => detail.suiteIds?.includes(s.id))?.name ?? "";
 
   const renameTo = async (next: string) => {
@@ -428,7 +438,9 @@ export function CasePage({ caseId }: { caseId: string }) {
     setActionError("");
     try {
       if (what === "run") {
-        const { runId } = await postJson<{ runId: string }>("/api/replay", { caseIds: [caseId], label: `Replayed "${detail.title}"` });
+        const secretInputs = Object.fromEntries(Object.entries(inputValues).filter(([, v]) => v));
+        setInputValues({});
+        const { runId } = await postJson<{ runId: string }>("/api/replay", { caseIds: [caseId], label: `Replayed "${detail.title}"`, ...(Object.keys(secretInputs).length ? { secretInputs } : {}) });
         toast("Replaying — this costs nothing, the steps are already saved.");
         location.hash = "#/run/" + runId;
         return;
@@ -487,6 +499,7 @@ export function CasePage({ caseId }: { caseId: string }) {
             {meta.hasTerminalAssertion === false && (
               <span className="case-badge badge-truncated" title="This test runs to the end without verifying anything, so it can only report Passed.">NO CHECK</span>
             )}
+            {isStale && <span className="case-badge badge-truncated" title="The screen this case tests was not found in the last full explore.">CHECK THIS CASE</span>}
             {detail.scriptOverridden && (
               <span className="case-badge badge-truncated" title="A hand-written script replaces this case's generated one. The steps below no longer describe what runs.">SCRIPT OVERRIDE</span>
             )}
@@ -496,6 +509,7 @@ export function CasePage({ caseId }: { caseId: string }) {
             onBlur={() => canAuthor && void renameTo(title)}
             onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
           <p className="cd-why">{meta.sourcePrompt || detail.feature || "No description recorded for this case."}</p>
+          {meta.source?.kind === "explore" && detail.sourceRunId && <p className="cd-why"><a href={`#/run/${encodeURIComponent(detail.sourceRunId)}`}>From explore run {detail.sourceRunId}</a></p>}
         </div>
         <div className="cd-actions">
           {canAuthor && <SaveButton ed={ed} dirty={isDirtyNow} onSave={() => void saveSteps()} />}
@@ -504,6 +518,7 @@ export function CasePage({ caseId }: { caseId: string }) {
             <a className="dl-btn-inline" href={`#/compare/${encodeURIComponent(caseId)}?from=${prevVersion}&to=${ed.currentVersion}`}>Compare versions</a>
           )}
           {canDelete && <button type="button" className="dl-btn-inline" onClick={() => void act("delete")}>Delete case</button>}
+          {canAuthor && secretInputName(detail.ir) && <NeededSecretInputs names={[secretInputName(detail.ir)!]} values={inputValues} onChange={setInputValues} />}
           {canAuthor && <button type="button" className="run-btn lib-run-all" onClick={() => void act("run")}>▶ Run case</button>}
         </div>
       </div>

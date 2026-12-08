@@ -7,7 +7,8 @@ import { siteHost } from "../text.js";
 import { browserContextOptions } from "../browserLaunch.js";
 import { currentRunId } from "../runContext.js";
 import { forgetOtpToken, otpEnvFor, otpPauseEnabled, otpWaitMs } from "../otpPrompts.js";
-import { FRONTDOOR_ENV, PERSONA_FRONTDOOR_PREFIX, SECOND_USER_ENV, currentFrontdoor, personaFrontdoorEnv, withoutFrontdoorSecret } from "./salesforceFrontdoor.js";
+import { FRONTDOOR_ENV, PERSONA_FRONTDOOR_PREFIX, SECOND_USER_ENV, SF_LOGIN_ERROR, SIGN_IN_BLOCKED, currentFrontdoor, isFrontdoorRef, signsInThroughConnection, personaFrontdoorEnv, withoutFrontdoorSecret } from "./salesforceFrontdoor.js";
+import { testAssetDir } from "../testAssetStore.js";
 
 /** Every Salesforce sign-in URL a run hands its child: the run's own, the approver's, each persona's. */
 function frontdoorUrls(secretEnv: Record<string, string>): string[] {
@@ -539,6 +540,10 @@ async function executePlaywright(
           ...secretEnv,
           PLAYWRIGHT_JSON_OUTPUT_NAME: resultsJson,
           PLAYWRIGHT_HEADLESS: 'true',
+          // Read by a generated upload step's resolveTestAsset() (generator.ts). Sent as an absolute path so
+          // the spec finds the same folder the server stored the file in, whatever TESTBENCH_ASSET_DIR is
+          // set to and whatever directory the child starts in. A folder path, not a secret.
+          TESTBENCH_ASSET_DIR: testAssetDir(),
           // Read by playwright.config.ts as testDir (TD-185): Playwright scans only this spec's own
           // folder, not every run under runs/, so another run deleting its folder mid-scan cannot
           // end this one with "ENOENT ... scandir" before a single step runs.
@@ -701,6 +706,50 @@ export interface BlockedInfo {
   reason: string;
   /** The step screenshot showing the wall — the proof. */
   screenshot: string | null;
+  /** D-87: set when a person must act (reconnect the org) before this test can run again. */
+  needsAttention?: boolean;
+}
+
+/**
+ * D-87: did this saved test stop at its sign-in through the Salesforce org connection? A sign-in
+ * that fails is not the application's fault, so it is `blocked` (with a sign-in `blockedBy` and
+ * `needsAttention`), never `failed`. Decided by structure: the step Playwright reports as failing
+ * is the IR's navigate to FRONTDOOR_REF (generateSpec emits one test.step per IR step, in order),
+ * or the run's error is the spec's own refused-sign-in message. Only for a spec generated from
+ * `ir` — a hand-written override has no step mapping. Returns null otherwise.
+ */
+export function detectSignInBlocked(
+  ir: { steps: ReadonlyArray<{ action: string; target?: { url?: string } }>; meta?: { personas?: ReadonlyArray<{ login: ReadonlyArray<{ action: string; target?: { url?: string } }> }> } },
+  raw: unknown, artifactsDir: string,
+): BlockedInfo | null {
+  if (!signsInThroughConnection(ir.steps, ir.meta?.personas)) return null;
+  const detail = extractFailureDetail(raw);
+  const failed = detail.failedStep !== undefined ? ir.steps[detail.failedStep - 1] : undefined;
+  const refused = typeof detail.errorDetail === "string" && detail.errorDetail.includes(SF_LOGIN_ERROR);
+  const atSignIn = failed?.action === "navigate" && isFrontdoorRef(failed.target?.url);
+  if (!refused && !atSignIn) return null;
+  return {
+    reason: refused ? SIGN_IN_BLOCKED.refused : SIGN_IN_BLOCKED.failed,
+    screenshot: findScreenshot(artifactsDir),
+    needsAttention: true,
+  };
+}
+
+export const FORM_SIGN_IN_REFUSED = "Test login refused. Update it on the project page.";
+
+/**
+ * An explored case marks its sign-in block (`meta.source.signIn`, IR step numbers). When the step
+ * Playwright reports as failing is inside it, the site did not let the saved login in: `blocked` and
+ * needs attention, never `failed`. Decided by step position only, no page text is read.
+ */
+export function detectFormSignInBlocked(
+  ir: { meta: { source?: { signIn?: { from: number; to: number } } } },
+  raw: unknown, artifactsDir: string,
+): BlockedInfo | null {
+  const range = ir.meta.source?.signIn;
+  const n = extractFailureDetail(raw).failedStep;
+  if (!range || n === undefined || n < range.from || n > range.to) return null;
+  return { reason: FORM_SIGN_IN_REFUSED, screenshot: findScreenshot(artifactsDir), needsAttention: true };
 }
 
 /**

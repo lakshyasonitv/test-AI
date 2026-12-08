@@ -302,6 +302,15 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "read org A's project members", method: "get", path: `/api/projects/${PROJ_A1}/members`, mounted: "GET /api/projects/:projectId/members" },
   { name: "add to org A's project", method: "post", path: `/api/projects/${PROJ_A1}/members`, body: { userId: OWNER_B }, mounted: "POST /api/projects/:projectId/members" },
   { name: "remove from org A's project", method: "delete", path: `/api/projects/${PROJ_A1}/members/${VIEWER_A}`, mounted: "DELETE /api/projects/:projectId/members/:userId" },
+  // D-87: a project's Salesforce sign-in for saved tests. Reading it says which connection org A's
+  // saved tests use; writing it would make org A's tests sign in as someone else.
+  { name: "read org A's project sign-in", method: "get", path: `/api/projects/${PROJ_A1}/signin`, mounted: "GET /api/projects/:projectId/signin" },
+  { name: "read org A's project site model", method: "get", path: `/api/projects/${PROJ_A1}/site-model`, mounted: "GET /api/projects/:projectId/site-model" },
+  { name: "read org A's project suggestions", method: "get", path: `/api/projects/${PROJ_A1}/site-model/suggestions?login=visitor`, mounted: "GET /api/projects/:projectId/site-model/suggestions" },
+  { name: "save cases into org A's project", method: "post", path: `/api/projects/${PROJ_A1}/site-model/cases`, body: { login: "visitor", picks: [], suite: null }, mounted: "POST /api/projects/:projectId/site-model/cases" },
+  { name: "read which of org A's cases are stale", method: "get", path: `/api/projects/${PROJ_A1}/site-model/stale-cases`, mounted: "GET /api/projects/:projectId/site-model/stale-cases" },
+  { name: "bind a connection to org A's project", method: "put", path: `/api/projects/${PROJ_A1}/signin`, body: { salesforceConnectionId: "zq-conn-b" }, mounted: "PUT /api/projects/:projectId/signin" },
+  { name: "clear org A's project sign-in", method: "delete", path: `/api/projects/${PROJ_A1}/signin`, mounted: "DELETE /api/projects/:projectId/signin" },
 
   { name: "rename org A's suite", method: "patch", path: `/api/suites/${SUITE_A}`, body: { name: "hijacked" }, mounted: "PATCH /api/suites/:suiteId" },
   { name: "delete org A's suite", method: "delete", path: `/api/suites/${SUITE_A}`, mounted: "DELETE /api/suites/:suiteId" },
@@ -346,11 +355,24 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "answer org A's selection gate", method: "post", path: `/api/runs/${RUN_A}/case-selection`, body: { action: "done", selectedIndexes: [0] }, mounted: "POST /api/runs/:runId/case-selection" },
   { name: "rewrite org A's gate case", method: "post", path: `/api/runs/${RUN_A}/case-selection/rewrite`, body: { title: "t", steps: ["s"], instruction: "i" }, mounted: "POST /api/runs/:runId/case-selection/rewrite" },
   { name: "delete org A's run", method: "delete", path: `/api/runs/${RUN_A}`, mounted: "DELETE /api/runs/:runId" },
+  { name: "run cases from org A's explore run", method: "post", path: `/api/explore/${RUN_A}/cases`, body: { ids: [] }, mounted: "POST /api/explore/:runId/cases" },
+  { name: "replay the saved cases of org A's explore run", method: "post", path: `/api/explore/${RUN_A}/cases/replay`, body: {}, mounted: "POST /api/explore/:runId/cases/replay" },
   { name: "save org A's run case into a library", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/save`, body: { projectId: PROJ_B1 }, mounted: "POST /api/runs/:runId/cases/:caseId/save" },
   { name: "read org A's self-heal suggestion", method: "get", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal`, mounted: "GET /api/runs/:runId/cases/:caseId/heal-proposal" },
   { name: "approve org A's self-heal suggestion", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/approve`, body: {}, mounted: "POST /api/runs/:runId/cases/:caseId/heal-proposal/approve" },
   { name: "reject org A's self-heal suggestion", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/reject`, body: {}, mounted: "POST /api/runs/:runId/cases/:caseId/heal-proposal/reject" },
   { name: "replay org A's case", method: "post", path: "/api/replay", body: { caseIds: [CASE_A] }, mounted: "POST /api/replay" },
+  // D-89: the site map and agent settings name a project; org B naming org A's project is refused (404), and every write is refused for the wrong org before it reads a row.
+  { name: "read org A's site map entries", method: "get", path: `/api/projects/${PROJ_A1}/map/entries`, mounted: "GET /api/projects/:projectId/map/entries" },
+  { name: "edit org A's site map entry", method: "patch", path: `/api/projects/${PROJ_A1}/map/entries/${randomUUID()}`, body: { status: "stale" }, mounted: "PATCH /api/projects/:projectId/map/entries/:entryId" },
+  { name: "delete org A's site map entry", method: "delete", path: `/api/projects/${PROJ_A1}/map/entries/${randomUUID()}`, mounted: "DELETE /api/projects/:projectId/map/entries/:entryId" },
+  { name: "read org A's site map facts", method: "get", path: `/api/projects/${PROJ_A1}/map/facts`, mounted: "GET /api/projects/:projectId/map/facts" },
+  { name: "approve org A's site map fact", method: "post", path: `/api/projects/${PROJ_A1}/map/facts/${randomUUID()}/approve`, mounted: "POST /api/projects/:projectId/map/facts/:factId/approve" },
+  { name: "reject org A's site map fact", method: "post", path: `/api/projects/${PROJ_A1}/map/facts/${randomUUID()}/reject`, mounted: "POST /api/projects/:projectId/map/facts/:factId/reject" },
+  { name: "read org A's agent settings", method: "get", path: `/api/projects/${PROJ_A1}/agent-settings`, mounted: "GET /api/projects/:projectId/agent-settings" },
+  { name: "set org A's agent settings", method: "put", path: `/api/projects/${PROJ_A1}/agent-settings`, body: { agentEnabled: false }, mounted: "PUT /api/projects/:projectId/agent-settings" },
+  { name: "read org A's test-site switch", method: "get", path: `/api/projects/${PROJ_A1}/test-site`, mounted: "GET /api/projects/:projectId/test-site" },
+  { name: "set org A's test-site switch", method: "put", path: `/api/projects/${PROJ_A1}/test-site`, body: { enabled: true, host: "shop.example.com" }, mounted: "PUT /api/projects/:projectId/test-site" },
 ];
 
 /**
@@ -408,6 +430,13 @@ const EXEMPT: Record<string, string> = {
   "GET /api/recordings/:id": "a recording lives only in memory, keyed by a random id AND the user and organisation that started it — getRecording 404s for anyone else (tests/recorderSession.test.ts)",
   "GET /api/recordings/:id/frame": "as above",
   "POST /api/recordings/:id/input": "as above",
+  "POST /api/recordings/:id/pdf": "recordingFor checks the caller and organisation before accepting the file",
+  "POST /api/recordings/:id/continue": "recordingFor checks the caller and organisation before resuming the trial",
+  "POST /api/recordings/:id/pause": "recordingFor checks the caller and organisation before pausing the agent run",
+  "POST /api/recordings/:id/handback": "recordingFor checks the caller and organisation before handing control back",
+  "POST /api/recordings/:id/explore/inputs": "recordingFor checks the caller and organisation before the supplied inputs reach the explore run",
+  "POST /api/recordings/:id/answer": "recordingFor checks the caller and organisation before the answer reaches the run or the site map",
+  "POST /api/recordings/:id/checks": "recordingFor checks the caller and organisation before the approved checks reach the run",
   "POST /api/recordings/:id/upload": "as above; raw bytes are accepted only after getRecording binds the random session id to its owning user and organisation, and the project was authorised when that session started",
   "POST /api/recordings/:id/upload-mode": "as above; changes only the caller's own in-memory recording session",
   "POST /api/recordings/:id/check-mode": "as above",
@@ -525,6 +554,49 @@ describe("two organisations — an id in a request BODY is never authority", () 
       .send({ caseId: CASE_A });
     expect([400, 403, 404]).toContain(res.status);
     expect(db.suite_cases.some((sc) => sc.suite_id === SUITE_B && sc.test_case_id === CASE_A)).toBe(false);
+  });
+});
+
+describe("two organisations — a project's Salesforce sign-in (D-87)", () => {
+  // With org connections ON, so a refusal below is the tenancy boundary, not the feature being off.
+  const saved = { sf: process.env.SALESFORCE_ENABLED, oauth: process.env.SALESFORCE_OAUTH_ENABLED };
+  beforeEach(() => {
+    process.env.SALESFORCE_ENABLED = "true";
+    process.env.SALESFORCE_OAUTH_ENABLED = "true";
+    db.salesforce_connections = [
+      { id: "zq-conn-a", organisation_id: ORG_A, instance_url: "https://zqa.scratch.my.salesforce.com", kind: "scratch", created_at: "2026-12-01T00:00:00Z" },
+      { id: "zq-conn-b", organisation_id: ORG_B, instance_url: "https://zqb.scratch.my.salesforce.com", kind: "scratch", created_at: "2026-12-01T00:00:00Z" },
+    ];
+    db.project_signin = [];
+  });
+  afterEach(() => {
+    for (const [k, v] of [["SALESFORCE_ENABLED", saved.sf], ["SALESFORCE_OAUTH_ENABLED", saved.oauth]] as const) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+
+  it("org A's owner binds org A's own connection and reads it back (the positive control)", async () => {
+    const put = await request(app).put(`/api/projects/${PROJ_A1}/signin`).set(as(OWNER_A)).send({ salesforceConnectionId: "zq-conn-a" });
+    expect(put.status).toBe(200);
+    const got = await request(app).get(`/api/projects/${PROJ_A1}/signin`).set(as(OWNER_A));
+    expect(got.status).toBe(200);
+    expect(got.body.signIn.salesforceConnectionId).toBe("zq-conn-a");
+  });
+
+  it("org B's owner can neither read, bind nor clear it, with the feature on", async () => {
+    db.project_signin.push({ project_id: PROJ_A1, organisation_id: ORG_A, kind: "salesforce-connection", salesforce_connection_id: "zq-conn-a" });
+    const get = await request(app).get(`/api/projects/${PROJ_A1}/signin`).set(as(OWNER_B));
+    const put = await request(app).put(`/api/projects/${PROJ_A1}/signin`).set(as(OWNER_B)).send({ salesforceConnectionId: "zq-conn-b" });
+    const del = await request(app).delete(`/api/projects/${PROJ_A1}/signin`).set(as(OWNER_B));
+    for (const r of [get, put, del]) expect([403, 404]).toContain(r.status);
+    expect(JSON.stringify(get.body)).not.toContain("zq-conn-a");
+    expect(db.project_signin).toEqual([{ project_id: PROJ_A1, organisation_id: ORG_A, kind: "salesforce-connection", salesforce_connection_id: "zq-conn-a" }]);
+  });
+
+  it("an id in the body is never authority: org A cannot bind org B's connection", async () => {
+    const res = await request(app).put(`/api/projects/${PROJ_A1}/signin`).set(as(OWNER_A)).send({ salesforceConnectionId: "zq-conn-b" });
+    expect(res.status).toBe(404);
+    expect(db.project_signin).toEqual([]);
   });
 });
 

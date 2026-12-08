@@ -22,6 +22,12 @@ export interface Health {
   recorder: boolean;
   /** PERSONAS_ENABLED: steps can be assigned to personas (recorder and New test). */
   personas: boolean;
+  liveStoreTrial?: boolean;
+  salesforcePdfTrial?: boolean;
+  /** SALESFORCE_ENABLED + SALESFORCE_OAUTH_ENABLED: org connections exist, so a project can bind one (D-87). */
+  salesforceOAuth?: boolean;
+  /** SITE_MODEL_ENABLED: the Site map tab, Explore again, case suggestions and the stale-case chip are offered. */
+  siteModel?: boolean;
 }
 
 /** Role ladder mirrored from src/server/authz.ts (app.js ROLE_RANK). */
@@ -42,6 +48,10 @@ export function loadHealth(): Promise<Health> {
         defaults: { gateReview: h?.defaults?.gateReview === true, selfHeal: h?.defaults?.selfHeal === true },
         recorder: h?.recorder === true,
         personas: h?.personas === true,
+        liveStoreTrial: h?.liveStoreTrial === true,
+        salesforcePdfTrial: h?.salesforcePdfTrial === true,
+        salesforceOAuth: h?.salesforceOAuth === true,
+        siteModel: h?.siteModel === true,
       }))
       .catch(() => {
         // Not cached: a page opened while the server was restarting kept "recorder off" (and hid

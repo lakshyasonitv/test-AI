@@ -74,6 +74,8 @@ export interface AzureOpenAIUsage {
   /** Reasoning-model reasoning tokens, when the provider reports them
    *  (usage.completion_tokens_details.reasoning_tokens). Absent on a non-reasoning model. */
   reasoningTokens?: number;
+  /** Input tokens served from the prompt cache (usage.prompt_tokens_details.cached_tokens). Absent when not reported. */
+  cachedTokens?: number;
 }
 export interface AzureOpenAIResult {
   content: string; usage: AzureOpenAIUsage;
@@ -85,6 +87,8 @@ export interface AzureOpenAIResult {
    *  answering. null when absent — the check distinguishes "the field was present but empty"
    *  from "the field was not sent at all". */
   refusal?: string | null;
+  /** The model that really answered (`data.model`), as opposed to the deployment name. */
+  model?: string;
 }
 
 // Built on first use, not at import — the KeyPool constructor throws on a missing key, and module
@@ -211,6 +215,8 @@ export async function azureOpenAI(prompt: string, opts: AzureOpenAIOpts = {}): P
       // completion totals nobody can decompose.
       const reasoningTokens = u.completion_tokens_details?.reasoning_tokens;
       if (reasoningTokens !== undefined) usage.reasoningTokens = reasoningTokens;
+      const cachedTokens = u.prompt_tokens_details?.cached_tokens;
+      if (Number.isFinite(cachedTokens)) usage.cachedTokens = cachedTokens; // a bad provider field must never reach summary()
       // A refusal is announced OUT OF BAND of the finish reason (finish_reason can be "stop"
       // even when the model refused), so check it first.  Both throws are plain Errors with
       // NO `.status`: backoff.ts's `rateLimited()` returns null for them (429/503 only), so
@@ -222,7 +228,7 @@ export async function azureOpenAI(prompt: string, opts: AzureOpenAIOpts = {}): P
       if (finishReason === "length") {
         throw new Error(`Azure OpenAI truncated: ${content.slice(0, 300)}`);
       }
-      return { content, usage, finishReason, refusal };
+      return { content, usage, finishReason, refusal, model: typeof data.model === "string" ? data.model : undefined };
     });
     recordAmbient(stage, result.usage, "azure");
     return result;

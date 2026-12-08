@@ -1,0 +1,223 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { coverage, newMap, observe, reopen, type ControlFact, type ScreenFacts, type FieldFact } from "../src/explore/map.js";
+import { scoreMap } from "../src/explore/score.js";
+
+const O = "http://x";
+const ctl = (role: string, name: string, region: ControlFact["region"], extra: Partial<ControlFact> = {}): ControlFact => ({ role, name, region, ...extra });
+const link = (name: string, path: string, region: ControlFact["region"] = "main") => ctl("link", name, region, { href: O + path });
+const fld = (name: string): FieldFact => ({ role: "textbox", name, required: false, filled: false });
+const chrome = [ctl("button", "Account", "chrome", { expands: true }), link("Fruits", "/c/fruits", "chrome"), link("Dairy", "/c/dairy", "chrome"), link("Cart", "/checkout", "chrome")];
+const page = (path: string, heads: string[], controls: ControlFact[] = [], o: Partial<ScreenFacts> = {}): ScreenFacts =>
+  ({ url: O + path, route: O + path, heads, dialog: "", menu: "", tab: "", fields: [], controls: [...chrome, ...controls], errors: [], signInWall: false, ...o });
+const prod = ["Decrease quantity", "Increase quantity", "Add to cart", "Check PIN"].map((n) => ctl("button", n, "main"));
+
+it("builds the Greenleaf map and scores it from expected-map.json", () => {
+  const map = newMap("r", O + "/", { scope: { origin: O, pathPrefix: "/" }, budget: { turns: 1, minutes: 1, calls: 1 }, model: "m" });
+  const at = (name: string) => map.frontier.find((i) => i.control?.name === name)?.id;
+  const go = (f: ScreenFacts, item?: string, o: { loaded?: boolean; commits?: boolean } = {}) =>
+    observe(map, f, { item, steps: [], actions: [], turns: [], commits: !!o.commits, urlLoaded: o.loaded ?? true, shot: () => "shots/1.jpg" });
+  go(page("/", ["Greenleaf"]));
+  go(page("/", ["Greenleaf"], [], { menu: "Account", controls: [...chrome, ctl("menuitem", "Orders", "menu", { href: O + "/account/orders" }), ctl("menuitem", "Addresses", "menu", { href: O + "/account/addresses" })] }), at("Account"), { loaded: false });
+  go(page("/account/orders", ["Orders"], [ctl("button", "Browse", "main")]), at("Orders"));
+  go(page("/account/addresses", ["Addresses"], [ctl("button", "Add", "main")]), at("Addresses"));
+  go(page("/c/fruits", ["Fruits"], [link("Citrus", "/c/fruits/citrus")]), at("Fruits"));
+  go(page("/c/fruits/citrus", ["Citrus"], [link("Oranges, 1 kg", "/p/orange-#kg")]), at("Citrus"));
+  go(page("/p/orange-#kg", ["Oranges"], prod), at("Oranges, 1 kg"));
+  go(page("/c/dairy", ["Dairy"], [link("Next page", "/c/dairy"), link("Milk", "/p/milk"), link("Curd", "/p/curd"), link("Cheese", "/p/cheese")]), at("Dairy"));
+  go(page("/c/dairy", ["Dairy"]));                       // ?page=2: same route, same heads
+  go(page("/p/milk", ["Milk"], prod), at("Milk"));
+  go(page("/search", ["Search"], [link("Oranges", "/p/orange-#kg"), link("Milk", "/p/milk")]));
+  const co = (h: string, fields: FieldFact[] = [], controls: ControlFact[] = [], o: Partial<ScreenFacts> = {}) =>
+    page("/checkout", ["Checkout", h], controls, { fields, ...o });
+  go(co("Cart", [fld("Coupon code")], [ctl("button", "Continue", "main", { group: "f" })]), at("Cart"));
+  const days = [1, 2, 3].map((d) => ctl("button", `Day ${d}`, "main"));
+  const dFields = ["Full name", "Street", "City", "Different person?"].map(fld);
+  const deliv = (extra: FieldFact[] = [], controls: ControlFact[] = days) => co("Delivery", [...dFields, ...extra], [ctl("button", "Next month", "main"), ...controls]);
+  go(deliv(), undefined);
+  go(deliv([fld("Recipient name"), fld("Recipient phone")]));
+  const n = map.entries.length;
+  go(deliv([fld("Recipient name"), fld("Recipient phone")], [...days, ctl("button", "Day 31", "main")]), at("Next month"));
+  go(deliv([fld("Recipient name"), fld("Recipient phone")], [...days, ctl("button", "Day 31", "main")]), at("Next month"));
+  expect(map.entries.length).toBe(n);
+  go(co("Payment", [fld("Card number")], [ctl("button", "Place order", "main", { group: "f" })]));
+  go(co("Confirmation"), undefined, { commits: true });
+
+  const byRoute = (p: string) => map.entries.filter((e) => e.route === O + p);
+  expect(byRoute("/checkout").length).toBe(4);
+  const delivery = byRoute("/checkout").find((e) => e.heads[1] === "Delivery")!;
+  expect(delivery.states.some((s) => s.kind === "reveal")).toBe(true);
+  expect(delivery.fields.find((f) => f.name === "Recipient name")?.revealedBy).toBeTruthy();
+  expect(byRoute("/c/dairy").length).toBe(1);
+  const product = map.entries.filter((e) => e.route.includes("/p/"));
+  expect(product.length).toBe(1);
+  expect([product[0].template, product[0].instances.length]).toEqual(["/p/*", 1]);
+  expect(map.frontier.filter((i) => i.key.includes("|day #")).length).toBe(1);
+  for (const p of ["/account/orders", "/account/addresses", "/search"]) expect(byRoute(p).length).toBe(1);
+
+  const s = scoreMap(map, JSON.parse(readFileSync("src/bench/sites/greenleaf/expected-map.json", "utf8")));
+  expect(s.duplicates).toBe(0);
+  expect(s.unsupported).toEqual([]);
+  expect(s.hardPaths.sameUrl).toBe("4/4");
+  expect(s.hardPaths.menuOnly).toBe("reached");
+});
+
+it("keeps one form item per screen when a choice reveals more fields", () => {
+  const map = newMap("r", O + "/", { scope: { origin: O, pathPrefix: "/" }, budget: { turns: 1, minutes: 1, calls: 1 }, model: "m" });
+  const radios = [ctl("radio", "Test card", "main", { group: "pay" }), ctl("radio", "Cash on delivery", "main", { group: "pay" })];
+  const pay = (fields: FieldFact[]) => page("/pay", ["Payment"], radios, { fields });
+  const go = (f: ScreenFacts) => observe(map, f, { steps: [], actions: [], turns: [], commits: false, urlLoaded: true, shot: () => "shots/1.jpg" });
+  go(pay([fld("Name")]));
+  go(pay([fld("Name"), fld("Card number")]));
+  const forms = map.frontier.filter((i) => i.kind === "form");
+  expect(forms.length).toBe(1);
+  expect(forms[0].fields).toEqual(["Card number", "Name"]);
+});
+
+it("lists a blocked branch item in coverage with its unlock", () => {
+  const map = newMap("r", O + "/", { scope: { origin: O, pathPrefix: "/" }, budget: { turns: 1, minutes: 1, calls: 1 }, model: "m" });
+  map.frontier.push({ id: "i1", key: "B|s1|need|Card number", entry: "s1", kind: "control", via: [], status: "blocked", code: false, tries: 0, turns: 0, why: "secret", unlock: "Card number" });
+  expect(coverage(map).blocked).toEqual([{ entry: "s1", item: "i1", label: "B|s1|need|Card number", unlock: "Card number" }]);
+});
+
+const fresh = () => newMap("r", O + "/", { scope: { origin: O, pathPrefix: "/" }, budget: { turns: 1, minutes: 1, calls: 1 }, model: "m" });
+const see = (map: ReturnType<typeof fresh>, f: ScreenFacts, item?: string) =>
+  observe(map, f, { item, steps: [], actions: [], turns: [], commits: false, urlLoaded: true, shot: () => "shots/1.jpg" });
+const edges = (map: ReturnType<typeof fresh>, from: string, to: string) => map.transitions.filter((t) => t.from === from && t.to === to);
+
+it("back-fills an inferred edge when a linked screen is found later", () => {
+  const map = fresh();
+  see(map, page("/a", ["A"], [link("X page", "/x")]));
+  see(map, page("/b", ["B"], [link("Go", "/x")]));
+  see(map, page("/x", ["X"]), map.frontier.find((i) => i.control?.name === "Go")?.id);
+  const a = map.entries.find((e) => e.route === O + "/a")!, x = map.entries.find((e) => e.route === O + "/x")!;
+  expect(edges(map, a.id, x.id).map((t) => t.inferred)).toEqual([true]);
+});
+
+it("adds no edge for a header link, and one edge for an exact-route link seen twice", () => {
+  const map = fresh();
+  see(map, page("/c/fruits", ["Fruits"]));
+  see(map, page("/c/dairy", ["Dairy"], [link("Fruits again", "/c/fruits")]));
+  see(map, page("/c/dairy", ["Dairy"], [link("Fruits again", "/c/fruits")]));
+  const fruits = map.entries.find((e) => e.route === O + "/c/fruits")!, dairy = map.entries.find((e) => e.route === O + "/c/dairy")!;
+  expect(edges(map, dairy.id, fruits.id).length).toBe(1);
+  expect(edges(map, fruits.id, dairy.id).length).toBe(0); // Fruits only has the header link to Dairy
+});
+
+it("turns a form's Back button into a code item, leaving month arrows and Continue in the form", () => {
+  const map = fresh();
+  const g = (n: string) => ctl("button", n, "main", { group: "f" });
+  see(map, page("/checkout", ["Delivery"], [g("Back"), g("Previous month"), g("Continue")], { fields: [fld("Street")] }));
+  const items = map.frontier.filter((i) => i.kind === "control" && i.control?.region === "main");
+  expect(items.map((i) => [i.control!.name, i.code])).toEqual([["Back", true]]);
+});
+
+it("labels a blocked branch item with its readable label", () => {
+  const map = fresh();
+  map.frontier.push({ id: "i1", key: "B|s1|need|Card number", entry: "s1", kind: "control", via: [], status: "blocked", code: false, tries: 0, turns: 0, unlock: "Card number", label: "Test card needs Card number" });
+  expect(coverage(map).blocked[0].label).toBe("Test card needs Card number");
+});
+
+it("classifies a same-URL step by its most specific heading", () => {
+  const expected = { screens: [{ id: "room", route: "/reserve", sameUrlStep: "Room" }, { id: "slot", route: "/reserve", sameUrlStep: "Time slot" }], transitions: [], traps: [] };
+  const one = (heads: string[]) => {
+    const map = fresh();
+    see(map, page("/reserve", heads));
+    return scoreMap(map, expected).screens.which;
+  };
+  expect(one(["Reserve a room", "Pick a time slot"])).toEqual(["slot"]);
+  expect(one(["Reserve a room", "Choose a room"])).toEqual(["room"]);
+});
+
+it("names stuck items in coverage with their reason", () => {
+  const map = fresh();
+  map.frontier.push({ id: "i1", key: "C|s1|main|button|save", entry: "s1", kind: "control", via: [], status: "stuck", code: false, tries: 0, turns: 0, control: ctl("button", "Save draft", "main"), why: "no progress after 8 turns" });
+  expect(coverage(map).stuck).toEqual([{ label: "Save draft", why: "no progress after 8 turns" }]);
+});
+
+describe("control-less sibling record pages", () => {
+  const rec = (path: string, o: Partial<ScreenFacts>) => page(path, ["Record"], [], o);
+  const shape = "h1,p,dl,p";
+  const setup = () => {
+    const map = fresh();
+    see(map, page("/lib/books", ["Books"], [link("Alpha", "/lib/books/alpha"), link("Beta", "/lib/books/beta")]));
+    return map;
+  };
+  const open = (map: ReturnType<typeof fresh>, f: ScreenFacts, name: string) => see(map, f, map.frontier.find((i) => i.control?.name === name)?.id);
+
+  it("groups two siblings with the same shape and labels", () => {
+    const map = setup();
+    open(map, rec("/lib/books/alpha", { shape, labels: ["Author", "Year"] }), "Alpha");
+    open(map, rec("/lib/books/beta", { shape, labels: ["Author", "Year"] }), "Beta");
+    expect(map.entries.filter((e) => e.route.includes("/lib/books/")).length).toBe(1);
+    expect(map.entries.find((e) => e.route.endsWith("/alpha"))!.instances.length).toBe(1);
+  });
+  it("keeps sibling listings apart when each has its own main links", () => {
+    const map = setup();
+    open(map, page("/lib/books/alpha", ["List"], [link("One", "/lib/one"), link("Two", "/lib/two")], { shape, labels: [] }), "Alpha");
+    open(map, page("/lib/books/beta", ["List"], [link("Three", "/lib/three"), link("Four", "/lib/four")], { shape, labels: [] }), "Beta");
+    expect(map.entries.filter((e) => e.route.includes("/lib/books/")).length).toBe(2);
+  });
+  it("keeps siblings with different shapes apart", () => {
+    const map = setup();
+    open(map, rec("/lib/books/alpha", { shape: "h1,ul,ul", labels: [] }), "Alpha");
+    open(map, rec("/lib/books/beta", { shape: "h1,form,p", labels: [] }), "Beta");
+    expect(map.entries.filter((e) => e.route.includes("/lib/books/")).length).toBe(2);
+  });
+  it("never groups pages that are not siblings", () => {
+    const map = setup();
+    open(map, rec("/lib/books/alpha", { shape, labels: ["Author"] }), "Alpha");
+    see(map, rec("/lib/films/gamma", { shape, labels: ["Author"] }), map.frontier.find((i) => i.control?.name === "Beta")?.id);
+    expect(map.entries.filter((e) => /\/(books|films)\/(alpha|gamma)/.test(e.route)).length).toBe(2);
+  });
+});
+
+it("tries the setup chain and then the full path for a same-URL step", async () => {
+  const { attemptPlans } = await import("../src/agent/skills/explore.js");
+  const st = (id: string) => ({ id, action: "click" }) as never;
+  const map = { startUrl: O + "/", setup: [{ steps: [st("add")], at: "s1" }] };
+  const plans = attemptPlans(map, { short: { url: O + "/checkout", steps: [] }, full: [st("cart"), st("next")] });
+  expect(plans.map((p) => p.map((w) => `${w.url}:${w.steps.length}`))).toEqual([
+    [`${O}/checkout:0`], [`${O}/:2`], [`${O}/:1`, `${O}/checkout:0`], [`${O}/:1`, `${O}/:2`],
+  ]);
+  // No setup, and a short path that is the start page: the full path adds nothing new.
+  expect(attemptPlans({ startUrl: O + "/", setup: [] }, { short: { url: O + "/", steps: [] }, full: [] })).toHaveLength(1);
+});
+
+it("reopens a blocked item whose input was supplied, without its stale reason", () => {
+  const map = fresh();
+  const item = (id: string, unlock: string) => ({ id, key: id, entry: "s1", kind: "control" as const, via: [], status: "blocked" as const, code: false, tries: 0, turns: 0, why: "no test input was supplied", unlock });
+  map.frontier.push(item("i1", "Card number"), item("i2", "Other input"));
+  expect(reopen(map, ["Card number"])).toBe(1);
+  expect(map.frontier[0]).toMatchObject({ status: "open", unlock: "Card number" });
+  expect(map.frontier[0].why).toBeUndefined();
+  expect(map.frontier[1]).toMatchObject({ status: "blocked", why: "no test input was supplied" });
+});
+
+describe("pages that load with an HTTP error status", () => {
+  const setup = (status?: number) => {
+    const map = fresh();
+    see(map, page("/c/arts", ["Arts"], [link("Colour Theory Basics", "/c/arts/colour-theory"), link("Other", "/c/arts/other")]));
+    see(map, page("/c/arts/colour-theory", ["Page not found"], [ctl("button", "Home", "main")], { status }), map.frontier.find((i) => i.control?.name === "Colour Theory Basics")?.id);
+    return map;
+  };
+  it("records a 404 as a broken link: no items from it, not counted as a screen", () => {
+    const map = setup(404);
+    const bad = map.entries.find((e) => e.route.endsWith("/colour-theory"))!;
+    expect(bad.status).toBe(404);
+    expect(map.frontier.filter((i) => i.entry === bad.id)).toEqual([]);
+    expect(map.transitions.some((t) => t.to === bad.id)).toBe(true);
+    const c = coverage(map);
+    expect(c.broken).toEqual([{ label: "Colour Theory Basics", from: "Arts", route: O + "/c/arts/colour-theory", status: 404 }]);
+    expect(c.entries).toBe(map.entries.length - 1);
+  });
+  it("treats status 200 and an unknown status as a normal screen", () => {
+    for (const status of [200, 0, undefined]) {
+      const map = setup(status);
+      const e = map.entries.find((x) => x.route.endsWith("/colour-theory"))!;
+      expect(e.status).toBeUndefined();
+      expect(map.frontier.some((i) => i.entry === e.id)).toBe(true);
+      expect(coverage(map).broken).toEqual([]);
+    }
+  });
+});

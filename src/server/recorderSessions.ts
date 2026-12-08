@@ -9,8 +9,9 @@ import {
 } from "../stages/recorder.js";
 import { PERSONA_NAME, personaEnvRef } from "../stages/personas.js";
 import { FRAME_PATH_SEPARATOR, resolveLive } from "../stages/targetResolver.js";
+import { stableIdentityOf, stableTextIdentity } from "../agent/identity.js";
 import { AccessError } from "./authz.js";
-import { deleteTestAsset, readTestAsset, testAssetEnabled, type TestAsset } from "../testAssetStore.js";
+import { deleteTestAsset, readTestAsset, saveTestAsset, testAssetEnabled, type TestAsset } from "../testAssetStore.js";
 
 /**
  * Live recording sessions (docs/phases/PLAN_RECORD_ONCE.md, option C; RECORDER_ENABLED).
@@ -43,9 +44,26 @@ export type RecorderInput =
   | { type: "back" }
   | { type: "select"; value: string };
 
-interface Typing { handle: ElementHandle; target: Target; secret: boolean; value: string | null }
+interface Typing { handle: ElementHandle; target: Target; secret: boolean; otp: boolean; pw: string; value: string | null }
+
+import { PURCHASE_STOP_REASON } from "../agent/purchaseGuard.js";
+import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
+
+import { exploreScope, signingIn, supplyInputs } from "../explore/run.js";
+import { inScope } from "../explore/map.js";
+import { newTabWaits } from "../explore/page.js";
+import { exploreEnded } from "./siteModelStore.js";
+import type { SiteSeed } from "../explore/siteModel.js";
+import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
+import { proposeFact } from "../kb/projectMap.js";
+import { describeCheck, evaluateCheck, validateChecks } from "../agent/checks.js";
+import { newRunTokenContext } from "../text.js";
+import { FRONTDOOR_REF, openFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
+import { IS_SECRET_JS, markSecrets, matchesSecret, redactDeep, rememberSecret, secretValuesOf } from "../agent/secrets.js";
 
 export interface Session {
+  pdfRun?: PdfRun;
+  trial?: TrialState;
   id: string;
   userId: string;
   orgId: string;
@@ -84,6 +102,26 @@ export interface Session {
   personaBeforeLogin?: string | null;
   /** While set, recorded actions go into this persona's login block instead of the test's steps. */
   loginFor: string | null;
+  /** Where the steps stood when the run last resumed: a sign-in by hand is looked for after this. */
+  personFrom?: number;
+  /** Ids of fill steps the PERSON typed during a wait or pause (the agent's own fills are never rewritten as the username). */
+  personFills?: Set<string>;
+  /** The latest value in each password box filled by hand (target as text); memory only. Two boxes with different values: a change-password form. */
+  secretByBox?: Map<string, string>;
+  /** The kinds of password box filled so far ("current", "new"): both in one session means a change-password form. */
+  secretKinds?: Set<string>;
+  /** Ends a stuck run nobody answers (STUCK_WAIT_MINUTES). */
+  stuckTimer?: NodeJS.Timeout;
+  /** An explore run's end was already handed to the site model; cleared when the run starts again. */
+  exploreMerged?: boolean;
+}
+
+/** An explore session's run ended (or its browser closed): merge its map into the site model, once per end. */
+function mergeExplore(s: Session): void {
+  const runId = s.pdfRun?.task.kind === "explore" ? s.pdfRun.task.explore?.runId : undefined;
+  if (!runId || s.exploreMerged) return;
+  s.exploreMerged = true;
+  void exploreEnded({ orgId: s.orgId, projectId: s.projectId, runId });
 }
 
 const sessions = new Map<string, Session>();
@@ -94,7 +132,22 @@ const sessions = new Map<string, Session>();
 
 export function activeRecordingCount(): number { return sessions.size; }
 
-export async function startRecording(opts: { userId: string; orgId: string; projectId: string; url: string }): Promise<string> {
+export async function startRecording(opts: {
+  userId: string; orgId: string; projectId: string; url: string; demo?: boolean; pdfTask?: PdfTask;
+  /**
+   * D-87: the project's Salesforce org connection, resolved by the route (index.ts) when the project
+   * is bound to one of the start address's own org. A PDF trial then signs in through the
+   * server-minted frontdoor before opening the start address, and the recorded steps begin with a
+   * navigate to FRONTDOOR_REF so a saved test signs in the same way. Absent: exactly as before.
+   */
+  signIn?: FrontdoorSession;
+  /** D-87: why the project's connection was not used (shown once on the page). */
+  signInNotice?: string;
+  /** Explore again: the stored site model this explore starts from, loaded by the route. */
+  seed?: SiteSeed;
+  /** The project's "Test site" setting, resolved by the route: orders and payments on this host (and its subdomains) are not real. */
+  testSiteHost?: string;
+}): Promise<string> {
   sweep();
   if (sessions.size >= maxSessions()) {
     throw new AccessError(429, `${sessions.size} recording(s) already running on this server — finish one and try again.`);
@@ -105,27 +158,59 @@ export async function startRecording(opts: { userId: string; orgId: string; proj
       ...browserContextOptions(),
       viewport: VIEWPORT,
       deviceScaleFactor: 1,
-      acceptDownloads: false,
+      acceptDownloads: opts.pdfTask?.verification === "round_trip",
       serviceWorkers: "block",
     });
-    await guardNetwork(context);
+    if (opts.demo) {
+      await context.route("**/*", route => route.request().url() === storeUrl
+        ? route.fulfill({contentType:"text/html",body:storeHtml}) : route.abort());
+    } else await guardNetwork(context);
     const page = await context.newPage();
     const id = randomBytes(16).toString("hex");
     const s: Session = {
       id, userId: opts.userId, orgId: opts.orgId, projectId: opts.projectId, startUrl: opts.url,
-      browser, context, page, cdp: null, frame: null, frameSeq: 0,
+      browser, context, page, pdfRun: opts.pdfTask ? {task:opts.pdfTask,turns:0,...(opts.seed ? {seed:opts.seed} : {})} : undefined, cdp: null, frame: null, frameSeq: 0,
       steps: [], checkMode: false, typing: null, pendingSelect: null, pendingUpload: null, uploadMode: false, notices: [],
       createdAt: Date.now(), lastActive: Date.now(), busy: Promise.resolve(), closed: false,
       personas: new Map(), persona: null, loginFor: null, personaPages: new Map(), defaultPage: page,
     };
     sessions.set(id, s);
+    if (s.pdfRun) s.pdfRun.steps = () => s.steps;
     wirePage(s, page);
     context.on("page", (p) => { void adoptPopup(s, p); });
     await startScreencast(s);
+    if (opts.signInNotice) s.notices.push(opts.signInNotice);
+    // D-87: sign in through the project's org connection first (PDF trials only). The minted URL
+    // carries an access token: it is opened here and never logged, recorded or shown; the step
+    // records FRONTDOOR_REF instead. A refusal falls back to today's hand sign-in.
+    let signedIn = false;
+    if (opts.signIn && opts.pdfTask) {
+      try {
+        await openFrontdoor(page, opts.signIn);
+        signedIn = true;
+      } catch (err) {
+        s.notices.push(`Signing in through the project's Salesforce connection did not work, so sign in by hand. ${(err as Error).message.split("\n")[0]}`);
+        // Leave whatever Salesforce showed (its address can carry the refused session id).
+        await page.goto("about:blank").catch(() => {});
+      }
+    }
     await page.goto(opts.url, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch((err) => {
       s.notices.push(`Could not open the page: ${(err as Error).message.split("\n")[0]}`);
     });
-    s.steps = appendAction(s.steps, { kind: "navigate", url: page.url() !== "about:blank" ? page.url() : opts.url });
+    if (signedIn) s.steps = appendAction(s.steps, { kind: "navigate", url: FRONTDOOR_REF });
+    const landed = page.url();
+    // Never record an address that may hold a session id (a frontdoor or login redirect).
+    const unsafe = !!opts.signIn && /frontdoor\.jsp|[?&]sid=|startURL=/i.test(landed);
+    s.steps = appendAction(s.steps, { kind: "navigate", url: landed !== "about:blank" && !unsafe ? landed : opts.url });
+    if (opts.demo) {
+      s.trial = trialState();
+      void runStoreTrial(page, s.trial);
+    }
+    if (s.pdfRun) {
+      s.trial = trialState();
+      s.trial.testSiteHost = opts.testSiteHost ?? "";
+      s.trial.status = "ready";
+    }
     return id;
   } catch (err) {
     await browser.close().catch(() => {});
@@ -146,6 +231,11 @@ export async function closeRecording(s: Session): Promise<void> {
   s.closed = true;
   sessions.delete(s.id);
   s.typing = null;
+  clearTimeout(s.stuckTimer);
+  // The loop ends on the closed page; it must read as "stopped" (the person closed it), not as a run that could not act.
+  if (s.trial?.status === "running" && !s.trial.stopRun) s.trial.stopRun = "Closed by the person.";
+  mergeExplore(s);
+  if (s.pdfRun) s.pdfRun.file = undefined;
   await s.browser.close().catch(() => {});
 }
 
@@ -230,10 +320,14 @@ function wirePage(s: Session, page: Page): void {
   });
 }
 
-/** A link that opened a new tab: show that tab from now on, as the person would see it. */
+/**
+ * A link that opened a new tab. While recording by hand, that tab is shown from now on, as the person would see it.
+ * An agent run (or the demo) keeps the page it holds: the new tab's address is read, the tab closed, and the run's own page opens it.
+ */
 async function adoptPopup(s: Session, p: Page): Promise<void> {
   // Only a tab opened from the page being recorded (a persona's other context is not on screen).
   if (s.closed || p === s.page || p.context() !== s.page.context()) return;
+  if (s.pdfRun || s.trial) return followNewTab(s, p);
   await p.waitForLoadState("domcontentloaded").catch(() => {});
   const old = s.page;
   s.page = p;
@@ -244,6 +338,33 @@ async function adoptPopup(s: Session, p: Page): Promise<void> {
   await old.close().catch(() => {});
   s.notices.push("A new tab opened; the recording continues in it. The saved test will open that address directly.");
   record(s, { kind: "navigate", url: p.url() });
+}
+
+async function followNewTab(s: Session, p: Page): Promise<void> {
+  const page = s.page;
+  let done!: () => void;
+  const wait = new Promise<void>((r) => { done = r; });
+  newTabWaits.set(page, wait);
+  try {
+    await p.waitForURL(/^https?:/, { waitUntil: "commit", timeout: 5_000 }).catch(() => {});
+    const url = p.url();
+    await p.close().catch(() => {});
+    if (!/^https?:/.test(url)) { s.notices.push("A new tab opened with no address; it was closed and the run stayed on its page."); return; }
+    const scope = s.pdfRun && exploreScope(s.pdfRun);
+    const at = new URL(url);
+    if (scope && !inScope(scope, at.origin + at.pathname)) { s.notices.push(`A link opened a new tab on ${at.host}, outside this exploration. It was closed and the run stayed on its page.`); return; }
+    try {
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    } catch (err) {
+      s.notices.push(`A link opened a new tab that the run could not open on its own page: ${(err as Error).message.split("\n")[0]}`);
+      return;
+    }
+    s.notices.push("A link opened a new tab; the run opened that address on its own page. The saved test will open it directly.");
+    s.steps = appendAction(s.steps, { kind: "navigate", url: page.url() });
+  } finally {
+    done();
+    if (newTabWaits.get(page) === wait) newTabWaits.delete(page);
+  }
 }
 
 /** The latest frame, or null when nothing newer than `after` has arrived. */
@@ -320,7 +441,13 @@ const DESCRIBE = new Function("el", `
     if (cur === document.body) break;
     cur = parent;
   }
+  var secret = ${IS_SECRET_JS};
+  if (secret) el.__tbSecret = true;
+  var otp = /one-time-code/i.test((el.getAttribute && el.getAttribute("autocomplete")) || "");
+  var ac = (el.getAttribute && el.getAttribute("autocomplete")) || "";
+  var pw = /current-password/i.test(ac) ? "current" : /new-password/i.test(ac) ? "new" : "";
   return {
+    secret: secret, otp: otp, pw: pw,
     tag: tag, type: type, testId: testId || "", label: label.replace(/\\s+/g, " ").slice(0, 120),
     placeholder: (el.getAttribute && el.getAttribute("placeholder")) || "",
     text: text.length <= 80 ? text : "",
@@ -342,6 +469,8 @@ interface ElementInfo {
   options: { value: string; label: string }[]; checked: boolean; id: string; nameAttr: string;
   hint: string; structuralCss: string;
   isFrame: boolean; editable: boolean; accept: string; multiple: boolean;
+  /** Seen as a password at any time this session (see secrets.ts). */
+  secret: boolean; otp: boolean; pw: string;
 }
 
 /** An id that looks generated per render (React useId ":r1:", long digit runs) is not kept. */
@@ -631,6 +760,31 @@ function record(s: Session, action: RecordedAction): void {
   s.steps = next;
 }
 
+/** Names a reason the agent's path cannot be replayed (the save is refused while one stands). */
+function trialGap(s: Session, why: string): void {
+  if (s.trial && !s.trial.replayGaps.includes(why)) s.trial.replayGaps.push(why);
+}
+
+/** Whether the person is driving an agent run that is waiting for them or paused. */
+const personDriving = (s: Session) => !!s.pdfRun && !!s.trial && (s.trial.status === "waiting" || s.trial.status === "paused");
+
+/**
+ * The person's click goes through the same address-finding as the agent's (identity.ts). A target
+ * that is only a position (nth) is replaced by a unique stable address, or the click is not saved and
+ * the path gets a gap: a replay must never press "the third Add to cart".
+ */
+async function personTarget(s: Session, handle: ElementHandle, info: ElementInfo, target: Target | null): Promise<Target | null> {
+  if (!target) return null;
+  const positional = (target.nth !== undefined && target.nth !== null) || (!!target.css && /:nth-(of-type|child)\(/.test(target.css));
+  if (!positional) return target;
+  const ax = await axRoleName(s, handle);
+  let css = ax ? await stableIdentityOf(s.page, handle, ax.role, ax.name) : null;
+  if (!css && info.text) css = await stableTextIdentity(s.page, handle, info.text);
+  if (css) return { css, ...(ax ? { role: ax.role, name: ax.name } : {}) } as Target;
+  trialGap(s, "a click by hand could only be named by its position among similar controls, which a replay cannot rely on");
+  return null;
+}
+
 /**
  * Write the box's current value into the steps. Called straight after EVERY keystroke batch, not
  * only when the person moves on: a framework that re-renders the box (a React modal does) detaches
@@ -638,16 +792,43 @@ function record(s: Session, action: RecordedAction): void {
  * after the next click. Consecutive fills of one box merge (appendAction), so this costs no steps.
  * When the handle is gone, the box that has focus now is read instead.
  */
+/** A box the page has removed still answers with its OLD value, so a detached one reads as null. */
+const readValue = (h: ElementHandle) => h.evaluate((el) => {
+  const e = el as HTMLInputElement;
+  if (!e.isConnected) return null;
+  return typeof e.value === "string" ? e.value : (e.textContent ?? "");
+});
+
+/** A box that already holds a secret typed earlier (a toggle swapped in a fresh input) is secret too: it inherits the mark. */
+async function inheritSecret(s: Session, handle: ElementHandle, info: ElementInfo): Promise<void> {
+  if (info.secret || !info.editable) return;
+  if (!matchesSecret(s.page, await readValue(handle).catch(() => null))) return;
+  info.secret = true;
+  await handle.evaluate((el) => { (el as unknown as { __tbSecret: boolean }).__tbSecret = true; }).catch(() => {});
+}
+
 async function captureTyped(s: Session): Promise<void> {
   const t = s.typing;
   if (!t) return;
-  // A box the page has removed still answers with its OLD value, so a detached one reads as null.
-  const read = (h: ElementHandle) => h.evaluate((el) => {
-    const e = el as HTMLInputElement;
-    if (!e.isConnected) return null;
-    return typeof e.value === "string" ? e.value : (e.textContent ?? "");
-  });
-  if (t.secret) { record(s, { kind: "fill", target: t.target, value: "", secret: true }); return; }
+  if (t.otp && s.trial) {
+    // A one-time code is for this sign-in only: never saved as a literal, and a replay cannot reuse it.
+    trialGap(s, "one-time code typed by hand: replay cannot reuse it");
+    return;
+  }
+  if (t.secret) {
+    record(s, { kind: "fill", target: t.target, value: "", secret: true });
+    // What was typed is kept in memory for this session only, so a copy of it in another box is recognised.
+    const typed = await readValue(t.handle).catch(() => null);
+    rememberSecret(s.page, typed);
+    if (s.trial && typed) (s.secretByBox ??= new Map()).set(JSON.stringify(t.target), typed);
+    if (s.trial) {
+      (s.secretKinds ??= new Set()).add(t.pw);
+      // A change-password form has the current and a new password: one reference cannot stand for both. A sign-up password and its confirmation are one value.
+      if (s.secretKinds.has("current") && s.secretKinds.has("new")) trialGap(s, "a form with the current and a new password was filled: replay cannot tell which password goes where");
+    }
+    return;
+  }
+  const read = readValue;
   let value = await read(t.handle).catch(() => null);
   if (value === null) {
     const active = (await activeBox(s)).handle;
@@ -668,6 +849,14 @@ async function captureTyped(s: Session): Promise<void> {
       t.handle = current;
     }
   }
+  // The same secret in a box that was not marked (the page swapped in a new input): it is a password too.
+  if (value !== null && matchesSecret(s.page, value)) {
+    t.secret = true;
+    await t.handle.evaluate((el) => { (el as unknown as { __tbSecret: boolean }).__tbSecret = true; }).catch(() => {});
+    rememberSecret(s.page, value);
+    record(s, { kind: "fill", target: t.target, value: "", secret: true });
+    return;
+  }
   if (value !== null) t.value = value;
   if (t.value !== null) record(s, { kind: "fill", target: t.target, value: t.value, secret: false });
 }
@@ -677,6 +866,8 @@ async function flushTyping(s: Session, end: boolean): Promise<void> {
   const t = s.typing;
   if (!t) return;
   await captureTyped(s);
+  // The person has moved on: two password boxes holding different values are a change-password form, even with no autocomplete hint.
+  if (end && t.secret && s.trial && new Set(s.secretByBox?.values()).size > 1) trialGap(s, "two password boxes were filled with different values (a change-password form): replay cannot tell which password goes where");
   if (end) { await t.handle.dispose().catch(() => {}); s.typing = null; }
 }
 
@@ -700,13 +891,16 @@ async function beginTyping(s: Session): Promise<boolean> {
   await flushTyping(s, true);
   const info = await active.evaluate(DESCRIBE).catch(() => null);
   if (!info?.editable) { await active.dispose().catch(() => {}); return false; }
-  const target = await resolveTarget(s, active, info, where);
+  await inheritSecret(s, active, info);
+  const resolved = await resolveTarget(s, active, info, where);
+  // Reached by Tab or a click: named like the agent names a control, never by position.
+  const target = personDriving(s) ? await personTarget(s, active, info, resolved) : resolved;
   if (!target) {
     s.notices.push("Typing into a box that could not be named — it was not recorded.");
     await active.dispose().catch(() => {});
     return false;
   }
-  s.typing = { handle: active, target, secret: info.type === "password", value: null };
+  s.typing = { handle: active, target, secret: info.secret, otp: info.otp, pw: info.pw, value: null };
   return true;
 }
 
@@ -733,6 +927,7 @@ async function clickWatchingForChooser(s: Session, x: number, y: number): Promis
 
 async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   await flushTyping(s, true);
+  if (s.trial) await markSecrets(s.page); // a password box shown as text by an eye icon stays secret
   const x = clamp(xf * VIEWPORT.width, VIEWPORT.width);
   const y = clamp(yf * VIEWPORT.height, VIEWPORT.height);
   const at = await elementAt(s, x, y);
@@ -740,6 +935,7 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   const info = at?.info ?? null;
 
   if (!handle || !info) { await s.page.mouse.click(x, y); return; }
+  if (s.trial) await inheritSecret(s, handle, info);
   if (info.isFrame) {
     // Only a frame elementAt() could not step into (no unique selector for it) reaches here. A file
     // chooser it opens is still captured; any other click in it is not recorded.
@@ -760,7 +956,8 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
     return;
   }
 
-  const target = await resolveTarget(s, handle, info, at!.where);
+  const resolved = await resolveTarget(s, handle, info, at!.where);
+  const target = personDriving(s) ? await personTarget(s, handle, info, resolved) : resolved;
 
   if (s.uploadMode) {
     s.uploadMode = false;
@@ -826,7 +1023,7 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   } else {
     // Remember the exact field at click time. Waiting until the first text batch to discover the
     // active element loses React-controlled inputs that remount or blur themselves on focus.
-    s.typing = { handle, target, secret: info.type === "password", value: null };
+    s.typing = { handle, target, secret: info.secret, otp: info.otp, pw: info.pw, value: null };
     record(s, { kind: "click", target }); // dropped again if typing into this box follows
     return; // the typing state owns this handle
   }
@@ -835,9 +1032,295 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
 
 const RECORDED_KEYS = new Set(["Enter", "Escape"]);
 
+export function supplyTrialPdf(s: Session, file: TrialPdf): Promise<void> {
+  return serial(s, async () => {
+    if (!s.pdfRun || !s.trial || !["ready", "waiting", "needs_pdf"].includes(s.trial.status)) {
+      throw new AccessError(409, "This run is not waiting for a PDF.");
+    }
+    s.pdfRun.file = file;
+  });
+}
+
+/**
+ * Save what the live trial just did as an ordinary recorded step, so a run that passes can be kept
+ * as a test and replayed with no model (the same steps, generator and save path a hand recording
+ * uses). The model chose the action; what is stored is the element Playwright actually acted on,
+ * named here against the live page. Anything a saved step cannot repeat is listed in
+ * `trial.replayGaps` instead, and the page offers Save only when that list is empty.
+ */
+async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
+  const trial = s.trial;
+  if (!trial) return;
+  const gap = (why: string) => { if (!trial.replayGaps.includes(why)) trial.replayGaps.push(why); };
+  // `css` is a unique, stable address the loop found for a control that shares its name with others (agent/identity.ts).
+  const named = (x: { role: string; name: string; css?: string }): Target => ({ role: x.role, name: x.name, ...(x.css ? { css: x.css } : {}) });
+  // A button or input shared with others by name: a position among them is not a stable address, so it is a gap, never a silent index.
+  const positional = (t: Target | null) => t?.nth !== undefined && t.nth !== null;
+  switch (e.kind) {
+    case "click":
+      record(s, { kind: "click", target: named(e) });
+      return;
+    case "search":
+      record(s, { kind: "fill", target: named(e), value: e.query, secret: false });
+      if (e.submit) record(s, { kind: "press", key: "Enter" });
+      return;
+    case "fill":
+      record(s, { kind: "fill", target: named(e), value: e.value, secret: false });
+      return;
+    case "select":
+      record(s, { kind: "select", target: named(e), value: e.option });
+      return;
+    case "check":
+      record(s, { kind: "check", target: named(e), checked: e.checked !== false });
+      return;
+    case "verified_visible":
+      record(s, { kind: "assert_visible", target: { role: e.role, name: e.name } });
+      return;
+    case "verified_url":
+      record(s, { kind: "assert_url", value: e.value });
+      return;
+    case "reopen":
+      record(s, { kind: "navigate", url: e.url });
+      return;
+    case "verified":
+      record(s, { kind: "assert_text", text: e.text, ...(e.role && e.name ? { target: { role: e.role, name: e.name } } : {}) });
+      return;
+    case "verified_count":
+      record(s, { kind: "assert_count", target: { role: e.role, name: e.name }, n: e.n });
+      return;
+    case "pick":
+      if (!e.controlCss || !e.optionCss) { gap('the dropdown "' + e.control + '" has no role and no unique stable address for its control or options, so a saved test cannot choose in it'); return; }
+      record(s, { kind: "click", target: { css: e.controlCss, text: e.control } });
+      record(s, { kind: "click", target: { css: e.optionCss, text: e.option } });
+      if (e.shownCss) record(s, { kind: "assert_visible", target: { css: e.shownCss, text: e.option } });
+      return;
+    case "unrecorded":
+      gap(e.what);
+      return;
+    case "submit": {
+      const info = await e.button.evaluate(DESCRIBE).catch(() => null);
+      const target = info ? await resolveTarget(s, e.button, info) : null;
+      if (positional(target)) gap("the form's submit button shares its name with others and could only be told apart by position");
+      else if (target) record(s, { kind: "click", target });
+      else gap("the form's submit button could not be named uniquely");
+      return;
+    }
+    case "upload": {
+      if (!testAssetEnabled()) { gap("saving uploaded files is turned off on this server (TEST_ASSET_UPLOAD_ENABLED)"); return; }
+      const info = await e.input.evaluate(DESCRIBE).catch(() => null);
+      const target = info ? await resolveFramedUploadTarget(s, e.input, info) : null;
+      if (!target || positional(target)) { gap("the file input could not be named uniquely"); return; }
+      // Stored under the name with `{{uid}}` in place of this run's code: each replay uploads under
+      // a fresh name, so its check can only be met by its own upload (generator.ts, upload).
+      let stored: TestAsset;
+      try { stored = saveTestAsset(e.bytes, e.fileName, e.mimeType ?? "application/pdf"); } catch (err) {
+        gap(`the PDF could not be stored for replay (${(err as Error).message})`);
+        return;
+      }
+      record(s, { kind: "upload", target, assets: [{ ...stored, fileName: e.replayName }], mode: "input" });
+      return;
+    }
+  }
+}
+
+/**
+ * Why a live trial's steps may NOT be saved as a test right now, or null when they may: only a run
+ * that PASSED, with nothing in `replayGaps`. Checked by the save route itself, not only by the page
+ * hiding its button — a save while the run is still going, or one whose path cannot replay, would
+ * store a test that does not do what the trial proved.
+ */
+export function trialSaveRefusal(s: Session): string | null {
+  if (!s.trial) return null;
+  if (!s.pdfRun) return "This browser is controlled by the worker.";
+  if (s.trial.status !== "passed") return "Only a live run that passed can be saved as a test.";
+  if (s.trial.replayGaps.length) return "This run cannot be saved as a repeatable test yet: " + s.trial.replayGaps.join("; ") + ".";
+  return null;
+}
+
+type Choose = Parameters<typeof runPdfTrial>[4];
+const stuckWaitMs = () => Number(process.env.STUCK_WAIT_MINUTES ?? 15) * 60_000;
+export const STOP_RUN = "Stop the run";
+
+/** Starts (or restarts) the agent loop; a run that ends stuck waits for an answer, but not forever. */
+function startTrialRun(s: Session, choose?: Choose): void {
+  const trial = s.trial!;
+  trial.status = "running";
+  trial.detail = "";
+  trial.question = undefined;
+  trial.pauseRequested = false;
+  clearTimeout(s.stuckTimer);
+  s.exploreMerged = false;
+  // A stuck run, an unanswered "is this the result you expected?" or checks nobody approved wait for a person, but not forever.
+  // Nobody answering ends the run Inconclusive, never Failed: the run did not reach its end.
+  const waiting = () => !s.closed && trial.status === "needs_input" && (trial.question?.kind === "stuck" || trial.question?.kind === "purchase" || trial.question?.kind === "confirm" || !!trial.proposedChecks);
+  void runPdfTrial(s.page, s.startUrl, trial, s.pdfRun!, choose, (e) => recordTrialEvent(s, e)).then(() => {
+    if (s.trial?.explore?.stop) mergeExplore(s);
+    if (!waiting()) return;
+    s.stuckTimer = setTimeout(() => void serial(s, async () => {
+      if (!waiting()) return;
+      const minutes = Math.round(stuckWaitMs() / 60_000);
+      if (trial.proposedChecks) {
+        trial.proposedChecks = undefined;
+        trial.report = { verdict: "inconclusive", saved: "unverified", source: "runner", stage: "locate_record_or_upload", expected: "", record: "", checkedAt: new Date().toISOString(),
+          observed: "Nobody approved the success checks in " + minutes + " minutes, so nothing ran." };
+        trial.status = "inconclusive";
+        return;
+      }
+      trial.stopRun = trial.question!.kind === "purchase" ? PURCHASE_STOP_REASON
+        : "Nobody answered in " + minutes + " minutes, so the run stopped. " + (trial.question!.kind === "confirm" ? "The result was never confirmed." : trial.stuckReason);
+      startTrialRun(s, choose);
+    }), stuckWaitMs());
+    s.stuckTimer.unref();
+  });
+}
+
+/**
+ * The person approved (and maybe edited) the success checks of a general run. The shape is checked
+ * here, a check that already holds on the first screen is refused (it would prove nothing), and the
+ * list is frozen: nothing changes it after this. Only once, and only while the run waits for it.
+ */
+export function approveChecks(s: Session, raw: unknown, choose?: Choose): Promise<void> {
+  return serial(s, async () => {
+    const t = s.trial;
+    if (!s.pdfRun || !t || s.pdfRun.task.kind !== "general" || s.pdfRun.checks || !t.proposedChecks || t.status !== "needs_input") {
+      throw new AccessError(409, "This run is not waiting for its success checks.");
+    }
+    const valid = validateChecks(raw);
+    if (!valid.ok) throw new AccessError(400, valid.error);
+    const tokens = newRunTokenContext();
+    for (const c of valid.checks) {
+      if ((await evaluateCheck(s.page, c, tokens)).met) throw new AccessError(400, describeCheck(c) + ", but it is already true before the test starts, so it proves nothing. Change or remove it.");
+    }
+    s.pdfRun.checks = Object.freeze(valid.checks.map(c => Object.freeze({ ...c })));
+    t.approvedChecks = [...s.pdfRun.checks];
+    t.proposedChecks = undefined;
+    startTrialRun(s, choose);
+  });
+}
+
+/** Take control: a running agent stops after its current action; a stuck run stops at once. */
+export function pauseTrial(s: Session): Promise<void> {
+  return serial(s, async () => {
+    const t = s.trial;
+    if (!t) throw new AccessError(409, "This run cannot be paused.");
+    if (t.status === "running") t.pauseRequested = true;
+    else if (t.status === "needs_input" && (t.question?.kind === "stuck" || t.question?.kind === "purchase")) {
+      clearTimeout(s.stuckTimer);
+      t.status = "paused";
+      t.question = undefined;
+      t.detail = "You are in control. Hand back when you are done.";
+    } else if (t.status !== "waiting" && t.status !== "paused") throw new AccessError(409, "The run cannot be paused now.");
+  });
+}
+
+/** The person's answer to the agent's question (or "Stop the run" to a stuck run). */
+export function answerTrial(s: Session, answer: string, remember = false, choose?: Choose, ticked?: string[]): Promise<void> {
+  return serial(s, async () => {
+    const t = s.trial;
+    const q = t?.question;
+    if (!s.pdfRun || !t || t.status !== "needs_input" || !q) throw new AccessError(409, "This run is not waiting for an answer.");
+    const text = answer.trim().slice(0, 500);
+    if (!text) throw new AccessError(400, "Type or choose an answer.");
+    if (q.kind === "purchase" && text !== STOP_RUN) {
+      // Only "Stop the run" or Take control (pauseTrial) answer this: the agent never goes on to place the order itself.
+      throw new AccessError(400, 'Choose "Take control" to do it yourself, or "Stop the run".');
+    }
+    // Ticks on an offer of result candidates: only shown ids, and a tick needs a heading or an address. No tick means none.
+    const picked = q.kind === "confirm" && q.candidates ? [...new Set(ticked ?? [])] : undefined;
+    if (picked?.some(id => !q.candidates!.some(c => c.id === id))) throw new AccessError(400, "Tick only the items shown.");
+    if (picked?.length && !picked.some(id => q.candidates!.find(c => c.id === id)!.kind !== "text")) throw new AccessError(400, "Tick at least one heading or address.");
+    if (q.kind === "purchase") {
+      t.stopRun = PURCHASE_STOP_REASON;
+    } else if (q.kind === "stuck" && text === STOP_RUN) {
+      t.stopRun = "Stopped by the person after the run got stuck. " + t.stuckReason;
+    } else {
+      t.answers.push({ question: q.text, answer: text, ...(picked ? { ticked: picked } : {}) });
+      t.actions.push("Answered: " + text.slice(0, 100));
+      t.memoryNote = "";
+      if (remember) {
+        // Only ever a PROPOSED fact: it needs approval, and it is never used as evidence.
+        const saved = await proposeFact(s.orgId, s.projectId, {
+          kind: "person_answer", subject: { origin: new URL(s.startUrl).origin }, source: "person", confidence: 1,
+          statement: "When asked \"" + q.text + "\", the person answered \"" + text + "\".",
+        }).catch(() => null);
+        t.memoryNote = saved ? "Saved as a proposed fact for this site. It needs approval before it is used." : "Saved for this run only.";
+      }
+    }
+    startTrialRun(s, choose);
+  });
+}
+
+/** An explore run that finished or paused with items waiting for a test input: the person typed them, so the items open again and the run goes on. */
+export function supplyExploreInputs(s: Session, inputs: Record<string, string>, choose?: Choose): Promise<void> {
+  return serial(s, async () => {
+    const t = s.trial;
+    if (!s.pdfRun || !t || s.pdfRun.task.kind !== "explore" || t.status === "running") throw new AccessError(409, "No explore run is waiting for inputs.");
+    if (!supplyInputs(s.page, s.pdfRun, t, inputs)) throw new AccessError(409, "No explore run is waiting for inputs.");
+    startTrialRun(s, choose);
+  });
+}
+
+export function resumePdfTrial(s: Session, choose?: Choose): Promise<void> {
+  return serial(s, async () => {
+    if (!s.pdfRun && s.trial?.status === "paused") {
+      // The demo store run: the same loop, started again on the page the person left.
+      s.trial.status = "running";
+      s.trial.detail = "";
+      void runStoreTrial(s.page, s.trial);
+      return;
+    }
+    if (!s.pdfRun || !s.trial || !["ready", "waiting", "needs_pdf", "paused"].includes(s.trial.status)) return;
+    if (s.trial.status === "paused") s.trial.handedBack = true;
+    // What the person typed or clicked while the run waited or was paused is saved as steps (handleInput),
+    // a password as ${env:TEST_PASSWORD}. The box still being typed in is written now, before the agent's own steps.
+    if (s.pdfRun) await flushTyping(s, true);
+    // A sign-in that produced no step (a session the person already had, a page the screen could not click) cannot be repeated by a replay.
+    if (s.trial.status === "waiting" && !signInCaptured(s)) {
+      const why = "sign-in was done by hand, so a replay needs its own way to sign in";
+      if (!s.trial.replayGaps.includes(why)) s.trial.replayGaps.push(why);
+    }
+    s.personFrom = s.steps.length;
+    startTrialRun(s, choose);
+  });
+}
+
+/** The fills the person typed on an agent run (none for a hand recording, which rewrites as before). */
+export const personFillsOf = (s: Session): ReadonlySet<string> | undefined => (s.pdfRun && s.trial ? (s.personFills ?? new Set<string>()) : undefined);
+
+/** The person's sign-in was saved as steps: a password reference typed during the wait, then a click or key after it. */
+function signInCaptured(s: Session): boolean {
+  const mine = s.steps.slice(s.personFrom ?? 0);
+  const at = mine.findIndex((x) => x.action === "fill" && x.value === PASSWORD_REF);
+  return at >= 0 && mine.slice(at + 1).some((x) => x.action === "click" || x.action === "press");
+}
+
+const PERSON_LOST = "something you did by hand could not be saved as a step, so a replay would not repeat it";
+
+/** True when the click lands on blank page (the body itself): nothing to name, and a replay needs nothing. */
+const blankAt = (s: Session, ev: { x: number; y: number }) =>
+  s.page.evaluate(`(() => { var e = document.elementFromPoint(${clamp(ev.x * VIEWPORT.width, VIEWPORT.width)}, ${clamp(ev.y * VIEWPORT.height, VIEWPORT.height)}); return !e || e === document.body || e === document.documentElement; })()`).catch(() => false) as Promise<boolean>;
+
 export function handleInput(s: Session, events: RecorderInput[]): Promise<void> {
   return serial(s, async () => {
+    // An agent run that waits for a sign-in or is paused takes the person's input like the Record tab does:
+    // each click and keystroke becomes a replayable step (a password only as a reference).
+    const person = !!s.pdfRun && !!s.trial && (s.trial.status === "waiting" || s.trial.status === "paused");
+    if (s.pdfRun || s.trial) {
+      const status = s.trial?.status;
+      if (status !== "waiting" && status !== "paused") return;
+      if (!s.pdfRun) {
+        // The demo store run: nothing is saved from it.
+        for (const ev of events) {
+          if (ev.type === "click") await s.page.mouse.click(ev.x * VIEWPORT.width, ev.y * VIEWPORT.height);
+          if (ev.type === "text") await s.page.keyboard.insertText(ev.text);
+          if (ev.type === "key") await s.page.keyboard.press(ev.key);
+          if (ev.type === "scroll") await s.page.mouse.wheel(ev.dx ?? 0, ev.dy);
+        }
+        return;
+      }
+    }
     for (const ev of events) {
+      const before = person ? { steps: s.steps, blank: ev.type === "click" ? await blankAt(s, ev) : false } : null;
       switch (ev.type) {
         case "click":
           await onClick(s, ev.x, ev.y);
@@ -894,6 +1377,11 @@ export function handleInput(s: Session, events: RecorderInput[]): Promise<void> 
           break;
         }
       }
+      if (before) {
+        await afterPersonInput(s, ev, before);
+        const known = new Set<Step>(before.steps); // by object: a fill replaces the click before it under the same id
+        for (const x of s.steps) if (x.action === "fill" && !known.has(x)) (s.personFills ??= new Set()).add(x.id);
+      }
     }
   });
 }
@@ -907,6 +1395,29 @@ export function assertUploadRoom(s: Session): void {
   if (s.pendingUpload.assets.length >= MAX_UPLOAD_ASSETS) {
     throw new AccessError(409, `an upload step can carry at most ${MAX_UPLOAD_ASSETS} files`);
   }
+}
+
+/**
+ * After one input event of a person on an agent run: anything that did not become a step is named as a replay gap,
+ * decided from what the session now holds (steps, typing state, a pending chooser), never from the text of a notice.
+ */
+async function afterPersonInput(s: Session, ev: RecorderInput, before: { steps: Step[]; blank: boolean }): Promise<void> {
+  const trial = s.trial!;
+  const gap = (why: string) => { if (!trial.replayGaps.includes(why)) trial.replayGaps.push(why); };
+  // The agent screen has no chooser for a native dropdown or a file: drop it, and say it was not saved.
+  if (s.pendingSelect || s.pendingUpload) {
+    await s.pendingSelect?.handle.dispose().catch(() => {});
+    await s.pendingUpload?.handle.dispose().catch(() => {});
+    s.pendingSelect = null;
+    s.pendingUpload = null;
+    gap("a dropdown or file control was used by hand, which a saved test cannot repeat");
+    return;
+  }
+  const lost = ev.type === "click" ? !before.blank && s.steps === before.steps
+    : ev.type === "text" ? !s.typing
+    : ev.type === "key" ? !RECORDED_KEYS.has(ev.key) && ev.key !== "Tab" && ev.key !== "Shift+Tab" && !s.typing
+    : false;
+  if (lost) gap(PERSON_LOST);
 }
 
 /** Attach a server-managed asset to the file input the person clicked and record one upload step. */
@@ -956,15 +1467,20 @@ export function handleUpload(s: Session, asset: TestAsset, final = true): Promis
 export async function recordingState(s: Session) {
   await serial(s, () => flushTyping(s, false));
   const notices = s.notices.splice(0);
+  // Nothing the poll sends may carry a secret the person or a test input typed: one pass over the trial and the steps.
+  const secrets = secretValuesOf(s.page);
   return {
     id: s.id,
     projectId: s.projectId,
-    url: s.page.url(),
-    title: await s.page.title().catch(() => ""),
+    url: redactDeep(s.pdfRun && ["ready","waiting"].includes(s.trial?.status ?? "") ? s.startUrl : s.page.url(), secrets),
+    title: redactDeep(await s.page.title().catch(() => ""), secrets),
     viewport: VIEWPORT,
     frameSeq: s.frameSeq,
+    // An explore run keeps its prompts and snapshots in the turn files, so the poll sends none of them.
+    ...(s.trial ? {trial: redactDeep(s.pdfRun?.task.kind === "explore" ? {...s.trial, status: signingIn(s.pdfRun, s.trial) ? "running" : s.trial.status, screens: [], answers: s.trial.answers.map(a => ({question: a.question, answer: ""})), modelTurns: s.trial.modelTurns.map(t => ({response: t.response}))} : s.trial, secrets)} : {}),
+    ...(s.pdfRun ? {taskKind: s.pdfRun.task.kind ?? "upload_file"} : {}),
     checkMode: s.checkMode,
-    steps: stepsAsText(s.steps),
+    steps: redactDeep(stepsAsText(s.steps), secrets),
     pendingSelect: s.pendingSelect ? { options: s.pendingSelect.options } : null,
     uploadMode: s.uploadMode,
     pendingUpload: s.pendingUpload ? { accept: s.pendingUpload.accept, multiple: s.pendingUpload.multiple, mode: s.pendingUpload.mode } : null,
@@ -988,7 +1504,9 @@ export function undoLastStep(s: Session): Promise<void> {
       if (p.login.length > 1) p.login = p.login.slice(0, -1);
       return;
     }
-    if (s.steps.length > 1) s.steps = s.steps.slice(0, -1); // the first navigate stays
+    // The first navigate stays; signed in through the connection, the landed page's navigate stays too.
+    const keep = s.steps[0]?.action === "navigate" && s.steps[0].target?.url === FRONTDOOR_REF ? 2 : 1;
+    if (s.steps.length > keep) s.steps = s.steps.slice(0, -1);
   });
 }
 

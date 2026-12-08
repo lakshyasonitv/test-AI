@@ -427,6 +427,9 @@ export const OPTION_ERROR_JS = `(wanted, available) => {
 export const optionErrorMessage = new Function(`return (${OPTION_ERROR_JS});`)() as
   (wanted: string, available: string[]) => string;
 
+/** An address the agent saved (identity.ts): it ends in a Playwright chain and must match exactly one visible element, never "the first". */
+export const isStrictCss = (css: string): boolean => / >> (internal:|visible=)/.test(css);
+
 /**
  * Locator expression as source code (for the generator). role+name targets call the
  * `locate()` helper generator.ts injects once per spec — its LOCATE_HELPER constant mirrors
@@ -443,6 +446,7 @@ export function resolveCode(t: Target, action?: string): string {
   // name discovery derived (e.g. "shopping cart link"), which getByRole cannot match.
   if (t.css) {
     const base = `${root}.locator(${q(t.css)})`;
+    if (isStrictCss(t.css)) return base; // a saved identity address must match exactly one element: strict mode fails the step otherwise
     return t.nth !== undefined && t.nth !== null ? `${base}.nth(${t.nth})` : `${base}.first()`;
   }
   // A recorder can prove that the field it used is the Nth exact role+name match. Sending that
@@ -594,6 +598,7 @@ export async function resolveLive(page: Page, t: Target, action?: string): Promi
   const root = frameRoot(page, t);
   if (t.css) {
     const base = root.locator(t.css);
+    if (isStrictCss(t.css)) return base;
     return t.nth !== undefined && t.nth !== null ? base.nth(t.nth) : base.first();
   }
   if (isFieldAction(action) && t.nth !== undefined && t.nth !== null && t.role && t.name) {
@@ -646,7 +651,6 @@ export async function lookupLive(page: Page, target: Locator, value: string, roo
     while (!(await isOpen()) && Date.now() < openBy) await page.waitForTimeout(100);
     if (!(await isOpen())) await target.click({ timeout: SELECT_TIMEOUT_MS });
   }
-  if (value) await target.fill(value, { timeout: SELECT_TIMEOUT_MS });
   // Same rule as the spec's lookupPick: action rows (data-value="action...", a bare "New <Object>",
   // "Show all results", the "Recent Items" heading) are never records; "New Campaign x" is one.
   const isRecord = (t: string) => !t.startsWith("§") && !/^(new( \S+)?|show (all|more).*|search .*|recent items)$/i.test(t);
@@ -670,6 +674,17 @@ export async function lookupLive(page: Page, target: Locator, value: string, roo
       await page.waitForTimeout(150);
     }
   };
+  if (want) {
+    // An exact recent record can already be selected. Typing first starts an asynchronous
+    // refresh that can remove that very option between observing it and clicking it.
+    const recent = own?.getByRole("option", { name: value, exact: true });
+    if (recent && isRecord(value) && await recent.count() === 1 && await recent.isVisible()
+      && !(await recent.getAttribute("data-value") || "").startsWith("action")) {
+      await recent.click({ timeout: SELECT_TIMEOUT_MS });
+      return;
+    }
+    await target.fill(value, { timeout: SELECT_TIMEOUT_MS });
+  }
   await settle(want ? 5000 : SELECT_TIMEOUT_MS);
   // The spec's rule (lookupPick): a record made seconds ago is not searchable yet, but its lookup's
   // Recent Items list has it once the input is cleared.

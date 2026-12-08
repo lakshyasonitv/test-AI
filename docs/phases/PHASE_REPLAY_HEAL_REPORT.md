@@ -37,7 +37,7 @@ button or changed an id, every recorded test that touched it failed.
 - **Never healed:**
   - assertions and expected values;
   - the first step;
-  - persona tests (TD-205);
+  - persona tests (TD-218);
   - unnamed targets;
   - a step whose element is unchanged;
   - hand-written (script-overridden) cases.

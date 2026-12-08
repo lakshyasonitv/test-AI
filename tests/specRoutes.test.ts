@@ -196,9 +196,14 @@ describe("the uploaded document is not stored anywhere under runs/ (test 15)", (
   function filesUnder(dir: string): string[] {
     if (!existsSync(dir)) return [];
     const out: string[] = [];
-    for (const name of readdirSync(dir)) {
+    // TD-212: listRunsRace / specScanRace create and delete folders under runs/ at the same time,
+    // so an entry can vanish between readdir and stat. A vanished entry holds nothing to check.
+    let names: string[] = [];
+    try { names = readdirSync(dir); } catch { return out; }
+    for (const name of names) {
       const p = path.join(dir, name);
-      const st = statSync(p);
+      let st;
+      try { st = statSync(p); } catch { continue; }
       if (st.isDirectory()) out.push(...filesUnder(p));
       else out.push(p);
     }
@@ -218,16 +223,27 @@ describe("the uploaded document is not stored anywhere under runs/ (test 15)", (
     const created = filesUnder("runs").filter((f) => !before.has(f));
     try {
       // The only thing intake may write is the distilled spec, in the cache's "spec" namespace.
-      for (const f of created) expect(f.split(path.sep).slice(0, 3)).toEqual(["runs", "_cache", "spec"]);
+      // TD-212: other test files write under runs/ at the same moment — `runs/0000-*` (the race
+      // tests' and sign-in tests' fixtures) and real replay runs the library/sign-in route tests start
+      // (`runs/<run id>/`). Intake starts no run and writes neither. They are still read by the bytes
+      // check below, so the document reaching any of them would still fail this test.
+      const RUN_DIR = /^\d{4}-\d{2}-\d{2}T[\dT-]+Z-[0-9a-f]{8}$/;
+      for (const f of created) {
+        const top = f.split(path.sep)[1] ?? "";
+        if (top.startsWith("0000-") || RUN_DIR.test(top)) continue;
+        expect(f.split(path.sep).slice(0, 3)).toEqual(["runs", "_cache", "spec"]);
+      }
       for (const f of filesUnder("runs")) {
-        expect(readFileSync(f).includes(marker), `document bytes found in ${f}`).toBe(false);
+        let bytes: Buffer;
+        try { bytes = readFileSync(f); } catch { continue; } // deleted by a race test meanwhile
+        expect(bytes.includes(marker), `document bytes found in ${f}`).toBe(false);
       }
     } finally {
       // Only what intake itself may write. Anything else appeared because a live server was writing
       // its own run at the same moment (00-input.json, events.ndjson); deleting it broke that run.
       for (const f of created) if (f.split(path.sep).slice(0, 3).join("/") === "runs/_cache/spec") rmSync(f, { force: true });
     }
-  });
+  }, 90_000); // reads every file under runs/ (~3,000), 14-22 s on a busy machine (TD-212)
 });
 
 describe("flag ON — POST /api/spec/confirm", () => {

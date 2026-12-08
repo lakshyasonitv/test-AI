@@ -1,5 +1,31 @@
 # Open tasks
 
+## Agentic sprints (2026-12-02, see sprints.md)
+- [ ] NOW: purchase guard (never place a real order or payment; ask the person) — review, merge
+- [ ] Sprint 3a via lsfactory: PRD → user yes → architect → slices → gates G1–G5 → merge → show
+- [ ] Sprint 3 scorecard: rebase on the guard, re-record cassettes, merge, show
+- [ ] User to confirm whether a real ₹336 sabjimitra order was placed
+- [ ] Push Sprint 2b after the user tests it
+- [ ] Known gap: show-password toggle that moves the box to a new parent with no name/id, clicked before typing
+- [ ] Decisions waiting: apply project_signin + project_map migrations (show SQL first); "blocked not failed" for all replays
+- [x] Sprint 2 done and pushed (d9831d4), 2026-12-02
+- [x] Sprint 2b merged locally (69e7c4e), 2026-12-02
+
+## Live trial -> saved test (2026-12-01, `prototype/recorder-browser-worker`, D-86)
+
+- [x] Trial reports its actions; session saves them as recorder steps; `{{uid}}` upload names; replayGaps.
+- [x] Save route allows a passed, gap-free trial (`trialSaveRefusal`); real-browser replay test with no model.
+- [x] Committed and pushed (`6186c5c`).
+- [x] A replayable sign-in for a saved Salesforce trial: project-bound org connection (D-87), local commits.
+- [ ] USER: apply `supabase/migrations/20261201120000_project_signin.sql` (not applied; needs your go).
+- [ ] Live: bind the real org on the project page, run + save a trial from the Lightning URL, replay it (Case page
+      and `/api/replay/unattended`).
+- [ ] Next sign-in kinds: credentials form + TOTP add-on, saved session (secrets sealed, rule 5); TD-205 rest.
+- [ ] A scheduler that calls `/api/replay/unattended`, and a "needs attention" view (TD-213); TD-214 edge cases.
+- [ ] Scroll/reveal step (TD-204), download comparison (TD-206), sha256 check at replay (TD-207).
+- [ ] Assets off local disk; clean up trial PDFs that were never saved (TD-208).
+- [ ] Live Salesforce rerun of the trial with a final report, still unproven.
+
 ## File upload phase (2026-11-30, `codex/recorder-dashboard-fix`)
 
 - [x] Recorder detects a file input and accepts raw bytes through Testbench.
@@ -177,3 +203,18 @@
       its own page.
 - Decided 2026-10-22 by the user: app only — no Setup pages, no portals (`my.site.com`).
 
+- [ ] Merge agent/s1-agent-loop, agent/s2-site-map, agent/s8-heal-diff, agent/record-ui into prototype/recorder-browser-worker; full suite alone; push (2026-12-01)
+- [ ] Multi-purpose agent slices S3, S4, S5, S6, S7, S8 rest (design: Desktop/new/reports/Multi-purpose agent design.md)
+
+- [ ] Form-fill skill + no-progress stop (agent/form-fill), review, merge, live fileeater run, push (2026-12-01)
+- [ ] Measurement harness (I0) and trimmed page view (I1) per the intelligence research
+- [ ] Decide: apply project_signin + project_map migrations; blocked-not-failed for all replays
+
+- [ ] Sprint 2: one goal box, approved success checks, definite verdicts; live on fileeater, qa-practice, saucedemo (in progress, agent/sprint2-any-goal)
+
+- [ ] (2026-12-03) Sprint 3a: finish G3 slice 3, G1-G3 slices 1-2, G4, G5, merge 1->2->3, live done-check. Decide on the model 'ask' PIN leak (pre-existing).
+- [x] (2026-12-03) qa-practice 4/5 on fa64a49
+- [x] (2026-12-03) Sprint 3a live done (closed by the user)
+- [x] (2026-12-04) OTP wall fix, scorecard merge + P2a, bench 3a tasks, full suite
+- [ ] (2026-12-04) Sprint 4: re-record cassettes, live baseline, slices 1-3, after-scorecard
+- [ ] Backlog: saucedemo.com -> www redirect keeps the run "waiting for sign-in" (origin check); "Open Menu" wasted click; report "Expected"/"Check" text shows the model plan note; repeated "Planned N fields" lines; goal steps not ticked on form-only runs.

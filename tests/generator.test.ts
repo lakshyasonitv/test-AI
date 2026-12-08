@@ -165,6 +165,40 @@ describe("generateSpec", () => {
       .toThrow(/no comparison value/);
   });
 
+  // Regression: a recorder "check text" step with no nameable element (recorder.ts assert_text, and
+  // the live trial's saved check) has no target. emitAssert dereferenced it and threw, so such a
+  // recording could be saved but neither previewed nor replayed. Executed for real in
+  // tests/assertTextBrowser.test.ts (D-19).
+  it("emits a targetless text check as visible page text, narrowed to visible before .first()", () => {
+    const line = (step: any) => spec([{ id: "s1", ...step }]).split("\n").find(l => l.includes("toBeVisible"))!;
+    expect(line({ action: "assert", assertion: "text_contains", value: "Order placed" }))
+      .toContain(`await expect(page.getByText("Order placed").and(page.locator(':visible')).first()).toBeVisible({ timeout: `);
+    expect(line({ action: "assert", assertion: "text_equals", value: "Order placed" }))
+      .toContain(`page.getByText("Order placed", { exact: true }).and(page.locator(':visible')).first()`);
+    // A run token is resolved when the spec runs, from the one RUN_CTX the header declares.
+    const tokened = spec([{ id: "s1", action: "assert", assertion: "text_contains", value: "QA-proof-{{uid}}" }]);
+    expect(tokened).toContain(`page.getByText(resolveRunTokens("QA-proof-{{uid}}", RUN_CTX)).and(page.locator(':visible')).first()`);
+    expect(tokened).toContain("const RUN_CTX = {");
+    // Still no vacuous check: an empty value matches every page.
+    for (const value of [undefined, "", "   "]) {
+      expect(() => spec([{ id: "s1", action: "assert", assertion: "text_contains", value }])).toThrow(/vacuous assertion/);
+      expect(() => spec([{ id: "s1", action: "assert", assertion: "text_equals", value }])).toThrow(/vacuous assertion/);
+    }
+  });
+
+  // An upload whose saved file name carries a run token uploads under a fresh name on every run, so
+  // a later check for that name can only be met by this run's own upload.
+  it("resolves a run token in an upload's file name when the spec runs", () => {
+    const asset = { ref: "a".repeat(32), fileName: "QA-proof-{{uid}}.pdf", mimeType: "application/pdf", size: 9, sha256: "b".repeat(64) };
+    const out = spec([{ id: "s1", action: "upload", target: { css: "#doc" }, assets: [asset], uploadMode: "input" }]);
+    expect(out).toContain(`resolveTestAsset("${asset.ref}", resolveRunTokens("QA-proof-{{uid}}.pdf", RUN_CTX), "application/pdf")`);
+    expect(out).toContain("const RUN_CTX = {");
+    // A plain name stays a literal, and needs no run context.
+    const plain = spec([{ id: "s1", action: "upload", target: { css: "#doc" }, assets: [{ ...asset, fileName: "quote.pdf" }], uploadMode: "input" }]);
+    expect(plain).toContain(`resolveTestAsset("${asset.ref}", "quote.pdf", "application/pdf")`);
+    expect(plain).not.toContain("RUN_CTX");
+  });
+
   it("reads a url_contains path from target.url when value is absent", () => {
     const out = spec([{ id: "s1", action: "assert", target: { url: "/inventory.html" }, assertion: "url_contains" }]);
     expect(out).toContain('toHaveURL(new RegExp("/inventory\\\\.html")');

@@ -965,8 +965,9 @@ function summarize(stage, data) {
         const extra = data.reactive ? ` (${data.reactive} reactive)` : "";
         return `Generated ${count} test scenarios${extra}`;
       }
-      case "ir": return `Worked out the exact steps: ${data.meta?.title ?? ""}`;
-      case "generate": return "Test script ready";
+      case "ir": if (data?.skipped && data.reason) return data.reason;
+      return (data?.ir?.meta?.title ?? data?.meta?.title) ? `Worked out the exact steps: ${data?.ir?.meta?.title ?? data.meta.title}` : "";
+      case "generate": return data?.skipped ? "No test script was built for this case, so nothing was run" : "Test script ready";
       case "execute": return data.passed ? "The test ran and everything it checked was correct" : "The test ran and something didn’t match what was expected";
       case "heal": return data.healed
         ? data.deterministicHeal
@@ -1237,7 +1238,7 @@ function renderCaseCard(c, runId, index) {
         <span class="case-expand-icon">${icon("chevron-down", { size: 14 })}</span>
       </div>
       <div class="case-card-body">
-        ${c.blockedBy ? `<p class="blocked-note">Couldn't finish: ${escapeHtml(c.blockedBy)}. The screenshot below is where it stopped.</p>` : ""}
+        ${c.blockedBy ? `<p class="blocked-note">Couldn't finish: ${escapeHtml(c.blockedBy)}.${screenshotUrl ? " The screenshot below is where it stopped." : ""}</p>` : ""}
         ${renderCaseErrorBlock(c, screenshotUrl)}
         <div class="case-narrative hidden"></div>
         <div class="case-diagnosis-block hidden"></div>
@@ -1738,7 +1739,7 @@ function verdictFor(data, stage, error) {
   }
   if (status === "blocked") {
     return { cls: "blocked", ic: "slash-circle", head: "Couldn’t finish — the site needs something a test can’t provide",
-             detail: `${data?.blockedBy ?? "The flow hit a step automation can’t pass."} The screenshot below is where it stopped.` };
+             detail: `${data?.blockedBy ?? "The flow hit a step automation can’t pass."}${data?.screenshotUrl ? " The screenshot below is where it stopped." : ""}` };
   }
   if (status === "truncated_no_assertion") {
     return { cls: "incomplete", ic: "minus-circle", head: "Ran, but couldn’t confirm everything",
@@ -1894,6 +1895,7 @@ function formatIrStep(step) {
       const assertion = step.assertion || "visible";
       if (assertion === "visible") return `Check that ${targetDesc} appears on the page`;
       if (assertion === "hidden") return `Check that ${targetDesc} is not shown`;
+      if (assertion === "count_equals") return `Check that there ${step.value === "1" ? "is" : "are"} ${step.value || "0"} of ${targetDesc} on the page`;
       if (assertion === "url_contains") return `Check the page address contains "${step.value || target?.url || ""}"`;
       // A record field's value (Target.field): read inside that field on the record page, not anywhere.
       if (target?.field && (assertion === "text_contains" || assertion === "text_equals")) return `Check that the "${target.field}" field shows "${step.value || ""}"`;
@@ -1937,6 +1939,7 @@ function describeScreenshot(steps) {
   const assertion = last.assertion || "visible";
   if (assertion === "visible") return `The page showing ${targetDesc}, confirming it appeared as expected.`;
   if (assertion === "hidden") return `The page after confirming ${targetDesc} was not shown.`;
+  if (assertion === "count_equals") return `The page showing the expected number of ${targetDesc}.`;
   if (assertion === "url_contains") return "The page at the address the test expected to land on.";
   if (assertion === "text_contains" || assertion === "text_equals") return "The page showing the text the test was checking for.";
   return "The page in its final, confirmed state.";
@@ -6873,6 +6876,7 @@ fetch("/api/health")
     if (h && h.jira === true) renderJiraRow();
     if (h && h.projectDiscovery === true) renderProjectFreshBox();
     if (h && typeof h.landingUrl === "string") renderLandingLink(h.landingUrl);
+    renderNewUiLinks(h);
     if (h && h.platformAdmins === true) { platformModel = true; renderProjectPicker(); }
     if (!h || !h.defaults) return;
     Object.assign(optionDefaults, h.defaults);
@@ -6974,6 +6978,22 @@ function renderDashboardLink() {
   // the two health-driven links happen to be created.
   const settings = link("navSettings", "#/settings", "Settings");
   actions.insertBefore(settings, actions.querySelector(".hdr-menu-wrap"));
+}
+
+/** Record and Agentic testing open the new interface (/app/, a different path, so a plain
+ *  navigation). Same gates as web/src/components/Header.tsx. Created, never .hidden (rule 4);
+ *  reuses .topbar-btn (rule 3). Appended to #appNav after History; no nav yet means no links. */
+function renderNewUiLinks(h) {
+  const nav = document.getElementById("appNav");
+  if (!nav || !h || document.getElementById("navRecord")) return;
+  const add = (id, href, text) => {
+    const a = document.createElement("a");
+    a.id = id; a.className = "topbar-btn"; a.href = href; a.textContent = text;
+    a.style.cssText = "display:inline-flex;align-items:center;text-decoration:none";
+    nav.appendChild(a);
+  };
+  if (h.recorder === true) add("navRecord", "/app/#/record", "Record");
+  if (h.salesforcePdfTrial === true || h.liveStoreTrial === true) add("navAgentic", "/app/#/agentic", "Agentic testing");
 }
 
 /** The dashboard's "New test" does exactly what the sidebar's New run button does (clear the

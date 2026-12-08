@@ -36,7 +36,7 @@ const REQUEST_TIMEOUT = 30_000;
  * AND the new structured DOM fields (forms, navigation, buttons, etc.)
  * so that the LLM gets richer context.
  */
-function crawlResponseToAppModel(crawl: CrawlResponse): AppModel {
+export function crawlResponseToAppModel(crawl: CrawlResponse): AppModel {
   const elements: Element[] = [];
   let order = 0;
 
@@ -203,6 +203,7 @@ function crawlResponseToAppModel(crawl: CrawlResponse): AppModel {
       id: f.id,
       name: f.name,
       ariaLabel: f.aria_label,
+      ...(f.buttons?.length ? { buttons: f.buttons } : {}),
       fields: f.fields.map(ff => ({
         tag: ff.tag,
         inputType: ff.input_type,

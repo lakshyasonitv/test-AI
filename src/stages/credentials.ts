@@ -349,8 +349,11 @@ const ENV_VAR: Record<CredentialKind, "TEST_USERNAME" | "TEST_PASSWORD"> = {
  * CLOSED pattern — the suffix is an upper-case slug of at most 30 characters — so a reference can
  * never name any other environment variable (`isEnvValueRef` enforces it).
  */
-export type CredentialEnvVar = (typeof ENV_VAR)[CredentialKind] | `${(typeof ENV_VAR)[CredentialKind]}__${string}`;
-const ENV_VAR_NAME = /^TEST_(USERNAME|PASSWORD)(__[A-Z][A-Z0-9_]{0,29})?$/;
+/** A secret test INPUT (a card number, a gift code) in a saved case: one more fixed name, supplied at run time like the login. */
+export const SECRET_INPUT_ENV = "TEST_SECRET_INPUT";
+export const SECRET_INPUT_REF = ENV_VALUE_PREFIX + SECRET_INPUT_ENV + ENV_VALUE_SUFFIX;
+export type CredentialEnvVar = (typeof ENV_VAR)[CredentialKind] | `${(typeof ENV_VAR)[CredentialKind]}__${string}` | typeof SECRET_INPUT_ENV;
+const ENV_VAR_NAME = /^(TEST_(USERNAME|PASSWORD)(__[A-Z][A-Z0-9_]{0,29})?|TEST_SECRET_INPUT)$/;
 
 /** username / password for any credential env var name, default or persona. */
 export function kindOfEnvVar(name: string | null | undefined): CredentialKind | undefined {

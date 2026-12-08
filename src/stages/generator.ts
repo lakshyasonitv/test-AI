@@ -7,7 +7,7 @@ import {
 import { isAuthTriggeringStep } from "./authSettle.js";
 import { isEnvValueRef } from "./credentials.js";
 import { personaDef, personaProblems, personasUsed, SESSION_RESET_CODE, startsPersonaBlock } from "./personas.js";
-import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, personaFrontdoorEnv, personaFrontdoorSlug, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
+import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, personaFrontdoorEnv, personaFrontdoorSlug, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_LOGIN_ERROR, SF_LOGIN_FORM, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
 import { hasRunToken, isNamedToggle, RESOLVE_RUN_TOKENS_JS, SHOWN_NUMBER_JS } from "../text.js";
 import { otpPauseEnabled } from "../otpPrompts.js";
 
@@ -41,6 +41,9 @@ const valueCode = (value: string | undefined): string => {
   if (hasRunToken(value)) return `resolveRunTokens(${q(value ?? "")}, RUN_CTX)`;
   return q(value ?? "");
 };
+import { VacuousAssertionError } from "./vacuousAssertionError.js";
+export { VacuousAssertionError };
+
 const escapeRe = (s: string) =>
   s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -61,13 +64,25 @@ function emitAssert(step: Step): string {
   // the user has no reason to doubt. Fail loudly instead of lying quietly.
   if (step.assertion === "url_contains" || step.assertion === "text_contains" ||
       step.assertion === "text_equals" || step.assertion === "title_contains" ||
-      step.assertion === "title_equals" || step.assertion === "opens_url_contains") {
+      step.assertion === "title_equals" || step.assertion === "opens_url_contains" || step.assertion === "count_equals") {
     if (!comparisonValue(step).trim()) {
-      throw new Error(
+      throw new VacuousAssertionError(
         `Step ${step.id}: "${step.assertion}" has no comparison value, which would assert ` +
         `nothing at all (it matches any page). Refusing to emit a vacuous assertion.`
       );
     }
+  }
+
+  // "This text is shown on the page", with no element named: what the recorder saves when a person
+  // (or a live trial) checks text that has no nameable control of its own (recorder.ts assert_text).
+  // It used to reach `t.role` below with no target and throw, so such a recording could be saved but
+  // neither previewed as a script nor replayed. The text must be VISIBLE, not merely in the DOM, and
+  // `.and(':visible')` comes BEFORE `.first()`: a hidden copy earlier in the DOM (a collapsed tab, a
+  // template) would otherwise be the one polled, and the check would fail on a page that shows the
+  // text (the same order rule as case "visible" below).
+  if (!t && (step.assertion === "text_contains" || step.assertion === "text_equals")) {
+    const exact = step.assertion === "text_equals" ? ", { exact: true }" : "";
+    return `  await expect(page.getByText(${valueCode(comparisonValue(step))}${exact}).and(page.locator(':visible')).first()).toBeVisible({ timeout: ${ASSERT_TIMEOUT_MS} });`;
   }
 
   // A record field's VALUE (Target.field, Phase A): read inside that field's own block, never as text
@@ -87,6 +102,9 @@ function emitAssert(step: Step): string {
   }
 
   switch (step.assertion) {
+    // An exact number of visible elements with this role and name (an agent run's count check).
+    case "count_equals":
+      return `  await expect(page.getByRole(${q(t.role ?? "")} as any, { name: ${q(t.name ?? "")}, exact: true }).and(page.locator(':visible'))).toHaveCount(${Number(step.value) || 0}, { timeout: ${ASSERT_TIMEOUT_MS} });`;
     case "visible": {
       // .and(page.locator(':visible')) narrows to elements Playwright considers visible RIGHT
       // NOW, evaluated at query time, before toBeVisible()'s own poll starts. Without it, a
@@ -940,7 +958,6 @@ async function lookupPick(page, target, value, root) {
     while (!(await isOpen()) && Date.now() < openBy) await page.waitForTimeout(100);
     if (!(await isOpen())) await target.click({ timeout: ${SELECT_TIMEOUT_MS} });
   }
-  if (value) await target.fill(value, { timeout: ${SELECT_TIMEOUT_MS} });
   // An action row ("New Campaign", "Show all results", the "Recent Items" heading) is never a record;
   // Lightning marks its actions with data-value="action...". A record may itself be named "New
   // Campaign x" (run 2026-11-03T05-42-52-539Z-8f96a6d6), so only a bare "New <Object>" counts as one.
@@ -965,6 +982,17 @@ async function lookupPick(page, target, value, root) {
       await page.waitForTimeout(150);
     }
   };
+  if (want) {
+    // An exact recent record can already be selected. Typing first starts an asynchronous
+    // refresh that can remove that very option between observing it and clicking it.
+    const recent = own?.getByRole("option", { name: value, exact: true });
+    if (recent && isRecord(value) && await recent.count() === 1 && await recent.isVisible()
+      && !(await recent.getAttribute("data-value") || "").startsWith("action")) {
+      await recent.click({ timeout: ${SELECT_TIMEOUT_MS} });
+      return;
+    }
+    await target.fill(value, { timeout: ${SELECT_TIMEOUT_MS} });
+  }
   await settle(want ? 5000 : ${SELECT_TIMEOUT_MS});
   // A record created seconds ago is not in Salesforce's search index yet, so typing its name finds
   // nothing (run 2026-11-03T08-05-18-274Z-12e7be67); its record page was just open, so the lookup's
@@ -1194,10 +1222,9 @@ async function safeClick(page, role, name, nth) {
 // Emit one IR step
 // -----------------------------------------------------------------------------
 
-/** Salesforce's login page after a frontdoor sign-in, inlined into the spec (which cannot import
- *  it): the same selector and message as openFrontdoor's in salesforceFrontdoor.ts. */
-const SF_LOGIN_FORM = 'input[type="password"], input#username, input[name="username"], #Login';
-const SF_LOGIN_ERROR = "The Salesforce org connection did not sign in: Salesforce showed its login page. The connection has expired or was revoked (another Testbench server refreshing the same connection does this). Click Connect org and run again.";
+// Salesforce's login page after a frontdoor sign-in (SF_LOGIN_FORM) and the refusal message
+// (SF_LOGIN_ERROR) are imported from salesforceFrontdoor.ts and inlined into the spec as TEXT (the
+// spec cannot import): one copy, so replay.ts can recognise a refused sign-in by its message (D-87).
 
 function emitStep(step: Step, baseUrl: string): string {
   let code: string;
@@ -1373,7 +1400,12 @@ function emitStep(step: Step, baseUrl: string): string {
       {
       const assets = step.assets ?? (step.asset ? [step.asset] : []);
       if (!assets.length) throw new Error(`Upload step ${step.id} has no asset`);
-      const payloads = `[${assets.map((a) => `resolveTestAsset(${q(a.ref)}, ${q(a.fileName)}, ${q(a.mimeType)})`).join(", ")}]`;
+      // A file name may carry a run token ("QA-proof-{{uid}}.pdf"): each replay then uploads under a
+      // name of its own, so a later check for that name can only be satisfied by THIS run's upload,
+      // never by a copy an earlier run left on the record. Resolved from the run's one RUN_CTX, the
+      // same context a fill or an assertion value uses (valueCode).
+      const nameCode = (name: string) => hasRunToken(name) ? `resolveRunTokens(${q(name)}, RUN_CTX)` : q(name);
+      const payloads = `[${assets.map((a) => `resolveTestAsset(${q(a.ref)}, ${nameCode(a.fileName)}, ${q(a.mimeType)})`).join(", ")}]`;
       code += step.uploadMode === "drop"
         ? `  await dropFiles(${locator(step.target!, "upload")}, ${payloads});`
         : `  await ${locator(step.target!, "upload")}.setInputFiles(${payloads});`;
@@ -1464,6 +1496,7 @@ function stepLabel(step: Step, index: number, baseUrl: string): string {
       if (assertion === "title_contains") return `Assert page title contains${val}`;
       if (assertion === "title_equals") return `Assert page title is${val}`;
       if (assertion === "opens_url_contains") return `Assert${name} opens an address containing${val}`;
+      if (assertion === "count_equals") return `Assert${name} count is${val}`;
       return `Assert${name} is ${assertion}`;
     }
     default: return `Step ${index + 1}: ${step.action}`;

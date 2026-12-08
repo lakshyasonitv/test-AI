@@ -1,0 +1,285 @@
+/** PURE explore map: identity, frontier, template grouping, paths, coverage. No browser, no disk. */
+import type { Step } from "../schema/ir.js";
+import type { ScreenMapControl } from "../stages/screenMap.js";
+import { labelOverlap } from "../stages/screens.js";
+import { backNamed } from "../agent/guards.js";
+
+/** What page.ts reads in one evaluate. */
+export interface ScreenFacts {
+  url: string; route: string;
+  heads: string[];
+  dialog: string; menu: string; tab: string;
+  fields: FieldFact[]; controls: ControlFact[];
+  errors: string[];
+  signInWall: boolean;
+  /** Block element kinds of the main content, in order (repeats collapsed), and the texts of its dt and th elements. */
+  shape?: string; labels?: string[];
+  /** HTTP status of the page load (0 or absent when unknown): 400 and up makes the page a broken link, not a screen. */
+  status?: number;
+}
+export interface FieldFact { role: string; name: string; required: boolean; options?: string[]; filled: boolean; error?: string; secret?: boolean }
+export interface ControlFact extends ScreenMapControl {
+  region: "chrome" | "main" | "dialog" | "menu";
+  href?: string;
+  group?: string;
+  expands?: boolean;
+}
+export interface MapEntry {
+  id: string; label: string;
+  route: string; heads: string[];
+  kind: "page" | "step" | "sign-in";
+  instances: string[];
+  template?: string;
+  fields: (FieldFact & { revealedBy?: string })[];
+  shape?: string; labels?: string[];
+  /** Set only when the page loaded with an error status (400 and up): a broken link, explored no further. */
+  status?: number;
+  controls: ControlFact[];
+  states: ScreenState[];
+  reach: { url: string; steps: Step[] };
+  from: string | null;
+  requiresSignIn: boolean;
+  shot: string;
+  depth: number;
+  /** Site model only (the explore engine never sets these): the stable content key, and the run whose folder holds `shot`. */
+  contentKey?: string; shotRun?: string;
+}
+export interface ScreenState {
+  id: string; kind: "menu" | "dialog" | "tab" | "reveal" | "validation" | "change";
+  by: string;
+  added: string[]; removed: string[]; errors: string[];
+  before?: string; after?: string;
+  /** Site model only: the run whose folder holds `before` and `after`. */
+  shotRun?: string;
+}
+export interface Transition {
+  id: string; from: string; to: string;
+  item: string;
+  actions: string[];
+  steps: Step[];
+  stepText: string[];
+  observed: string[];
+  turns: number[];
+  commits: boolean;
+  signIn?: boolean; inferred?: boolean;
+  /** Site model only. */
+  contentKey?: string;
+}
+export type ItemStatus = "open" | "active" | "done" | "collapsed" | "blocked" | "refused" | "skipped" | "stuck" | "out_of_scope";
+export interface FrontierItem {
+  id: string; key: string; entry: string;
+  kind: "link" | "control" | "form";
+  control?: ControlFact; fields?: string[]; /** Readable name for an item that has neither a control nor fields (a blocked branch). */ label?: string;
+  /** For a blocked branch: the options that were ticked when the input was asked for. */
+  choices?: string[];
+  via: Step[];
+  status: ItemStatus; why?: string; unlock?: string; into?: string;
+  code: boolean;
+  tries: number; turns: number;
+}
+export type StopReason = "complete" | "budget_turns" | "budget_time" | "budget_calls" | "stopped" | "stuck_repeatedly" | "no_progress";
+export interface ExploreMap {
+  version: 1; runId: string; startUrl: string;
+  scope: { origin: string; pathPrefix: string };
+  role: string;
+  model: string;
+  budget: { turns: number; minutes: number; calls: number };
+  used: { turns: number; calls: number; tokens: number; ms: number };
+  stop?: StopReason; current?: string;
+  signIn?: { loginUrl: string; steps: Step[] };
+  setup: { steps: Step[]; at: string }[];
+  inputs: { name: string; secret: boolean; supplied: boolean }[];
+  entries: MapEntry[]; transitions: Transition[]; frontier: FrontierItem[];
+  /** Set on a run that started from a site model (Explore again): what it copied and what it has seen again. Never stored in the model. */
+  seed?: { login: "visitor" | "signed-in"; revision: string; transitions: number; seen: string[]; unchecked: string[] };
+}
+export interface Coverage { entries: number; transitions: number; inferred: number; byStatus: Record<ItemStatus, number>;
+  blocked: { entry: string; item: string; label: string; unlock: string }[]; refused: { label: string; why: string }[]; stuck: { label: string; why: string }[];
+  /** Links whose page loaded with an error status. */
+  broken: { label: string; from: string; route: string; status: number }[]; stop?: StopReason }
+export interface ExploreSummary { runId: string; scope: string; role: string; budget: ExploreMap["budget"]; used: ExploreMap["used"];
+  stop?: StopReason; current?: string; coverage: Coverage;
+  entries: { id: string; label: string; route: string; kind: MapEntry["kind"]; instances: number; from: string | null; blocked: number; status?: number }[] }
+
+type Last = { item?: string; steps: Step[]; actions: string[]; turns: number[]; commits: boolean; urlLoaded: boolean; shot: () => string };
+
+export function newMap(runId: string, startUrl: string, opts: Pick<ExploreMap, "scope" | "budget" | "model">): ExploreMap {
+  return { version: 1, runId, startUrl, ...opts, role: "Visitor", used: { turns: 0, calls: 0, tokens: 0, ms: 0 },
+    setup: [], inputs: [], entries: [], transitions: [], frontier: [] };
+}
+
+const segs = (route: string) => new URL(route).pathname.split("/").filter(Boolean);
+const parentOf = (route: string) => "/" + segs(route).slice(0, -1).join("/");
+const tkey = (role: string, name: string) => `${role}|${name.toLowerCase().replace(/\d+/g, "#")}`;
+/** Structural signature: main-region control and field names, headings excluded. */
+const sig = (controls: ControlFact[], fields: FieldFact[]) =>
+  new Set([...controls.filter((c) => c.region === "main").map((c) => tkey(c.role, c.name)), ...fields.map((f) => tkey(f.role, f.name))]);
+function jaccard(a: Set<string>, b: Set<string>): number {
+  let common = 0;
+  for (const x of a) if (b.has(x)) common++;
+  return common / (a.size + b.size - common || 1);
+}
+const fieldNames = (fs: FieldFact[]) => fs.map((f) => f.name);
+const sameHeads = (a: string[], b: string[]) => a.join("|") === b.join("|");
+
+export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entry: MapEntry; isNew: boolean; transition?: Transition } {
+  const prev = map.entries.find((e) => e.id === map.current);
+  const itemRef = last.item ? map.frontier.find((i) => i.id === last.item) : undefined;
+  let entry = map.entries.find((e) => e.route === facts.route && sameHeads(e.heads, facts.heads)
+    && labelOverlap(fieldNames(e.fields), fieldNames(facts.fields)) >= 0.5)
+    ?? map.entries.find((e) => e.instances.includes(facts.route));
+  let isNew = false, instance = false;
+  if (!entry && !((facts.status ?? 0) >= 400) && !map.entries.some((e) => e.route === facts.route) && segs(facts.route).length >= 2 && itemRef?.control?.region === "main") {
+    const mine = sig(facts.controls, facts.fields);
+    const hit = map.entries.find((e) => segs(e.route).length >= 2 && parentOf(e.route) === parentOf(facts.route)
+      && mine.size >= 3 && sig(e.controls, e.fields).size >= 3 && jaccard(mine, sig(e.controls, e.fields)) >= 0.8);
+    // Control-less record pages: the same content shape and the same term labels make siblings of one template.
+    const bare = sig(facts.controls, facts.fields).size === 0; // only pages with no main control or field: listings share a layout but differ in links
+    const alike = (e: MapEntry) => bare && sig(e.controls, e.fields).size === 0 && !!facts.shape && facts.shape.split(",").length >= 3 && e.shape === facts.shape
+      && ((!e.labels?.length && !facts.labels?.length) || jaccard(new Set(e.labels), new Set(facts.labels)) >= 0.8);
+    const twin = hit ?? map.entries.find((e) => segs(e.route).length >= 2 && parentOf(e.route) === parentOf(facts.route) && alike(e));
+    if (twin) { entry = twin; instance = true; twin.instances.push(facts.route); twin.template = parentOf(facts.route) + "/*"; }
+  }
+  if (!entry) {
+    isNew = true;
+    const sameRoute = map.entries.some((e) => e.route === facts.route);
+    const kind = sameRoute ? "step" : facts.fields.some((f) => /password/i.test(f.name)) ? "sign-in" : "page";
+    entry = {
+      id: "s" + (map.entries.length + 1),
+      label: facts.heads.length ? facts.heads.slice(0, 2).join(" · ") : facts.route,
+      route: facts.route, heads: facts.heads, shape: facts.shape, labels: facts.labels, ...((facts.status ?? 0) >= 400 ? { status: facts.status } : {}), kind, instances: [], fields: [...facts.fields], controls: [...facts.controls], states: [],
+      reach: last.urlLoaded || !prev ? { url: facts.url, steps: [] } : { url: prev.reach.url, steps: [...prev.reach.steps, ...last.steps] },
+      from: null, requiresSignIn: false, shot: last.shot(), depth: prev ? prev.depth + 1 : 0,
+    };
+    map.entries.push(entry);
+  }
+  let transition: Transition | undefined;
+  if (itemRef && prev) {
+    transition = { id: "t" + (map.transitions.length + 1), from: prev.id, to: entry.id, item: itemRef.id, actions: last.actions,
+      steps: last.steps, stepText: [], observed: [], turns: last.turns, commits: last.commits };
+    map.transitions.push(transition);
+    if (isNew) entry.from = transition.id;
+    itemRef.status = "done"; itemRef.into = entry.id;
+  }
+  if (!isNew && !instance) {
+    const by = transition?.id ?? "";
+    const state = (kind: ScreenState["kind"], added: string[], errors: string[] = []) => {
+      if (entry!.states.some((s) => s.kind === kind && s.added.join("|") === added.join("|") && s.errors.join("|") === errors.join("|"))) return;
+      entry!.states.push({ id: `${entry!.id}.${entry!.states.length + 1}`, kind, by, added, removed: [], errors });
+    };
+    const newFields = facts.fields.filter((f) => !entry!.fields.some((x) => x.name === f.name));
+    if (newFields.length) { state("reveal", fieldNames(newFields)); const id = entry.states.at(-1)!.id; for (const f of newFields) entry.fields.push({ ...f, revealedBy: id }); }
+    if (facts.errors.length) state("validation", [], facts.errors);
+    if (facts.dialog) state("dialog", [facts.dialog]);
+    if (facts.menu) state("menu", [facts.menu]);
+    if (facts.tab) state("tab", [facts.tab]);
+    const newCtl = facts.controls.filter((c) => !entry!.controls.some((x) => x.role === c.role && x.name === c.name));
+    if (newCtl.length) { if (!newFields.length && !facts.menu && !facts.dialog) state("change", newCtl.map((c) => c.name)); entry.controls.push(...newCtl); }
+  }
+  if (!instance && !entry.status) addItems(map, entry, facts, itemRef ? last.steps : []);
+  // A screen that now exists may be the target of links other screens already showed: back-fill their edges.
+  if (isNew || instance) for (const e of map.entries) if (e !== entry && !e.status) linkEdges(map, e);
+  if (map.seed && !map.seed.seen.includes(entry.id)) map.seed.seen.push(entry.id);
+  map.current = entry.id;
+  return { entry, isNew, transition };
+}
+
+const knownEntry = (map: ExploreMap, href: string) => map.entries.find((e) => e.route === href || e.instances.includes(href))
+  ?? map.entries.find((e) => e.template && e.template === parentOf(href) + "/*" && segs(href).length >= 2);
+
+/** One inferred edge from a screen to every known screen its own (non-header) links lead to, unless an edge already joins them. */
+function linkEdges(map: ExploreMap, entry: MapEntry) {
+  for (const c of entry.controls) {
+    if (c.role !== "link" || c.region === "chrome" || !c.href) continue;
+    const to = knownEntry(map, c.href);
+    if (!to || to === entry || map.transitions.some((t) => t.from === entry.id && t.to === to.id)) continue;
+    map.transitions.push({ id: "t" + (map.transitions.length + 1), from: entry.id, to: to.id, item: "", actions: [`Link ${c.name}`],
+      steps: [], stepText: [], observed: [], turns: [], commits: false, inferred: true });
+  }
+}
+
+/** The one scope rule: an address (origin + path) is in scope when it starts with the scope's origin and path prefix. */
+export const inScope = (scope: ExploreMap["scope"], address: string) => address.startsWith(scope.origin + scope.pathPrefix);
+
+function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Step[]) {
+  const add = (key: string, kind: FrontierItem["kind"], extra: Partial<FrontierItem>) => {
+    if (map.frontier.some((i) => i.key === key)) return;
+    map.frontier.push({ id: "i" + (map.frontier.length + 1), key, entry: entry.id, kind, via: [], status: "open", code: false, tries: 0, turns: 0, ...extra });
+  };
+  const formFields = facts.fields.length && facts.controls.some((c) => c.group) ? fieldNames(facts.fields).sort() : null;
+  const form = formFields && map.frontier.find((i) => i.kind === "form" && i.entry === entry.id);
+  if (form) form.fields = [...new Set([...(form.fields ?? []), ...formFields!])].sort(); // a field a choice reveals belongs to the same form
+  else if (formFields) add(`F|${entry.id}|${formFields.join(",")}`, "form", { fields: formFields });
+  for (const c of facts.controls) {
+    const hidden = c.region === "menu" || c.region === "dialog" ? via : [];
+    if (c.role === "link") {
+      if (!c.href || !inScope(map.scope, c.href)) { add(`L|out|${c.name}`, "link", { control: c, status: "out_of_scope", why: "outside the site scope" }); continue; }
+      const known = knownEntry(map, c.href);
+      add(`L|${c.href}`, "link", { control: c, via: hidden, code: true, ...(known ? { status: "collapsed", into: known.id } : {}) });
+      continue;
+    }
+    // A button that steps back in a multi-step form is its own item; every other grouped control belongs to the form.
+    const back = c.role === "button" && backNamed(c.name);
+    if (c.group && formFields && !back) continue;
+    const key = c.region === "chrome" ? `C|${tkey(c.role, c.name)}` : `C|${entry.id}|${c.region}|${tkey(c.role, c.name)}`;
+    add(key, "control", { control: c, via: hidden, code: !!c.expands || c.role === "tab" || c.role === "menuitem" || (c.role === "button" && (!c.group || back)) });
+  }
+  linkEdges(map, entry);
+}
+
+export function nextItem(map: ExploreMap, here: { entry: string; visible: Set<string> }): FrontierItem | undefined {
+  const open = map.frontier.filter((i) => i.status === "open");
+  // Links, menus, tabs and content buttons (Add to cart) first: a form often needs what they set up. Forms come when nothing else is left.
+  for (const list of [open.filter((i) => i.kind !== "form"), open.filter((i) => i.kind === "form")]) {
+    const hit = list.find((i) => here.visible.has(i.key)) ?? list.find((i) => i.entry === here.entry && !i.via.length) ?? list[0];
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+export function pathTo(map: ExploreMap, entryId: string): { short: { url: string; steps: Step[] }; full: Step[] } | { blockedBy: string } {
+  const entry = map.entries.find((e) => e.id === entryId);
+  if (!entry) return { blockedBy: "unknown entry" };
+  const chain: Transition[] = [];
+  for (let id = entry.from; id; ) {
+    const t = map.transitions.find((x) => x.id === id)!;
+    chain.unshift(t);
+    id = map.entries.find((e) => e.id === t.from)?.from ?? null;
+  }
+  const commit = chain.find((t) => t.commits);
+  if (commit) return { blockedBy: commit.id };
+  return { short: entry.reach, full: chain.filter((t) => !t.signIn).flatMap((t) => t.steps) };
+}
+
+export function reopen(map: ExploreMap, supplied: string[]): number {
+  let n = 0;
+  for (const i of map.frontier) if (i.status === "blocked" && i.unlock && supplied.includes(i.unlock)) { i.status = "open"; i.why = undefined; n++; }
+  return n;
+}
+
+export function coverage(map: ExploreMap): Coverage {
+  const byStatus = Object.fromEntries(["open", "active", "done", "collapsed", "blocked", "refused", "skipped", "stuck", "out_of_scope"].map((s) => [s, 0])) as Record<ItemStatus, number>;
+  for (const i of map.frontier) byStatus[i.status]++;
+  const label = (i: FrontierItem) => i.label ?? i.control?.name ?? i.fields?.join(", ") ?? i.key;
+  return {
+    entries: map.entries.filter((e) => !e.status).length, transitions: map.transitions.length, inferred: map.transitions.filter((t) => t.inferred).length, byStatus,
+    blocked: map.frontier.filter((i) => i.status === "blocked").map((i) => ({ entry: i.entry, item: i.id, label: label(i), unlock: i.unlock ?? "" })),
+    refused: map.frontier.filter((i) => i.status === "refused").map((i) => ({ label: label(i), why: i.why ?? "" })),
+    stuck: map.frontier.filter((i) => i.status === "stuck").map((i) => ({ label: label(i), why: i.why ?? "" })),
+    broken: map.entries.filter((e) => e.status).map((e) => {
+      const t = map.transitions.find((x) => x.id === e.from);
+      const item = t && map.frontier.find((i) => i.id === t.item);
+      return { label: (item && label(item)) || t?.actions[0] || e.label, from: map.entries.find((x) => x.id === t?.from)?.label ?? "", route: e.route, status: e.status! };
+    }),
+    stop: map.stop,
+  };
+}
+
+export function summary(map: ExploreMap): ExploreSummary {
+  return {
+    runId: map.runId, scope: map.scope.origin + map.scope.pathPrefix, role: map.role, budget: map.budget, used: map.used,
+    stop: map.stop, current: map.current, coverage: coverage(map),
+    entries: map.entries.map((e) => ({ id: e.id, label: e.label, route: e.route, kind: e.kind, instances: e.instances.length, from: e.from, ...(e.status ? { status: e.status } : {}),
+      blocked: map.frontier.filter((i) => i.entry === e.id && i.status === "blocked").length })),
+  };
+}

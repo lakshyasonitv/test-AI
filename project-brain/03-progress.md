@@ -1,4 +1,41 @@
-# Progress — where we are
+﻿# Progress - where we are
+
+*Update 2026-12-04: Sprint 3a done. Sprint 4 pre-work: OTP wall fix (bb696f6), scorecard merged (6a1ab1b), bench 3a tasks (0558091), full suite green apart from the stale cassettes. Live re-record running (settings come from ../test-AI/.env). Then the baseline and slices 1-3. Local only, not pushed. Start here: journal/2026-12-04.md.*
+
+*Update 2026-12-02 (evening): pushed 63f0fda (Sprint 2b + purchase guard). Sprint 3a building through lsfactory: slices 1 and 3 in worktrees, slice 2 next; slice 3 in G1 round 2.*
+
+*Update 2026-12-02 (later): purchase guard + per-project Test site switch in review fixes (fix/purchase-guard). Sprint 3a "End result works" designed; now run through the lsfactory pipeline (.factory/, PRD being written; one check-in with the user after the PRD). Sprint 3 scorecard waits for the guard merge.*
+
+*Last updated: 2026-12-02. Branch `prototype/recorder-browser-worker`. Pushed: Sprint 2 (d9831d4). LOCAL on top: Sprint 2b merge 69e7c4e (replay without AI: the person's sign-in captured with `${env:TEST_PASSWORD}`; unique element addresses instead of nth; role-less dropdown `pick`; sign-in walls end "waiting") and board commit 0444848. Full suite after the merge: 3658 passed, 1 load timeout (lookupLive). In flight: **purchase guard** (fix/purchase-guard, worktree tb-purchase-guard; urgent, after the agent clicked "Confirm order · ₹336" on the real store sabjimitra.com) and **Sprint 3 scorecard** (agent/sprint3-scorecard, worktree tb-sprint3, reviewed; waits for the guard merge, then rebase + one re-record ~137k tokens). Start here: when the guard reports, Opus review, merge, check no run is active, restart 3001, then Sprint 3. See sprints.md and journal/2026-12-02.md.*
+
+
+*Last updated: 2026-12-01, later. Branch `prototype/recorder-browser-worker`; `6186c5c` (the D-86 work below) is
+pushed. On top of it, LOCAL commits (not pushed): **Salesforce sign-in first (D-87).** A project can be bound to one
+of the organisation's Salesforce org connections (`project_signin`; migration
+`20261201120000_project_signin.sql` written, NOT applied). With a binding, a replay that names no connection uses
+it, `POST /api/replay/unattended` records a missing/expired connection as `blocked` + `needsAttention`, and a live
+PDF trial on that org signs in through the server and can be saved. A failed sign-in is `blocked`, never `failed`.
+No binding = exactly as before. Verification: tsc, web typecheck and web build clean. Full `npx vitest run` (258 files, 3445 tests): final run 3422 passed, 23 skipped, 0 failed. Earlier runs
+that day: one real failure from this work (a source-text test pins the `runReplay({ runId, cases, label: runLabel,
+creds` call; fixed by keeping it on one line), TD-212 races (scoped in the test), and 20 s timeouts in
+`specRoutes` test 15 (it reads ~3,000 files under runs/; now 90 s) and once `irHiddenInputs` (passed alone).
+Proven only against a stand-in frontdoor on 127.0.0.1; next: apply the migration (user's go), bind the real org,
+run and save a live trial, replay it. Open: TD-205 (unbound/other apps), TD-213, TD-214. See journal/2026-12-01.md.*
+
+*Last updated: 2026-12-01. Branch `prototype/recorder-browser-worker`. Garvit's upload work is merged
+(`c067dc9`). On top of it, two local commits (pushed later that day as `6186c5c`):
+- A passed live PDF trial can be saved as an ordinary test and replayed with no model (D-86).
+- Uploads are stored as `<name>-{{uid}}.pdf`; `replayGaps` records what a saved test cannot repeat yet.
+- The save route allows a trial only when it passed with no gaps. Before this fix the route refused every
+  trial save with 409.
+- Text checks with no target are narrowed to visible elements.
+- `TESTBENCH_ASSET_DIR` is now forwarded to the test runner.
+
+Verification: tsc, web typecheck and web build are clean. Full vitest run: 3386 passed, 23 skipped
+(255 files). An earlier run had one cross-file flake (TD-212).
+
+Proven only on a synthetic site. No real Salesforce trial can be saved yet, because each needs a hand
+sign-in (TD-205). Open gaps are TD-204..TD-211. See journal/2026-12-01.md.*
 
 *Last updated: 2026-11-30. On `codex/recorder-dashboard-fix`, first file-upload vertical slice is
 implemented but uncommitted: default-off flag, recorder file picker/raw route, opaque local asset
@@ -170,3 +207,12 @@ was not touched. Our numbers were moved to avoid clashes: D-54 -> D-56, TD-130/1
 ## Not yet done
 
 See `04-tasks.md`.
+
+
+**2026-12-01 (lead):** multi-purpose agent design done; S1 (generic loop + skills) and S8 heal-diff built on their own branches; S2 site map and Record page UI refinement in progress; Salesforce sign-in (D-87) on the prototype branch. Start here: merge the agent branches, run the full suite alone, push.
+
+
+**2026-12-01 (lead, later):** prototype branch pushed at 9251e83 (sign-in, agent loop, site map, heal check, Agentic testing tab, review fixes). The agent cannot fill forms yet (fileeater looped on Next); the form-fill skill is being built on agent/form-fill. Start here: review and merge it, run fileeater live.
+
+
+**2026-12-02 (lead):** Sprints 0 and 1 done and pushed (f7f955b). Sprint 2 (one goal box, approved success checks, definite verdicts) in progress on agent/sprint2-any-goal; the builder stalled once and was resumed. Start here: review its report, then review, merge, user test, push.

@@ -52,7 +52,12 @@ export function prepareReplayPage(page: Page, prefix: Step[]): void {
     replayRecordPages.set(page, pages);
     page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) pages.visit(frame.url()); });
   }
-  if (prefix.some((s) => s.action === "select" && s.target?.lookup && hasRunToken(s.value))) replayTokens.set(page, replayContext());
+  // Also when an upload's file name carries a token ("QA-proof-{{uid}}.pdf"): a later step that names
+  // that file must use the same code the upload did.
+  if (prefix.some((s) => (s.action === "select" && s.target?.lookup && hasRunToken(s.value))
+    || (s.action === "upload" && (s.assets ?? (s.asset ? [s.asset] : [])).some((a) => hasRunToken(a.fileName))))) {
+    replayTokens.set(page, replayContext());
+  }
 }
 
 
@@ -246,6 +251,9 @@ export async function runStepLive(
       const assets = step.assets ?? (step.asset ? [step.asset] : []);
       if (!assets.length) throw new Error(`upload step ${step.id} has no asset`);
       const target = await resolveLive(page, step.target!, "upload");
+      // The spec's own rule (generator.ts): a run token in a file name is resolved when the step runs.
+      const tokens = replayTokens.get(page) ?? replayContext();
+      const named = (name: string) => hasRunToken(name) ? resolveRunTokens(name, tokens) : name;
       if (step.uploadMode === "drop") {
         const transfer = await page.evaluateHandle((files) => {
           const dt = new DataTransfer();
@@ -256,13 +264,13 @@ export async function runStepLive(
             dt.items.add(new File([bytes], f.name, { type: f.mimeType }));
           }
           return dt;
-        }, assets.map((a) => ({ name: a.fileName, mimeType: a.mimeType, base64: readTestAsset(a.ref).toString("base64") })));
+        }, assets.map((a) => ({ name: named(a.fileName), mimeType: a.mimeType, base64: readTestAsset(a.ref).toString("base64") })));
         try {
           for (const event of ["dragenter", "dragover", "drop"]) await target.dispatchEvent(event, { dataTransfer: transfer });
         } finally { await transfer.dispose(); }
       } else {
         await target.setInputFiles(assets.map((a) => ({
-          name: a.fileName, mimeType: a.mimeType, buffer: readTestAsset(a.ref),
+          name: named(a.fileName), mimeType: a.mimeType, buffer: readTestAsset(a.ref),
         })));
       }
       return;

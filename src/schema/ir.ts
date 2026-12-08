@@ -85,6 +85,8 @@ export const Step = z.object({
     // A link or button that opens a page: clicks it and checks the address it opens (a new tab or
     // this one) contains `value`. Salesforce custom links (SALESFORCE_CUSTOM_LINKS_ENABLED).
     "opens_url_contains",
+    // The number of VISIBLE elements with this role and exact name equals `value` (an agent run's count check).
+    "count_equals",
   ]).optional(),
   preAction: z.object({
     action: z.enum(["hover", "click"]),
@@ -171,6 +173,17 @@ export const IR = z.object({
     /** PERSONAS_ENABLED: the users this test acts as, each with its login block. Additive. */
     // No cap on how many: a flow may need as many users as the business process has roles.
     personas: z.array(PersonaDef).optional(),
+    /** Set on a case saved from a site model: where it came from. `secretInput` is the NAME of the secret need, never a value. */
+    source: z.object({
+      kind: z.literal("explore"),
+      key: z.string().max(80),
+      screen: z.string().max(40),
+      revision: z.string().max(40),
+      login: z.enum(["visitor", "signed-in"]),
+      secretInput: z.string().max(120).optional(),
+      /** 1-based IR step numbers of the sign-in block (navigate .. the check that the password field is gone). */
+      signIn: z.object({ from: z.number().int().min(1), to: z.number().int().min(1) }).optional(),
+    }).optional(),
   }),
   steps: z.array(Step).min(1),
 });

@@ -1,0 +1,572 @@
+import path from "node:path";
+import type { ElementHandle, JSHandle, Locator, Page } from "playwright";
+import { actionTimeout, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
+import { isUniqueVisible, submitRefusal } from "../guards.js";
+import { playbookRules, skillFor } from "../skills.js";
+import type { PdfTrialReport } from "../../schema/pdfTrialReport.js";
+import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
+import { formFieldValue } from "../../stages/testData.js";
+import { rememberSecret } from "../secrets.js";
+import { newRunTokenContext, resolveRunTokens, type RunTokenContext } from "../../text.js";
+
+/**
+ * Everything specific to filling in and submitting an ordinary web form, on any site. The model only
+ * says WHICH field has WHICH purpose (`plan`); code makes every value (testData.ts formFieldValue),
+ * types it, decides whether a submit may run (guards.ts submitRefusal) and decides the verdict from
+ * what the page shows after the submit (judgeSubmission). Playbook text: skills/fill-form/SKILL.md.
+ */
+const mimeByExtension: Record<string, string> = {
+  ".pdf": "application/pdf", ".doc": "application/msword",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+};
+const magic: Record<string, number[]> = {
+  "application/pdf": [0x25, 0x50, 0x44, 0x46, 0x2d], "image/png": [0x89, 0x50, 0x4e, 0x47], "image/jpeg": [0xff, 0xd8, 0xff],
+  "application/msword": [0xd0, 0xcf, 0x11, 0xe0], "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [0x50, 0x4b, 0x03, 0x04],
+};
+
+/** The media type of a supported file (PDF, DOC, DOCX, PNG, JPG): its extension and its first bytes must agree. */
+export function supportedFileType(name: string, bytes: Buffer): string | undefined {
+  const mime = mimeByExtension[path.extname(name).toLowerCase()];
+  return mime && magic[mime].every((byte, i) => bytes[i] === byte) ? mime : undefined;
+}
+
+/** True when a file input's `accept` list allows the file ("" accepts anything). Tokens are extensions, types or "image/*". */
+export function acceptsFile(accept: string, name: string, mime: string): boolean {
+  const tokens = accept.toLowerCase().split(",").map(t => t.trim()).filter(Boolean);
+  const ext = path.extname(name).toLowerCase();
+  return !tokens.length || tokens.some(t => t === ext || t === mime || (t.endsWith("/*") && mime.startsWith(t.slice(0, -1))));
+}
+
+/** One name per run: the run's own code before the extension. The saved step keeps `{{uid}}` there. */
+export function uniqueFormName(name: string, uid: string) {
+  const ext = path.extname(name).toLowerCase();
+  const base = name.slice(0, name.length - ext.length);
+  return { filename: base + "-" + uid + ext, replayName: base + "-{{uid}}" + ext };
+}
+
+const normText = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+
+export type Opt = { value: string; label: string; disabled: boolean };
+/** `option`: use it. `ask`: show the person these labels (empty: the control has no options). */
+export type OptionPick = { option?: Opt; ask?: string[] };
+
+/** Not disabled, not empty, not a "Select..." placeholder. */
+export const usableOptions = <T extends Opt>(options: T[]) =>
+  options.filter(o => !o.disabled && o.value !== "" && !/^\s*(?:-+\s*)?(?:select|choose|please|pick)\b/i.test(o.label));
+
+const stopWords = /^(?:and|or|a|an|the|with|in|for|to|of|then|on|at|from|is|as|by|that|this|it|but|so|if|when)\b/i;
+
+const reEsc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+/** A label as it stands alone in the goal: not glued to a word or hyphen before it ("first-name"), a whole word after. */
+const labelSrc = (l: string) => "(?<![\\w-])" + reEsc(l) + "\\b";
+
+/** The wordings of one label: the whole label, each "/" part, and each earlier part with the last part's trailing words ("Zip/Postal Code": Zip Code). */
+export function labelParts(label: string): string[] {
+  const segs = label.split("/").map(p => p.trim());
+  const tail = segs.length > 1 ? segs.at(-1)!.split(/\s+/).slice(1).join(" ") : "";
+  // A bracketed hint is not part of the name the goal uses: "Mobile (10 Digits)*" is "Mobile".
+  const bare = label.replace(/\s*\([^)]*\)/g, "").trim();
+  return [...new Set([label.trim(), bare, ...(tail ? segs.slice(0, -1).map(x => x + " " + tail) : []), ...segs])].filter(l => l.length >= 2);
+}
+
+/**
+ * The values the goal names for ONE control: text in double quotes, and the words that follow the control's own
+ * label ("State NCR", "city: Delhi"). A word elsewhere in the goal is not a value. `others` are the other labels on the screen:
+ * a value stops where one starts, and a match inside a longer one of them ("postal code" for a "Code" box) is theirs.
+ */
+function valuesNamed(goal: string, label: string, others: string[] = []): { quoted: string[]; after: string[] } {
+  const quoted = [...goal.matchAll(/["“”`]([^"“”`]{1,60})["“”`]/g)].map(m => m[1].trim()).filter(Boolean);
+  const core = label.replace(/^\s*(?:select|choose|pick|please)\s+/i, "").replace(/[\s:*]+$/, "").trim();
+  const after: string[] = [];
+  if (core.length >= 2) {
+    const sibs = others.filter(o => o.toLowerCase() !== core.toLowerCase());
+    const own = new RegExp(labelSrc(core), "i");
+    const taken = sibs.filter(o => o.length > core.length && own.test(o))
+      .flatMap(o => [...goal.matchAll(new RegExp(labelSrc(o), "gi"))].map(m => [m.index, m.index + m[0].length]));
+    const stop = sibs.length ? new RegExp("(?<![\\w-])(?:" + sibs.map(reEsc).join("|") + ")\\b", "i") : undefined;
+    // A "." ends the value only before a space or the end ("jane@acme.io", "12.50" stay whole).
+    const re = new RegExp("(?<![\\w-])(" + reEsc(core) + ")\\b[\\s:=-]*(?:(?:is|as|to)\\s+)?((?:[^.,;\\n]|\\.(?!\\s|$))*)", "gi");
+    for (const m of goal.matchAll(re)) {
+      if (taken.some(([x, y]) => m.index >= x && m.index + m[1].length <= y)) continue;
+      const cut = stop ? m[2].search(stop) : -1;
+      const rest = (cut < 0 ? m[2] : m[2].slice(0, cut)).trim();
+      if (rest && !stopWords.test(rest)) after.push(rest);
+    }
+  }
+  return { quoted, after };
+}
+
+/**
+ * The option for one control, decided in code. The person's earlier answer, or a value the goal quotes or puts right after the
+ * control's label, wins when it EQUALS an option's text (trimmed, case-insensitive). When the goal names a value that matches no
+ * option exactly, or only partly ("Delhi" for "New Delhi"), the person is asked, with the visible options. When the goal names
+ * nothing for this control, code takes the first real option itself.
+ */
+export function chooseOption(options: Opt[], goal: string, answers: string[], label: string): OptionPick {
+  const usable = usableOptions(options);
+  const equal = (v: string) => usable.filter(o => normText(o.label) === normText(v));
+  for (const a of [...answers].reverse()) { const hit = equal(a); if (hit.length === 1) return { option: hit[0] }; }
+  const { quoted, after } = valuesNamed(goal, label);
+  let asked = false;
+  for (const v of quoted) {
+    const hit = equal(v);
+    if (hit.length === 1) return { option: hit[0] };
+    const n = normText(v);
+    if (n.length >= 2 && usable.some(o => normText(o.label).includes(n) || (normText(o.label).length >= 3 && n.includes(normText(o.label))))) asked = true;
+  }
+  for (const rest of after) {
+    const words = rest.split(/\s+/);
+    for (let k = Math.min(4, words.length); k >= 1; k--) { const hit = equal(words.slice(0, k).join(" ")); if (hit.length === 1) return { option: hit[0] }; }
+    asked = true; // the goal names a value for this control and no option is it
+  }
+  if (asked) return { ask: usable.map(o => o.label) };
+  return usable[0] ? { option: usable[0] } : { ask: [] };
+}
+
+const digitLabel = /\bpin\b|pin ?code|pincode|post ?code|postal/i;
+const digitsOnly = (v: string) => /^(?:\d|\{\{phone\}\})+$/.test(v);
+
+type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string; secret?: boolean; siblings?: string[]; patternFits?: (typed: string) => boolean };
+
+/**
+ * The text for one typeable field, decided in code, never by the model, in this order: the value the goal quotes after the field's
+ * label, then the plain words the goal puts after it (up to a stop word, a comma, or another field's label), then the person's latest
+ * answer to a question naming the label, then (for a field with a digit format) a numeric placeholder, then testData's value IF it
+ * fits the format. A goal value that does not fit a digit, email, number or url field is not typed.
+ * undefined: a digit-format field with nothing that fits, so the run asks.
+ */
+export function fieldValue(goal: string, answers: { question: string; answer: string }[], f: FieldFacts): string | undefined {
+  const word = (w: string, q: string) => !!w.trim() && new RegExp("(?<!\\w)" + w.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\w)", "i").test(q);
+  const given = [...answers].reverse().find(a => word(f.label, a.question) || word(f.purpose, a.question));
+  // A secret box (password, one-time code, card number or code) is never filled by code: only the person's own answer goes in.
+  if (f.secret) return given?.answer;
+  const others = (f.siblings ?? []).flatMap(labelParts);
+  const named = labelParts(f.label).flatMap(l => valuesNamed(goal, l, others).after);
+  const quoted = named.map(a => /^["“”`]([^"“”`]+)["“”`]/.exec(a)?.[1].trim()).find(Boolean);
+  if (quoted) return quoted;
+  const plains = named.filter(a => !/^["“”`]/.test(a)).map(a => { const w = a.split(/\s+/), k = w.findIndex(x => stopWords.test(x)); return (k < 0 ? w : w.slice(0, k)).join(" "); });
+  const digits = digitLabel.test(f.label + " " + f.purpose) || f.inputMode === "numeric" || /^\^?(?:\\d|\[0-9\]|\d)/.test(f.pattern ?? "");
+  // Strict: all digits, inside minlength..maxlength, the whole of the pattern (anchored as the browser does), and exactly maxlength long when there is a length but no pattern.
+  const phone = f.type === "tel" || /phone|mobile|\btel\b/i.test(f.label + " " + f.purpose); // a phone keeps today's "+1{{phone}}" unless a pattern or length rejects it
+  const fits = (v: string) => {
+    if (!digitsOnly(phone ? v.replace(/^\+/, "") : v)) return false;
+    const typed = v.replace(/\{\{phone\}\}/g, "0000000000");
+    if (f.maxLength && typed.length > f.maxLength) return false;
+    if (f.minLength && typed.length < f.minLength) return false;
+    // A site's pattern is never run in Node (a hostile one takes exponential time): the page decides it, see pageFieldValue.
+    if (f.pattern && f.patternFits) return f.patternFits(typed);
+    return phone || !f.maxLength || typed.length === f.maxLength;
+  };
+  const typeFits = (v: string) => f.type === "email" ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) : f.type === "number" ? /^-?\d+(?:\.\d+)?$/.test(v) : f.type === "url" ? /^https?:\/\/\S+$/i.test(v) : true;
+  const plain = plains.find(v => v && (!digits || fits(v)) && typeFits(v));
+  if (plain) return plain;
+  if (given) return given.answer;
+  if (digits) {
+    const num = /^(?:e\.?g\.?\s*)?(\d+)$/i.exec((f.placeholder ?? "").trim())?.[1];
+    if (num && fits(num)) return num;
+  }
+  const v = formFieldValue(f);
+  return !digits || fits(v) ? v : undefined;
+}
+
+/**
+ * fieldValue with the site's pattern checked by the browser, which already runs it for every person typing in that box.
+ * Only the values code makes are checked; a check slower than half a second counts as "does not fit", so the person is asked.
+ */
+export async function pageFieldValue(page: Page, goal: string, answers: { question: string; answer: string }[], f: FieldFacts) {
+  if (!f.pattern) return fieldValue(goal, answers, f);
+  const tried: string[] = [];
+  fieldValue(goal, answers, { ...f, patternFits: v => { tried.push(v); return false; } });
+  const ok = await Promise.race([
+    page.evaluate(([pattern, values]) => values.filter(v => { const i = document.createElement("input"); i.pattern = pattern; i.value = v; return !i.validity.patternMismatch; }), [f.pattern, tried] as const).catch(() => [] as string[]),
+    new Promise<string[]>(r => setTimeout(() => r([]), 500)),
+  ]);
+  return fieldValue(goal, answers, { ...f, patternFits: v => ok.includes(v) });
+}
+
+/** What the person answered during this run. */
+export const answersIn = (ctx: Ctx) => ctx.state.answers.map(a => a.answer);
+
+/** Ask the person which option to use, showing what the page offers; the run waits for the answer. */
+export function askWhichOption(ctx: Ctx, name: string, labels: string[]) {
+  const shown = labels.map(l => l.replace(/\s+/g, " ").trim()).filter(l => l && !/^(?:-+ *)?(?:select|choose|please|pick)\b/i.test(l));
+  ctx.state.question = { kind: "ask", text: 'Which option should I choose for "' + name + '"? The list shows: ' + shown.slice(0, 12).join(", ") + (shown.length > 12 ? ", ..." : "") + ".", options: shown.slice(0, 8) };
+  ctx.state.status = "needs_input";
+  ctx.state.detail = "";
+}
+
+export type FormPlanned = { role: string; name: string; purpose: string; kind: string; token: string; required: boolean; group?: string; facts: FieldFacts };
+/** Kept on the run, not in the handler: a pause for the file builds a new handler on resume. */
+export type FormRunState = {
+  tokens: RunTokenContext;
+  plan: FormPlanned[];
+  filled: string[];
+  /** Lists the goal never names, refused at plan time: shown in the progress so the next plan of them is not the same turn again. */
+  skipped: string[];
+  expect: string;
+  submits: number;
+  waited: boolean;
+  httpStatus: number;
+  /** What the page showed when the form was last submitted: only NEW text proves anything. */
+  before: string[];
+  beforeBody: string;
+  uploadedName?: string;
+  replayName?: string;
+  /** The submitted form (or button) and the URL at submit time: a confirmation needs the form gone or the URL changed. */
+  submitForm?: JSHandle;
+  submitUrl?: string;
+};
+export const keyOf = (role: string, name: string) => role + "|" + name;
+export const newFormState = (): FormRunState => ({
+  tokens: newRunTokenContext(), plan: [], filled: [], skipped: [], expect: "", submits: 0, waited: false, httpStatus: 0, before: [], beforeBody: "",
+});
+
+const confirmationWords = /\b(submitted|received|thank you|thanks|success(?:ful(?:ly)?)?|confirmed|confirmation|completed?|accepted)\b/i;
+export const errorWords = /\b(error|failed|failure|could not|couldn't|unable to|rejected|not (?:accepted|allowed|supported)|too large|went wrong|try again)\b/i;
+const signals = ":is(h1,h2,h3,h4,[role=heading],[role=status],[role=alert]):visible";
+export const signalTexts = async (page: Page) => (await page.locator(signals).allInnerTexts()).map(t => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+
+/**
+ * The verdict after a submit, from NEW visible text only. Failed: an error message appeared (or the site
+ * answered with an error status). Passed: the planned confirmation text appears exactly, or a heading,
+ * status or alert says it was submitted AND repeats this run's unique code in that same element AND the
+ * submitted form is gone (or the URL changed): a review step or an autosave notice is not a confirmation.
+ */
+export async function judgeSubmission(page: Page, form: FormRunState): Promise<{ verdict: "passed" | "failed"; observed: string; confirmation?: string } | undefined> {
+  if (!form.submits) return undefined;
+  if (form.httpStatus >= 400) return { verdict: "failed", observed: "The site answered the submit with HTTP " + form.httpStatus + "." };
+  const texts = (await signalTexts(page)).filter(t => !form.before.includes(t));
+  const error = texts.find(t => errorWords.test(t));
+  if (error) return { verdict: "failed", observed: error.slice(0, 500) };
+  if (form.expect && !form.beforeBody.includes(form.expect)
+    && await page.getByText(form.expect, { exact: true }).and(page.locator(":visible")).count() > 0) {
+    return { verdict: "passed", observed: 'The page shows "' + form.expect + '".', confirmation: form.expect };
+  }
+  const said = texts.find(t => confirmationWords.test(t) && t.includes(form.tokens.uid));
+  const stillThere = form.submitForm ? await form.submitForm.evaluate(el => el.isConnected).catch(() => false) : false;
+  if (said && (!stillThere || page.url() !== form.submitUrl)) {
+    return { verdict: "passed", observed: 'The page says "' + said.slice(0, 200) + "\" and repeats this run's unique details.", confirmation: said };
+  }
+  return undefined;
+}
+
+/** The listed native file input whose label is `name`. */
+const fileNamed = (files: FileInput[], name: string) => files.find(x => x.label.trim().toLowerCase() === name.trim().toLowerCase());
+type FileInput = { id: string; label: string; accept: string; required: boolean; handle: ElementHandle };
+const describeField = (el: Element) => {
+  const input = el as HTMLInputElement;
+  const tag = el.tagName.toLowerCase();
+  const type = tag === "textarea" || tag === "select" ? tag : (el.getAttribute("type") || (tag === "input" ? "text" : "other")).toLowerCase();
+  return {
+    type, required: input.required === true || el.getAttribute("aria-required") === "true",
+    maxLength: input.maxLength > 0 ? input.maxLength : undefined, minLength: input.minLength > 0 ? input.minLength : undefined, min: input.min || undefined, max: input.max || undefined,
+    locked: input.disabled === true || input.readOnly === true,
+    inForm: !!el.closest("form"),
+    secret: (el as unknown as { __tbSecret?: boolean }).__tbSecret === true || type === "password"
+      || /(^|\s)(current-password|new-password|one-time-code|cc-csc|cc-number)(\s|$)/i.test(el.getAttribute("autocomplete") || ""),
+    group: input.name || el.closest("[role=radiogroup]")?.id || "",
+    placeholder: el.getAttribute("placeholder") || undefined, inputMode: el.getAttribute("inputmode") || undefined, pattern: el.getAttribute("pattern") || undefined,
+  };
+};
+const typeable = new Set(["text", "email", "tel", "url", "number", "search", "date", "time", "textarea", "other"]);
+
+/** Read in the page. The button's own `formaction` wins over the form's `action`. No named helper functions here: see screenSignals in guards.ts (tsx adds a `__name` call the page lacks). */
+const submitFacts = (el: HTMLButtonElement) => {
+  const owner = el.form;
+  const files = owner ? Array.from(owner.querySelectorAll<HTMLInputElement>('input[type="file"]')) : [];
+  return {
+    inForm: !!owner, action: el.getAttribute("formaction") ? el.formAction : owner?.action ?? "",
+    fileEmpty: files.some(i => i.files?.length === 0), fileRequired: files.some(i => i.required && i.files?.length === 0),
+    emptyRequired: owner ? Array.from(owner.querySelectorAll<HTMLInputElement>("input,select,textarea"))
+      .filter(i => i.type !== "file" && i.type !== "hidden" && (i as HTMLElement).offsetParent !== null && (i.required || i.getAttribute("aria-required") === "true")
+        // A radio group is answered once any radio of that name is chosen: its siblings are not "empty".
+        && (i.type === "radio" && i.name ? !owner.querySelector('input[type="radio"][name="' + CSS.escape(i.name) + '"]:checked') : i.type === "checkbox" || i.type === "radio" ? !i.checked : !i.value))
+      .map(i => i.labels?.[0]?.textContent?.trim() || i.getAttribute("aria-label") || i.name || i.type) : [],
+  };
+};
+
+export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): SkillHandler<FileInput[]> {
+  const origin = new URL(startUrl).origin;
+  const form = () => run.form ??= newFormState();
+  let stage: PdfTrialReport["stage"] = "locate_record_or_upload";
+  /** What the model needs to hear after each field action, so it does not plan again. */
+  /** Nothing left to do for this field: filled, refused, or a radio whose group already has its tick. */
+  const done = (p: FormPlanned) => { const f = form(); const ticked = (o: FormPlanned) => f.filled.includes(keyOf(o.role, o.name)) && !f.skipped.includes(o.name);
+    return ticked(p) || f.skipped.includes(p.name) || (p.kind === "radio" && !!p.group && f.plan.some(o => o.kind === "radio" && o.group === p.group && ticked(o))); };
+  const next = () => {
+    const todo = form().plan.filter(p => !done(p)).map(p => p.name);
+    return todo.length ? "Still to fill: " + todo.join(", ") + ". Use fill, select or check for the next one."
+      : "Every planned field is filled. Use click for the next step, or upload_input and then submit on the last step.";
+  };
+
+  /** Whether a submit to `action` (the form's, or the button's own formaction) stays on the authorized site. */
+  const postsToSite = (action: string) => new URL(action || page.url()).origin === origin && new URL(page.url()).origin === origin;
+
+  /** The file to attach with its run-unique name, or why not: a pause for the file, or the run ended on a type the input rejects. */
+  const takeFile = (ctx: Ctx, accept: string, label: string) => {
+    if (!run.file) {
+      ctx.state.status = "needs_pdf";
+      ctx.state.detail = "Choose the file to attach to " + (label || "the form") + ".";
+      return undefined;
+    }
+    const mime = supportedFileType(run.file.name, run.file.bytes);
+    if (!mime || !acceptsFile(accept, run.file.name, mime)) {
+      ctx.finish("inconclusive", "unverified", "runner", "The file input accepts " + (accept || "any file") + ", which does not include the supplied file " + run.file.name + ".");
+      return undefined;
+    }
+    return { ...uniqueFormName(run.file.name, form().tokens.uid), mime, bytes: run.file.bytes };
+  };
+
+  /** Attaches the supplied file, to a listed native input or through the chooser a click opens: the same for a model's upload and for a plan or fill that names a file input. */
+  const attach = async (ctx: Ctx, chosen: FileInput | undefined, label: string, target?: Locator): Promise<"continue" | "return"> => {
+    const file = takeFile(ctx, chosen?.accept ?? "", label);
+    if (!file) return "return";
+    stage = "submit_file";
+    const payload = { name: file.filename, mimeType: file.mime, buffer: file.bytes };
+    if (chosen) {
+      await chosen.handle.setInputFiles(payload, { timeout: actionTimeout });
+      await ctx.emit({ kind: "upload", input: chosen.handle, fileName: file.filename, replayName: file.replayName, bytes: file.bytes, mimeType: file.mime });
+    } else {
+      const [picker] = await Promise.all([page.waitForEvent("filechooser", { timeout: actionTimeout }), target!.click({ timeout: actionTimeout })]);
+      const accept = await picker.element().evaluate((el: HTMLInputElement) => el.accept);
+      if (!acceptsFile(accept, file.filename, file.mime)) {
+        ctx.finish("inconclusive", "unverified", "runner", "The file input accepts " + accept + ", which does not include the supplied file.");
+        return "return";
+      }
+      await picker.setFiles(payload, { timeout: actionTimeout });
+      await ctx.emit({ kind: "upload", input: picker.element(), fileName: file.filename, replayName: file.replayName, bytes: file.bytes, mimeType: file.mime });
+    }
+    form().uploadedName = file.filename; form().replayName = file.replayName;
+    run.file = undefined;
+    ctx.state.actions.push("Attached " + file.filename + ".");
+    return "continue";
+  };
+
+  return {
+    limitMessage: "The run reached its action limit before the site confirmed the submission.",
+    begin() {
+      const f = form();
+      stage = f.submits ? "confirm_upload" : f.uploadedName ? "submit_file" : "locate_record_or_upload";
+    },
+    async prepare() { /* nothing to wait for */ },
+    /** A plain click on a submit button posts the form too: it may not leave the authorized site. */
+    async guardClick(_ctx, target) {
+      const facts = await target.evaluate(submitFacts);
+      return submitRefusal({ inForm: true, sameOrigin: postsToSite(facts.action), unfilled: [], fileWaiting: false });
+    },
+
+    async afterSnapshot(ctx) {
+      const f = form();
+      if (!f.submits) return false;
+      let result = await judgeSubmission(page, f);
+      // The page may take a moment to answer: wait once per submit for it to say something.
+      for (let i = 0; !result && !f.waited && i < 20; i++) {
+        await page.waitForTimeout(300);
+        result = await judgeSubmission(page, f);
+      }
+      f.waited = true;
+      if (!result) return false;
+      if (result.verdict === "failed") { ctx.finish("failed", "no", "application", result.observed); return true; }
+      const body = await page.locator("body").innerText();
+      // Saved with `{{uid}}` for this run's code, or a replay (which has its own code) could never match.
+      if (result.confirmation) await ctx.emit({ kind: "verified", text: result.confirmation.split(f.tokens.uid).join("{{uid}}") });
+      for (const p of f.plan) {
+        if (p.token.includes("{{uid}}") && f.filled.includes(keyOf(p.role, p.name)) && body.includes(resolveRunTokens(p.token, f.tokens))) await ctx.emit({ kind: "verified", text: p.token });
+      }
+      if (f.replayName && f.uploadedName && body.includes(f.uploadedName)) await ctx.emit({ kind: "verified", text: f.replayName });
+      ctx.state.actions.push("Verified the confirmation.");
+      ctx.finish("passed", "unverified", "application", result.observed);
+      return true;
+    },
+
+    async observe() {
+      const handles = await page.locator('input[type="file"]:enabled').elementHandles();
+      return Promise.all(handles.map(async (handle, index) => ({
+        id: "file-" + (index + 1), handle,
+        ...await handle.evaluate((el: HTMLInputElement) => ({
+          label: Array.from(el.labels ?? []).map(l => l.textContent?.trim()).join(" ") || el.getAttribute("aria-label") || "",
+          accept: el.accept, required: el.required,
+        })),
+      })));
+    },
+
+    prompt(_ctx, files) {
+      const f = form();
+      const playbook = skillFor("fill_form");
+      return {
+        locate: playbookRules(playbook, "Locate"),
+        navigate: playbookRules(playbook, "Navigate"),
+        act: playbookRules(playbook, "Act"),
+        observed: ["Native file inputs: " + JSON.stringify(files.map(({ handle: _handle, ...d }) => d))],
+        progress: { planned: f.plan.map(p => p.name), skipped: f.skipped.length ? f.skipped : undefined, filled: f.filled.map(k => k.split("|")[1]), uploaded: f.uploadedName, submits: f.submits },
+      };
+    },
+
+    async act(ctx, action, target, files) {
+      const { state } = ctx;
+      const f = form();
+
+      if (action.action === "plan") {
+        const names: string[] = [];
+        const missing: string[] = [];
+        const fileFields: string[] = [];
+        const unasked: string[] = [];
+        const known = action.fields.every(x => f.plan.some(p => keyOf(p.role, p.name) === keyOf(x.role, x.name)));
+        for (const field of action.fields) {
+          const control = page.getByRole(field.role, { name: field.name, exact: true });
+          if (!await isUniqueVisible(control)) { missing.push(field.name); continue; }
+          const info = await control.evaluate(describeField);
+          if (info.type === "file") { fileFields.push(field.name); continue; }
+          // A secret box is never asked for here: the answer would reach the action log, the model and the facts.
+          if (info.type === "password" || info.secret || info.locked) { missing.push(field.name); continue; }
+          // An optional list (select or combobox) outside any form that the goal never names ("Sort products") is not part of the task.
+          if (!info.required && !info.inForm && (info.type === "select" || field.role === "combobox") && !labelParts(field.name).some(l => valuesNamed(run.task.goal, l).after.length)) { unasked.push(field.name); if (!f.skipped.includes(field.name)) f.skipped.push(field.name); continue; }
+          const siblings = [...action.fields.map(x => x.name), ...f.plan.map(p => p.name)].filter(n => n !== field.name);
+          const facts: FieldFacts = { ...info, label: field.name, purpose: field.purpose, siblings };
+          const planned: FormPlanned = {
+            role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group, facts,
+            token: typeable.has(info.type) ? await pageFieldValue(page, run.task.goal, state.answers, facts) ?? "" : "",
+          };
+          f.plan = f.plan.filter(p => keyOf(p.role, p.name) !== keyOf(field.role, field.name)).concat(planned);
+          names.push(field.name);
+        }
+        // The pass condition is fixed before the submit: after it, the model has seen the result and could pick text that matches.
+        if (action.expect && !f.submits) f.expect = action.expect;
+        if (known) { ctx.note("Those fields are already planned. " + next()); return "continue"; }
+        // A plan that names a listed file input, with a file supplied, attaches it as an upload_input with that id would.
+        if (run.file && !f.uploadedName) {
+          const input = fileFields.map(n => fileNamed(files, n)).find(Boolean);
+          if (input) {
+            const out = await attach(ctx, input, input.label);
+            if (out === "return") return out;
+            fileFields.length = 0;
+            if (!names.length) return out;
+          }
+        }
+        const fileHint = fileFields.length ? " " + fileFields.join(", ") + " is a file input: use upload_input with its id from Native file inputs, never plan it." : "";
+        if (!names.length && unasked.length && !missing.length && !fileFields.length) { ctx.note(unasked.map(n => '"' + n + '"').join(", ") + " is not part of the goal. Do not plan it; " + (f.plan.some(p => !f.filled.includes(keyOf(p.role, p.name))) ? next() : "there is nothing to fill on this screen, so click the control for the next goal step instead.")); return "continue"; }
+        if (!names.length) { ctx.didNotResolve((fileHint || "None of the planned fields is a visible field on this screen. Plan the fields you can see.").trim()); return "continue"; }
+        state.actions.push("Planned " + names.length + " field" + (names.length === 1 ? "" : "s") + ": " + names.join(", ") + ".");
+        ctx.note("The plan is saved." + (missing.length ? " These are not fillable fields on this screen: " + missing.join(", ") + "." : "") + fileHint + " " + next());
+        return "continue";
+      }
+
+      if (action.action === "upload_input" || action.action === "upload") {
+        if (f.uploadedName) { ctx.note("A file was already attached in this run."); return "continue"; }
+        const chosen = action.action === "upload_input" ? files.find(x => x.id === action.id) : undefined;
+        if (action.action === "upload_input" && !chosen) { ctx.didNotResolve("Choose an id from the observed native file inputs."); return "continue"; }
+        return attach(ctx, chosen, chosen?.label || (action.action === "upload" ? action.name : ""), target);
+      }
+
+      // The rest name one visible field or button, already resolved by the loop.
+      const control = action as Extract<typeof action, { role: string }>;
+      const key = keyOf(control.role, control.name);
+      const planned = f.plan.find(p => keyOf(p.role, p.name) === key);
+
+      if (control.action === "fill" || control.action === "select" || control.action === "check") {
+        const fileInput = !planned && control.action === "fill" && run.file && !f.uploadedName ? fileNamed(files, control.name) : undefined;
+        if (fileInput) return attach(ctx, fileInput, fileInput.label);
+        if (!planned) { ctx.note('"' + control.name + '" is not in the plan. Send a plan that includes it first.'); return "continue"; }
+        if (f.filled.includes(key)) { ctx.note('"' + control.name + '" is already filled. ' + next()); return "continue"; }
+        // One answer per radio group, and the goal's own choice wins: never tick "Male" over a goal's "gender Female".
+        if (planned.kind === "radio" && planned.group) {
+          const group = f.plan.filter(p => p.kind === "radio" && p.group === planned.group && p !== planned);
+          const inGoal = (n: string) => new RegExp("(?<!\\w)" + n.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\w)", "i").test(run.task.goal);
+          // The radio the goal names is always allowed; any other waits for, or yields to, the group's real choice.
+          const other = inGoal(planned.name) ? undefined
+            : group.find(p => inGoal(p.name)) ?? group.find(p => f.filled.includes(keyOf(p.role, p.name)) && !f.skipped.includes(p.name));
+          if (other) {
+            // Kept in the plan and listed as skipped, not dropped: a dropped field looks unplanned and the model plans it again.
+            if (!f.skipped.includes(control.name)) f.skipped.push(control.name);
+            ctx.note('"' + other.name + '" is the choice for this group, so "' + control.name + '" stays unticked. ' + next());
+            return "continue";
+          }
+        }
+        if (control.action === "fill") {
+          if (!planned.token && typeable.has(planned.kind) ) planned.token = await pageFieldValue(page, run.task.goal, state.answers, planned.facts) ?? "";
+          if (!planned.token && typeable.has(planned.kind)) {
+            state.question = { kind: "ask", text: 'What should I type in "' + control.name + '"?', options: [] };
+            state.status = "needs_input";
+            state.detail = "";
+            return "return";
+          }
+          if (!planned.token) { ctx.note('"' + control.name + '" is not a text field. Use select or check.'); return "continue"; }
+          await target!.fill(resolveRunTokens(planned.token, f.tokens), { timeout: actionTimeout });
+          // A secret the person typed is hidden from every later text and never saved as a literal step (replay needs its own).
+          if (planned.facts.secret) {
+            rememberSecret(page, resolveRunTokens(planned.token, f.tokens));
+            await ctx.emit({ kind: "unrecorded", what: 'the secret box "' + control.name + '" was filled from the person\'s answer: a saved test cannot hold it' });
+          } else await ctx.emit({ kind: "fill", role: control.role, name: control.name, value: planned.token });
+        } else if (control.action === "select") {
+          const options = planned.kind === "select" ? await target!.evaluate((el: HTMLSelectElement) =>
+            Array.from(el.options, o => ({ value: o.value, label: o.label || o.textContent || "", disabled: o.disabled }))) : [];
+          const pick = chooseOption(options, run.task.goal, answersIn(ctx), control.name);
+          if (pick.ask?.length) { askWhichOption(ctx, control.name, pick.ask); return "return"; }
+          const option = pick.option;
+          if (!option) { ctx.note('"' + control.name + '" is not a list with options. Use click for a custom list.'); return "continue"; }
+          await target!.selectOption({ value: option.value }, { timeout: actionTimeout });
+          await ctx.emit({ kind: "select", role: control.role, name: control.name, option: option.label.trim() });
+        } else {
+          await target!.check({ timeout: actionTimeout });
+          await ctx.emit({ kind: "check", role: control.role, name: control.name });
+        }
+        if (!f.filled.includes(key)) f.filled.push(key);
+        state.actions.push((control.action === "fill" ? "Filled " : control.action === "select" ? "Chose an option in " : "Ticked ") + control.name + ".");
+        ctx.feedback = next();
+        return "continue";
+      }
+
+      // submit
+      const facts = await target!.evaluate(submitFacts);
+      const unfilled = [...facts.emptyRequired];
+      for (const p of f.plan) {
+        const live = page.getByRole(p.role as "textbox", { name: p.name, exact: true });
+        if (p.required && !done(p) && !unfilled.includes(p.name) && await live.count() === 1 && await live.isVisible()) unfilled.push(p.name);
+      }
+      if (facts.fileRequired && !run.file) { state.status = "needs_pdf"; state.detail = "Choose the file this form requires."; return "return"; }
+      const refusal = submitRefusal({ inForm: facts.inForm, sameOrigin: postsToSite(facts.action), unfilled, fileWaiting: facts.fileEmpty && !!run.file && !f.uploadedName });
+      if (refusal) { ctx.note(refusal); return "continue"; }
+      f.before = await signalTexts(page);
+      f.beforeBody = await page.locator("body").innerText();
+      f.submitForm = await target!.evaluateHandle(el => (el as HTMLButtonElement).form ?? el); f.submitUrl = page.url();
+      f.httpStatus = 0; f.waited = false; f.submits++;
+      stage = "confirm_upload";
+      await ctx.emit({ kind: "click", role: control.role, name: control.name });
+      const answered = (r: { status(): number; request(): { method(): string }; url(): string }) => {
+        if (r.request().method() !== "GET" && new URL(r.url()).origin === origin) f.httpStatus = Math.max(f.httpStatus, r.status());
+      };
+      page.on("response", answered);
+      try {
+        await target!.click({ timeout: actionTimeout });
+        await page.waitForLoadState("networkidle", { timeout: 4000 }).catch(() => {});
+      } finally { page.off("response", answered); }
+      state.actions.push("Submitted the form using " + control.name + ".");
+      return "continue";
+    },
+
+    report(verdict, saved, source, observed): PdfTrialReport {
+      return {
+        verdict, saved, source, stage, observed,
+        expected: form().expect || "The site confirms that the form was submitted.",
+        record: "", file: form().uploadedName, checkedAt: new Date().toISOString(),
+      };
+    },
+
+    finished() { run.file = undefined; },
+  };
+}
+
+/** The fill-form skill for one run: its playbook and frontmatter, with the handler that backs it. */
+export function fillFormSkill(page: Page, run: PdfRun, startUrl: string): AgentSkill {
+  return { ...skillFor("fill_form"), handler: fillFormHandler(page, run, startUrl) };
+}
+
+export function fillFormTask(run: PdfRun, startUrl: string): AgentTask {
+  return {
+    kind: "fill_form", goal: run.task.goal, startUrl, scope: "form task",
+    get brief() { return { goal: run.task.goal, fileSupplied: !!run.file || !!run.form?.uploadedName }; },
+    get turns() { return run.turns; },
+    set turns(value: number) { run.turns = value; },
+  };
+}

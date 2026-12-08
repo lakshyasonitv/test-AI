@@ -34,6 +34,7 @@ const TeamPage = page(() => import("./pages/team/TeamPage"), "TeamPage");
 const AdminPage = page(() => import("./pages/admin/AdminPage"), "AdminPage");
 const LoginPage = page(() => import("./pages/login/LoginPage"), "LoginPage");
 const RecordPage = page(() => import("./pages/record/RecordPage"), "RecordPage");
+const AgenticPage = page(() => import("./pages/agentic/AgenticPage"), "AgenticPage");
 
 export function App() {
   const route = useRoute();
@@ -93,6 +94,7 @@ function Page({ route }: { route: Route }) {
     case "team": return <TeamPage />;
     case "admin": return <AdminPage />;
     case "record": return <RecordPage key={route.projectId} projectId={route.projectId} />;
+    case "agentic": return <AgenticPage key={route.projectId} projectId={route.projectId} explore={route.explore} />;
     case "notBuilt":
       return (
         <div className="wide">

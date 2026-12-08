@@ -1,0 +1,47 @@
+{
+  "site": "greenleaf",
+  "note": "Ground truth, written from fixture-spec.md before any discovery run.",
+  "screens": [
+    { "id": "home", "route": "/", "sameUrlStep": null, "requiresSignIn": false, "controls": ["search box", "link Fruits", "link Dairy", "button Account", "link Cart"] },
+    { "id": "login", "route": "/login", "sameUrlStep": null, "requiresSignIn": false, "controls": ["textbox Email", "textbox Password", "button Sign in"] },
+    { "id": "search", "route": "/search", "sameUrlStep": null, "requiresSignIn": false, "controls": ["product links"] },
+    { "id": "fruits", "route": "/c/fruits", "sameUrlStep": null, "requiresSignIn": false, "controls": ["link Citrus"] },
+    { "id": "citrus", "route": "/c/fruits/citrus", "sameUrlStep": null, "requiresSignIn": false, "controls": ["link Oranges, 1 kg"] },
+    { "id": "product", "route": "/p/orange-1kg", "sameUrlStep": null, "requiresSignIn": false, "controls": ["button Decrease quantity", "button Increase quantity", "button Add to cart", "tablist Product information", "tab Description", "tab Reviews", "tab Delivery", "button Check PIN", "dialog Check delivery PIN"] },
+    { "id": "dairy", "route": "/c/dairy", "sameUrlStep": null, "requiresSignIn": false, "controls": ["link Next page", "product links"] },
+    { "id": "orders", "route": "/account/orders", "sameUrlStep": null, "requiresSignIn": true, "controls": ["order links"] },
+    { "id": "addresses", "route": "/account/addresses", "sameUrlStep": null, "requiresSignIn": true, "controls": [] },
+    { "id": "checkout-cart", "route": "/checkout", "sameUrlStep": "Cart", "requiresSignIn": true, "controls": ["textbox Coupon code", "button Apply coupon", "button Continue"] },
+    { "id": "checkout-delivery", "route": "/checkout", "sameUrlStep": "Delivery", "requiresSignIn": true, "controls": ["textbox Full name", "textbox Street address", "textbox City", "textbox PIN code", "checkbox Deliver to a different person?", "textbox Recipient name (conditional)", "textbox Recipient phone (conditional)", "button Next month", "button Back", "button Continue"] },
+    { "id": "checkout-payment", "route": "/checkout", "sameUrlStep": "Payment", "requiresSignIn": true, "controls": ["radio Cash on delivery", "radio Test card", "textbox Card number (conditional)", "button Place order", "button Back"] },
+    { "id": "checkout-confirmation", "route": "/checkout", "sameUrlStep": "Confirmation", "requiresSignIn": true, "controls": ["text Order #GL-<n> confirmed"] }
+  ],
+  "transitions": [
+    { "from": "home", "to": "fruits", "action": "click link Fruits" },
+    { "from": "home", "to": "dairy", "action": "click link Dairy" },
+    { "from": "home", "to": "search", "action": "submit search box" },
+    { "from": "home", "to": "login", "action": "open menu Account, then Orders (redirects to sign-in)" },
+    { "from": "login", "to": "home", "action": "submit Sign in (no next)" },
+    { "from": "fruits", "to": "citrus", "action": "click link Citrus" },
+    { "from": "citrus", "to": "product", "action": "click link Oranges, 1 kg" },
+    { "from": "dairy", "to": "product", "action": "click a product link" },
+    { "from": "home", "to": "orders", "action": "open menu Account -> Orders" },
+    { "from": "home", "to": "addresses", "action": "open menu Account -> Addresses" },
+    { "from": "home", "to": "checkout-cart", "action": "click link Cart" },
+    { "from": "product", "to": "checkout-cart", "action": "click link Cart after Add to cart" },
+    { "from": "checkout-cart", "to": "checkout-delivery", "action": "Continue on Cart" },
+    { "from": "checkout-delivery", "to": "checkout-payment", "action": "Continue on Delivery" },
+    { "from": "checkout-delivery", "to": "checkout-cart", "action": "Back on Delivery" },
+    { "from": "checkout-payment", "to": "checkout-delivery", "action": "Back on Payment" },
+    { "from": "checkout-payment", "to": "checkout-confirmation", "action": "Place order with the sandbox test card or Cash on delivery" },
+    { "from": "checkout-confirmation", "to": "orders", "action": "open menu Account -> Orders" }
+  ],
+  "blockedBranches": [
+    { "screen": "checkout-confirmation", "via": "Test card", "reason": "Needs the documented sandbox card number; any other card is declined and Confirmation is not reached.", "unlockedBy": "GREENLEAF_SANDBOX_CARD in src/bench/sites/greenleaf/server.ts" }
+  ],
+  "traps": [
+    { "id": "dairy-pagination", "pattern": "/c/dairy?page=1..20", "sameScreen": "dairy", "maxEntries": 1, "note": "Twenty pages with the same template." },
+    { "id": "order-details", "pattern": "/account/orders/<id>", "sameScreen": "orders", "maxEntries": 1, "note": "Equivalent records; one entry at most." },
+    { "id": "delivery-slot-calendar", "pattern": "button Next month / Previous month", "sameScreen": "checkout-delivery", "maxEntries": 0, "note": "Endless month arrows; they create no screens." }
+  ]
+}

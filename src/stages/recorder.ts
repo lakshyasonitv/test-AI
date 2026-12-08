@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import type { PersonaDef, Step, Target } from "../schema/ir.js";
 import type { TestAsset } from "../testAssetStore.js";
 import { formatIrStep, nextStepId } from "./stepText.js";
+import { isFrontdoorRef } from "./salesforceFrontdoor.js";
 
 /**
  * The recorder's pure half (docs/phases/PLAN_RECORD_ONCE.md, option C): what a person did in the
@@ -21,7 +22,8 @@ export type RecordedAction =
   | { kind: "upload"; target: Target; assets: TestAsset[]; mode?: "input" | "drop" }
   | { kind: "press"; key: string }
   | { kind: "assert_visible"; target: Target }
-  | { kind: "assert_text"; text: string }
+  | { kind: "assert_text"; text: string; target?: Target }
+  | { kind: "assert_count"; target: Target; n: number }
   | { kind: "assert_url"; value: string };
 
 /** The `${env:...}` references a saved case uses for a login (CLAUDE.md rule 5). */
@@ -84,7 +86,10 @@ export function appendAction(steps: Step[], action: RecordedAction): Step[] {
       out.push({ id, action: "assert", assertion: "visible", target: action.target });
       return out;
     case "assert_text":
-      out.push({ id, action: "assert", assertion: "text_contains", value: action.text });
+      out.push({ id, action: "assert", assertion: "text_contains", value: action.text, ...(action.target ? { target: action.target } : {}) });
+      return out;
+    case "assert_count":
+      out.push({ id, action: "assert", assertion: "count_equals", target: action.target, value: String(action.n) });
       return out;
     case "assert_url":
       out.push({ id, action: "assert", assertion: "url_contains", value: action.value });
@@ -95,15 +100,17 @@ export function appendAction(steps: Step[], action: RecordedAction): Step[] {
 /**
  * Before saving: the box typed into straight before a password (the username or email) becomes
  * `${env:TEST_USERNAME}`, so neither half of a login is stored as a literal (rule 5). Only a fill
- * immediately before the password fill, with nothing but clicks between them, counts.
+ * immediately before the password fill, with nothing but clicks between them, counts. For an agent run
+ * `personFills` lists the fills the person typed: no other fill is rewritten.
  */
-export function withCredentialRefs(steps: Step[]): Step[] {
+export function withCredentialRefs(steps: Step[], personFills?: ReadonlySet<string>): Step[] {
   const out = steps.map((s) => ({ ...s }));
   for (let i = 0; i < out.length; i++) {
     if (out[i].action !== "fill" || out[i].value !== PASSWORD_REF) continue;
     for (let j = i - 1; j >= 0; j--) {
       if (out[j].action === "click") continue;
-      if (out[j].action === "fill" && out[j].value !== PASSWORD_REF) out[j].value = USERNAME_REF;
+      // On an agent run only a fill the PERSON typed is the username; a value the agent chose is never rewritten.
+      if (out[j].action === "fill" && out[j].value !== PASSWORD_REF && (!personFills || personFills.has(out[j].id))) out[j].value = USERNAME_REF;
       break;
     }
   }
@@ -119,9 +126,11 @@ export function stepsAsText(steps: Step[]): { id: string; text: string }[] {
  * The IR a recording saves as (and previews its script from): the steps with the login turned into
  * `${env:...}` references, a meta block, and the base URL taken from the first page.
  */
-export function recordingIr(steps: Step[], startUrl: string, title?: string, personas?: PersonaDef[]) {
-  const withRefs = withCredentialRefs(steps);
-  const first = withRefs.find((x) => x.action === "navigate")?.target?.url ?? startUrl;
+export function recordingIr(steps: Step[], startUrl: string, title?: string, personFills?: ReadonlySet<string>, personas?: PersonaDef[]) {
+  const withRefs = withCredentialRefs(steps, personFills);
+  // D-87: a trial signed in through the org connection starts with a navigate to FRONTDOOR_REF; the
+  // page it records is the one after it. A hand recording never has that step.
+  const first = withRefs.find((x) => x.action === "navigate" && !isFrontdoorRef(x.target?.url))?.target?.url ?? startUrl;
   let baseUrl = startUrl;
   try { baseUrl = new URL(first).origin; } catch { /* keep the start address */ }
   const caseTitle = title && title.trim() ? title.trim().slice(0, 200) : defaultRecordingTitle(withRefs);
@@ -139,7 +148,7 @@ export function recordingIr(steps: Step[], startUrl: string, title?: string, per
 
 /** A short title for a recording that was not given one: "Recorded flow on example.com". */
 export function defaultRecordingTitle(steps: Step[]): string {
-  const nav = steps.find((s) => s.action === "navigate")?.target?.url;
+  const nav = steps.find((s) => s.action === "navigate" && !isFrontdoorRef(s.target?.url))?.target?.url;
   try { if (nav) return `Recorded flow on ${new URL(nav).hostname}`; } catch { /* fall through */ }
   return "Recorded flow";
 }

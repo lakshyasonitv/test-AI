@@ -1,7 +1,9 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { generateSpec } from "./generator.js";
-import { runSpec, findScreenshot, findVideo, detectBlocked } from "./executor.js";
+import { runSpec, findScreenshot, findVideo, detectBlocked, detectFormSignInBlocked, detectSignInBlocked, type BlockedInfo } from "./executor.js";
+import { SIGN_IN_BLOCKED, signsInThroughConnection } from "./salesforceFrontdoor.js";
+import { REPLAY_BLOCKED_REASON, replayPurchaseStep } from "../agent/purchaseGuard.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { regroundEditedIr } from "./caseEdit.js";
 import { recordedFailingStepId } from "./failureAnalysis.js";
@@ -170,10 +172,28 @@ export async function runReplay(
      * so a suite page can list its own runs; nothing else reads it. Absent for a hand-picked set.
      */
     suiteId?: string;
+    /**
+     * D-87, unattended replay only: why no Salesforce sign-in is available for this run (the
+     * project's connection is missing, expired, or for another org). Every case that signs in
+     * through the connection is then recorded `blocked` with this reason and `needsAttention`,
+     * without starting a browser (its spec could only fail on a missing SF_FRONTDOOR_URL). Cases
+     * that do not sign in run as usual. Absent on every other replay: exactly as before.
+     */
+    signInBlocked?: string;
+    /** The project's "Test site" host: a saved test may place orders there (purchaseGuard.ts). */
+    testSiteHost?: string;
+    /** Record a video on passing cases too (explore case runs). Absent: the config default, failures only. */
+    videoOnPass?: boolean;
+    /** The value of a secret test input, held in memory and given to the test as TEST_SECRET_INPUT. Never written to a file. */
+    secretInput?: string;
+    /** Secret test inputs by name, in memory only: a case takes the value for its `meta.source.secretInput`, else `secretInput`. */
+    secretInputs?: Record<string, string>;
+    /** Why a case cannot run (no saved login, no input value, another project): it ends `blocked` + needs attention before any browser. Decided by the caller. */
+    blockedFor?: (c: ReplayCase, index: number) => string | undefined;
   },
   onEvent: OnEvent = () => { },
 ): Promise<ReplayOutcome> {
-  const { runId, cases, label, creds, suiteId, personaEnv } = opts;
+  const { runId, cases, label, creds, suiteId, personaEnv, signInBlocked, testSiteHost, videoOnPass, secretInput, secretInputs, blockedFor } = opts;
   const runDir = path.join("runs", runId);
   mkdirSync(runDir, { recursive: true });
 
@@ -229,6 +249,38 @@ export async function runReplay(
 
       const overridden = typeof c.scriptOverride === "string" && c.scriptOverride.trim().length > 0;
 
+      const blockedReason = signInBlocked && signsInThroughConnection(c.ir.steps, c.ir.meta.personas) ? signInBlocked : blockedFor?.(c, i);
+      if (blockedReason) {
+        const irPath = path.join(caseDir, "04-ir.json");
+        writeFileSync(irPath, JSON.stringify(c.ir, null, 2));
+        // Nothing ran, but the file other cases always have must exist (same shape runSpec's result has).
+        writeFileSync(path.join(caseDir, "05-result.json"), JSON.stringify({
+          passed: false, exitCode: null, artifactsDir: "", resultsJsonPath: "", raw: null,
+        }, null, 2));
+        results.push({
+          caseId, title: c.title, status: "blocked", blockedBy: blockedReason, needsAttention: true,
+          irPath, resultPath: path.join(caseDir, "05-result.json"), expected: c.ir.meta.title,
+        });
+        emit("suite", "completed", { caseId, title: c.title, status: "blocked" });
+        continue;
+      }
+
+      // A saved test never places a real order by itself: on a site that is not a sandbox it stops here, before any browser starts.
+      const orderStep = replayPurchaseStep(c.ir, overridden ? c.scriptOverride : undefined, testSiteHost);
+      if (orderStep) {
+        const irPath = path.join(caseDir, "04-ir.json");
+        writeFileSync(irPath, JSON.stringify(c.ir, null, 2));
+        writeFileSync(path.join(caseDir, "05-result.json"), JSON.stringify({
+          passed: false, exitCode: null, artifactsDir: "", resultsJsonPath: "", raw: null,
+        }, null, 2));
+        results.push({
+          caseId, title: c.title, status: "blocked", blockedBy: REPLAY_BLOCKED_REASON + ": '" + orderStep.slice(0, 80) + "'", needsAttention: true,
+          irPath, resultPath: path.join(caseDir, "05-result.json"), expected: c.ir.meta.title,
+        });
+        emit("suite", "completed", { caseId, title: c.title, status: "blocked" });
+        continue;
+      }
+
       try {
         // Optional pre-pass: ground the steps discovery never saw against the live page.
         //
@@ -269,7 +321,14 @@ export async function runReplay(
         });
 
         emit("execute", "started", { caseId, title: c.title });
-        const result = await runSpec(spec, caseDir, { ...credentialEnvVars(creds), ...(personaEnv ?? {}) });
+        const inputValue = secretInputs?.[c.ir.meta.source?.secretInput ?? ""] ?? secretInput;
+        // One env for the first run and the heal re-run: login, persona logins, the secret input, video.
+        const runEnv = {
+          ...credentialEnvVars(creds), ...(personaEnv ?? {}),
+          ...(inputValue ? { TEST_SECRET_INPUT: inputValue } : {}),
+          ...(videoOnPass ? { PLAYWRIGHT_VIDEO: "on" } : {}),
+        };
+        const result = await runSpec(spec, caseDir, runEnv);
         emit("execute", "completed", { caseId, title: c.title, passed: result.passed });
 
         const resultPath = path.join(caseDir, "05-result.json");
@@ -282,7 +341,12 @@ export async function runReplay(
 
         // THE shared ladder, not a copy of it. This was a hand-kept duplicate whose comment said
         // "same verdict rules the suite runner applies" — and it was, until TD-101 changed them.
-        let blocked = detectBlocked(path.join(caseDir, "artifacts"), originOf(entryUrl));
+        // D-87: a sign-in through the org connection that failed is checked FIRST, so its reason
+        // (reconnect the org) is the one shown. Only on a failed run of a generated spec.
+        const signIn = !result.passed && !overridden
+          ? detectSignInBlocked(c.ir, result.raw, path.join(caseDir, "artifacts")) ?? detectFormSignInBlocked(c.ir, result.raw, path.join(caseDir, "artifacts"))
+          : null;
+        let blocked: BlockedInfo | null = signIn ?? detectBlocked(path.join(caseDir, "artifacts"), originOf(entryUrl));
         let status = computeCaseStatus(c.ir, result, blocked);
         let healed = false;
 
@@ -291,7 +355,7 @@ export async function runReplay(
         // the saved test is untouched until a person approves the written proposal
         // (heal-proposal.json -> heal-proposal routes), so every run heals again until then. A healed
         // run that fails leaves the ORIGINAL failure as the result. Never for a hand-written script.
-        if (status === "failed" && !overridden && replayHealEnabled()) {
+        if (status === "failed" && !overridden && !signIn && replayHealEnabled()) {
           const failedId = recordedFailingStepId(irToRun, result);
           const idx = failedId ? irToRun.steps.findIndex((s) => s.id === failedId) : -1;
           emit("heal", "started", { caseId, title: c.title });
@@ -313,7 +377,7 @@ export async function runReplay(
             writeFileSync(irPath, JSON.stringify(attempt.ir, null, 2));
             writeFileSync(specPath, healedSpec);
             emit("execute", "started", { caseId, title: c.title, healAttempt: true });
-            const second = await runSpec(healedSpec, caseDir, { ...credentialEnvVars(creds), ...(personaEnv ?? {}) });
+            const second = await runSpec(healedSpec, caseDir, runEnv);
             emit("execute", "completed", { caseId, title: c.title, passed: second.passed, healAttempt: true });
             const secondResult = JSON.stringify({
               passed: second.passed, exitCode: second.exitCode,
@@ -348,6 +412,7 @@ export async function runReplay(
           status,
           blockedBy: blocked?.reason,
           blockedScreenshot: blocked?.screenshot ?? undefined,
+          ...(blocked?.needsAttention ? { needsAttention: true } : {}),
           irPath,
           resultPath,
           expected: c.ir.meta.title,
@@ -359,6 +424,19 @@ export async function runReplay(
 
         emit("suite", "completed", { caseId, title: c.title, status });
       } catch (err: any) {
+        // D-87: minting the sign-in (executor.ts, before the browser starts) can throw when
+        // Salesforce refuses the connection's refresh token. That is a sign-in, not the app.
+        const refusedSignIn = signsInThroughConnection(c.ir.steps, c.ir.meta.personas)
+          && (err?.refused === true || /^Salesforce refused the token request/.test(String(err?.message ?? "")));
+        if (refusedSignIn) {
+          results.push({
+            caseId, title: c.title, status: "blocked", blockedBy: SIGN_IN_BLOCKED.refused, needsAttention: true,
+            irPath: path.join(caseDir, "04-ir.json"),
+            resultPath: path.join(caseDir, "05-result.json"),
+          });
+          emit("suite", "completed", { caseId, title: c.title, status: "blocked" });
+          continue;
+        }
         results.push({
           caseId, title: c.title, status: "failed",
           irPath: path.join(caseDir, "04-ir.json"),

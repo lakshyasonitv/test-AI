@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { api, finalShotForRun, formatWhen, type CaseRow, type CaseRun, type Suite, type SuiteOverview } from "../../lib/api";
+import { api, finalShotForRun, formatWhen, type CaseDetail, type CaseRow, type CaseRun, type Suite, type SuiteOverview } from "../../lib/api";
 import { Badge, Empty, ErrorNote, Loading, Shot, useLoad } from "../../components/ui";
 import { caseHash, JSON_HEADERS } from "../../lib/library";
 import { canAuthor as canAuthorFor, canDelete as canDeleteFor, useMe } from "../../lib/useMe";
 import { AddCasesPanel } from "./components/AddCasesPanel";
+import { useSiteModel } from "../../lib/useSiteModel";
 import "../../styles/library.css";
 
 /**
@@ -13,6 +14,20 @@ import "../../styles/library.css";
  * previous runs with their PDF and Excel reports. Same routes, bodies, confirm texts and role gates
  * (canAuthor = tester+, canDelete = admin+, both open when sign-in is off).
  */
+/** The secret test inputs a case needs (by name), as its saved source records them. */
+export const secretInputName = (ir: CaseDetail["ir"] | undefined) =>
+  (ir?.meta as { source?: { secretInput?: string } } | undefined)?.source?.secretInput;
+
+/** Small password boxes for the secret inputs a run needs. Nothing is stored: values live in the parent's state only and go in the replay request body. */
+export function NeededSecretInputs({ names, values, onChange }: {
+  names: string[]; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
+}) {
+  return <>{names.map((n) => (
+    <input key={n} className="team-select" type="password" autoComplete="new-password" aria-label={`Value for ${n}`} placeholder={`Needs: ${n}`}
+      value={values[n] ?? ""} onChange={(e) => onChange({ ...values, [n]: e.target.value })} />
+  ))}</>;
+}
+
 type Shots = Map<string, { src: string; when: string }>;
 type PrevRun = SuiteOverview["runs"][number];
 
@@ -33,6 +48,24 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  const siteModel = useSiteModel();
+  const [stale, setStale] = useState<Set<string>>(new Set());
+  const projectId = data?.suite.projectId;
+  useEffect(() => {
+    if (!projectId || !siteModel) { setStale(new Set()); return; }
+    api<{ caseIds: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/site-model/stale-cases`).then((r) => setStale(new Set(r.caseIds)), () => setStale(new Set()));
+  }, [projectId, ver, siteModel]);
+  const [needed, setNeeded] = useState<string[]>([]);
+  const [inputValues, setInputValues] = useState<Record<string, string>>({});
+
+  // Names of the secret inputs this suite's cases need, read from each case's saved source.
+  useEffect(() => {
+    if (!data) return;
+    let alive = true;
+    Promise.all(data.cases.map((c) => api<CaseDetail>(`/api/cases/${encodeURIComponent(c.id)}`).then((d) => secretInputName(d.ir)).catch(() => undefined)))
+      .then((names) => { if (alive) setNeeded([...new Set(names.filter((n): n is string => !!n))]); });
+    return () => { alive = false; };
+  }, [data]);
 
   const reload = () => { setSelected(new Set()); setAdding(false); setVer((v) => v + 1); };
 
@@ -81,9 +114,12 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
   const say = (msg: string, isError = false) => setFeedback({ msg, error: isError });
 
   const startReplay = async (selection: object, label: string) => {
+    const secretInputs = Object.fromEntries(Object.entries(inputValues).filter(([, v]) => v));
+    setInputValues({});
     try {
       const { runId } = await api<{ runId: string }>("/api/replay", {
-        method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ ...selection, label }),
+        method: "POST", headers: JSON_HEADERS,
+        body: JSON.stringify({ ...selection, label, ...(Object.keys(secretInputs).length ? { secretInputs } : {}) }),
       });
       say("Replaying — this costs nothing, the steps are already saved.");
       location.hash = "#/run/" + runId;
@@ -145,6 +181,7 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
         <span className="lib-toolbar-gap" />
         {canAuthor && (
           <>
+            <NeededSecretInputs names={needed} values={inputValues} onChange={setInputValues} />
             <button type="button" className="dl-btn-inline" disabled={selectedIds.length === 0}
               onClick={() => startReplay({ suiteId, caseIds: selectedIds },
                 `Replayed ${selectedIds.length} case${selectedIds.length === 1 ? "" : "s"} from "${suite.name}"`)}>
@@ -176,7 +213,7 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
               <span className="lib-pos">{i + 1}</span>
               <Badge status={c.lastRunStatus} />
               <div className="hrow-main">
-                <div className="hrow-label">{c.title}</div>
+                <div className="hrow-label">{c.title}{stale.has(c.id) && <> <span className="case-badge badge-truncated" title="The screen this case tests was not found in the last full explore.">CHECK THIS CASE</span></>}</div>
                 <div className="hrow-meta">v{c.currentVersion}{c.feature ? ` · ${c.feature}` : ""}{c.lastRunAt ? ` · last run ${formatWhen(c.lastRunAt)}` : ""}</div>
                 {shot && <Shot src={shot.src} label={`${c.title} · ${shot.when} · final screenshot`} maxWidth={200} />}
               </div>

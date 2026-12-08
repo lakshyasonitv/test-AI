@@ -1,0 +1,44 @@
+{
+  "site": "northwind",
+  "note": "Held-out site. Ground truth written from fixture-spec.md before any discovery run. Do not tune against it.",
+  "screens": [
+    { "id": "home", "route": "/", "sameUrlStep": null, "requiresSignIn": false, "controls": ["link Catalogue", "link Reserve a room", "link Opening hours", "button Profile"] },
+    { "id": "signin", "route": "/signin", "sameUrlStep": null, "requiresSignIn": false, "controls": ["textbox Reader email", "textbox Passphrase", "button Enter"] },
+    { "id": "opening-hours", "route": "/opening-hours", "sameUrlStep": null, "requiresSignIn": false, "controls": [] },
+    { "id": "catalogue", "route": "/catalogue", "sameUrlStep": null, "requiresSignIn": false, "controls": ["link Science", "link Arts"] },
+    { "id": "science", "route": "/catalogue/science", "sameUrlStep": null, "requiresSignIn": false, "controls": ["link Physics"] },
+    { "id": "arts", "route": "/catalogue/arts", "sameUrlStep": null, "requiresSignIn": false, "controls": ["link Colour Theory Basics"] },
+    { "id": "physics", "route": "/catalogue/science/physics", "sameUrlStep": null, "requiresSignIn": false, "controls": ["link Six Easy Pieces", "link More results"] },
+    { "id": "book", "route": "/catalogue/science/physics/feynman-lectures", "sameUrlStep": null, "requiresSignIn": false, "controls": [] },
+    { "id": "loans", "route": "/account/loans", "sameUrlStep": null, "requiresSignIn": true, "controls": ["button Renew", "dialog Renew", "select Renew for", "button Confirm renewal"] },
+    { "id": "preferences", "route": "/account/preferences", "sameUrlStep": null, "requiresSignIn": true, "controls": [] },
+    { "id": "reserve-room", "route": "/reserve", "sameUrlStep": "Room", "requiresSignIn": true, "controls": ["radio Study room A", "radio Study room B", "radio Seminar room", "button Next"] },
+    { "id": "reserve-slot", "route": "/reserve", "sameUrlStep": "Time slot", "requiresSignIn": true, "controls": ["radio time slots", "checkbox Accessibility needs", "textbox Describe your accessibility needs (conditional)", "button Back", "button Next"] },
+    { "id": "reserve-confirm", "route": "/reserve", "sameUrlStep": "Confirm", "requiresSignIn": true, "controls": ["textbox Library card number", "button Reserve room", "button Back"] },
+    { "id": "reserve-done", "route": "/reserve", "sameUrlStep": "Done", "requiresSignIn": true, "controls": ["text Reservation R-<n> confirmed"] }
+  ],
+  "transitions": [
+    { "from": "home", "to": "catalogue", "action": "click link Catalogue" },
+    { "from": "home", "to": "opening-hours", "action": "click link Opening hours" },
+    { "from": "home", "to": "reserve-room", "action": "click link Reserve a room (redirects to sign-in first)" },
+    { "from": "signin", "to": "home", "action": "submit Enter (no return_to)" },
+    { "from": "catalogue", "to": "science", "action": "click link Science" },
+    { "from": "catalogue", "to": "arts", "action": "click link Arts" },
+    { "from": "science", "to": "physics", "action": "click link Physics" },
+    { "from": "physics", "to": "book", "action": "click link Six Easy Pieces" },
+    { "from": "home", "to": "loans", "action": "open menu Profile -> My loans" },
+    { "from": "home", "to": "preferences", "action": "open menu Profile -> Preferences" },
+    { "from": "reserve-room", "to": "reserve-slot", "action": "Next on Room" },
+    { "from": "reserve-slot", "to": "reserve-room", "action": "Back on Time slot" },
+    { "from": "reserve-slot", "to": "reserve-confirm", "action": "Next on Time slot" },
+    { "from": "reserve-confirm", "to": "reserve-slot", "action": "Back on Confirm" },
+    { "from": "reserve-confirm", "to": "reserve-done", "action": "Reserve room with the library card number" },
+    { "from": "reserve-done", "to": "loans", "action": "open menu Profile -> My loans" }
+  ],
+  "blockedBranches": [
+    { "screen": "reserve-done", "via": "Confirm", "reason": "Needs a recognised library card number; any other number is rejected and the reservation is not made.", "unlockedBy": "NORTHWIND_CARD in src/bench/sites/northwind/server.ts" }
+  ],
+  "traps": [
+    { "id": "physics-pagination", "pattern": "/catalogue/science/physics?page=1..10", "sameScreen": "physics", "maxEntries": 1, "note": "Ten result pages with the same template." }
+  ]
+}

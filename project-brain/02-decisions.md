@@ -123,3 +123,105 @@ Reused Salesforce's screen mode for ordinary sites rather than a new mechanism, 
 (6 screens, one URL, behind a link the crawl never reached) is the same shape. Off by default (platform rule 2);
 on locally. Fixing the page tracker alone was rejected: an unknown page falls back to every page's elements, which
 still holds /home's search box.
+
+## 2026-12-01 — Recorder/agent work: one shared branch, additive features, Salesforce sign-in first (user)
+- **One shared branch.** Garvit's `codex/recorder-dashboard-fix` (e284fac) was merged into
+  `prototype/recorder-browser-worker` (c067dc9) and left untouched; everyone now builds on the prototype branch.
+  Rejected: separate branches merged on request (more merges, more drift).
+- **Encrypted test-account secrets are allowed** (amends CLAUDE.md rule 5). Unattended regression login for own
+  apps, MFA and SSO needs a test user's password, TOTP seed or saved session; they may be stored sealed with the key
+  outside the database, never returned or logged. Rejected: Salesforce-only unattended runs (leaves every other app
+  needing a person at run time).
+- **New agentic features are additions and on by default**, gated per project in Supabase rather than by Azure env
+  flags (the user has no Azure access; amends rule 2 for this work). Existing features must not change. Caveat
+  agreed in discussion: asset upload capture turns on once assets live in Supabase (an Azure restart loses local
+  files); the live AI trial turns on once Salesforce sign-in and the generic loop work; the store demo stays off.
+- **One agent first, not a team of agents.** Research on a "thin prompt + skills + spawned sub-agents" proposal:
+  adopt a short generic loop prompt and skill files chosen by CODE; reject parallel sub-agents on one browser
+  (one page, one focus, interleaved steps) and the strong-orchestrator model split (only mini models on Azure).
+  A second agent is added only when measurements show a need. This narrows the earlier design doc, whose v1 had an
+  orchestrator plus sub-agents.
+- **Regression login design:** one sign-in method per project (salesforce-connection, credentials-form, totp
+  add-on, saved-session, test-login-endpoint); the saved test holds only references, never secrets; an expired or
+  refused sign-in is `blocked` + needsAttention, never `failed`. Build order: Salesforce connection binding first
+  (about 90% exists; the gap is that a project has no bound connection), then credentials + TOTP.
+- **A full test run that fails because the machine slept is not a code failure:** the failing files are re-run
+  alone, then the full suite again, before any push (one 8.7-hour run had 19 timing failures; both re-runs green).
+
+## 2026-12-01 (later) — Salesforce sign-in first, built (D-87)
+- **The gate is a project row, not an env flag.** `project_signin` (migration written, NOT applied) binds one of the
+  organisation's existing Salesforce connections to a project. No binding = exactly today's behaviour. No secret is
+  stored (only the opaque connection id), so the encrypted-secrets decision is not used yet.
+- **A failed sign-in is `blocked` + `needsAttention`, never `failed`**, decided by structure (the failing step is the
+  frontdoor navigate, or the spec's own login-page message), with fixed `blockedBy` sentences that never carry the
+  Playwright text (it can hold the frontdoor URL). This now applies to every replay — the one existing outcome that
+  changes, on purpose: a revoked connection is the org's fault, not the app's.
+- **Unattended runs got a NEW route** (`POST /api/replay/unattended`) instead of changing `/api/replay`'s 400s,
+  because existing callers (app.js, the React pages) read those 400s. Rejected: a 200 with blocked cases on the old route.
+- **No second refresh path.** Binding a connection only checks it is listed for the organisation; it is never
+  restored or refreshed there. Replay and the trial restore through `restoreConnection` only.
+
+
+## 2026-12-01 (later) — Agentic tab, ownership split, intelligence approach (user + lead)
+- The agent lives in its own "Agentic testing" tab; the Record tab stays the plain manual recorder. Garvit owns recording and upload capture; this work owns only the agentic part.
+- Agent settings are admin-only; map edits and fact approvals stay with any tester.
+- Intelligence with small models comes from fewer decisions (code-owned values, plans, checks and widget routines), not more prompt advice; every gain is measured on a fixed suite with broken twins (zero false passes) before adoption.
+- Lesson: never present a capability as working end to end before it has run end to end on a real target; say what is not built yet before a live run.
+
+
+## 2026-12-02 — Verdicts are definite (user + lead)
+- A run that reaches its end is Passed or Failed, decided by code from success checks the person approved before the run. When checks fail but the page clearly changed after submit, the person is asked whether the shown result is the expected one; their answer decides and becomes the saved check. Inconclusive is reserved for runs that could not finish (stopped, limits, blocked sign-in, crash), with the reason stated. Rejected: guessing confirmation wording, which produced Unconfirmed and confused results.
+
+
+## 2026-12-02 — Agent never buys; fileeater; pace (user + lead)
+- The agent never performs a real-money or irreversible commercial action (place/confirm order, pay, buy, subscribe, donate) on any non-sandbox host; it stops and asks the person to take control or stop. Allowlist: localhost, *.test, the demo store, saucedemo, in-process fixtures; Salesforce non-production per D-88. A per-project "test shop" switch is later. Why: a live run clicked "Confirm order · ₹336" on sabjimitra.com, a real store. Rejected: relying on the generic submit guard (it only knew submit-like names).
+- fileeater is shown with the sign-in hand-off in the demo (no test login exists). User's choice.
+- Sprints continue back to back; each is shown when merged. Restarting the app requires checking that no run is active first.
+- Offline scorecard cassettes carry an agent fingerprint; any change to agent prompts/skills/actions makes them "stale" (never a pass) until re-recorded. Rejected: hashing only the task and page, which kept old answers green after Sprint 2b.
+
+## 2026-12-02 (later) — Test site switch stores its host; sprints via lsfactory
+- The Test site switch saves the exact host chosen by an org admin; runs and replays are exempt from the purchase guard only on that host and its subdomains. Rejected: exempting whatever start URL a run used (a tester could start on any shop).
+- From Sprint 3a on, sprints run through the lsfactory pipeline (Opus Product Lead/Architect/Tech Lead/Security, Sonnet Designer/Developers/Tester), with one user check-in after the PRD. User's request.
+
+## 2026-12-02 (evening) — Field values must fit the field exactly
+- A generated value is typed only if it fully matches the field's pattern, its min/max length, and for digit fields without a pattern exactly the maxlength; otherwise goal value, answer, placeholder, then ask. "postal" counts as a digit purpose. Why: a 6-digit Indian PIN field got the US value 94105 (G1 slice 3). Rejected: "digits only" as the fit test.
+
+## 2026-12-03 - Never run a site's regex pattern in Node
+What: field pattern checks run in the page (validity.patternMismatch) with a 500 ms timeout; a timeout or error counts as 'does not fit' and the person is asked. Secret boxes (password, one-time-code, cc-*, secrets.ts-marked) are never planned or asked by fill_form.
+Why: G3 showed a length cap does not stop ReDoS (alternation width is also site-controlled); asked secret answers leaked to the Answered line, the prompt and the facts.
+Rejected: 20-char cap (still 8.2 s); worker thread with a timeout (more code, same result).
+
+
+## 2026-12-03 - Sprint 4 PRD approved; Foreman runs the live scorecard
+What: the Sprint 4 'Smarter with less' PRD (.factory/sprint4/prd.md, 16 ACs) is approved. The Foreman may run the baseline and after live bench runs (~500-700 calls each, Azure key, saucedemo + qa-practice).
+Why: the user said 'yes approved, you can run the scorecard runs'.
+
+
+## 2026-12-03 - Lite review line for Sprint 3a live-check bug fixes
+What: the bugs found in live checks are fixed in one developer round with tester + tech lead only; Security/Architect/Product Lead only if a fix touches secrets or the purchase guard.
+Why: the user said 3a has taken a full day; the full five-gate ladder on small fixes cost hours.
+Rejected: the full G1-G5 ladder per fix.
+
+
+## 2026-12-03 - Custom (roleless) dropdowns are never planned
+What:
+- A plan that names only unpicked roleless dropdowns is redirected to pick (8282013).
+- After a pick, the feedback names the dropdowns still left. The chosen option's text no longer counts as a dropdown (c5c8179).
+- Invalid replies stop counting toward the same-screen stuck guard; InvalidReplies already caps them at 3 in a row.
+- The SKILL Locate rule says never to list clickable text with no role.
+Why: in live qa-practice runs qp7, qp9 and qp10, the model kept planning State/City with invented roles. The refusals and invalid replies used up the 3-turn same-screen limit just before the correct pick.
+Rejected:
+- Allowing a "pick" role in plan fields: it would widen the schema for one site's widget.
+- Raising the stuck limit: it would hide real loops.
+
+## 2026-12-03 - Keep the site confirmation on screen after a submit
+What: once a submit has gone through, a click on a dismiss control (Close, OK, Dismiss, x, Done, Got it) is refused, at most twice per run. The refusal tells the model to choose done. It runs on every click through a handler hook (keepOpen), not only on submit buttons.
+Why: in qa-practice qp11 and qp14 the model closed the "Thanks for submitting" dialog. That caused a second submission in one run and an inconclusive verdict in the other.
+Rejected:
+- Capturing the confirmation before the close: the checks run on the live page.
+- Refusing without a cap: a goal could really need to close the dialog.
+
+## 2026-12-04 - An SMS/OTP sign-in is a person-only wall
+What: a visible phone box (type=tel, or named mobile/phone/मोबाइल) whose form or page shows OTP wording (otpLogin.ts OTP_TERM) is treated like a password wall. The run pauses for the person, and the screen is checked again after each model reply.
+Why: on sabjimitra the agent typed seeded test data into the OTP login and pressed "Send OTP". With a valid-looking number, a real SMS would have gone to a stranger.
+Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages.

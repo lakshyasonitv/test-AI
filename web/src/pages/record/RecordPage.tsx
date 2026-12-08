@@ -7,7 +7,8 @@ import { ScriptPanel } from "./components/ScriptPanel";
 import { PersonaPanel } from "./components/PersonaPanel";
 import { loadHealth } from "../../lib/identity";
 import {
-  finishPersonaLogin, getState, saveRecording, sendInput, setCheckMode, setUploadMode, startRecording, stopRecording, switchPersona, undoStep, uploadRecordingFiles, type RecState,
+  finishPersonaLogin, getState, saveRecording, sendInput, setCheckMode, setUploadMode, startRecording, stopRecording, switchPersona, undoStep,
+  uploadRecordingFiles, type RecState,
 } from "./recorderApi";
 import "./record.css";
 
@@ -92,6 +93,7 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
   };
 
   const act = async (fn: () => Promise<RecState>) => {
+    setError("");
     try { take(await fn()); } catch (e) { setError((e as Error).message); }
   };
 

@@ -6638,7 +6638,114 @@ its screenshots without an Azure setting change. **Still open:** videos and trac
 with every run (no retention yet; free plan is 1 GB); mounting Azure Files at /app/runs remains the full fix.
 The History list still marks a run "artifacts no longer available" until one of its files is opened.
 
-### TD-205. Personas (PERSONAS_ENABLED): built end to end; the editor's re-ground walk and replay-time healing do not have personas yet — Medium / Incomplete — **Open**
+### TD-204. A live trial that scrolled to reveal a section cannot be saved — Medium / Strategic — **Open**
+
+A record page can render a section (Salesforce related lists, the synthetic "Supporting documents" panel in
+`tests/livePdfTrial.test.ts`) only when it scrolls into view. The trial scrolls (`action: "scroll"`), but the IR has
+no scroll or reveal step, so the trial reports it as `unrecorded` and the run lands in `trial.replayGaps`: it passes,
+and Save is refused. A replay of such a path without the scroll would wait on a control that never renders. Needs a
+step kind that a generated spec and the live replay (`liveExtend.ts`) both execute; being researched, deliberately
+not added with D-86.
+
+### TD-205. A trial that needed a hand sign-in cannot be saved — High → Medium / Strategic — **Partly fixed (D-87)**
+
+While a trial waits for sign-in the person drives the browser; those clicks and keys are deliberately not recorded
+(rule 5, `handleInput` returns early for a PDF trial), so the saved steps would start on a signed-in page a replay
+does not have. `resumePdfTrial` adds a gap whenever it resumes from `waiting`. A fresh trial context has no cookies,
+so every real Salesforce trial hit this. **Fixed for a project bound to a Salesforce org connection (D-87):** the
+trial opens the org through the server-minted frontdoor, records a navigate to `FRONTDOOR_REF` as its first step,
+adds no gap, and the saved test signs in the same way on replay (`tests/trialSignIn.test.ts`, a stand-in frontdoor
+on 127.0.0.1). **Still open:** a project without a binding, or any non-Salesforce app, still needs a hand sign-in
+and stays unsaveable — the next kinds (a stored `${env:...}` credentials form with an optional TOTP, a saved
+session) are the user-approved follow-up, with secrets sealed (CLAUDE.md rule 5). Not yet proven on a real org.
+
+### TD-206. A round-trip trial's download comparison cannot be saved — Medium / Strategic — **Open**
+
+`verification: "round_trip"` passes only when the downloaded PDF's SHA-256 matches the submitted bytes
+(`nativePdfForm.ts compareDownloadedPdf`), and ticks the form's re-download checkbox in `prepareNativeUpload` without
+reporting it. The IR cannot express "download this and compare its bytes", so the trial reports the comparison as
+`unrecorded` and the run cannot be saved.
+
+### TD-207. A replayed upload does not check the stored file's SHA-256 — Medium / Accidental — **Open**
+
+An upload step's asset carries `size` and `sha256`, but the spec's `resolveTestAsset` (`generator.ts`) and the live
+`readTestAsset` read the bytes by reference and never compare them, so a file changed or truncated on disk is
+uploaded as if it were the recorded one. Being researched; not added with D-86.
+
+### TD-208. Test assets live on one machine's disk, and a trial's PDF is stored even when it is never saved — Medium / Infrastructure — **Open**
+
+`testAssetStore.ts` writes to `TESTBENCH_ASSET_DIR` (default `.testbench-assets`) on the server's local disk. A
+saved test whose asset is on another machine, or on a container revision that has since been replaced, fails with
+"Test file ... is unavailable on this runner" (the same class of loss as TD-203). The executor now forwards the
+folder to the Playwright child as an absolute path, so a custom folder works on one machine. Since D-86 a live
+trial also writes its PDF there the moment it is attached (`recordTrialEvent`), whether or not the run is saved,
+and nothing removes unreferenced assets.
+
+### TD-209. A saved trial's check is weaker than the evidence the trial itself required — Medium / Strategic — **Open**
+
+On a record, the trial passes only when `attachment()` finds the run's exact file title in a list row, link or
+button that is visible and not inside navigation, a dialog or an alert. The saved step is a plain "the text
+`QA-proof-{{uid}}` is displayed" check (`getByText(...).and(':visible')`, a substring match anywhere on the page).
+The run-unique name and the reload before the check keep a false pass unlikely, but a toast or error banner that
+named the file after the reload would satisfy it. For a native form the trial also required HTTP 2xx and no matched
+rejection; the saved steps check the name and the accepted confirmation line only.
+
+### TD-210. A saved "reopen" step stores the record's absolute URL — Low / Strategic — **Open**
+
+The trial reopens the record by reloading it, saved as `Go to <recordUrl>`: an absolute address of one record in one
+org. The replay reopens that same record, which is what the trial proved, but the test cannot move to another org
+or sandbox without editing the step, and a deleted record breaks it.
+
+### TD-211. The live-trial save gate is tested as a function, not through the HTTP route — Low / Accidental — **Open**
+
+`POST /api/recordings/:id/save` on a trial session is allowed only when `trialSaveRefusal` returns null (passed, no
+replay gaps); `index.ts recordingFor` makes that call. `tests/trialReplay.test.ts` checks `trialSaveRefusal` on real
+passed, gapped and unstarted trials, but no test drives the route itself, because saving needs the database
+(`saveCaseFromIr`). Before this gate the route refused every trial session with 409, which no test noticed either.
+
+### TD-212. `specRoutes.test.ts` "nothing under runs/" can fail when `listRunsRace.test.ts` runs at the same time — Low / Accidental — **Fixed 2026-12-01 (race scoped, timeout raised)**
+
+Seen 2026-12-01 in one full `npx vitest run` (1 failed of 3409): the test lists every file created under `runs/`
+during its upload and expects only `runs/_cache/spec/...`, but `listRunsRace.test.ts` was concurrently creating
+`runs/0000-listrace-*` folders. The file passed alone and the next full run was green (3386 passed, 23 skipped).
+The check should scope itself to files it could have caused (or the race test should use its own root), without
+dropping the assertion that the uploaded document's bytes never reach `runs/`. Seen again three times later that day
+(full runs of 3445 tests), with `specScanRace.test.ts` (`runs/0000-scanrace-*`) and the replay runs that the library
+and project sign-in route tests start (`runs/<run id>/`) as further racers. **Fix:** the "only `runs/_cache/spec`"
+check skips `runs/0000-*` (test fixtures) and `runs/<run id>/` (intake starts no run), and the walk and the byte check
+skip an entry that vanished mid-walk. The test reads every file under `runs/` (about 3,000, mostly
+`_cache`), which took 14-22 s on 2026-12-01 on a busy machine; that test now has a 90 s timeout. A cap or cleanup for `runs/_cache` would remove the cause. The byte check still reads every file that exists
+under `runs/`, so the assertion that the document never reaches disk is unchanged.
+
+### TD-213. Unattended replay has no caller, and `needsAttention` is not shown as its own thing — Medium / Strategic — **Open**
+
+`POST /api/replay/unattended` (D-87) records a run whose signing-in cases are `blocked` + `needsAttention` when the
+project's Salesforce connection is missing, expired or for another org — but nothing calls it yet (no scheduler or CI
+hook; deliberately out of scope). The flag travels on the case result and the suite summary only: `app.js`, the React
+run page, `htmlReport.ts` and `xlsxReport.ts` show such a case as an ordinary blocked one with its `blockedBy`
+sentence, and no list says "these projects need someone to reconnect the org". Needs a scheduler that calls the
+route, and a run/project-level "needs attention" view.
+
+### TD-214. Sign-in edge cases the binding does not cover yet — Low / Accidental — **Open**
+
+(1) `restoreConnection` returns null both when Salesforce refused the refresh token and for a passing network fault
+or missing key file, so `/api/replay/unattended` reports "the Salesforce connection expired" in both cases, and a
+live trial falls back to a hand sign-in. (2) The live trial treats any page on another origin than the start address
+as "needs sign-in" (`runPdfTrial`); a start address on the org's `my.salesforce.com` host that Salesforce redirects to
+its `lightning.force.com` host still waits for a person, and resuming adds the "by hand" gap even though nobody signed
+in. Start a bound trial on the Lightning host. (3) Binding a connection does not check it still works (doing so would
+fire a refresh grant outside a run, D-63); the first replay finds out.
+
+### TD-215. SMS-code sign-in is recognised structurally; the wall is decided by outcome — Low / Strategic — **Open**
+A site that signs in with a phone number plus an SMS code cannot be signed in by a run. Discovery marks `auth.otpLogin` (`otpLogin.ts`) when ONE form has a lone phone box, no password box, and a button inside that same form whose label is a whole OTP term (OTP, one-time code/password, verification code). Forms now record their own button labels (`DomForm.buttons`, never sent to a prompt); an AppModel saved before that field cannot be detected until it is re-discovered. A case is then `blocked` (not failed) when its OUTCOME is the wall AND comes after the step that fills that form's phone box or clicks its send-code button: its IR was cut short there by a grounding truncation (kinds `role-name`, `screen-uncaptured`, `disabled-target`, `navigate-url`, `text-target`; not run, so no real SMS is sent), or it ran and the failure analysis says the control missing is a later step. A missing public control before that step stays failed and still heals. `toIR` throws `NothingGroundedError` when no step grounded at all, and only that is blocked on such a site (a case that never reaches the form is judged by the same rule, so this one case can hide a public regression). Not covered: a site with both a password login and an SMS one (a password box anywhere rules the flag out), and a case that fails some other way behind the sign-in.
+
+### TD-216. The "Test site" switch is held in memory until its migration is applied — Medium / Strategic — **Open**
+The purchase guard (`src/agent/purchaseGuard.ts`) stops the agent before any real order or payment except on a sandbox allowlist, or on a project's start host (and subdomains) when an admin ticks "Test site: orders and payments here are not real" (`PUT /api/projects/:id/test-site`, admin only; who and when are recorded; shown on the run page). The setting lives in `project_test_site` (migration `20261203120000_project_test_site.sql`, WRITTEN BUT NOT APPLIED) and always in memory: until the migration is applied, a server restart turns every switch off again (the safe direction). Card fields and payment iframes still stop even on a test site, because a gateway's test mode cannot be detected. Also not covered yet: Enter pressed in a replayed (saved) test is not read from the steps (a replay blocks on the named purchase click, an address that completes an order, or a purchase click line in a hand-written script), and a purchase button inside a cross-origin iframe is outside the page's own DOM (only the provider-iframe signal reaches it), and a link whose href would complete an order is not checked on click. The guard covers the agent and saved-test replay only: the main pipeline (`orchestrator.ts`, `suiteRunner.ts`, `heal.ts` `runSpec`) still runs model-generated specs on any URL, so a generated test can click "Confirm order" on a real site. The replay block is also stricter than the brief: it applies to every saved test, not only agent-saved ones, and cannot be lifted until the switch exists.
+
+### TD-217. The model's own 'ask' can collect a PIN or OTP in plain text — Medium / Security — **Open**
+Found 2026-12-03 by G3 on Sprint 3a slice 3 (predates the slice). When the agent's model chooses the `ask` action and the person types a PIN/OTP, the answer is logged as 'Answered: <value>' (recorderSessions.ts:1014-1022), goes into the next prompt, and can be proposed as a fact. Slice 3's whole-word answer reuse can then type it into a non-secret 'PIN' box. Fix: for secret-worded questions (PIN, OTP, password, CVV, card), call rememberSecret, log 'Answered: [hidden]', skip proposeFact. Small follow-up after Sprint 3a merges; check with Garvit since recorderSessions.ts is shared.
+
+### TD-218. Personas (PERSONAS_ENABLED): built end to end; the editor's re-ground walk and replay-time healing do not have personas yet — Medium / Incomplete — **Open**
 
 Branch `feat/personas` (ASSIGNED_WORK_CHECKLIST section 15): `Step.persona`, `meta.personas` login blocks,
 `${env:TEST_USERNAME__<PERSONA>}` / `TEST_PASSWORD__<PERSONA>` references (a closed pattern — `isEnvValueRef`),

@@ -95,7 +95,7 @@ describe("recording more than two personas", () => {
         await checkHeading(s);
       }
       const steps = await finalSteps(s);
-      ir = IR.parse(recordingIr(steps, `${base}/login`, "Three personas", recordedPersonas(s)));
+      ir = IR.parse(recordingIr(steps, `${base}/login`, "Three personas", undefined, recordedPersonas(s)));
     } finally {
       await closeRecording(s);
     }
@@ -144,7 +144,7 @@ describe("recording with personas, then running what was recorded", () => {
       await checkHeading(s);
 
       const steps = await finalSteps(s);
-      ir = IR.parse(recordingIr(steps, `${base}/login`, "Admin, learner, admin", recordedPersonas(s)));
+      ir = IR.parse(recordingIr(steps, `${base}/login`, "Admin, learner, admin", undefined, recordedPersonas(s)));
     } finally {
       await closeRecording(s);
     }

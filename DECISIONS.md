@@ -2640,3 +2640,143 @@ aware crawl order: useful, but it changes discovery for every run and does not r
 
 **Cost.** One browser replay per screen boundary (budget `MAX_SCREEN_CAPTURES`, default 16), so a flow with many
 link clicks compiles slower. That is why it is a flag.
+
+## D-86. A live trial is saved as the actions that ran, named on the live page; the model never writes a step
+
+**Context.** The live PDF trial (`src/stages/salesforcePdfTrial.ts`) lets the main model choose one action per turn
+and checks the outcome from application evidence. A run that passes proves a path once, but it cost model calls and
+could not be repeated: its only output was a report. Garvit's recorder upload work (`upload` IR step,
+`src/testAssetStore.ts`) made a file upload something a saved test can repeat.
+
+**Decision.** The trial reports each action it committed to through an optional `onEvent` hook (`TrialEvent`), and
+`recorderSessions.ts` `recordTrialEvent` turns each one into the recorder's own step through `appendAction` — the same
+steps, sentences, generator and save path a hand recording uses. What is stored is the element Playwright acted on,
+named against the live page: the model's role and exact name after the run checked it was unique and visible, the
+file input behind a file chooser, the form's submit button, each resolved by `resolveTarget` /
+`resolveFramedUploadTarget` like a person's click. The model chooses; it never writes a step (rule 6, D-27). The
+upload is stored with the run's random code replaced by `{{uid}}` ("QA-proof-{{uid}}.pdf") and the check reads
+"QA-proof-{{uid}}", so every replay uploads under a fresh name and its check can only be met by its own upload —
+never by a copy an earlier run left on the record. Anything a saved step cannot repeat (scrolling to reveal a lazy
+section, a hand sign-in, the download byte comparison, an element that could not be named) goes into
+`trial.replayGaps`, and the save route refuses such a run (`trialSaveRefusal`: passed, no gaps). Saving is
+best-effort and never changes a verdict: a hook failure becomes a gap.
+
+**Rejected.** Saving the model's proposals (role + name text) without resolving them on the page: a proposal is not
+evidence of the element that was acted on. Saving the trial's report as the test: it has no replayable target.
+Re-asking the model at replay time: the point is a regression run with no model. Keeping the trial's exact file
+name: the record keeps old uploads, so a fixed name would let a later replay pass on an earlier run's file.
+
+**Cost.** A trial's PDF is written to the asset folder as soon as it is attached, whether or not the run is saved
+(TD-208). The replay's check is weaker than the trial's evidence (TD-209). A real Salesforce trial always needs a
+hand sign-in today, so none can be saved yet (TD-205).
+
+## D-87. Salesforce sign-in first: a project binds an org connection, and a failed sign-in is `blocked`, not `failed`
+
+**Context.** A saved Salesforce test signs in through `${env:SF_FRONTDOOR_URL}` (D-63), which only a live org
+connection can mint. `POST /api/replay` took that connection from the request body only, and the React Case and Suite
+pages never send one, so they could not replay such a test at all. A live AI trial on Salesforce always stopped for a
+hand sign-in, and a hand sign-in makes the run unsaveable (TD-205), so no real Salesforce trial could become a test.
+The user decided on 2026-12-01 (`project-brain/02-decisions.md`): test-account secrets may be stored encrypted;
+new agentic features are additions, on by default and gated per project in Supabase rather than by an Azure env flag;
+and the Salesforce connection binding is built first because it needs no new secret at all.
+
+**Decision.**
+- **A per-project binding, not an env flag.** Table `project_signin` (migration `20261201120000_project_signin.sql`,
+  RLS on, service role only): one row per project, `kind` constrained to `'salesforce-connection'`, an opaque
+  `salesforce_connection_id`, `updated_by`, `updated_at`. No secret is stored: the refresh token stays sealed in
+  `salesforce_connections`. No foreign key on the connection id, because a connection can live only in the server's
+  local connections file; `library.ts setProjectSignIn` instead checks the id is listed for the caller's own
+  organisation (`listConnections`) and never restores or refreshes it. Reads (`boundProjectSignIn`) treat no
+  database, no table or any read error as "no binding" and log once, so the code runs before the migration does.
+  Routes: `GET/PUT/DELETE /api/projects/:projectId/signin` (GET tester, PUT/DELETE admin, as `PATCH /api/projects`).
+- **Replay uses the binding only when nothing else was said.** In `POST /api/replay`, a request with no
+  `sfConnectionId` whose cases sign in through the connection takes the project's bound id; a request that names one
+  keeps it; a replay that does not sign in never reads the binding. The 400s (`sf-connection-*`) are unchanged for
+  every existing caller. The connection is restored through the existing `restoreConnection` only (D-63 rule: never a
+  second refresh path; a refresh elsewhere rotates the token away from the other servers).
+- **Unattended runs get their own route.** `POST /api/replay/unattended` is the same zero-LLM replay for a caller
+  with nobody at the screen: binding only, environment-first credentials, and a missing, expired or other-org
+  connection records a run in which each case that signs in is `blocked` with a sign-in `blockedBy` and
+  `needsAttention: true` (runReplay's `signInBlocked`, no browser started), while the other cases run.
+- **A failed sign-in is `blocked`, never `failed`.** `executor.ts detectSignInBlocked` decides it by structure: the
+  failing Playwright step is the IR's navigate to `FRONTDOOR_REF`, or the error is the spec's own refused-sign-in
+  message (`SF_LOGIN_ERROR`, now one exported constant used by `openFrontdoor` and inlined by the generator, text
+  unchanged). A mint that Salesforce refused before the browser started is mapped the same way. `blockedBy` is a fixed
+  sentence (`SIGN_IN_BLOCKED`), never the Playwright text, which can carry the frontdoor URL. `needsAttention` is an
+  optional field on the case result and the suite summary; no new status value. This applies to every replay, so a
+  saved test whose connection was revoked now reads `blocked` (it was the org, not the app) where it used to read
+  `failed` — the one existing outcome this changes, on purpose.
+- **A live trial on a bound project signs in through the server.** `POST /api/recordings` (PDF trial) restores the
+  bound connection and, when it is the same org as the start address (`connectionMatchesUrl`), passes a
+  `FrontdoorSession` to `startRecording`, which opens it with `openFrontdoor` before the start page and records a
+  navigate to `FRONTDOOR_REF` first, so the saved test signs in the same way on replay and no "sign-in was done by
+  hand" gap is added. No binding, another org, an expired connection or a refused frontdoor: today's hand sign-in, with
+  a notice; an address that may hold a session id is never recorded.
+- **CLAUDE.md rules 2 and 5 were reworded** to the user's two decisions: rule 2 lets an additive agentic feature
+  default on when it is gated per project and changes no existing behaviour; rule 5 lets test-account secrets be
+  stored sealed with the key outside the database, never returned or logged.
+
+**Rejected.** An env flag for the binding (the user cannot change Azure settings; a per-project row is the gate).
+Reusing `projects.credentials_ref` (unused, untyped, and a credential column is the wrong home for a connection id).
+Returning `200` with blocked cases from `/api/replay` itself (changes what existing callers see). A new status value
+for "needs attention" (`app.js`, `htmlReport.ts`, `xlsxReport.ts` branch on the five statuses). Restoring the
+connection on PUT to "validate" it (fires a refresh grant outside a run). Storing a password, TOTP seed or saved
+session now (allowed by the user, but this step needs none).
+
+**Cost.** `/api/replay/unattended` has no caller yet (no scheduler), and the UI shows `needsAttention` only as an
+ordinary blocked case (TD-213). `restoreConnection` returns null for a passing network fault too, so an unattended
+run may say "expired" when it was not, and a trial start page that redirects to another host of the org still waits
+for a hand sign-in (TD-214). Proven only against a stand-in frontdoor on 127.0.0.1, not on a real org.
+
+## D-88 (agent loop). Skills live at top-level `skills/`, are selected by code, and run in one generic loop
+
+**Context.** The live agent was one hard-wired task: `salesforcePdfTrial.ts runPdfTrial` mixed the turn loop, the
+guards and everything about uploading a PDF. More tasks (create a record, heal a step) would each have copied it. Design:
+"Multi-purpose agent design" (D-88 draft), sections 2 and 3, slice S1. (Another branch may add D-87.)
+
+**Decision.** `src/agent/loop.ts runAgentTask` is the generic loop; `guards.ts` holds the deterministic checks;
+`actions.ts` is the one zod union of action kinds; a skill is `skills/<name>/SKILL.md` (frontmatter read by a zod
+schema, body a short playbook whose every rule ends "(Backed by: X)" or "(No deterministic check.)") plus a code
+handler (`src/agent/skills/uploadFile.ts`). Skills sit at the top level because `.dockerignore` excludes `docs/`.
+Selection is code: `skillFor(taskKind)`; the model never picks a skill, and an action kind the skill does not list is
+refused. `tests/agentSkills.test.ts` fails when a `verifiers` entry is not registered, a `tools` entry is not an action
+kind, or a "Backed by" name exists nowhere in code. `runPdfTrial` stays, same signature and events, as a wrapper.
+
+**Rejected.** Letting the model choose or write skills (a prompt is a preference, not a constraint). Keeping the
+playbook text in TypeScript strings (not reviewable beside its checks). Putting skills under `docs/` (not shipped).
+
+**Cost.** The upload prompt is now assembled from SKILL.md; a reworded playbook line changes the prompt, which tests pin
+by substring only.
+
+## D-88 (agent loop), amendment: shared loop changes that also reach the upload skill
+
+**Decision.** Fixing the form agent changed `loop.ts` for every skill, on purpose: one settle budget of 6 s a turn (the
+wait for a first control inside `<main>` is skipped when the last snapshot already had controls on the same URL), skip
+links hidden from the model, an uninteractable control refused, a timeout reported to the model as feedback, and a plain
+`click` on a submit button guarded like a submit (a skill without a `submit` action is refused with feedback; fill-form
+checks the target origin, `formaction` included). `tests/livePdfTrial.test.ts` still pins the upload skill's behaviour.
+
+**Cost.** The upload skill no longer clicks a submit-type button in a form; it never needed to.
+
+## D-89. Per-project site map: hints, not evidence; verdict-affecting facts need approval; agent settings default on per project
+
+**Context.** The live agent starts every run knowing nothing about the app (design "Multi-purpose live agent" section 5).
+
+**Decision.** A per-project map (entries, facts, org meta) in four tables scoped by organisation + project, written only by the server. It is hints, never evidence (D-54): grounding still needs the live page. A fact the agent notes is `proposed`; code (not the caller) sets `affects_verdict` from its kind, and a verdict-affecting fact is ignored until a tester approves it (any tester; who and when are recorded). An org setup change marks `org_api` entries stale and re-opens approved verdict-affecting facts; nothing is deleted automatically, and a deleted entry is a tombstone so a crawl does not bring it back. `project_agent_settings` gates the agent, heal, the map and cleanup per project; a missing row means all on.
+
+**Cost.** `staleCheck` re-opens every approved verdict-affecting fact on any org change, even ones it did not touch. Stored `data` is names only, so a renamed field is a new entry beside a stale one until someone deletes the old.
+
+
+## D-90. One case that cannot run never ends the run
+
+A case whose spec the generator refuses for a vacuous assertion (`VacuousAssertionError` only; every other generator error keeps the old path: failed, error emitted), or whose outcome is a sign-in only a person can complete (SMS code, `auth.otpLogin`), is reported `blocked` with a plain reason in the existing `blockedBy` field, and the run, its other cases and its report continue. No new status value; `generateSpec` still refuses vacuous assertions. A value-less `{ text }` assertion is NOT folded into a value (that could turn "Order total <missing>" into "Order total is visible", or pass on text already on the page): it is vacuous, goes through the vacuous retry, and if a grounding truncation ships it anyway `finalize` drops it and marks the case truncated. Rejected: blocking cases before IR from quoted control names in the case text (a regex over model prose, and it blocked controls grounding would have recovered); a prompt rule asking for a value. `finalize` also strips the trailing assertions when a dropped check was among them, so the case has no terminal assertion and cannot count as passed.
+
+## D-91. The agent never places a real order or payment by itself (purchase guard, on by default, no flag)
+
+**Context.** A live agent run on a real grocery store clicked "Confirm order · ₹336". `unsafeName` did not know order words, and the submit guard only checked the form's origin.
+
+**Decision.** `src/agent/purchaseGuard.ts` decides in code, from the page's own DOM and URL: a control named like a purchase (English or Hindi, whole words), a currency amount with an action verb, a form with card fields or a payment-provider iframe, or a form submit on a checkout/payment/pay path. It runs before click, submit, upload, search+Enter, pick, navigate, the demo store loop, and `uploadFile`'s own submit click. A hit pauses the run (`needs_input`, kind `purchase`, options Take control / Stop the run); Stop ends it Inconclusive, "Stopped before a real order". A replay of a saved test on a non-sandbox host is `blocked`, "real order step needs a person". Exempt: localhost, `*.test`, `*.localhost`, testbench-store.invalid, saucedemo.com, Salesforce scratch/sandbox/Developer Edition orgs.
+
+**Rejected.** An env flag defaulting off (CLAUDE.md rule 2): this is a safety fix that removes a capability, not a new one. Reading the model's text for intent (a prompt is a preference). A per-project test-shop switch: later, TD-216.
+
+**D-91 amendment (Test site switch).** A project admin may tick "Test site: orders and payments here are not real". The run then treats the start host and its subdomains like a sandbox for name, amount and checkout-path rules, and a replay of that project's saved tests may place orders there. Any other host still stops, and so do card fields and payment iframes (the gateway's test mode cannot be detected). Default stays off. Stored in a new table whose migration is written, not applied; memory fallback meanwhile (TD-216).

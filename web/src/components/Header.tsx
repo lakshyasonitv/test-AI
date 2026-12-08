@@ -13,9 +13,10 @@ export function Header({ route, me }: { route: Route; me: Identity | null }) {
   const inLibrary = ["projects", "project", "suite", "case", "compare"].includes(route.name);
   const on = (yes: boolean) => (yes ? "on" : "");
   const [recorder, setRecorder] = useState(false);
+  const [agentic, setAgentic] = useState(false);
   // Re-read on every page change: free once the server has answered (cached), and a menu that
   // missed the answer — the server was restarting — gets the Record item back on the next click.
-  useEffect(() => { loadHealth().then((h) => setRecorder(h.recorder)).catch(() => {}); }, [route.name]);
+  useEffect(() => { loadHealth().then((h) => { setRecorder(h.recorder); setAgentic(!!h.salesforcePdfTrial || !!h.liveStoreTrial); }).catch(() => {}); }, [route.name]);
 
   return (
     <header className="rx-top">
@@ -26,6 +27,7 @@ export function Header({ route, me }: { route: Route; me: Identity | null }) {
         <a href="#/projects" className={on(inLibrary)}>Projects</a>
         <a href="#/history" className={on(route.name === "history" || route.name === "run")}>History</a>
         {recorder && <a href="#/record" className={on(route.name === "record")}>● Record</a>}
+        {agentic && <a href="#/agentic" className={on(route.name === "agentic")}>Agentic testing</a>}
         {showTeam && <a href="#/team" className={on(route.name === "team")}>Team</a>}
         {me?.platformAdmin && <a href="#/admin" className={on(route.name === "admin")}>Admin</a>}
       </nav>

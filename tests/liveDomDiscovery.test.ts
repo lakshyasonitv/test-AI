@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { enumerateLiveElements, walkLiveDom } from "../src/stages/liveDomDiscovery.js";
 import { extractDomModelFromPage } from "../src/stages/domDiscovery.js";
 import type { Element } from "../src/schema/appModel.js";
@@ -541,8 +541,8 @@ describe("TD-40: the in-page callback survives the transform the server actually
       const pw = fileURLToPath(new URL("../node_modules/playwright/index.mjs", import.meta.url));
       const script = join(dir, "run.mts");
       writeFileSync(script, `
-        import { chromium } from ${JSON.stringify(pw)};
-        import { enumerateLiveElements } from ${JSON.stringify(SRC)};
+        import { chromium } from ${JSON.stringify(pathToFileURL(pw).href)};
+        import { enumerateLiveElements } from ${JSON.stringify(pathToFileURL(SRC).href)};
         const b = await chromium.launch();
         try {
           const p = await b.newPage();
@@ -551,8 +551,7 @@ describe("TD-40: the in-page callback survives the transform the server actually
           console.log(JSON.stringify(await enumerateLiveElements(p)));
         } finally { await b.close(); }
       `);
-      const tsx = fileURLToPath(new URL("../node_modules/.bin/tsx", import.meta.url));
-      const res = spawnSync(tsx, [script], { encoding: "utf8", env: process.env, timeout: 60_000 });
+      const res = spawnSync(process.execPath, ["--import", "tsx", script], { encoding: "utf8", env: process.env, timeout: 60_000 });
       expect(res.stderr).not.toContain("__name is not defined");
       expect(res.status, res.stderr).toBe(0);
       const els = JSON.parse(res.stdout.trim().split("\n").pop()!);
