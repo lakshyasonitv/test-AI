@@ -398,3 +398,9 @@ Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages
 - **What:** with DB_ENABLED off (local servers), the site model is kept at .testbench/site-models/<org|local>/<projectId>/<login>/current.json. With the store on, it stays in the private bucket.
 - **Why:** the user's local servers run with the DB off, so the feature stored nothing and every site-model screen was empty. Tests missed it because they stub artifactStore.
 - **Rejected:** turning on DB_ENABLED for the demo server. It would write to the real Supabase project without the user's yes.
+
+## 2026-12-08 - Do not apply 20260910120200_user_id_foreign_keys to the shared database
+- **Decision:** leave the user_id -> auth.users foreign keys out when catching the database up.
+- **Why:** with AUTH_ENABLED=false the server stamps rows with the synthetic owner 00000000-0000-4000-8000-000000000001, which has no auth.users row; 349 existing rows carry it. Validated FKs fail to add, and even NOT VALID ones would reject every new local-mode save.
+- **Rejected:** adding them NOT VALID (still blocks new local-mode writes); creating a fake auth.users row for the synthetic owner (writes into Supabase's auth schema).
+- **Revisit when:** local mode stops writing the synthetic id to the shared database, or that id gets a real auth user.
