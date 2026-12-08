@@ -223,6 +223,12 @@ export function trailingChecksStart(steps: Step[]): number {
   return i < steps.length ? i : -1;
 }
 
+/** Index of the last step before `end` that acts on the page (not a wait, not a check), or -1. */
+export function lastActionBefore(steps: Step[], end: number): number {
+  for (let i = end - 1; i >= 0; i--) if (steps[i].action !== "wait" && steps[i].action !== "assert") return i;
+  return -1;
+}
+
 const PICK_SYSTEM = `You compare what a web test expected with what really changed on the page after its last action.
 You get the test's title and expected outcome, the last action, and a numbered list of changes that were NOT on the page before that action.
 Return JSON only: { "choice": <number or null>, "siteDid": "<one short sentence: what the page showed after the action>", "rewrite": null or { "choice": <number>, "expected": "<the outcome the page really shows, one sentence>" } }
@@ -303,7 +309,10 @@ export async function testDrive(
   const baseUrl = ir.meta.baseUrl || appModel.baseUrl;
   // Phase 3: the page is read just before the last action ahead of the final checks.
   const checksAt = opts.testCase && trialFixChecksEnabled() ? trailingChecksStart(ir.steps) : -1;
-  const lastAct = checksAt > 0 ? checksAt - 1 : -1;
+  // The last real action before them: a "wait" in between is not one. Treating the wait as the last
+  // action compared the results page with itself (amazon.in run 2026-12-08T12-06-25-543Z-21c492f9:
+  // "the last action changed nothing"). Exported as lastActionBefore for the tests.
+  const lastAct = checksAt > 0 ? lastActionBefore(ir.steps, checksAt) : -1;
   let before: PageState | undefined;
   let browser;
   try {

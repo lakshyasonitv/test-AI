@@ -12,7 +12,7 @@ vi.mock("../src/llm/client.js", () => ({
 
 import { AppModel } from "../src/schema/appModel.js";
 import { IR } from "../src/schema/ir.js";
-import { testDrive, recordTestDrive, pageChanges, trailingChecksStart } from "../src/stages/trialRun.js";
+import { testDrive, recordTestDrive, pageChanges, trailingChecksStart, lastActionBefore } from "../src/stages/trialRun.js";
 
 /**
  * Plan D, the test-drive (D-89 record only, D-90 final checks from what changed), EXECUTED in real
@@ -149,6 +149,16 @@ describe("Phase 3: final check from what changed", () => {
     expect(r.checkFix?.now).toContain("Results for watch");
   }, 60_000);
 
+  it("compares the page before the last real action, not before a wait after it (amazon.in 2026-12-08T12-06)", async () => {
+    on();
+    llmAnswer.content = JSON.stringify({ choice: 3, siteDid: "The results page opened.", rewrite: null });
+    const { record: r, ir } = await testDrive(irOf([...SEARCH, { id: "w", action: "wait", value: "300" }, GUESSED]), model(), undefined,
+      { testCase: { title: "Search", expected: "Results for the search are shown", category: "valid" } });
+    expect(r.checkFix?.notApplied).toBeUndefined();
+    expect(ir.steps[ir.steps.length - 1]).toMatchObject({ assertion: "visible", target: { text: "Results for watch" } });
+    expect(ir.steps[ir.steps.length - 2].action).toBe("wait");   // the steps before the checks are kept
+  }, 60_000);
+
   it("ignores a model answer that points at no change", async () => {
     on();
     llmAnswer.content = JSON.stringify({ choice: 99, siteDid: "x", rewrite: null });
@@ -183,6 +193,12 @@ describe("pageChanges and trailingChecksStart", () => {
     const before = { path: "/home", title: "Home", lines: ["Welcome", "Search"] };
     const after = { path: "/", title: "Home", lines: ["Welcome", "Search", "Added to cart"] };
     expect(pageChanges(before, after)).toEqual([{ kind: "text", value: "Added to cart" }]);
+  });
+
+  it("finds the last real action before the checks, skipping waits", () => {
+    const s = (action: string) => ({ id: action, action } as any);
+    expect(lastActionBefore([s("navigate"), s("click"), s("wait"), s("wait")], 4)).toBe(1);
+    expect(lastActionBefore([s("wait")], 1)).toBe(-1);
   });
 
   it("finds where the final checks start", () => {
