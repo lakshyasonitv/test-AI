@@ -543,8 +543,12 @@ export async function runPipeline(
     }
 
     console.log("Generating IR for primary case:", primary.title);
-    const { ir, updatedAppModel } = await step("ir", "04-ir.json", () => toIR(primary, appModel, prompt, resolvedUrls[0], llmBudget, runCreds));
+    const { ir: compiledIr, updatedAppModel } = await step("ir", "04-ir.json", () => toIR(primary, appModel, prompt, resolvedUrls[0], llmBudget, runCreds));
     console.log("IR generated");
+    // Plan D (TRIAL_RUN_ENABLED, default off): test-drive the steps. Returns the same IR unless
+    // TRIAL_FIX_CHECKS_ENABLED rebuilt its final check — then 04-ir.json holds what actually runs.
+    const ir = await recordTestDrive(compiledIr, updatedAppModel, runCreds, runDir, primary);
+    if (ir !== compiledIr) writeFileSync(path.join(runDir, "04-ir.json"), JSON.stringify(ir, null, 2));
     insight("ir", () => ({
       case: "primary",
       ...irInsights(ir, llmBudget.snapshot().retries.filter((r) => r.caseTitle === primary.title)),
@@ -561,9 +565,6 @@ export async function runPipeline(
     writeFileSync(path.join(runDir, "generated.spec.ts"), spec);
 
     let finalSpecCode = spec;
-
-    // Plan D Phase 1 (TRIAL_RUN_ENABLED, default off): record where the steps break. Changes nothing.
-    await recordTestDrive(ir, updatedAppModel, runCreds, runDir);
 
     console.log("Running Playwright for primary case...");
     const result = await step("execute", "05-result.json", async () => {

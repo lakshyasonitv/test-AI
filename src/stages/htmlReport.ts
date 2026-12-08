@@ -407,6 +407,7 @@ function caseDetail(c: ReportCase, f: ReturnType<typeof caseFacts>, budget: { le
     <div class="head"><h3>${esc(c.title)}</h3><span class="pill o-${o}">${OUTCOME_WORD[o]}</span></div>
     ${box}
     ${c.expected ? `<p class="label">What this test set out to show</p><div>${esc(real(c.expected, f.ctx))}</div>` : ""}
+    ${c.ir?.meta?.trialNote ? `<p class="label">Changed while building</p><div class="note">${esc(c.ir.meta.trialNote)}</div>` : ""}
     ${checksHtml}${apiHtml}
     ${!f.checks.length && !f.api.length && o !== "passed" ? `<p class="label">Checks</p><p class="note">No check was reached.</p>` : ""}
     ${c.whyItMatters ? `<p class="label">Why it matters</p><div class="note">${esc(c.whyItMatters)}</div>` : ""}

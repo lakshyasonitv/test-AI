@@ -477,6 +477,9 @@ export async function runSuite(
           ...irInsights(ir, (llmBudget?.snapshot().retries ?? []).filter((r) => r.caseTitle === tc.title)),
           llmCalls, tokens: llmTokens,
         }));
+        // Plan D (TRIAL_RUN_ENABLED, default off): test-drive the steps. Same IR back unless
+        // TRIAL_FIX_CHECKS_ENABLED rebuilt its final check.
+        ir = await recordTestDrive(ir, appModel, runCreds, caseDir, tc);
         const irPath = path.join(caseDir, "04-ir.json");
         writeFileSync(irPath, JSON.stringify(ir, null, 2));
 
@@ -487,9 +490,6 @@ export async function runSuite(
         insight("spec", () => ({ case: caseId, ...specInsights(spec) }));
         const specPath = path.join(caseDir, "generated.spec.ts");
         writeFileSync(specPath, spec);
-
-        // Plan D Phase 1 (TRIAL_RUN_ENABLED, default off): record where the steps break. Changes nothing.
-        await recordTestDrive(ir, appModel, runCreds, caseDir);
 
         console.log("Running Playwright...");
         let result = await runSpec(spec, caseDir, credentialEnvVars(runCreds));

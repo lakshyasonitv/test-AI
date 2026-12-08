@@ -1,5 +1,7 @@
 # Progress — where we are
 
+*Last updated: 2026-12-08. `feat/test-drive` (UNCOMMITTED on top of de89f63): first live test-drive (amazon.in 92cc0553) gave a FALSE break (search box "missing" 0.3 s after load; real run typed into it fine). Fixed: test-drive waits for the page and the element, screenshots the break, now runs before spec generation. Phase 3 built (D-90, TRIAL_FIX_CHECKS_ENABLED, off): a broken final check is rebuilt from what the page really changed (AI picks, code builds + confirms live); success cases never rewritten. Full suite 3377 passed / 1 failed (safeClickBrowser) / 23 skipped. Not yet run live with Phase 3 on.*
+
 *Last updated: 2026-12-07. Plan D (write, test-drive, repair) chosen by the user to make steps better on every site (D-89). Phase 1 built on NEW branch `feat/test-drive` (from main 30551e4), UNCOMMITTED: `src/stages/trialRun.ts`, TRIAL_RUN_ENABLED (off), writes 12-trial.json per case, record only. tsc clean; full suite 3367 passed / 1 failed (safeClickBrowser, needs example.com) / 23 skipped, 255 files. Not yet run on a live site. See journal/2026-12-07.md.*
 
 *Last updated: 2026-12-02. Browse Jira (D-87) committed + pushed on `pro/salesforce-org-context` (474ed09), not on main. New, UNCOMMITTED: the Jira sign-in renews itself (D-88), memory only, for every user, no setting. See journal/2026-12-01.md.*

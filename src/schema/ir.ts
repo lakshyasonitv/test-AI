@@ -127,6 +127,12 @@ export const IR = z.object({
      */
     truncationKind: z.string().optional(),
     /**
+     * D-90 (TRIAL_FIX_CHECKS_ENABLED): set in code by the test-drive (`trialRun.ts`), never by the
+     * model, when it rebuilt the case's final check from what the page really showed — and says
+     * what it was, what it is now, and whether the case was rewritten. The report shows it. Additive.
+     */
+    trialNote: z.string().optional(),
+    /**
      * D-65: set by `toIR` (never by the model — it strips any it is given) on a ticked Salesforce
      * run with SALESFORCE_FIXED_LOGIN on, when the IR starts with the recorded login (`auth-*`).
      * `generateSpec` then runs that login block as ONE fixed Salesforce login routine. Absent

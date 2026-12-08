@@ -1,24 +1,41 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import http from "node:http";
 import { mkdtempSync, existsSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
+// The model is faked: each test says what it answers. No network, no cost.
+const llmAnswer = vi.hoisted(() => ({ content: "{}", calls: 0 }));
+vi.mock("../src/llm/client.js", () => ({
+  llm: vi.fn(async () => { llmAnswer.calls++; return { content: llmAnswer.content }; }),
+}));
+
 import { AppModel } from "../src/schema/appModel.js";
 import { IR } from "../src/schema/ir.js";
-import { testDrive, recordTestDrive } from "../src/stages/trialRun.js";
+import { testDrive, recordTestDrive, pageChanges, trailingChecksStart } from "../src/stages/trialRun.js";
 
 /**
- * Plan D Phase 1, the test-drive (D-89), EXECUTED in real Chromium against a tiny local site:
- * a search box on "/" that submits to "/results". No model, no network beyond localhost.
+ * Plan D, the test-drive (D-89 record only, D-90 final checks from what changed), EXECUTED in real
+ * Chromium against a tiny local site: a search box on "/" that submits to "/results". "/late" opens
+ * with a pop-up that closes itself 1.5 s later.
  */
 
-const HOME = `<!doctype html><title>Home</title>
+const HOME = `<!doctype html><title>Home</title><p>Welcome to the shop</p>
 <form action="/results" method="get">
   <label for="q">Search</label><input id="q" name="q">
   <button type="submit">Go</button>
 </form>`;
+// A pop-up is open when the page loads and closes itself 1.5 s later, like a location or cookie
+// prompt. Looked for at once, the search box is searched for INSIDE the pop-up and never found.
+const LATE = `<!doctype html><title>Home</title>
+<div role="dialog" id="pop"><p>Choose your location</p><button>Later</button></div>
+<form action="/results" method="get">
+  <label for="q">Search</label><input id="q" name="q">
+  <button type="submit">Go</button>
+</form>
+<script>setTimeout(() => document.getElementById("pop").remove(), 1500);</script>`;
 const results = (q: string) => `<!doctype html><title>Results</title>
-<h1>Results for ${q.replace(/[<>&]/g, "")}</h1><a href="/item">First item</a>`;
+<h1>Results for ${q.replace(/[<>&]/g, "")}</h1><p>Price ₹1,299</p><a href="/item">First item</a>`;
 
 let server: http.Server;
 let base = "";
@@ -27,7 +44,7 @@ beforeAll(async () => {
   server = http.createServer((req, res) => {
     const u = new URL(req.url ?? "/", "http://x");
     res.setHeader("content-type", "text/html");
-    res.end(u.pathname === "/results" ? results(u.searchParams.get("q") ?? "") : HOME);
+    res.end(u.pathname === "/results" ? results(u.searchParams.get("q") ?? "") : u.pathname === "/late" ? LATE : HOME);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(server.address() as any).port}`;
@@ -44,10 +61,18 @@ const SEARCH = [
   { id: "s2", action: "fill", target: { role: "textbox", name: "Search" }, value: "watch" },
   { id: "s3", action: "click", target: { role: "button", name: "Go" } },
 ];
+const GUESSED = { id: "s4", action: "assert", assertion: "url_contains", value: "field-keywords=watch" };
 
-describe("testDrive", () => {
+afterEach(() => {
+  delete process.env.TRIAL_RUN_ENABLED;
+  delete process.env.TRIAL_FIX_CHECKS_ENABLED;
+  llmAnswer.content = "{}";
+  llmAnswer.calls = 0;
+});
+
+describe("testDrive (record only)", () => {
   it("walks every step and checks, and reports reached-end", async () => {
-    const r = await testDrive(irOf([
+    const { record: r, ir } = await testDrive(irOf([
       ...SEARCH,
       { id: "s4", action: "assert", assertion: "url_contains", value: "/results" },
       { id: "s5", action: "assert", assertion: "visible", target: { text: "Results for watch" } },
@@ -57,34 +82,47 @@ describe("testDrive", () => {
     expect(r.outcome).toBe("reached-end");
     expect(r.steps.map((s) => s.result)).toEqual(["ok", "ok", "ok", "ok", "ok", "ok"]);
     expect(r.steps[5].url).toBe(`${base}/results`);   // no query string recorded
+    expect(ir.steps).toHaveLength(6);                  // unchanged
   }, 60_000);
 
-  it("stops at a step whose button is not on the page and says why", async () => {
-    const r = await testDrive(irOf([
-      SEARCH[0], SEARCH[1],
-      { id: "s3", action: "click", target: { role: "button", name: "Find" } },
-      { id: "s4", action: "assert", assertion: "url_contains", value: "/results" },
+  it("waits for a pop-up open at load to go, instead of reporting the box missing (amazon.in 2026-12-08)", async () => {
+    const { record: r } = await testDrive(irOf([
+      { id: "s1", action: "navigate", target: { url: "/late" } }, SEARCH[1], SEARCH[2],
     ]), model());
-    expect(r.outcome).toBe("broke");
-    expect(r.brokeAt?.index).toBe(2);
-    expect(r.brokeAt?.label).toContain("Find");
-    expect(r.brokeAt?.reason).toBeTruthy();
-    expect(r.steps).toHaveLength(3);                  // nothing after the break is run
+    expect(r.outcome).toBe("reached-end");
   }, 60_000);
 
-  it("stops at a check that does not hold (the guessed-address case from the Amazon run)", async () => {
-    const r = await testDrive(irOf([
-      ...SEARCH,
-      { id: "s4", action: "assert", assertion: "url_contains", value: "field-keywords=watch" },
-    ]), model());
+  it("stops at a step whose button is not on the page, says why, and saves a screenshot", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "trial-"));
+    try {
+      const shotPath = path.join(dir, "break.png");
+      const { record: r } = await testDrive(irOf([
+        SEARCH[0], SEARCH[1],
+        { id: "s3", action: "click", target: { role: "button", name: "Find" } },
+        GUESSED,
+      ]), model(), undefined, { shotPath });
+      expect(r.outcome).toBe("broke");
+      expect(r.brokeAt?.index).toBe(2);
+      expect(r.brokeAt?.label).toContain("Find");
+      expect(r.steps).toHaveLength(3);                // nothing after the break is run
+      expect(existsSync(shotPath)).toBe(true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+
+  it("stops at a guessed address check, and with Phase 3 off changes nothing and asks no model", async () => {
+    process.env.TRIAL_RUN_ENABLED = "true";
+    const input = irOf([...SEARCH, GUESSED]);
+    const { record: r, ir } = await testDrive(input, model(), undefined, { testCase: { title: "t", expected: "results" } });
     expect(r.outcome).toBe("broke");
     expect(r.brokeAt?.index).toBe(3);
     expect(r.brokeAt?.reason).toContain("field-keywords=watch");
-    expect(r.brokeAt?.pageTitle).toBe("Results");
+    expect(r.checkFix).toBeUndefined();
+    expect(ir).toBe(input);
+    expect(llmAnswer.calls).toBe(0);
   }, 60_000);
 
   it("leaves a check it does not evaluate to the real run", async () => {
-    const r = await testDrive(irOf([
+    const { record: r } = await testDrive(irOf([
       SEARCH[0],
       { id: "s2", action: "assert", assertion: "opens_url_contains", target: { role: "link", name: "x" }, value: "/x" },
     ]), model());
@@ -93,13 +131,75 @@ describe("testDrive", () => {
   }, 60_000);
 });
 
+describe("Phase 3: final check from what changed", () => {
+  const on = () => { process.env.TRIAL_RUN_ENABLED = "true"; process.env.TRIAL_FIX_CHECKS_ENABLED = "true"; };
+
+  it("replaces a broken guessed check with a real change the model picked, and confirms it", async () => {
+    on();
+    // Changes after clicking Go on "/": address /results (1), title "Results" (2), then new lines.
+    llmAnswer.content = JSON.stringify({ choice: 3, siteDid: "The results page opened.", rewrite: null });
+    const { record: r, ir } = await testDrive(irOf([...SEARCH, GUESSED]), model(), undefined,
+      { testCase: { title: "Search", expected: "Results for the search are shown", category: "valid" } });
+    expect(llmAnswer.calls).toBe(1);
+    const last = ir.steps[ir.steps.length - 1];
+    expect(ir.steps).toHaveLength(4);
+    expect(last).toMatchObject({ action: "assert", assertion: "visible", target: { text: "Results for watch" } });
+    expect(ir.meta.trialNote).toContain("Results for watch");
+    expect(r.checkFix?.replaced[0]).toContain("field-keywords=watch");
+    expect(r.checkFix?.now).toContain("Results for watch");
+  }, 60_000);
+
+  it("ignores a model answer that points at no change", async () => {
+    on();
+    llmAnswer.content = JSON.stringify({ choice: 99, siteDid: "x", rewrite: null });
+    const input = irOf([...SEARCH, GUESSED]);
+    const { record: r, ir } = await testDrive(input, model(), undefined, { testCase: { title: "t", expected: "e", category: "valid" } });
+    expect(ir).toBe(input);
+    expect(r.checkFix?.notApplied).toBeTruthy();
+  }, 60_000);
+
+  it("never rewrites a case meant to succeed", async () => {
+    on();
+    llmAnswer.content = JSON.stringify({ choice: null, siteDid: "Other results showed.", rewrite: { choice: 3, expected: "Results show" } });
+    const input = irOf([...SEARCH, GUESSED]);
+    const { record: r, ir } = await testDrive(input, model(), undefined, { testCase: { title: "t", expected: "No results message", category: "valid" } });
+    expect(ir).toBe(input);
+    expect(r.checkFix?.notApplied).toContain("never rewritten");
+  }, 60_000);
+
+  it("rewrites a case whose idea did not fit the site, and labels it", async () => {
+    on();
+    llmAnswer.content = JSON.stringify({ choice: null, siteDid: "It showed results anyway.", rewrite: { choice: 3, expected: "Results are shown" } });
+    const { record: r, ir } = await testDrive(irOf([...SEARCH, GUESSED]), model(), undefined,
+      { testCase: { title: "Gibberish search", expected: "A 'no results' message", category: "invalid-input" } });
+    expect(r.checkFix?.rewritten).toEqual({ originalExpected: "A 'no results' message", newExpected: "Results are shown" });
+    expect(ir.meta.trialNote).toContain("Rewritten while building");
+    expect(ir.meta.trialNote).toContain("A 'no results' message");
+  }, 60_000);
+});
+
+describe("pageChanges and trailingChecksStart", () => {
+  it("offers only what is new, never a line that changes per visit, never the bare '/' address", () => {
+    const before = { path: "/home", title: "Home", lines: ["Welcome", "Search"] };
+    const after = { path: "/", title: "Home", lines: ["Welcome", "Search", "Added to cart"] };
+    expect(pageChanges(before, after)).toEqual([{ kind: "text", value: "Added to cart" }]);
+  });
+
+  it("finds where the final checks start", () => {
+    const s = (action: string) => ({ id: action, action } as any);
+    expect(trailingChecksStart([s("navigate"), s("click"), s("assert"), s("assert")])).toBe(2);
+    expect(trailingChecksStart([s("navigate"), s("click")])).toBe(-1);
+  });
+});
+
 describe("recordTestDrive", () => {
   let dir = "";
-  afterEach(() => { delete process.env.TRIAL_RUN_ENABLED; if (dir) rmSync(dir, { recursive: true, force: true }); });
+  afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); dir = ""; });
 
   it("does nothing at all when TRIAL_RUN_ENABLED is not true", async () => {
     dir = mkdtempSync(path.join(os.tmpdir(), "trial-"));
-    await recordTestDrive(irOf(SEARCH), model(), undefined, dir);
+    const input = irOf(SEARCH);
+    expect(await recordTestDrive(input, model(), undefined, dir)).toBe(input);
     expect(existsSync(path.join(dir, "12-trial.json"))).toBe(false);
   });
 
@@ -113,8 +213,21 @@ describe("recordTestDrive", () => {
     expect(saved.steps).toHaveLength(3);
   }, 60_000);
 
+  it("keeps the original steps in 04-ir-before-trial.json when Phase 3 changed them", async () => {
+    process.env.TRIAL_RUN_ENABLED = "true";
+    process.env.TRIAL_FIX_CHECKS_ENABLED = "true";
+    llmAnswer.content = JSON.stringify({ choice: 3, siteDid: "Results.", rewrite: null });
+    dir = mkdtempSync(path.join(os.tmpdir(), "trial-"));
+    const input = irOf([...SEARCH, GUESSED]);
+    const out = await recordTestDrive(input, model(), undefined, dir, { title: "t", expected: "results", category: "valid" });
+    expect(out).not.toBe(input);
+    expect(JSON.parse(readFileSync(path.join(dir, "04-ir-before-trial.json"), "utf8")).steps[3].value).toBe("field-keywords=watch");
+    expect(existsSync(path.join(dir, "12-trial-break.png"))).toBe(true);
+  }, 60_000);
+
   it("never throws, even into a folder it cannot write", async () => {
     process.env.TRIAL_RUN_ENABLED = "true";
-    await expect(recordTestDrive(irOf(SEARCH), model(), undefined, "/nonexistent/dir/here")).resolves.toBeUndefined();
+    const input = irOf(SEARCH);
+    await expect(recordTestDrive(input, model(), undefined, "/nonexistent/dir/here")).resolves.toBe(input);
   }, 60_000);
 });

@@ -2784,3 +2784,40 @@ its opinion only, the spec stays the verdict, and a disagreement between the two
 A field check (`target.field`) and `opens_url_contains` are left to the real run ("not-checked"). A Salesforce fixed
 login (D-65) runs as its recorded steps here, not as the spec's routine. Never run against a live site yet: tested in
 real Chromium against a local page (`tests/trialRun.test.ts`, 7 tests, 3 of 3 deliberate mutations caught).
+
+## D-90. Plan D Phase 3: a broken final check is rebuilt from what the page really changed (TRIAL_FIX_CHECKS_ENABLED)
+
+**Context.** The first live test-drive (amazon.in, run 2026-12-08T11-10-04-583Z-92cc0553) showed two things. First, the
+test-drive itself was wrong: it reported step 2 (typing into the search box) broken although the real run did it in
+1.4 s. It had opened the page in 0.3 s (the real run: 4.0 s) and the live finder decides at once, so a pop-up open at
+load (or a half-loaded page) made it search the wrong place and time out. Second, all 3 cases of both Amazon runs
+failed on a guessed page address in the final check. The user chose: fix the test-drive, then go straight to Phase 3
+(checks), ahead of Phase 2 (step repair).
+
+**Decision.**
+- The test-drive now waits for the page to settle after each action and for each element to be visible before acting
+  on it, and saves a screenshot of the broken step (`12-trial-break.png`). It now runs BEFORE the spec is generated
+  (it was after, in D-89), so Phase 3 can change what is generated; with Phase 3 off it still changes nothing.
+- Behind `TRIAL_FIX_CHECKS_ENABLED` (needs `TRIAL_RUN_ENABLED`, default off): when every action worked and a FINAL check
+  broke, the page is read just before the last action and again at the break. `pageChanges` lists only what is NEW:
+  text lines, a new address path (never "/"), a new title — and drops any line with a number of 2+ digits, a currency
+  sign or a time, since those change per visit. The model (role lite, one call, stage `trial_check`) picks the change
+  that shows the expected outcome. Code checks the number is in the list, builds the check (`checkFromChange`) and
+  runs it on the live page; only if it holds does it replace the case's trailing checks. `ir.meta.trialNote` (new,
+  optional, set in code only) says what was replaced and why; the report shows it as "Changed while building"; the
+  compiled steps are kept as `04-ir-before-trial.json`.
+- **Rewrite** (the user's choice): when no change shows the expected outcome but the page handled the action another
+  reasonable way, the model may propose the change that shows what happened, and the case is rewritten to it, labelled
+  with the original expectation. Refused, structurally, for a case meant to succeed (category `valid` /
+  `state-change`, `isPositiveCase`): the site not doing what it should is a failure to report, not a test to change.
+
+**Why this is not "a model writes the test".** The model never authors a check: it points at one item in a list of
+things the browser saw change, and code writes the check and runs it before use (CLAUDE.md's central rule; the
+same shape as `groundingError`). A check built this way is, by construction, false before the action and true after.
+
+**Rejected.** *Replacing checks that held too* (weak checks that pass): later, once this is measured. *Letting the
+model write check text*: that is the guessing this replaces.
+
+**Known limits.** Only a break in the FINAL checks is mended; a broken action is Phase 2. The pop-up explanation of the
+Amazon false break is reproduced on a local page (removing the wait makes that test fail exactly as Amazon did), not
+yet confirmed on Amazon itself. Never run against a live site with Phase 3 on.

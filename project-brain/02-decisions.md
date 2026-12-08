@@ -129,3 +129,8 @@ An amazon.in run failed 4/4 on our own steps, not the site. The user wanted a fi
 "write, test-drive, repair" over walk-while-writing (smaller step, same direction). Phase 1 records only, so its
 numbers show whether repair is worth it before any step is changed. User's rules: simple code, current behaviour
 untouched; new tests only; 3 repairs; a wrong-idea case is rewritten but always labelled.
+
+## 2026-12-08 — Phase 3 before Phase 2 (D-90)
+Both Amazon runs failed every case on a guessed address in the final check, so the user moved Phase 3 (checks from
+what changed) ahead of Phase 2 (step repair). The first live test-drive was itself wrong (it did not wait for the
+page), which is exactly why Phase 1 recorded before anything was allowed to change steps.

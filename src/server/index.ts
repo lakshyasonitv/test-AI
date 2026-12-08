@@ -2925,6 +2925,8 @@ export const BOOLEAN_ENV_FLAGS = [
   "HOLLOW_PASS_GUARDS_ENABLED",
   // Plan D Phase 1 (src/stages/trialRun.ts, D-89): test-drive each compiled case, record only. Off: no test-drive.
   "TRIAL_RUN_ENABLED",
+  // Plan D Phase 3 (trialRun.ts, D-90, needs TRIAL_RUN_ENABLED): rebuild a broken final check from what changed. Off: record only.
+  "TRIAL_FIX_CHECKS_ENABLED",
   "SALESFORCE_OAUTH_ENABLED",
   "TEST_DATA_ENABLED",
   "SALESFORCE_PRODUCTION_ORGS_ENABLED",
