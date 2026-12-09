@@ -11,6 +11,8 @@ import { Diagnosis } from "./components/Diagnosis";
 import { UsageLine } from "./components/UsageLine";
 import { SaveCasePanel } from "./components/SaveCasePanel";
 import { ScreenshotModal } from "./components/ScreenshotModal";
+import { ProRunWarnings } from "./components/ProRunWarnings";
+import { useReactUiOnly } from "../../lib/identity";
 import { type SuiteSummary } from "./types";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -24,9 +26,8 @@ import { type SuiteSummary } from "./types";
  * that terminal event, on a 401/403/404 (retrying cannot fix those), and when the page unmounts.
  * After a failed poll the next good read replays the whole stream from zero, as the classic one does.
  *
- * Not ported (needs state only the classic tab has): the Pro spec-warnings panel, which exists only
- * for a run the same classic tab started in Pro mode (an in-memory map there) — a link to the
- * classic page is shown instead.
+ * The Pro spec-warnings panel (ProRunWarnings) shows for a Pro run this browser started here; a Pro run
+ * started in the classic UI keeps its warnings in that tab, so a link there is shown (not with REACT_UI_ONLY).
  */
 export function RunPage({ runId }: { runId: string }) {
   // A new run id is a new page: every piece of run-scoped state starts again (classic resetRunUI).
@@ -66,6 +67,7 @@ function RunView({ runId }: { runId: string }) {
   const [, setTick] = useState(0);
   const bump = useCallback(() => setTick((t) => t + 1), []);
   const [stopped, setStopped] = useState<401 | 403 | 404 | null>(null);
+  const reactOnly = useReactUiOnly();
   const [credAnswered, setCredAnswered] = useState<number | null>(null);
   const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
@@ -141,11 +143,11 @@ function RunView({ runId }: { runId: string }) {
         <div className="eyebrow">RUN</div>
         <h1 className="run-title">{m.prompt}</h1>
         <div className="eyebrow">{meta}</div>
-        {/* The Pro spec-warnings panel is kept in the classic tab that started the run (an
-            in-memory map there), so it can only ever show on the classic page. */}
-        <p className="hrow-meta" style={{ margin: "6px 0 0" }}>
+        {/* A Pro run started in the classic UI keeps its warnings there (an in-memory map in that tab); one started
+            here shows them in ProRunWarnings below. With REACT_UI_ONLY there is no classic tab to send anyone to. */}
+        {!reactOnly && <p className="hrow-meta" style={{ margin: "6px 0 0" }}>
           <a href={classic(`#/run/${runId}`)}>Open this run in the classic UI</a> (shows the Pro requirements-check panel, for a Pro run started there).
-        </p>
+        </p>}
       </div>
 
       <ol id="stages" className="stages">
@@ -169,6 +171,7 @@ function RunView({ runId }: { runId: string }) {
           );
         })}
       </ol>
+      <ProRunWarnings runId={runId} />
 
       {m.gate?.visible && (
         <GatePanel key={`${runId}:${m.gate.attempt}`} runId={runId} round={m.gate} notice={m.gateNotice}
@@ -202,8 +205,8 @@ function RunView({ runId }: { runId: string }) {
           )}
           {stopped === 401 && (
             <p className="hrow-meta">
-              <a href={classic(`#/run/${runId}`)}>Sign in on the classic UI</a>, then open this run again — both UIs use the same session.
-            </p>
+              {reactOnly ? "Your session ended. Sign in again, then open this run again." : <><a href={classic(`#/run/${runId}`)}>Sign in on the classic UI</a>, then open this run again — both UIs use the same session.
+            </>}</p>
           )}
           {t && (test || ir) && (
             <div className="test-summary">

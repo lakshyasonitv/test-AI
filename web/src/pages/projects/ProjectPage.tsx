@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { api, classic, type CaseRow, type Suite } from "../../lib/api";
+import { api, type CaseRow, type Suite } from "../../lib/api";
 import { ErrorNote, Loading, useLoad } from "../../components/ui";
 import { caseHash, confirmProjectDelete, JSON_HEADERS, loadLibrary, matcher, plural, runsFor, runStatusKey, runStatusText, shortProjectName } from "../../lib/library";
 import { canAuthorSuites, canDeleteSuites, canManageProjects, useMe } from "../../lib/useMe";
@@ -204,9 +204,8 @@ export function ProjectPage({ projectId }: { projectId: string }) {
           {canManage && <button type="button" className="dl-btn"
             onClick={() => setForm({ mode: "project-edit", name: p.name || "", url: p.baseUrl || "", error: "" })}>Edit</button>}
           {canManage && <button type="button" className="dl-btn hrow-del" disabled={busy} onClick={deleteProject}>Delete</button>}
-          {/* The composer (New test) is not in this app yet: the classic one, unprefilled. */}
           {recorder && canAuthor && <a className="dl-btn-inline" href={`#/record/${encodeURIComponent(projectId)}`}>● Record a flow</a>}
-          <a className="run-btn" href={classic("#/")}>+ New test here</a>
+          <a className="run-btn" href="#/">+ New test here</a>
         </div>
       </div>
       <div data-dash="actions" role="tablist">

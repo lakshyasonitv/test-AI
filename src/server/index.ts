@@ -196,6 +196,20 @@ const runLimit = new Semaphore(Number(process.env.MAX_CONCURRENT_RUNS ?? 3));
 
 const app = express();
 app.use(express.json());
+// REACT_UI_ONLY (default off): the React app is the only UI anyone lands on. "/" sends the browser to /app/ (a
+// redirect keeps the #/... part, and the React app uses the classic UI's own hash routes, so an old link opens the
+// same page). The classic UI stays reachable at /classic/ as a back-up while the switch settles.
+// Registered BEFORE express.static, which would otherwise answer "/" with public/index.html. Off: exactly as before.
+const reactUiOnly = () => process.env.REACT_UI_ONLY === "true";
+app.get(["/", "/index.html"], (req, res, next) => {
+  if (!reactUiOnly()) return next();
+  const q = req.originalUrl.indexOf("?");
+  res.redirect(302, "/app/" + (q >= 0 ? req.originalUrl.slice(q) : ""));
+});
+// A NEW address for the classic UI, always on (it is the same page "/" serves with the flag off; its assets are
+// absolute paths, so it works from here). The React app's remaining "open in the classic UI" links use it, so
+// they still land on the classic page when "/" sends everyone to /app/.
+app.get(["/classic", "/classic/"], (_req, res) => res.sendFile(path.resolve("public/index.html")));
 app.use(express.static("public"));
 // The React UI (web/, built with `npm run web:build`), served next to the classic UI at /app/.
 // Same origin, so it shares the classic UI's session. Absent until built: /app/ then 404s and
@@ -1023,6 +1037,8 @@ app.get("/api/health", (_req, res) => {
     // ADDITIVE, only with SITE_MAP_GRAPH_ENABLED: the React app then draws the site map as a connected picture (SiteMapGraph).
     // Off: the body is unchanged and the site map is the route list it always was.
     ...(process.env.SITE_MAP_GRAPH_ENABLED === "true" ? { siteMapGraph: true } : {}),
+    // ADDITIVE, only with REACT_UI_ONLY: the React app then drops its links into the classic UI.
+    ...(reactUiOnly() ? { reactUiOnly: true } : {}),
   });
 });
 
@@ -3363,7 +3379,7 @@ app.get("/", (_req, res) => {
 // routes by hash, so this is a redirect rather than a second copy of the page. A NEW route; no
 // existing route changes (rule 1). Always on, like the dashboard itself (D-83).
 app.get("/dashboard", (_req, res) => {
-  res.redirect(302, "/#/dashboard");
+  res.redirect(302, reactUiOnly() ? "/app/#/dashboard" : "/#/dashboard");
 });
 
 const port = Number(process.env.PORT ?? 3000);
@@ -3456,6 +3472,8 @@ export const BOOLEAN_ENV_FLAGS = [
   // The site map drawn as a connected picture in the React app (SiteMapGraph). Off: /api/health has no
   // `siteMapGraph` field and the site map is the route list.
   "SITE_MAP_GRAPH_ENABLED",
+  // "/" opens the React app (/app/); the classic UI stays, unlinked, at /classic/. Off: "/" is the classic UI.
+  "REACT_UI_ONLY",
 ] as const;
 
 /** One malformed flag: the variable, and the value actually found (quoted, so empty is visible). */

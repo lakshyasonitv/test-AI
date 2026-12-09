@@ -1,7 +1,7 @@
-import { api, classic, formatWhen, type RunSummary } from "../../lib/api";
+import { api, formatWhen, type RunSummary } from "../../lib/api";
 import { Badge, Empty, ErrorNote, Loading, useLoad } from "../../components/ui";
 
-/** The 20 most recent runs (GET /api/runs). Opening a run goes to the classic Run page for now. */
+/** The 20 most recent runs (GET /api/runs). Opening a run goes to this app's Run page. */
 export function HistoryPage() {
   const { data, error, loading } = useLoad("history", () => api<RunSummary[]>("/api/runs"));
   return (
@@ -22,7 +22,7 @@ export function HistoryPage() {
                   {r.suite ? `${r.suite.passed}/${r.suite.total} passed · ` : ""}{formatWhen(r.startedAt)}{r.url ? ` · ${r.url}` : ""}
                 </div>
               </div>
-              <div className="hrow-actions"><a className="dl-btn-inline" href={classic(`#/run/${r.runId}`)}>View</a></div>
+              <div className="hrow-actions"><a className="dl-btn-inline" href={`#/run/${encodeURIComponent(r.runId)}`}>View</a></div>
             </div>
           ))}
         </div>

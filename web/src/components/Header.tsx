@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { classic } from "../lib/api";
-import { loadHealth, signOut, type Identity } from "../lib/identity";
+import { loadHealth, signOut, useReactUiOnly, type Identity } from "../lib/identity";
 import type { Route } from "../lib/router";
 import { currentToken } from "../lib/session";
 import { OrgPicker } from "./OrgPicker";
@@ -14,6 +14,7 @@ export function Header({ route, me }: { route: Route; me: Identity | null }) {
   const on = (yes: boolean) => (yes ? "on" : "");
   const [recorder, setRecorder] = useState(false);
   const [agentic, setAgentic] = useState(false);
+  const reactOnly = useReactUiOnly();
   useEffect(() => { loadHealth().then((h) => { setRecorder(h.recorder); setAgentic(!!h.salesforcePdfTrial || !!h.liveStoreTrial); }).catch(() => {}); }, []);
 
   return (
@@ -38,7 +39,7 @@ export function Header({ route, me }: { route: Route; me: Identity | null }) {
             <button type="button" className="dl-btn-inline" onClick={() => { void signOut(); }}>Sign out</button>
           </>
         )}
-        <a className="rx-classic" href={classic(location.hash || "#/")}>Classic UI</a>
+        {!reactOnly && <a className="rx-classic" href={classic(location.hash || "#/")}>Classic UI</a>}
       </div>
     </header>
   );

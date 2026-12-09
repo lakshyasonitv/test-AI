@@ -409,3 +409,8 @@ Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages
 - **Decision:** a stuck item backtracks to its screen (or the start) and the walk goes on; the person is asked when backtracking fails, after 3 errors in a row, and (per item) when the walk ends with stuck items left.
 - **Why:** learnvibes run 34c4c8a5 went inconclusive with ~20 items untried because one pop-up made 3 items stuck. Stopping threw away the rest of the site.
 - **Rejected:** clicking any Cancel (unsafeName still refuses it for the model; only code clicks an exact Close/Cancel inside a layer that covers the target); editing src/agent/** (would stale the bench cassettes).
+
+## 2026-12-09 - The React app is the UI; the classic UI is retired in two steps
+- **Decision:** step 1 (now): REACT_UI_ONLY sends "/" to /app/, keeps the classic UI at /classic/ as a back-up, and the React app stops linking into it. Step 2 (later): delete the classic UI and its tests.
+- **Why:** the user wants the React app only, for the long run; every newer feature (Record, Agentic testing, Site map) lives only there, and it already has every classic page.
+- **Rejected for now:** deleting the classic UI at once: ~40 test files read public/app.js, CLAUDE.md rules 3/4 are written around it, and merging to main deploys to Azure for teammates. A flag (default off) keeps Azure unchanged until it is set there.

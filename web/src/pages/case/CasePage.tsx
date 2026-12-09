@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { api, ApiError, classic, type CaseDetail, type CaseRun, type CaseSteps, type Project, type Suite } from "../../lib/api";
 import { Badge, ErrorNote, Loading } from "../../components/ui";
+import { useReactUiOnly } from "../../lib/identity";
 import { loadPermissions, nextLineId, postJson, rawJson, roleAtLeast, toast, type Estimate, type JobEvent, type Proposal } from "./lib";
 import { useLeaveGuard, type CredRequest } from "./hooks/useLeaveGuard";
 import { CredentialPrompt } from "./components/CredentialPrompt";
@@ -42,6 +43,7 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 export function CasePage({ caseId }: { caseId: string }) {
   const q = encodeURIComponent(caseId);
   const [, repaint] = useReducer((x: number) => x + 1, 0);
+  const reactOnly = useReactUiOnly();
   const [data, setData] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [tab, setTabState] = useState<Tab>(lastTab);
@@ -484,7 +486,7 @@ export function CasePage({ caseId }: { caseId: string }) {
     <div className="wide rx-case">
       <div className="rx-case-top">
         <a className="dl-btn-inline" href={`#/projects/${encodeURIComponent(detail.projectId)}`}>← Project</a>
-        <a className="dl-btn-inline" href={classic(`#/projects/${detail.projectId}/cases/${caseId}`)}>Open in classic UI</a>
+        {!reactOnly && <a className="dl-btn-inline" href={classic(`#/projects/${detail.projectId}/cases/${caseId}`)}>Open in classic UI</a>}
       </div>
 
       <div className="cd-head">
