@@ -35,7 +35,7 @@ export const SCREEN_FACTS = new Function("quiet", `
   var groups = [];
   var DIALOG = 'dialog, [role=dialog], [aria-modal="true"]';
   var groupOf = function (e) {
-    if (inChrome(e) || e.closest(DIALOG)) return "";
+    if (inChrome(e) || e.closest(DIALOG) || inOverlay(e)) return "";
     for (var a = e.parentElement; a && a !== document.body; a = a.parentElement) {
       if (/^(form|section)$/i.test(a.tagName) && holdsField(a)) {
         var i = groups.indexOf(a); if (i < 0) { groups.push(a); i = groups.length - 1; }
@@ -45,7 +45,7 @@ export const SCREEN_FACTS = new Function("quiet", `
     return "";
   };
   var regionOf = function (e) {
-    if (e.closest('dialog, [role=dialog], [aria-modal="true"]')) return "dialog";
+    if (e.closest('dialog, [role=dialog], [aria-modal="true"]') || inOverlay(e)) return "dialog";
     if (e.closest("[role=menu]")) return "menu";
     return inChrome(e) ? "chrome" : "main";
   };
@@ -60,9 +60,34 @@ export const SCREEN_FACTS = new Function("quiet", `
   var ROLES = { button: 1, link: 1, tab: 1, menuitem: 1 };
   var modal = Array.prototype.filter.call(document.querySelectorAll('dialog:modal, [aria-modal="true"]'), shown)[0];
   var dh = modal ? modal.querySelector("h1,h2,h3,[role=heading]") : null;
+  // A dialog built with no dialog markup (a plain div): a fixed layer over the middle of the screen that holds controls, while a
+  // control outside it can no longer be clicked (the point under that control's centre belongs to something else). Geometry only.
+  // Not a header or nav (an open menu there is not a dialog), and not a fixed app shell (every control is inside it, none covered).
+  var overlay = null;
+  if (!modal) {
+    var vw = innerWidth, vh = innerHeight;
+    var CLICK = "a[href], button, [role=button], [role=tab], [role=menuitem], [role=link], input[type=submit], input[type=button]";
+    var layerOf = function (e) { var top = null; for (var a = e; a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === "fixed") top = a; return top; };
+    var covered = function (e) {
+      var r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (!shown(e) || x < 0 || y < 0 || x >= vw || y >= vh) return false;
+      var hit = document.elementFromPoint(x, y);
+      return !!hit && hit !== e && !e.contains(hit) && !hit.contains(e);
+    };
+    var pts = [[0.5, 0.5], [0.5, 0.35], [0.5, 0.65], [0.35, 0.5], [0.65, 0.5]];
+    for (var p = 0; p < pts.length && !overlay; p++) {
+      var at = document.elementFromPoint(vw * pts[p][0], vh * pts[p][1]);
+      var layer = at && layerOf(at);
+      if (!layer || inChrome(layer)) continue;
+      var holds = Array.prototype.some.call(layer.querySelectorAll(CLICK + "," + FIELD), shown);
+      if (holds && Array.prototype.some.call(document.querySelectorAll(CLICK), function (c) { return !layer.contains(c) && covered(c); })) overlay = layer;
+    }
+  }
+  var inOverlay = function (e) { return !!overlay && overlay.contains(e); };
+  var oh = overlay ? overlay.querySelector("h1,h2,h3,[role=heading]") : null;
   var opener = Array.prototype.filter.call(document.querySelectorAll('[aria-expanded="true"][aria-haspopup], [aria-expanded="true"][aria-controls]'), shown)[0];
   var tab = Array.prototype.filter.call(document.querySelectorAll('[role=tab][aria-selected="true"]'), shown)[0];
-  var outside = function (e) { return shown(e) && !e.closest('[role=tabpanel], dialog, [role=dialog], [aria-modal="true"], [role=menu]'); };
+  var outside = function (e) { return shown(e) && !e.closest('[role=tabpanel], dialog, [role=dialog], [aria-modal="true"], [role=menu]') && !inOverlay(e); };
   var headsOf = function (sel, calm) {
     return Array.prototype.filter.call(document.querySelectorAll(sel), function (e) { return outside(e) && !(calm && e.closest(quiet)); }).map(text).filter(Boolean);
   };
@@ -72,7 +97,7 @@ export const SCREEN_FACTS = new Function("quiet", `
   if (!heads.length) heads = Array.prototype.filter.call(document.querySelectorAll('[aria-current="step"], [role=tab][aria-selected="true"] , legend'), outside).slice(0, 1).map(text).filter(Boolean);
   if (!heads.length) heads = headsOf("h3", false).slice(0, 1);
   if (!heads.length) heads = [document.title || "page"];
-  var fields = Array.prototype.filter.call(document.querySelectorAll(FIELD), function (e) { return shown(e) && !inChrome(e) && !e.closest(DIALOG); }).map(function (e) {
+  var fields = Array.prototype.filter.call(document.querySelectorAll(FIELD), function (e) { return shown(e) && !inChrome(e) && !e.closest(DIALOG) && !inOverlay(e); }).map(function (e) {
     var t = e.tagName.toLowerCase(), ty = (e.type || "").toLowerCase();
     var role = t === "select" ? "combobox" : ty === "checkbox" ? "checkbox" : ty === "radio" ? "radio" : ty === "number" ? "spinbutton" : ty === "search" ? "searchbox" : "textbox";
     var f = { role: role, name: nameOf(e).slice(0, 120), required: !!e.required || e.getAttribute("aria-required") === "true",
@@ -101,7 +126,7 @@ export const SCREEN_FACTS = new Function("quiet", `
   });
   // The shape of the main content: block element kinds in order (repeats collapsed, capped), and the texts of its term and column labels.
   var root = document.querySelector("main, [role=main]") || document.body;
-  var inMain = function (e) { return shown(e) && !inChrome(e) && !e.closest(DIALOG); };
+  var inMain = function (e) { return shown(e) && !inChrome(e) && !e.closest(DIALOG) && !inOverlay(e); };
   var shape = [];
   Array.prototype.forEach.call(root.querySelectorAll("h1,h2,h3,h4,h5,h6,p,dl,table,ul,ol,form,img,figure,article,section"), function (e) {
     var k = e.tagName.toLowerCase();
@@ -113,12 +138,76 @@ export const SCREEN_FACTS = new Function("quiet", `
   }).join("|");
   return {
     url: location.href, route: norm(location.href) || location.origin, heads: heads,
-    dialog: dh ? text(dh) : modal ? "dialog" : "", menu: opener ? (opener.getAttribute("aria-label") || text(opener)) : "", tab: tab ? text(tab) : "",
+    dialog: dh ? text(dh) : modal ? "dialog" : overlay ? (oh ? text(oh) : "dialog") : "", menu: opener ? (opener.getAttribute("aria-label") || text(opener)) : "", tab: tab ? text(tab) : "",
     fields: fields, controls: controls, counts: counts, shape: shape.join(","), labels: labels,
     signInWall: Array.prototype.some.call(document.querySelectorAll("input[type=password]"), shown),
     status: (function () { try { return performance.getEntriesByType("navigation")[0].responseStatus || 0; } catch (e) { return 0; } })()
   };
 `) as (quiet: string) => Omit<Facts, "errors">;
+
+/**
+ * Read in the page (a STRING, as SCREEN_FACTS): is the element marked `data-tb-target` covered by a dialog or a fixed layer it is not part
+ * of? When it is, the covering layer's own close button (exact names only) is marked `data-tb-dismiss`. The point under the element's
+ * centre decides, after scrolling it to the middle: a page behind a modal is inert, so a click there would only fail.
+ */
+const COVER = new Function(`
+  var el = document.querySelector("[data-tb-target]");
+  if (!el) return { covered: false, close: false };
+  el.removeAttribute("data-tb-target");
+  el.scrollIntoView({ block: "center", inline: "center" });
+  var r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  if (!hit || hit === el || el.contains(hit) || hit.contains(el)) return { covered: false, close: false };
+  var layer = hit.closest('dialog, [role=dialog], [aria-modal="true"]');
+  for (var a = hit; !layer && a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === "fixed") layer = a;
+  if (!layer || layer.contains(el) || layer.closest("header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]")) return { covered: false, close: false };
+  // A backdrop with the dialog beside it (not inside): the dialog is the fixed layer that holds controls and sits under the screen's middle.
+  var holds = function (x) { return !!x.querySelector("button, [role=button], a[href], input[type=button], input[type=submit]"); };
+  if (!holds(layer)) {
+    var mid = document.elementFromPoint(innerWidth / 2, innerHeight / 2), up = null;
+    for (var b = mid; b && b !== document.body && b !== document.documentElement; b = b.parentElement) if (b.closest('dialog, [role=dialog], [aria-modal="true"]') || getComputedStyle(b).position === "fixed") up = b;
+    if (up && holds(up) && !up.contains(el)) layer = up;
+  }
+  var NAME = /^(close|cancel|dismiss|no thanks|not now|\\u00d7|\\u2715|\\u2716|x)$/i;
+  var close = Array.prototype.filter.call(layer.querySelectorAll("button, [role=button], a[href], input[type=button]"), function (c) {
+    var rr = c.getBoundingClientRect();
+    if (!(rr.width > 0 && rr.height > 0)) return false;
+    var n = (c.getAttribute("aria-label") || c.textContent || c.value || c.getAttribute("title") || "").replace(/\\s+/g, " ").trim();
+    return NAME.test(n) || /^close\\b/i.test(c.getAttribute("aria-label") || "");
+  })[0];
+  if (close) close.setAttribute("data-tb-dismiss", "1");
+  return { covered: true, close: !!close };
+`) as () => { covered: boolean; close: boolean };
+
+/** Is the target covered by a layer it is not in? Undefined when the target cannot be found (the click then fails on its own, as before). */
+async function coverOf(page: Page, target: Ref): Promise<{ covered: boolean; close: boolean } | undefined> {
+  try {
+    const loc = page.getByRole(target.role as "button", { name: target.name, exact: true }).nth((target.nth ?? 1) - 1);
+    if (!await loc.count()) return undefined;
+    await loc.evaluate((el: Element) => el.setAttribute("data-tb-target", "1"), undefined, { timeout: 2000 });
+    return await page.evaluate(COVER);
+  } catch { return undefined; }
+}
+
+/**
+ * Before an action on a control: when a dialog the run opened covers it, close that dialog first. Escape, then the dialog's own
+ * close button (Close, Cancel, Dismiss, ×; exact names only, so "Cancel order" never qualifies). This is code, not the model, and only
+ * ever closes the layer that covers the target: it submits nothing (D-27's "the model proposes" is untouched: no step is recorded).
+ * Returns what it did, for the evidence; "still" when the layer would not close (the caller backtracks).
+ */
+export async function clearCover(page: Page, target: Ref): Promise<"clear" | "escape" | "close" | "still"> {
+  const first = await coverOf(page, target);
+  if (!first?.covered) return "clear";
+  const unmark = () => page.evaluate(() => document.querySelectorAll("[data-tb-dismiss]").forEach((e) => e.removeAttribute("data-tb-dismiss"))).catch(() => {});
+  await unmark();
+  await page.keyboard.press("Escape").catch(() => {});
+  await page.waitForTimeout(250);
+  const second = await coverOf(page, target);
+  if (!second?.covered) return "escape";
+  if (second.close) await page.locator("[data-tb-dismiss]").first().click({ timeout: 3000 }).catch(() => {});
+  await unmark();
+  await page.waitForTimeout(250);
+  return (await coverOf(page, target))?.covered ? "still" : "close";
+}
 
 /** A page whose run is following a link that opened a new tab: set (before any await) by the session, resolved when the run's own page has been moved on. */
 export const newTabWaits = new WeakMap<Page, Promise<unknown>>();

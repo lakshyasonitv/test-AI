@@ -1,5 +1,7 @@
 ﻿# Progress - where we are
 
+*Update 2026-12-09: branch discovery/explore-backtrack (uncommitted): explore runs now close covering pop-ups, backtrack when an item is stuck and ask the person instead of stopping inconclusive. Tests and tsc clean. Live learnvibes re-run: complete, 15 screens, 51 moves (was stuck_repeatedly, 34). Commit waits on the user. Start here: journal/2026-12-08.md, Session 3.*
+
 *Update 2026-12-08: new laptop. Repo at Documents\test-AI on discovery/case-library; bundle branches restored; server on :3001 with restored .env. New LLM key + Salesforce connections file in ~/.testbench-secrets (old ones lost: reconnect orgs, re-enter sealed secrets). DB caught up on migrations (20260910120200 user_id FKs deliberately skipped, see 02-decisions.md); agent settings work. Start here: journal/2026-12-08.md, last block.*
 
 *Update 2026-12-04: Sprint 3a done. Sprint 4 pre-work: OTP wall fix (bb696f6), scorecard merged (6a1ab1b), bench 3a tasks (0558091), full suite green apart from the stale cassettes. Live re-record running (settings come from ../test-AI/.env). Then the baseline and slices 1-3. Local only, not pushed. Start here: journal/2026-12-04.md.*

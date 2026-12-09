@@ -231,3 +231,8 @@ Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages
 - **Why:** with AUTH_ENABLED=false the server stamps rows with the synthetic owner 00000000-0000-4000-8000-000000000001, which has no auth.users row; 349 existing rows carry it. Validated FKs fail to add, and even NOT VALID ones would reject every new local-mode save.
 - **Rejected:** adding them NOT VALID (still blocks new local-mode writes); creating a fake auth.users row for the synthetic owner (writes into Supabase's auth schema).
 - **Revisit when:** local mode stops writing the synthetic id to the shared database, or that id gets a real auth user.
+
+## 2026-12-09 - Explore no longer stops after 3 stuck items in a row
+- **Decision:** a stuck item backtracks to its screen (or the start) and the walk goes on; the person is asked when backtracking fails, after 3 errors in a row, and (per item) when the walk ends with stuck items left.
+- **Why:** learnvibes run 34c4c8a5 went inconclusive with ~20 items untried because one pop-up made 3 items stuck. Stopping threw away the rest of the site.
+- **Rejected:** clicking any Cancel (unsafeName still refuses it for the model; only code clicks an exact Close/Cancel inside a layer that covers the target); editing src/agent/** (would stale the bench cassettes).
