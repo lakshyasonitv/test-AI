@@ -1020,6 +1020,9 @@ app.get("/api/health", (_req, res) => {
     ...(recorderEnabled() ? { recorder: true } : {}),
     ...(liveStoreEnabled() ? {liveStoreTrial:true} : {}),
     ...(livePdfEnabled() ? {salesforcePdfTrial:true} : {}),
+    // ADDITIVE, only with SITE_MAP_GRAPH_ENABLED: the React app then draws the site map as a connected picture (SiteMapGraph).
+    // Off: the body is unchanged and the site map is the route list it always was.
+    ...(process.env.SITE_MAP_GRAPH_ENABLED === "true" ? { siteMapGraph: true } : {}),
   });
 });
 
@@ -3450,6 +3453,9 @@ export const BOOLEAN_ENV_FLAGS = [
   "RECORDER_ALLOW_PRIVATE_NETWORK",
   "LIVE_STORE_TRIAL",
   "LIVE_PDF_TRIAL",
+  // The site map drawn as a connected picture in the React app (SiteMapGraph). Off: /api/health has no
+  // `siteMapGraph` field and the site map is the route list.
+  "SITE_MAP_GRAPH_ENABLED",
 ] as const;
 
 /** One malformed flag: the variable, and the value actually found (quoted, so empty is visible). */

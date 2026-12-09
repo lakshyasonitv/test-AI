@@ -1,5 +1,7 @@
 # Progress - where we are
 
+*Update 2026-12-09 (later): site map built into the app as a connected picture, behind SITE_MAP_GRAPH_ENABLED (off): src/explore/siteGraph.ts + web SiteMapGraph.tsx, on Lakshya/agentic (the single working branch, created by the user at 299d152; no per-task branches), uncommitted; SITE_MAP_GRAPH_ENABLED=true in .env. tsc clean, 8 new tests. Start here: journal/2026-12-08.md, Session 4.*
+
 *Update 2026-12-09: branch discovery/explore-backtrack (uncommitted): explore runs now close covering pop-ups, backtrack when an item is stuck and ask the person instead of stopping inconclusive. Tests and tsc clean. Live learnvibes re-run: complete, 15 screens, 51 moves (was stuck_repeatedly, 34). Commit waits on the user. Start here: journal/2026-12-08.md, Session 3.*
 
 *Update 2026-12-08: new laptop. Repo at Documents\test-AI on discovery/case-library; bundle branches restored; server on :3001 with restored .env. New LLM key + Salesforce connections file in ~/.testbench-secrets (old ones lost: reconnect orgs, re-enter sealed secrets). DB caught up on migrations (20260910120200 user_id FKs deliberately skipped, see 02-decisions.md); agent settings work. Start here: journal/2026-12-08.md, last block.*

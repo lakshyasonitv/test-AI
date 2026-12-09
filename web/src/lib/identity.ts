@@ -24,6 +24,8 @@ export interface Health {
   salesforcePdfTrial?: boolean;
   /** SALESFORCE_ENABLED + SALESFORCE_OAUTH_ENABLED: org connections exist, so a project can bind one (D-87). */
   salesforceOAuth?: boolean;
+  /** SITE_MAP_GRAPH_ENABLED: the site map is drawn as a connected picture, with the route list one click away. */
+  siteMapGraph?: boolean;
 }
 
 /** Role ladder mirrored from src/server/authz.ts (app.js ROLE_RANK). */
@@ -46,6 +48,7 @@ export function loadHealth(): Promise<Health> {
         liveStoreTrial: h?.liveStoreTrial === true,
         salesforcePdfTrial: h?.salesforcePdfTrial === true,
         salesforceOAuth: h?.salesforceOAuth === true,
+        siteMapGraph: h?.siteMapGraph === true,
       }))
       .catch(() => ({ platformAdmins: false, defaults: { gateReview: false, selfHeal: false }, recorder: false }));
   }

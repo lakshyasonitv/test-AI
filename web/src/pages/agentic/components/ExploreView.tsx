@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import type { ExploreMap, ExploreSummary, MapEntry } from "../../../../../src/explore/map";
 import type { Seen } from "../../../../../src/explore/siteModel";
 import { ExploreCases } from "./ExploreCases";
+import { SiteMapGraph } from "./SiteMapGraph";
 import { fetchExploreFile } from "../../record/recorderApi";
+import { loadHealth } from "../../../lib/identity";
 
 interface Turn { n: number; code: boolean; prompt?: string; reply?: unknown; action?: unknown }
 const text = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
@@ -71,13 +73,24 @@ export function ExploreView({ summary, model }: { summary?: ExploreSummary; mode
   const map = model ? model.map : fetched;
   const n = rows.length;
   useEffect(() => { if (!model) fetchExploreFile<ExploreMap>(summary!.runId, "map.json").then(setMap).catch(() => {}); }, [summary?.runId, n]); // eslint-disable-line react-hooks/exhaustive-deps
+  // SITE_MAP_GRAPH_ENABLED: the picture first, the route list one click away. Off: only the list, exactly as before.
+  const [graphOn, setGraphOn] = useState(false);
+  const [asList, setAsList] = useState(false);
+  useEffect(() => { let alive = true; loadHealth().then((h) => alive && setGraphOn(!!h.siteMapGraph)); return () => { alive = false; }; }, []);
+  const picture = graphOn && !asList && !!map && map.entries.length > 0;
+  const stale = model ? new Set(rows.filter((r) => r.seen?.state === "stale").map((r) => r.id)) : undefined;
   const groups = new Map<string, Row[]>();
   for (const e of rows) groups.set(e.route, [...(groups.get(e.route) ?? []), e]);
   const entry = map?.entries.find((e) => e.id === sel);
   return <section className="panel rx-ag-section" aria-label="Site map">
     <h2>Site map ({n})</h2>
+    {graphOn && !!n && <div className="hrow-actions">
+      <button type="button" className="dl-btn-inline" aria-pressed={!asList} onClick={() => setAsList(false)}>Map</button>
+      <button type="button" className="dl-btn-inline" aria-pressed={asList} onClick={() => setAsList(true)}>List</button>
+    </div>}
     {!n && <p className="rx-ag-hint">Screens appear here as the agent finds them.</p>}
-    {[...groups].map(([route, es]) => <div key={route} className="rx-ag-route">
+    {picture && <SiteMapGraph map={map!} sel={sel} onPick={(id) => setSel(sel === id ? "" : id)} stale={stale} />}
+    {!picture && [...groups].map(([route, es]) => <div key={route} className="rx-ag-route">
       <div className="rx-ag-hint rx-ag-url">{route.replace(/^https?:\/\/[^/]+/, "") || "/"}</div>
       {es.map((e) => <button key={e.id} type="button" className="rx-ag-entry" aria-pressed={sel === e.id} onClick={() => setSel(sel === e.id ? "" : e.id)}>
         {e.label}{e.status ? ` · ${e.status}` : ""}
