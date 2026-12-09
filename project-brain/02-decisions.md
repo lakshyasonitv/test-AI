@@ -134,3 +134,8 @@ untouched; new tests only; 3 repairs; a wrong-idea case is rewritten but always 
 Both Amazon runs failed every case on a guessed address in the final check, so the user moved Phase 3 (checks from
 what changed) ahead of Phase 2 (step repair). The first live test-drive was itself wrong (it did not wait for the
 page), which is exactly why Phase 1 recorded before anything was allowed to change steps.
+
+## 2026-12-09 — Phase 2 repairs only the TARGET of a broken action (D-91)
+The model picks one control from the page's own visible list; code writes {role, name} and keeps it only if the step
+then works live. Action and value never change; navigate, wait and login fills are never repaired; max 3 per case.
+Why: same "model picks, code builds and verifies" shape as D-90; a different action or value would be a different test.

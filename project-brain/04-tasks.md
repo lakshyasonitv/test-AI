@@ -4,7 +4,7 @@
 
 - [x] Phase 1 (test-drive, record only) built and tested on `feat/test-drive` (uncommitted).
 - [ ] USER: say "commit" / "push"; then a live run with TRIAL_RUN_ENABLED=true (the user measures their own sites).
-- [ ] Phase 2: repair the broken step from the live page (max 3 per case, new tests only).
+- [x] Phase 2 built (D-91, TRIAL_REPAIR_STEPS_ENABLED, MAX_TRIAL_REPAIRS=3), uncommitted. [ ] USER: say commit/push; live run with all three trial settings on (e.g. the Amazon "Click Search" case).
 - [x] Phase 3 built (D-90, TRIAL_FIX_CHECKS_ENABLED), uncommitted. [ ] USER: say commit/push; live run on Amazon with both settings on.
 - [x] Test-drive false break (no wait for page/pop-up) fixed; screenshot at break added.
 - [ ] Phase 4: Blocked / Incomplete results in the report (robot-check pages by page shape, not words).

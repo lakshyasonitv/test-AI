@@ -6,7 +6,7 @@ import type { AppModel } from "../schema/appModel.js";
 import type { IR, Step } from "../schema/ir.js";
 import { runStepLive, prepareReplayPage } from "./liveExtend.js";
 import { resolveLive } from "./targetResolver.js";
-import { credentialFieldMap, credentialKindForStep, lastFillIndexByKind, redactCredentials, type Credentials } from "./credentials.js";
+import { credentialFieldMap, credentialKindForStep, lastFillIndexByKind, redactCredentials, type Credentials, type CredentialKind } from "./credentials.js";
 import { isAuthTriggeringStep, waitForAuthSettle } from "./authSettle.js";
 import { stepLabel } from "./generator.js";
 import { formatIrStep } from "./stepText.js";
@@ -30,6 +30,13 @@ import { parseJson } from "../llm/json.js";
  * It never throws: any error inside it is written to the file as `outcome: "error"` and the run
  * carries on with the steps as they were.
  *
+ * - `TRIAL_REPAIR_STEPS_ENABLED` (Phase 2, D-91, needs the first): when an ACTION step breaks
+ *   (click, fill, select, check, press), the walk stops on that page, lists the real controls the
+ *   page shows for that kind of action, and lets the model PICK the one the step meant. Code builds
+ *   the new target (role + name only; the action and value never change) and keeps it only if the
+ *   step then really works on the live page. At most MAX_TRIAL_REPAIRS (default 3) per case.
+ *   Navigate steps, waits and credential fills are never repaired.
+ *
  * Actions reuse `runStepLive` (the walk the grounding replays already use). Checks use a small,
  * deliberately simple live version of each assertion: the spec's own check stays the verdict.
  *
@@ -42,11 +49,21 @@ export function trialRunEnabled(): boolean {
 export function trialFixChecksEnabled(): boolean {
   return trialRunEnabled() && process.env.TRIAL_FIX_CHECKS_ENABLED === "true";
 }
+export function trialRepairStepsEnabled(): boolean {
+  return trialRunEnabled() && process.env.TRIAL_REPAIR_STEPS_ENABLED === "true";
+}
+/** Most repairs tried on one case (MAX_TRIAL_REPAIRS, default 3). */
+export function maxTrialRepairs(): number {
+  const n = Number(process.env.MAX_TRIAL_REPAIRS);
+  return Number.isInteger(n) && n >= 0 ? n : 3;
+}
 
 /** How long one step may take in the test-drive. */
 const STEP_TIMEOUT_MS = 10_000;
 /** Most page changes offered to the model. */
 const MAX_CHANGES = 30;
+/** Most page controls offered to the model for one repair. */
+const MAX_CONTROLS = 60;
 
 export interface TrialStep {
   index: number;
@@ -55,8 +72,8 @@ export interface TrialStep {
   /** The same sentence the report shows for this step. */
   label: string;
   /** "ok": worked. "broke": failed here (the walk stops). "not-checked": a check the test-drive
-   *  does not evaluate. */
-  result: "ok" | "broke" | "not-checked";
+   *  does not evaluate. "repaired": failed, was retargeted by Phase 2, then worked. */
+  result: "ok" | "broke" | "not-checked" | "repaired";
   ms: number;
   /** Page address after the step, without its query string or fragment. */
   url?: string;
@@ -80,6 +97,16 @@ export interface CheckFix {
   notApplied?: string;
 }
 
+/** Phase 2: one step whose target was replaced. */
+export interface StepRepair {
+  index: number;
+  /** The step as the report words it, before and after. */
+  was: string;
+  now?: string;
+  /** Why it was not repaired, when it was not. */
+  notApplied?: string;
+}
+
 export interface TrialRecord {
   version: 1;
   title: string;
@@ -91,6 +118,8 @@ export interface TrialRecord {
   brokeAt?: { index: number; id: string; label: string; reason: string; url?: string; pageTitle?: string };
   error?: string;
   steps: TrialStep[];
+  /** Phase 2 only: every repair tried, worked or not. */
+  repairs?: StepRepair[];
   /** Phase 3 only: what happened to the final checks. */
   checkFix?: CheckFix;
 }
@@ -288,10 +317,68 @@ async function fixFinalChecks(
   return { step, fix };
 }
 
+// ---- Phase 2: repair a broken action --------------------------------------------------------------
+
+/** The roles of controls that can take each action. */
+const ROLES_FOR: Partial<Record<Step["action"], string[]>> = {
+  click: ["button", "link", "menuitem", "tab", "option", "checkbox", "radio", "switch"],
+  fill: ["textbox", "searchbox", "combobox", "spinbutton"],
+  press: ["textbox", "searchbox", "combobox", "button", "link"],
+  select: ["combobox", "listbox"],
+  check: ["checkbox", "radio", "switch"],
+};
+
+/** Whether a broken step may be repaired at all: an action on an element, and not a credential. */
+export function repairable(step: Step, fieldMap?: Map<string, CredentialKind>): boolean {
+  return !!ROLES_FOR[step.action] && !!step.target && !credentialKindForStep(step, fieldMap);
+}
+
+/** The named controls an aria snapshot lists with one of `roles`, once each, in page order. Only
+ *  what the page really shows: the snapshot leaves hidden elements out. */
+export function controlsFromSnapshot(snapshot: string, roles: string[]): { role: string; name: string }[] {
+  const out: { role: string; name: string }[] = [];
+  const seen = new Set<string>();
+  for (const line of snapshot.split("\n")) {
+    const m = line.match(/^\s*-\s+([a-z]+)\s+"((?:[^"\\]|\\.)*)"/);
+    if (!m || !roles.includes(m[1])) continue;
+    const name = m[2].replace(/\\(.)/g, "$1").trim();
+    const key = `${m[1]}|${name}`;
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ role: m[1], name });
+    if (out.length >= MAX_CONTROLS) break;
+  }
+  return out;
+}
+
+const REPAIR_SYSTEM = `A step of a web test could not be done on the page. You get the test's title, the step, why it failed, and a numbered list of the controls the page really shows.
+Return JSON only: { "choice": <number or null> }
+- "choice": the number of the ONE control the step clearly meant (same purpose, maybe different wording). null if none clearly fits.
+Never guess a control for a different purpose. Never invent a control that is not in the list.`;
+
+/** Ask the model which real control the step meant. Returns its index, or null. */
+async function pickControl(tc: TrialCase, step: Step, reason: string, controls: { role: string; name: string }[]): Promise<number | null> {
+  const list = controls.map((c, i) => `${i + 1}. ${c.role} "${c.name}"`).join("\n");
+  const user = `Test: ${tc.title}\nStep: ${formatIrStep(step)}\nWhy it failed: ${reason}\nControls:\n${list}`;
+  try {
+    const { content } = await llm(user, { systemInstruction: REPAIR_SYSTEM, json: true, role: "lite", stage: "trial_repair" });
+    const n = parseJson<{ choice: unknown }>(content).choice;
+    return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= controls.length ? n - 1 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The step retargeted at a page control. Built in code: only the target changes, to role + name;
+ *  the action, value and id stay. */
+export function retarget(step: Step, control: { role: string; name: string }): Step {
+  return { ...step, target: { role: control.role, name: control.name } };
+}
+
 // ---- the walk ----------------------------------------------------------------------------------
 
-/** Walk the case's steps once and return what happened, plus the IR to use (changed only by Phase 3).
- *  Never throws. */
+/** Walk the case's steps once and return what happened, plus the IR to use (changed only by Phase 2
+ *  repairs and the Phase 3 final check). Never throws. */
 export async function testDrive(
   ir: IR, appModel: AppModel, creds?: Credentials,
   opts: { shotPath?: string; testCase?: TrialCase } = {},
@@ -314,6 +401,10 @@ export async function testDrive(
   // "the last action changed nothing"). Exported as lastActionBefore for the tests.
   const lastAct = checksAt > 0 ? lastActionBefore(ir.steps, checksAt) : -1;
   let before: PageState | undefined;
+  // Phase 2: the steps as walked. A repair replaces one entry; nothing else is ever changed.
+  const steps = [...ir.steps];
+  const repairsOn = !!opts.testCase && trialRepairStepsEnabled();
+  let repairsLeft = maxTrialRepairs();
   let browser;
   try {
     browser = await chromium.launch(chromiumLaunchOptions());
@@ -322,25 +413,50 @@ export async function testDrive(
     const page = await browser.newPage(browserContextOptions());
     page.setDefaultTimeout(STEP_TIMEOUT_MS);
     prepareReplayPage(page, ir.steps);
-    for (let i = 0; i < ir.steps.length; i++) {
-      const step = ir.steps[i];
+    const act = async (step: Step, i: number) => {
+      await waitForTarget(page, step);
+      if (i === lastAct && !before) before = await pageState(page);
+      const kind = credentialKindForStep(step, fieldMap);
+      const isFinalAttempt = kind ? lastOfKind.get(kind) === i : true;
+      await runStepLive(page, step, baseUrl, creds, fieldMap, "full", isFinalAttempt);
+      if (isAuthTriggeringStep(step)) await waitForAuthSettle(page);
+      if (step.action !== "wait") await settle(page);
+    };
+    for (let i = 0; i < steps.length; i++) {
+      const step = steps[i];
       const t0 = Date.now();
       const entry: TrialStep = { index: i, id: step.id, action: step.action, label: stepLabel(step, i, baseUrl), result: "ok", ms: 0 };
       try {
-        if (step.action === "assert") {
-          entry.result = await checkLive(page, step);
-        } else {
-          await waitForTarget(page, step);
-          if (i === lastAct) before = await pageState(page);
-          const kind = credentialKindForStep(step, fieldMap);
-          const isFinalAttempt = kind ? lastOfKind.get(kind) === i : true;
-          await runStepLive(page, step, baseUrl, creds, fieldMap, "full", isFinalAttempt);
-          if (isAuthTriggeringStep(step)) await waitForAuthSettle(page);
-          if (step.action !== "wait") await settle(page);
-        }
+        if (step.action === "assert") entry.result = await checkLive(page, step);
+        else await act(step, i);
       } catch (err) {
         entry.result = "broke";
         entry.reason = shortReason(err);
+      }
+      // Phase 2: a broken action gets one repair try, while the case has repairs left.
+      if (entry.result === "broke" && repairsOn && repairsLeft > 0 && repairable(step, fieldMap)) {
+        repairsLeft--;
+        const repair: StepRepair = { index: i, was: formatIrStep(step) };
+        (record.repairs ??= []).push(repair);
+        const snapshot = await page.locator("body").ariaSnapshot({ timeout: 5000 }).catch(() => "");
+        const controls = controlsFromSnapshot(snapshot, ROLES_FOR[step.action]!);
+        const pick = controls.length ? await pickControl(opts.testCase!, step, entry.reason!, controls) : null;
+        const fixed = pick === null ? null : retarget(step, controls[pick]);
+        const same = fixed && step.target?.role === fixed.target!.role && step.target?.name === fixed.target!.name;
+        if (!controls.length) repair.notApplied = "the page shows no control that can take this action";
+        else if (!fixed) repair.notApplied = "no control on the page clearly fits this step";
+        else if (same) repair.notApplied = "the only fitting control is the one that already failed";
+        else {
+          try {
+            await act(fixed, i);
+            steps[i] = fixed;
+            repair.now = formatIrStep(fixed);
+            entry.result = "repaired";
+            entry.label = stepLabel(fixed, i, baseUrl);
+          } catch (err) {
+            repair.notApplied = `the repaired step did not work either: ${shortReason(err)}`;
+          }
+        }
       }
       entry.ms = Date.now() - t0;
       entry.url = plainUrl(page.url());
@@ -355,14 +471,11 @@ export async function testDrive(
       if (opts.shotPath) await page.screenshot({ path: opts.shotPath }).catch(() => {});
       // Phase 3: the break is in the final checks, after every action worked.
       if (checksAt > 0 && i >= checksAt && before && opts.testCase) {
-        const replaced = ir.steps.slice(checksAt).map((s) => formatIrStep(s));
-        const { step: check, fix } = await fixFinalChecks(page, opts.testCase, before, stepLabel(ir.steps[lastAct], lastAct, baseUrl), replaced);
+        const replaced = steps.slice(checksAt).map((s) => formatIrStep(s));
+        const { step: check, fix } = await fixFinalChecks(page, opts.testCase, before, stepLabel(steps[lastAct], lastAct, baseUrl), replaced);
         if (check) {
           fix.now = formatIrStep(check);
-          const note = fix.rewritten
-            ? `Rewritten while building. Originally expected: "${fix.rewritten.originalExpected}". The site actually: ${fix.siteDid ?? "did something else"}. Now checks: ${fix.now}.`
-            : `Check rebuilt while building from what the page really showed. Was: ${replaced.join("; ")}. Now: ${fix.now}.`;
-          outIr = { ...ir, meta: { ...ir.meta, trialNote: note }, steps: [...ir.steps.slice(0, checksAt), check] };
+          steps.splice(checksAt, steps.length - checksAt, check);
         }
         record.checkFix = fix;
       }
@@ -374,16 +487,33 @@ export async function testDrive(
   } finally {
     await browser?.close().catch(() => {});
   }
+  const note = trialNote(record);
+  if (note) outIr = { ...ir, meta: { ...ir.meta, trialNote: note }, steps };
   record.ms = Date.now() - started;
   // A value typed into a field can come back inside an error message: never write a credential.
   return { record: redactCredentials(record, creds), ir: outIr };
 }
 
+/** The report's "Changed while building" text, or "" when the test-drive changed nothing. */
+function trialNote(record: TrialRecord): string {
+  const parts: string[] = [];
+  for (const r of record.repairs ?? []) {
+    if (r.now) parts.push(`Step ${r.index + 1} repaired while building: the page had no "${r.was}". Now: ${r.now}.`);
+  }
+  const fix = record.checkFix;
+  if (fix?.now) {
+    parts.push(fix.rewritten
+      ? `Rewritten while building. Originally expected: "${fix.rewritten.originalExpected}". The site actually: ${fix.siteDid ?? "did something else"}. Now checks: ${fix.now}.`
+      : `Check rebuilt while building from what the page really showed. Was: ${fix.replaced.join("; ")}. Now: ${fix.now}.`);
+  }
+  return parts.join(" ");
+}
+
 /**
  * The one call the pipeline makes, after a case is compiled and before its spec is generated. Does
  * nothing unless TRIAL_RUN_ENABLED is "true". Writes `12-trial.json` (and `12-trial-break.png` when
- * a step broke) into `dir`, logs one line, and returns the IR to run: the same one, unless Phase 3
- * rebuilt its final check — then the original is kept as `04-ir-before-trial.json`. Never throws.
+ * a step broke) into `dir`, logs what happened, and returns the IR to run: the same one, unless Phase 2
+ * repaired a step or Phase 3 rebuilt its final check — then the original is kept as `04-ir-before-trial.json`. Never throws.
  */
 export async function recordTestDrive(
   ir: IR, appModel: AppModel, creds: Credentials | undefined, dir: string, testCase?: TrialCase,
@@ -394,9 +524,12 @@ export async function recordTestDrive(
     writeFileSync(path.join(dir, "12-trial.json"), JSON.stringify(record, null, 2));
     const where = record.brokeAt ? ` at step ${record.brokeAt.index + 1} (${record.brokeAt.label}): ${record.brokeAt.reason}` : "";
     console.log(`[trial] ${record.outcome}${where} — ${record.ms} ms`);
-    if (out !== ir) {
-      writeFileSync(path.join(dir, "04-ir-before-trial.json"), JSON.stringify(ir, null, 2));
-      console.log(`[trial] final check rebuilt: ${record.checkFix?.now}`);
+    for (const r of record.repairs ?? []) {
+      console.log(r.now ? `[trial] step ${r.index + 1} repaired: ${r.was} -> ${r.now}` : `[trial] step ${r.index + 1} not repaired: ${r.notApplied}`);
+    }
+    if (out !== ir) writeFileSync(path.join(dir, "04-ir-before-trial.json"), JSON.stringify(ir, null, 2));
+    if (record.checkFix?.now) {
+      console.log(`[trial] final check rebuilt: ${record.checkFix.now}`);
     } else if (record.checkFix?.notApplied) {
       console.log(`[trial] final check kept: ${record.checkFix.notApplied}`);
     }

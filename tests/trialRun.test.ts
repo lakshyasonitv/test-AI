@@ -12,7 +12,7 @@ vi.mock("../src/llm/client.js", () => ({
 
 import { AppModel } from "../src/schema/appModel.js";
 import { IR } from "../src/schema/ir.js";
-import { testDrive, recordTestDrive, pageChanges, trailingChecksStart, lastActionBefore } from "../src/stages/trialRun.js";
+import { testDrive, recordTestDrive, pageChanges, trailingChecksStart, lastActionBefore, controlsFromSnapshot, repairable } from "../src/stages/trialRun.js";
 
 /**
  * Plan D, the test-drive (D-89 record only, D-90 final checks from what changed), EXECUTED in real
@@ -37,6 +37,9 @@ const LATE = `<!doctype html><title>Home</title>
 const results = (q: string) => `<!doctype html><title>Results</title>
 <h1>Results for ${q.replace(/[<>&]/g, "")}</h1><p>Price ₹1,299</p><a href="/item">First item</a>`;
 
+// The only text box cannot be typed into: a repair that picks it must not be kept.
+const READONLY = `<!doctype html><title>Home</title><label for="q">Search</label><input id="q" name="q" readonly>`;
+
 let server: http.Server;
 let base = "";
 
@@ -44,7 +47,7 @@ beforeAll(async () => {
   server = http.createServer((req, res) => {
     const u = new URL(req.url ?? "/", "http://x");
     res.setHeader("content-type", "text/html");
-    res.end(u.pathname === "/results" ? results(u.searchParams.get("q") ?? "") : u.pathname === "/late" ? LATE : HOME);
+    res.end(u.pathname === "/results" ? results(u.searchParams.get("q") ?? "") : u.pathname === "/late" ? LATE : u.pathname === "/ro" ? READONLY : HOME);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(server.address() as any).port}`;
@@ -66,6 +69,8 @@ const GUESSED = { id: "s4", action: "assert", assertion: "url_contains", value: 
 afterEach(() => {
   delete process.env.TRIAL_RUN_ENABLED;
   delete process.env.TRIAL_FIX_CHECKS_ENABLED;
+  delete process.env.TRIAL_REPAIR_STEPS_ENABLED;
+  delete process.env.MAX_TRIAL_REPAIRS;
   llmAnswer.content = "{}";
   llmAnswer.calls = 0;
 });
@@ -186,6 +191,96 @@ describe("Phase 3: final check from what changed", () => {
     expect(ir.meta.trialNote).toContain("Rewritten while building");
     expect(ir.meta.trialNote).toContain("A 'no results' message");
   }, 60_000);
+});
+
+describe("Phase 2: repair a broken action", () => {
+  const on = () => { process.env.TRIAL_RUN_ENABLED = "true"; process.env.TRIAL_REPAIR_STEPS_ENABLED = "true"; };
+  const tc = { title: "Search for a watch", expected: "results for watch" };
+  // Both steps name a control the page does not have. The page has one textbox ("Search") and one
+  // button ("Go"), so "1" is the right answer for each.
+  const WRONG = [
+    SEARCH[0],
+    { id: "s2", action: "fill", target: { role: "textbox", name: "Query" }, value: "watch" },
+    // A stale test id: a repair that kept it would still point at nothing.
+    { id: "s3", action: "click", target: { role: "button", name: "Find", testId: "find-btn" } },
+    { id: "s4", action: "assert", assertion: "visible", target: { text: "Results for watch" } },
+  ];
+
+  it("retargets each broken step at the real control the model picked, keeps the value, and walks on", async () => {
+    on();
+    llmAnswer.content = JSON.stringify({ choice: 1 });
+    const { record: r, ir } = await testDrive(irOf(WRONG), model(), undefined, { testCase: tc });
+    expect(r.outcome).toBe("reached-end");
+    expect(r.steps.map((s) => s.result)).toEqual(["ok", "repaired", "repaired", "ok"]);
+    expect(ir.steps[1]).toMatchObject({ action: "fill", target: { role: "textbox", name: "Search" }, value: "watch" });
+    expect(ir.steps[1].target).toEqual({ role: "textbox", name: "Search" });   // nothing else kept
+    expect(ir.steps[2].target).toEqual({ role: "button", name: "Go" });
+    expect(ir.steps[3]).toEqual(irOf(WRONG).steps[3]);                        // the check is untouched
+    expect(r.repairs).toHaveLength(2);
+    expect(ir.meta.trialNote).toContain("Step 3 repaired");
+  }, 60_000);
+
+  it("stops at MAX_TRIAL_REPAIRS", async () => {
+    on();
+    process.env.MAX_TRIAL_REPAIRS = "1";
+    llmAnswer.content = JSON.stringify({ choice: 1 });
+    const { record: r, ir } = await testDrive(irOf(WRONG), model(), undefined, { testCase: tc });
+    expect(r.outcome).toBe("broke");
+    expect(r.brokeAt?.index).toBe(2);
+    expect(r.repairs).toHaveLength(1);
+    expect(llmAnswer.calls).toBe(1);
+    expect(ir.steps[1].target).toEqual({ role: "textbox", name: "Search" });  // the repair that worked is kept
+  }, 60_000);
+
+  it("changes nothing and asks no model with the flag off", async () => {
+    process.env.TRIAL_RUN_ENABLED = "true";
+    llmAnswer.content = JSON.stringify({ choice: 1 });
+    const input = irOf(WRONG);
+    const { record: r, ir } = await testDrive(input, model(), undefined, { testCase: tc });
+    expect(r.outcome).toBe("broke");
+    expect(r.repairs).toBeUndefined();
+    expect(llmAnswer.calls).toBe(0);
+    expect(ir).toBe(input);
+  }, 60_000);
+
+  it("keeps the break when the model says no control fits, or answers out of range", async () => {
+    on();
+    for (const answer of [{ choice: null }, { choice: 7 }, { choice: 1.5 }]) {
+      llmAnswer.content = JSON.stringify(answer);
+      const input = irOf(WRONG);
+      const { record: r, ir } = await testDrive(input, model(), undefined, { testCase: tc });
+      expect(r.outcome).toBe("broke");
+      expect(r.brokeAt?.index).toBe(1);
+      expect(r.repairs?.[0].notApplied).toBe("no control on the page clearly fits this step");
+      expect(ir).toBe(input);
+    }
+  }, 120_000);
+
+  it("does not keep a repair that does not work on the page either", async () => {
+    on();
+    llmAnswer.content = JSON.stringify({ choice: 1 });
+    const input = irOf([{ id: "s1", action: "navigate", target: { url: "/ro" } }, WRONG[1]]);
+    const { record: r, ir } = await testDrive(input, model(), undefined, { testCase: tc });
+    expect(r.outcome).toBe("broke");
+    expect(r.repairs?.[0].now).toBeUndefined();
+    expect(r.repairs?.[0].notApplied).toContain("did not work either");
+    expect(ir).toBe(input);
+  }, 60_000);
+
+  it("never repairs a navigate step or a credential fill", () => {
+    const step = (s: unknown) => irOf([s]).steps[0];
+    expect(repairable(step({ id: "a", action: "navigate", target: { url: "/x" } }))).toBe(false);
+    expect(repairable(step({ id: "a", action: "wait", value: "1000" }))).toBe(false);
+    expect(repairable(step({ id: "a", action: "fill", target: { role: "textbox", name: "Password" }, value: "${env:TEST_PASSWORD}" }))).toBe(false);
+    expect(repairable(step({ id: "a", action: "click", target: { role: "button", name: "Go" } }))).toBe(true);
+  });
+
+  it("lists only named controls of the asked roles, once each", () => {
+    const snap = `- dialog:\n  - button "Later"\n- textbox "Search"\n- button "Go"\n- button "Go"\n- button\n- link "Say \\"hi\\"":\n  - /url: /x\n- heading "Results" [level=1]`;
+    expect(controlsFromSnapshot(snap, ["button", "link"])).toEqual([
+      { role: "button", name: "Later" }, { role: "button", name: "Go" }, { role: "link", name: 'Say "hi"' },
+    ]);
+  });
 });
 
 describe("pageChanges and trailingChecksStart", () => {

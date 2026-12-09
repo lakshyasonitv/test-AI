@@ -2927,6 +2927,8 @@ export const BOOLEAN_ENV_FLAGS = [
   "TRIAL_RUN_ENABLED",
   // Plan D Phase 3 (trialRun.ts, D-90, needs TRIAL_RUN_ENABLED): rebuild a broken final check from what changed. Off: record only.
   "TRIAL_FIX_CHECKS_ENABLED",
+  // Plan D Phase 2 (trialRun.ts, D-91, needs TRIAL_RUN_ENABLED): retarget a broken action at a real control. Off: record only.
+  "TRIAL_REPAIR_STEPS_ENABLED",
   "SALESFORCE_OAUTH_ENABLED",
   "TEST_DATA_ENABLED",
   "SALESFORCE_PRODUCTION_ORGS_ENABLED",

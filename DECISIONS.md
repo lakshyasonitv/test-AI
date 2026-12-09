@@ -2821,3 +2821,35 @@ model write check text*: that is the guessing this replaces.
 **Known limits.** Only a break in the FINAL checks is mended; a broken action is Phase 2. The pop-up explanation of the
 Amazon false break is reproduced on a local page (removing the wait makes that test fail exactly as Amazon did), not
 yet confirmed on Amazon itself. Never run against a live site with Phase 3 on.
+
+## D-91. Plan D Phase 2: a broken action is retargeted at a real control on the page (TRIAL_REPAIR_STEPS_ENABLED)
+
+**Context.** In amazon.in run 2026-12-08T12-06-25-543Z-21c492f9, two cases had a wrong action: "Click 'Search'"
+resolved to a hidden element in the site's shortcut panel, so the case failed before it tested anything. The test-drive
+(D-89) already stops on the live page where such a step breaks, which is the one moment the real controls are known.
+
+**Decision.** Behind `TRIAL_REPAIR_STEPS_ENABLED` (needs `TRIAL_RUN_ENABLED`, default off), for new cases only:
+- When a click, fill, select, check or press with a target breaks, the page's accessibility tree is read
+  (`ariaSnapshot`, which leaves hidden elements out) and the named controls whose role can take that action are listed
+  (`controlsFromSnapshot`).
+- The model (role lite, one call, stage `trial_repair`) picks the number of the control the step meant, or null. Code
+  checks the number is in the list and builds the new step (`retarget`): the target becomes that control's `{role,
+  name}` and nothing else; the action, value and id stay. It is kept only if the step then really works on the live
+  page (wait, act, settle — the same code the walk uses). The walk then carries on, so a later step can be repaired too.
+- One try per broken step; at most `MAX_TRIAL_REPAIRS` (default 3, the user's choice) per case. A repair that does not
+  work, or no fitting control, leaves the break as it was (recorded with the reason in `12-trial.json` `repairs`).
+- Never repaired: navigate steps and waits (no element), and credential fills (their kind is decided from the target,
+  so a new target could change which secret is typed).
+- Repairs and a Phase 3 check fix share `ir.meta.trialNote` and `04-ir-before-trial.json`.
+
+**Why this is not "a model writes the test".** Same shape as D-90: the model points at an item in a list the browser
+produced; code writes the target and runs it before use. A role + name target is the simplest form the generator
+emits, so it is the least exposed to the live-resolver / generator drift of TD-07.
+
+**Rejected.** *Letting the model write a new step or a selector*: that is the guessing this replaces. *Changing a
+fill's value or a step's action*: a different action is a different test. *Retrying on a timeout without a new
+target*: the test-drive already waits for each element (D-90).
+
+**Known limits.** A step that "works" on the wrong control of the same role is possible when the model picks badly;
+the real run and the report's "Changed while building" are where a person sees it. Controls without an accessible
+name are never offered. Not yet run against a live site.
