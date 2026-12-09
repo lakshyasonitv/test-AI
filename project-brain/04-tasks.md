@@ -11,7 +11,8 @@
 - [x] Live re-run learnvibes: complete, 51 moves, 0 stuck (run 46f92d2c), 2026-12-09
 - [ ] Commit discovery/explore-backtrack (waits on the user)
 - [x] Site-map display redesign: researched, prototyped (artifact "Interactive site map"), built behind SITE_MAP_GRAPH_ENABLED on Lakshya/agentic, 2026-12-09
-- [ ] Commit the site map work on Lakshya/agentic (waits on the user)
+- [x] Commit the site map work on Lakshya/agentic (a802751), 2026-12-09
+- [x] Pushed Lakshya/agentic to origin (a802751), 2026-12-09
 - [ ] Site model keeps the dashboard twice (greeting changes with the time of day), so Home is drawn twice
 
 ## Agentic discovery regression (2026-12-04, discovery/sprint1, wt-disc-s1)
