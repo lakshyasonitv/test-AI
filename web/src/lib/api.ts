@@ -99,4 +99,5 @@ export async function finalShotForRun(run: CaseRun): Promise<string> {
 }
 
 /** A link into the classic UI, for anything not built in React yet. */
-export const classic = (hash: string): string => `/${hash.startsWith("#") ? hash : "#" + hash}`;
+// /classic/ (not "/"): with REACT_UI_ONLY, "/" sends the browser back to this app.
+export const classic = (hash: string): string => `/classic/${hash.startsWith("#") ? hash : "#" + hash}`;

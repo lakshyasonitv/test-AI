@@ -13,6 +13,8 @@
 - [x] Site-map display redesign: researched, prototyped (artifact "Interactive site map"), built behind SITE_MAP_GRAPH_ENABLED on Lakshya/agentic, 2026-12-09
 - [x] Commit the site map work on Lakshya/agentic (a802751), 2026-12-09
 - [x] Pushed Lakshya/agentic to origin (a802751), 2026-12-09
+- [x] React app only, step 1 (REACT_UI_ONLY, / -> /app/, classic at /classic/, Pro warnings panel ported), 2026-12-09, uncommitted
+- [ ] React app only, step 2: delete the classic UI + its app.js tests, rewrite CLAUDE.md rules 3/4 (after teammates agree)
 - [ ] Site model keeps the dashboard twice (greeting changes with the time of day), so Home is drawn twice
 
 ## Agentic sprints (2026-12-02, see sprints.md)
