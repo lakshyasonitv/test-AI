@@ -31,6 +31,8 @@ export interface Health {
   siteModel?: boolean;
   /** SITE_MAP_GRAPH_ENABLED: the site map is drawn as a connected picture, with the route list one click away. */
   siteMapGraph?: boolean;
+  /** EXPLORE_RECOVERY_ENABLED: explore backtracks and asks when stuck; the coverage panel words an early stop accordingly. */
+  exploreRecovery?: boolean;
   /** REACT_UI_ONLY: "/" opens this app and the classic UI is only a back-up, so no page links into it. */
   reactUiOnly?: boolean;
 }
@@ -65,6 +67,7 @@ export function loadHealth(): Promise<Health> {
         salesforceOAuth: h?.salesforceOAuth === true,
         siteModel: h?.siteModel === true,
         siteMapGraph: h?.siteMapGraph === true,
+        exploreRecovery: h?.exploreRecovery === true,
         reactUiOnly: h?.reactUiOnly === true,
       }))
       .catch(() => {

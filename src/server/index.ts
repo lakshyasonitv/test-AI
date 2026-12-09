@@ -1114,6 +1114,8 @@ app.get("/api/health", (_req, res) => {
     // ADDITIVE, only with SITE_MAP_GRAPH_ENABLED: the React app then draws the site map as a connected picture (SiteMapGraph).
     // Off: the body is unchanged and the site map is the route list it always was.
     ...(process.env.SITE_MAP_GRAPH_ENABLED === "true" ? { siteMapGraph: true } : {}),
+    // ADDITIVE, only with EXPLORE_RECOVERY_ENABLED: the coverage panel then words an early stop as "Stopped early, before finishing".
+    ...(process.env.EXPLORE_RECOVERY_ENABLED === "true" ? { exploreRecovery: true } : {}),
     // ADDITIVE, only with REACT_UI_ONLY: the React app then drops its links into the classic UI.
     ...(reactUiOnly() ? { reactUiOnly: true } : {}),
   });
@@ -3636,6 +3638,8 @@ export const BOOLEAN_ENV_FLAGS = [
   // The site map drawn as a connected picture in the React app (SiteMapGraph). Off: /api/health has no
   // `siteMapGraph` field and the site map is the route list.
   "SITE_MAP_GRAPH_ENABLED",
+  // Explore recovery (src/explore/recovery.ts): plain-div pop-ups, backtracking, asking the person. Off: the earlier explore behaviour.
+  "EXPLORE_RECOVERY_ENABLED",
   // "/" opens the React app (/app/); the classic UI stays, unlinked, at /classic/. Off: "/" is the classic UI.
   "REACT_UI_ONLY",
 ] as const;

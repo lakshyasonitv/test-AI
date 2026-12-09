@@ -19,6 +19,7 @@ import { askAboutStuck, newMap, observe, pathTo, reopen, skipAnswered, summary, 
 import { clearCover, maskedShot, readFacts, type Ref } from "./page.js";
 import { runStepLive } from "../stages/liveExtend.js";
 import { seedRun } from "./seed.js";
+import { exploreRecoveryEnabled } from "./recovery.js";
 
 /**
  * runExplore: segments of the agent loop around one map. Code does the work between segments: signing in behind a redirect, turning
@@ -34,6 +35,9 @@ type Engine = ExploreEnv & {
   /** Items in a row that ended in an error with no new transition between them (three: the person is asked). */
   errors: number;
   errorsAt: number;
+  /** Flag off (earlier behaviour): stuck items in a row, and where the transition count stood. */
+  stuckRun: number;
+  stuckAt: number;
 };
 /** Same shape as makeRunId() in orchestrator.ts (which this file does not import: it is heavy and imports the trial code). */
 const newRunId = () => new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID().slice(0, 8);
@@ -129,7 +133,7 @@ function wrap(page: Page, env: Engine, inner: Choose): Choose {
     // A dialog left open covers the control this action is for (the page behind a modal is inert): close it first, in code.
     let cleared: string | undefined;
     const t = action as { action?: unknown; role?: unknown; name?: unknown; nth?: unknown };
-    if (t && typeof t.action === "string" && TARGET.has(t.action) && typeof t.role === "string" && typeof t.name === "string") {
+    if (exploreRecoveryEnabled() && t && typeof t.action === "string" && TARGET.has(t.action) && typeof t.role === "string" && typeof t.name === "string") {
       const c = await clearCover(page, { role: t.role, name: t.name, ...(typeof t.nth === "number" ? { nth: t.nth } : {}) });
       if (c !== "clear") cleared = c === "still" ? "a dialog covers it and would not close" : `closed the dialog covering it (${c === "escape" ? "Escape" : "its close button"})`;
     }
@@ -202,7 +206,7 @@ function takeInputs(page: Page, state: TrialState, map: ExploreMap, inputs: Reco
 export function supplyInputs(page: Page, run: PdfRun, state: TrialState, inputs: Record<string, string>): boolean {
   const env = engines.get(run);
   if (!env) return false;
-  inputs = skipAnswered(env.map, inputs);
+  if (exploreRecoveryEnabled()) inputs = skipAnswered(env.map, inputs);
   takeInputs(page, state, env.map, inputs);
   reopen(env.map, Object.keys(inputs));
   env.map.stop = undefined;
@@ -227,7 +231,7 @@ function makeEngine(page: Page, startUrl: string, state: TrialState, run: PdfRun
   let model = "";
   try { model = cacheModelDimension("main"); } catch { /* no model configured: a test run */ }
   const map = prior ?? newMap(runId, startUrl, { scope: { origin, pathPrefix: ex.scope?.startsWith("/") ? ex.scope : "/" }, budget, model });
-  const given = prior ? skipAnswered(map, ex.inputs ?? {}) : ex.inputs ?? {};
+  const given = prior && exploreRecoveryEnabled() ? skipAnswered(map, ex.inputs ?? {}) : ex.inputs ?? {};
   const supplied = Object.keys(given);
   takeInputs(page, state, map, given);
   if (prior) reopen(map, supplied);
@@ -251,7 +255,7 @@ function makeEngine(page: Page, startUrl: string, state: TrialState, run: PdfRun
       state.explore = summary(map);
     },
     writeShot(rel, bytes) { try { writeFileSync(path.join(dir, rel), bytes); } catch { /* best-effort */ } },
-    login, loginUrl: "", waiting: false, waitFrom: 0, signTries: 0, errors: 0, errorsAt: 0,
+    login, loginUrl: "", waiting: false, waitFrom: 0, signTries: 0, errors: 0, errorsAt: 0, stuckRun: 0, stuckAt: 0,
   };
   // A non-GET request to the site between an action and the next turn is a commit: backtracking never replays it.
   page.on("request", (r) => { try { if (r.method() !== "GET" && new URL(r.url()).origin === origin) env.committed = true; } catch { /* not a URL */ } });
@@ -376,9 +380,15 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
         // screen it knows (a clean page: no dialog left open) and carries on with what is left. Budgets bound the walk, not a stuck count.
         const from = item?.entry ?? env.map.current;
         leave("stuck", state.stuckReason || "stuck");
-        resume();
-        if (!await backtrack(page, env.map, from)) { askPerson(lost(from)); return; }
-        continue;
+        if (exploreRecoveryEnabled()) {
+          resume();
+          if (!await backtrack(page, env.map, from)) { askPerson(lost(from)); return; }
+          continue;
+        }
+        // EXPLORE_RECOVERY_ENABLED off: three stuck items in a row, with no new transition between them, end the walk.
+        env.stuckRun = env.map.transitions.length === env.stuckAt ? env.stuckRun + 1 : 1;
+        env.stuckAt = env.map.transitions.length;
+        if (env.stuckRun >= 3) { env.map.stop = "stuck_repeatedly"; resume(); state.status = "inconclusive"; state.report = { verdict: "inconclusive", saved: "unverified", source: "runner", stage: "locate_record_or_upload", expected: "", record: "", checkedAt: new Date().toISOString(), observed: "Stuck three times in a row without a new transition." }; env.save(); return; }
       } else {
         const need = q.text.replace(/\s+/g, " ").slice(0, 80);
         if (!env.map.inputs.some((i) => i.name === need)) env.map.inputs.push({ name: need, secret: false, supplied: false });
@@ -387,7 +397,7 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
       resume();
       continue;
     }
-    if (status === "inconclusive" && !env.done && !state.stopRun) {
+    if (exploreRecoveryEnabled() && status === "inconclusive" && !env.done && !state.stopRun) {
       // An error inside one item (invalid replies, a page with no controls) ends that item, not the whole exploration. Three in a row
       // with nothing new found in between is not one item's trouble (the model or the site is failing): the person is asked now.
       env.errors = env.map.transitions.length === env.errorsAt ? env.errors + 1 : 1;
@@ -401,12 +411,22 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
       if (!await backtrack(page, env.map, from)) { askPerson(lost(from)); return; }
       continue;
     }
+    // EXPLORE_RECOVERY_ENABLED off (earlier behaviour): an error ends that item, three in a row end the walk.
+    if (status === "inconclusive" && !env.done && !state.stopRun && env.errors < 3) {
+      // An error inside one item (invalid replies, a page with no controls) ends that item, not the whole exploration.
+      env.errors = env.map.transitions.length === env.stuckAt ? env.errors + 1 : 1;
+      env.stuckAt = env.map.transitions.length;
+      leave("stuck", (state.report?.observed ?? "run error").slice(0, 160));
+      state.report = undefined;
+      resume();
+      continue;
+    }
     // "stuck_repeatedly" is no longer what a run of stuck items does (they backtrack, then ask): it stays as the value for a walk that
     // ended for any other reason, and for maps saved before the change.
     if (!env.map.stop) env.map.stop = state.stopRun ? "stopped" : "stuck_repeatedly";
     // The walk ended: what got stuck now waits for the person (a hint, or "skip"), each with a box in the coverage panel.
     // Only a walk that ended on its own (nothing left, or a budget used): not one the person stopped or took control of.
-    if (env.done && env.map.stop !== "stopped" && askAboutStuck(env.map)) {
+    if (exploreRecoveryEnabled() && env.done && env.map.stop !== "stopped" && askAboutStuck(env.map)) {
       if (state.report) state.report = { ...state.report, observed: coverageSentence(env.map) };
     }
     env.save();

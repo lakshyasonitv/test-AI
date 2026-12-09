@@ -5,8 +5,9 @@ import { newMap, observe, type ExploreMap } from "../src/explore/map.js";
 import { backtrack } from "../src/explore/run.js";
 
 let browser: Browser, page: Page;
-beforeAll(async () => { browser = await chromium.launch(); page = await browser.newPage(); });
-afterAll(async () => { await browser.close(); });
+const savedRecovery = process.env.EXPLORE_RECOVERY_ENABLED;
+beforeAll(async () => { process.env.EXPLORE_RECOVERY_ENABLED = "true"; browser = await chromium.launch(); page = await browser.newPage(); });
+afterAll(async () => { await browser.close(); if (savedRecovery === undefined) delete process.env.EXPLORE_RECOVERY_ENABLED; else process.env.EXPLORE_RECOVERY_ENABLED = savedRecovery; });
 // setContent keeps the window: a flag one test set (window.cancelled) would leak into the next.
 beforeEach(async () => { await page.goto("about:blank"); });
 
@@ -89,6 +90,18 @@ describe("clearing a dialog that covers the next control", () => {
 <div style="background:#fff;padding:20px"><h2>Your order</h2><button onclick="window.orderCancelled=true">Cancel order</button><button>Confirm</button></div></div>`));
     expect(await clearCover(page, lp)).toBe("still");
     expect(await page.evaluate(() => (window as unknown as { orderCancelled?: boolean }).orderCancelled)).toBeUndefined();
+  });
+});
+
+describe("with EXPLORE_RECOVERY_ENABLED off (the earlier behaviour)", () => {
+  it("a plain-div pop-up is not read as a dialog: the screen reads as before", async () => {
+    process.env.EXPLORE_RECOVERY_ENABLED = "false";
+    try {
+      await page.setContent(ADMIN(PLAIN(true)));
+      const f = await readFacts(page);
+      expect(f.dialog).toBe("");
+      expect(f.controls.find((c) => c.name === "Cancel")?.region).not.toBe("dialog");
+    } finally { process.env.EXPLORE_RECOVERY_ENABLED = "true"; }
   });
 });
 

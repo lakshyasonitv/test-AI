@@ -59,13 +59,16 @@ describe("stuck items wait for the person when a walk ends", () => {
 
 let server: Server, base = "";
 const saved = process.env.RECORDER_ALLOW_PRIVATE_NETWORK;
+const savedRecovery = process.env.EXPLORE_RECOVERY_ENABLED;
 beforeAll(async () => {
+  process.env.EXPLORE_RECOVERY_ENABLED = "true"; // the behaviour under test is the flag-on one; the flag-off block below turns it off itself
   server = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end("<!doctype html><html lang=en><body><main><h1>Home</h1><button>Start</button></main></body></html>"); });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
 });
 afterAll(async () => {
+  if (savedRecovery === undefined) delete process.env.EXPLORE_RECOVERY_ENABLED; else process.env.EXPLORE_RECOVERY_ENABLED = savedRecovery;
   if (saved === undefined) delete process.env.RECORDER_ALLOW_PRIVATE_NETWORK; else process.env.RECORDER_ALLOW_PRIVATE_NETWORK = saved;
   await new Promise<void>((r) => server.close(() => r()));
 });
@@ -105,5 +108,39 @@ describe("the runner around a stuck walk", () => {
       expect(s.trial!.question!.text).toContain("Three items in a row ended in an error. The last one: The model call failed.");
       expect(mapOf(runId).stop).toBeUndefined();
     } finally { await closeRecording(s); rmSync(path.join("runs", runId), { recursive: true, force: true }); }
+  }, 90_000);
+});
+
+describe("with EXPLORE_RECOVERY_ENABLED off (the earlier behaviour)", () => {
+  it("three stuck segments in a row end the walk as stuck_repeatedly, with no backtracking and nobody asked", async () => {
+    process.env.EXPLORE_RECOVERY_ENABLED = "false";
+    const runId = `test-stuck-off-${Date.now()}`;
+    const s = await session(runId);
+    try {
+      vi.mocked(runAgentTask).mockClear();
+      script.length = 0;
+      script.push(stuck, stuck, stuck, stuck, stuck);
+      s.trial!.status = "running";
+      await runExplore(s.page, s.startUrl, s.trial!, s.pdfRun!, async () => ({ action: "done" }));
+      expect(vi.mocked(runAgentTask)).toHaveBeenCalledTimes(3);
+      expect(mapOf(runId).stop).toBe("stuck_repeatedly");
+      expect(s.trial!.status).toBe("inconclusive");
+      expect(s.trial!.question).toBeUndefined();
+    } finally { process.env.EXPLORE_RECOVERY_ENABLED = "true"; await closeRecording(s); rmSync(path.join("runs", runId), { recursive: true, force: true }); }
+  }, 90_000);
+
+  it("an error does not ask the person: three in a row end the walk quietly", async () => {
+    process.env.EXPLORE_RECOVERY_ENABLED = "false";
+    const runId = `test-errors-off-${Date.now()}`;
+    const s = await session(runId);
+    try {
+      vi.mocked(runAgentTask).mockClear();
+      script.length = 0;
+      script.push(failed, failed, failed, failed);
+      s.trial!.status = "running";
+      await runExplore(s.page, s.startUrl, s.trial!, s.pdfRun!, async () => ({ action: "done" }));
+      expect(s.trial!.status).not.toBe("needs_input");
+      expect(mapOf(runId).stop).toBeDefined();
+    } finally { process.env.EXPLORE_RECOVERY_ENABLED = "true"; await closeRecording(s); rmSync(path.join("runs", runId), { recursive: true, force: true }); }
   }, 90_000);
 });

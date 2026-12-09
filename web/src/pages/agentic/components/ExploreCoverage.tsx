@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { loadHealth } from "../../../lib/identity";
 import type { ExploreSummary } from "../../../../../src/explore/map";
 import { supplyExploreInputs, type RecState } from "../../record/recorderApi";
 
 const STOP: Record<string, string> = {
   complete: "Finished: nothing left to try", budget_turns: "Turn budget used", budget_time: "Time budget used",
-  budget_calls: "Model call budget used", stopped: "Stopped by you", stuck_repeatedly: "Stopped early, before finishing",
+  budget_calls: "Model call budget used", stopped: "Stopped by you", stuck_repeatedly: "Stuck on several branches in a row",
   no_progress: "Stopped: the run could not act on the page",
 };
 
@@ -23,6 +24,9 @@ const needsValue = (u: string) => !!u && !/^(Turn on Test site|reaching it again
 /** Scope, role, budget and what is explored, left, blocked or refused. Counts only: no score without ground truth. */
 export function ExploreCoverage({ summary: s, id, act }: { summary: ExploreSummary; id: string; act: (fn: () => Promise<RecState>) => Promise<void> }) {
   const c = s.coverage;
+  // EXPLORE_RECOVERY_ENABLED on: a run no longer stops for a stuck streak, so the old value reads as an early stop.
+  const [recovery, setRecovery] = useState(false);
+  useEffect(() => { let alive = true; loadHealth().then((h) => alive && setRecovery(!!h.exploreRecovery)).catch(() => {}); return () => { alive = false; }; }, []);
   const left = c.byStatus.open + c.byStatus.active;
   const explored = c.byStatus.done + c.byStatus.collapsed;
   return <section className="panel rx-ag-section" aria-label="Exploration coverage">
@@ -38,7 +42,7 @@ export function ExploreCoverage({ summary: s, id, act }: { summary: ExploreSumma
       <dt>Explored</dt><dd>{explored}</dd>
       <dt>Remaining</dt><dd>{left}</dd>
       {s.current && <><dt>Now</dt><dd>{s.current}</dd></>}
-      {s.stop && <><dt>Stopped</dt><dd>{STOP[s.stop] ?? s.stop}</dd></>}
+      {s.stop && <><dt>Stopped</dt><dd>{s.stop === "stuck_repeatedly" && recovery ? "Stopped early, before finishing" : STOP[s.stop] ?? s.stop}</dd></>}
     </dl>
     {!!c.blocked.length && <>
       <h3 className="rx-ag-sub">Blocked ({c.blocked.length})</h3>

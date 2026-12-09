@@ -2,6 +2,7 @@
 import type { Page } from "playwright";
 import { QUIET_REGIONS, screenSignals } from "../agent/guards.js";
 import type { ControlFact, ScreenFacts } from "./map.js";
+import { exploreRecoveryEnabled } from "./recovery.js";
 
 export type Facts = ScreenFacts & {
   /** Digits shown in the header and navigation (a cart badge): a change after a click marks a setup action. */
@@ -14,7 +15,8 @@ export type Facts = ScreenFacts & {
  * written "%23" (a literal "#" would be read as a fragment by `new URL`), no query, and a hash only when it starts "#/".
  * `chrome` is a header, navigation or footer; a form is the nearest form or section that holds a field.
  */
-export const SCREEN_FACTS = new Function("quiet", `
+export const SCREEN_FACTS = new Function("args", `
+  var quiet = args[0], recovery = args[1];
   var shown = function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
   var text = function (e) { return (e.textContent || "").replace(/\\s+/g, " ").trim(); };
   var origin = location.origin;
@@ -64,7 +66,7 @@ export const SCREEN_FACTS = new Function("quiet", `
   // control outside it can no longer be clicked (the point under that control's centre belongs to something else). Geometry only.
   // Not a header or nav (an open menu there is not a dialog), and not a fixed app shell (every control is inside it, none covered).
   var overlay = null;
-  if (!modal) {
+  if (!modal && recovery) {
     var vw = innerWidth, vh = innerHeight;
     var CLICK = "a[href], button, [role=button], [role=tab], [role=menuitem], [role=link], input[type=submit], input[type=button]";
     var layerOf = function (e) { var top = null; for (var a = e; a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === "fixed") top = a; return top; };
@@ -143,7 +145,7 @@ export const SCREEN_FACTS = new Function("quiet", `
     signInWall: Array.prototype.some.call(document.querySelectorAll("input[type=password]"), shown),
     status: (function () { try { return performance.getEntriesByType("navigation")[0].responseStatus || 0; } catch (e) { return 0; } })()
   };
-`) as (quiet: string) => Omit<Facts, "errors">;
+`) as (args: [string, boolean]) => Omit<Facts, "errors">;
 
 /**
  * Read in the page (a STRING, as SCREEN_FACTS): is the element marked `data-tb-target` covered by a dialog or a fixed layer it is not part
@@ -222,7 +224,7 @@ export async function readFacts(page: Page): Promise<Facts> {
   }
   for (let i = 0; i < 3; i++) {
     try {
-      const f = await page.evaluate(SCREEN_FACTS, QUIET_REGIONS);
+      const f = await page.evaluate(SCREEN_FACTS, [QUIET_REGIONS, exploreRecoveryEnabled()] as [string, boolean]);
       // A control that shares its role and name with others needs nth; only the first is listed, so the caller counts from 1.
       const controls = f.controls.map((c) => { const { dups, ...rest } = c as typeof c & { dups?: number }; return dups && dups > 1 ? { ...rest, nth: 1 } : rest; });
       return { ...f, controls, errors: (await screenSignals(page)).errors };
