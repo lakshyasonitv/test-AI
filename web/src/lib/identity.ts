@@ -28,6 +28,8 @@ export interface Health {
   salesforceOAuth?: boolean;
   /** SITE_MODEL_ENABLED: the Site map tab, Explore again, case suggestions and the stale-case chip are offered. */
   siteModel?: boolean;
+  /** SITE_MAP_GRAPH_ENABLED: the site map is drawn as a connected picture, with the route list one click away. */
+  siteMapGraph?: boolean;
 }
 
 /** Role ladder mirrored from src/server/authz.ts (app.js ROLE_RANK). */
@@ -52,6 +54,7 @@ export function loadHealth(): Promise<Health> {
         salesforcePdfTrial: h?.salesforcePdfTrial === true,
         salesforceOAuth: h?.salesforceOAuth === true,
         siteModel: h?.siteModel === true,
+        siteMapGraph: h?.siteMapGraph === true,
       }))
       .catch(() => {
         // Not cached: a page opened while the server was restarting kept "recorder off" (and hid

@@ -10,7 +10,9 @@
 - [x] Explore: dismiss covering pop-ups, backtrack when stuck, ask the person (discovery/explore-backtrack, uncommitted), 2026-12-09
 - [x] Live re-run learnvibes: complete, 51 moves, 0 stuck (run 46f92d2c), 2026-12-09
 - [ ] Commit discovery/explore-backtrack (waits on the user)
-- [ ] Site-map display redesign: research session waiting on the user's choice of direction
+- [x] Site-map display redesign: researched, prototyped (artifact "Interactive site map"), built behind SITE_MAP_GRAPH_ENABLED on Lakshya/agentic, 2026-12-09
+- [ ] Commit the site map work on Lakshya/agentic (waits on the user)
+- [ ] Site model keeps the dashboard twice (greeting changes with the time of day), so Home is drawn twice
 
 ## Agentic sprints (2026-12-02, see sprints.md)
 - [ ] NOW: purchase guard (never place a real order or payment; ask the person) — review, merge
