@@ -2853,3 +2853,35 @@ target*: the test-drive already waits for each element (D-90).
 **Known limits.** A step that "works" on the wrong control of the same role is possible when the model picks badly;
 the real run and the report's "Changed while building" are where a person sees it. Controls without an accessible
 name are never offered. Not yet run against a live site.
+
+## D-92. Plan D Phase 4: honest results from the test-drive (on with TRIAL_RUN_ENABLED)
+
+**Context.** In amazon.in run 2026-12-03T11-58-49-517Z-d94af02c, case 4 was built from and run against Amazon's robot
+check ("Click the button below to continue shopping") and reported **Failed**, which blames the site. The existing
+`detectBlocked` (executor.ts) reads page WORDS ("captcha", "verification code"), so that page was not caught: the
+failure mode CLAUDE.md warns about. And a test whose own step does not fit the site also reads as Failed.
+
+**Decision.** On whenever `TRIAL_RUN_ENABLED` is (default off), no model call. It was first built behind its own
+switch; the user chose to put it under the existing one instead. So `TRIAL_RUN_ENABLED` is no longer "record only"
+(D-89): the label of a FAILED case can change; steps, spec and any pass still never do.
+- When the test-drive breaks for good, the page is judged by its SHAPE into `record.wall`: the main document's HTTP
+  status 403/429/503; a CAPTCHA frame or form by attribute (`iframe[src*=captcha]`, Cloudflare challenges, Arkose,
+  `form[action*=captcha]`); or, only on a page just opened (no action since the navigate), `isBarePage` on the aria
+  snapshot: no navigation landmark, no text box, at most one button and three links. "Just opened" keeps a thank-you
+  page the test reached by its own click from being called a wall.
+- This runs BEFORE Phase 2: a step is never repaired on a wall (it would have been retargeted at "Continue shopping").
+- After the real run, `trialVerdict` reads `12-trial.json`. Only for a real run that FAILED: a wall, with the real run
+  failing at that step or later -> status `blocked` (reason + `12-trial-break.png`); the real run failing at the very
+  ACTION step the test-drive also could not do -> `truncated_no_assertion` ("Unconfirmed", `honestStatus`). A failed
+  CHECK stays Failed: that may be a real bug. Both statuses already exist and are rendered by `app.js` and the report,
+  so no route shape and no class name changes (rules 1, 3).
+
+**Rejected.** *A new "incomplete" case status*: app.js has no badge for it (it would show as a grey pending dot).
+*Skipping the real run after a wall*: the real run stays the verdict; a pass always stands. *A switch of its own*: the user preferred an existing one. *Matching more words*:
+that is the TD-01 shape this replaces.
+
+**Known limits.** A robot check shown after a click (not on page open) without a CAPTCHA frame is not called a wall;
+the case is Unconfirmed instead, if the real run fails at the same step. The bare-page thresholds come from one Amazon
+page and the plan's description, not a measured set of sites. Cases are still generated from a robot-check page seen
+during discovery (not addressed here). The suiteRunner / orchestrator wiring is checked by `tsc` and code reading,
+not by an executed test.

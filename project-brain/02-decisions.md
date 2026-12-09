@@ -139,3 +139,13 @@ page), which is exactly why Phase 1 recorded before anything was allowed to chan
 The model picks one control from the page's own visible list; code writes {role, name} and keeps it only if the step
 then works live. Action and value never change; navigate, wait and login fills are never repaired; max 3 per case.
 Why: same "model picks, code builds and verifies" shape as D-90; a different action or value would be a different test.
+
+## 2026-12-09 — Phase 4 labels by page SHAPE and reuses existing statuses (D-92)
+Wall = HTTP 403/429/503, a CAPTCHA frame/form by attribute, or a just-opened page with no menu, no text box, <=1
+button, <=3 links. A failed real run becomes "blocked" or "truncated_no_assertion" (Unconfirmed); a pass never
+changes; a failed CHECK stays Failed. Why: word-matching missed Amazon's robot page; a new status would have no badge
+in app.js (rule 1/3). The wall is judged before Phase 2 so no step is repaired onto a robot check's button.
+
+## 2026-12-09 — Phase 4 has no switch of its own: it runs with TRIAL_RUN_ENABLED (user's choice)
+"Do not keep it behind a new gate, use one of the old ones." TRIAL_RUN_ENABLED is the natural one: Phase 4 only reads
+the test-drive's record. Consequence: TRIAL_RUN_ENABLED is no longer record-only for FAILED cases (labels only).

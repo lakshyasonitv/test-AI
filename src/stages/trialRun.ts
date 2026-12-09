@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium, type Page } from "playwright";
 import { chromiumLaunchOptions, browserContextOptions } from "../browserLaunch.js";
@@ -13,6 +13,7 @@ import { formatIrStep } from "./stepText.js";
 import { isPositiveCase } from "./hollowPassGuards.js";
 import { llm } from "../llm/client.js";
 import { parseJson } from "../llm/json.js";
+import { extractFailureDetail, type BlockedInfo } from "./executor.js";
 
 /**
  * Plan D: the TEST-DRIVE (DECISIONS.md D-89, D-90).
@@ -21,7 +22,8 @@ import { parseJson } from "../llm/json.js";
  * browser and write down where they break and why: `12-trial.json` next to the case's `04-ir.json`,
  * plus `12-trial-break.png`, the screen at the step that broke.
  *
- * - `TRIAL_RUN_ENABLED` (Phase 1, D-89): RECORD ONLY. The steps, the spec and the verdict are untouched.
+ * - `TRIAL_RUN_ENABLED` (Phase 1, D-89): records the walk. The steps and the spec are untouched; since
+ *   Phase 4 the label of a FAILED case can change (blocked / unconfirmed), never a pass.
  * - `TRIAL_FIX_CHECKS_ENABLED` (Phase 3, D-90, needs the first): when the test-drive breaks on the
  *   case's FINAL checks, those checks are replaced by one built from what the last action really
  *   changed on the page. The model only PICKS from that list of real changes; code builds the check
@@ -37,6 +39,13 @@ import { parseJson } from "../llm/json.js";
  *   step then really works on the live page. At most MAX_TRIAL_REPAIRS (default 3) per case.
  *   Navigate steps, waits and credential fills are never repaired.
  *
+ * - Phase 4 (D-92, on with `TRIAL_RUN_ENABLED` itself, no switch of its own): when the test-drive breaks for
+ *   good, it judges the page by its SHAPE (an HTTP refusal, a CAPTCHA frame or form, or a page just
+ *   opened that offers almost nothing to use) and writes `wall`. After the real run, `trialVerdict`
+ *   turns a FAILED real run into "blocked" (the test-drive met a wall) or "unconfirmed" (the real run
+ *   failed at the very action the test-drive could not do: the test, not the site, is wrong). A pass
+ *   is never changed.
+ *
  * Actions reuse `runStepLive` (the walk the grounding replays already use). Checks use a small,
  * deliberately simple live version of each assertion: the spec's own check stays the verdict.
  *
@@ -51,6 +60,10 @@ export function trialFixChecksEnabled(): boolean {
 }
 export function trialRepairStepsEnabled(): boolean {
   return trialRunEnabled() && process.env.TRIAL_REPAIR_STEPS_ENABLED === "true";
+}
+/** Phase 4 has no switch of its own (the user's choice): it is on whenever the test-drive is. */
+export function trialHonestResultsEnabled(): boolean {
+  return trialRunEnabled();
 }
 /** Most repairs tried on one case (MAX_TRIAL_REPAIRS, default 3). */
 export function maxTrialRepairs(): number {
@@ -118,6 +131,10 @@ export interface TrialRecord {
   brokeAt?: { index: number; id: string; label: string; reason: string; url?: string; pageTitle?: string };
   error?: string;
   steps: TrialStep[];
+  /** Which phases were switched on for this walk, so a record says by itself why one did not run. */
+  phases?: { repairSteps: boolean; fixChecks: boolean; honestResults: boolean };
+  /** Phase 4 only: why the page where the walk stopped is a wall a test cannot get past. */
+  wall?: string;
   /** Phase 2 only: every repair tried, worked or not. */
   repairs?: StepRepair[];
   /** Phase 3 only: what happened to the final checks. */
@@ -375,6 +392,60 @@ export function retarget(step: Step, control: { role: string; name: string }): S
   return { ...step, target: { role: control.role, name: control.name } };
 }
 
+// ---- Phase 4: honest results ---------------------------------------------------------------------
+
+/** A CAPTCHA by structure: a frame or form whose address says so. Attributes, never page wording. */
+const CAPTCHA_SELECTOR = [
+  'iframe[src*="captcha" i]', 'iframe[src*="challenges.cloudflare.com" i]', 'iframe[src*="arkoselabs" i]',
+  'form[action*="captcha" i]',
+].join(", ");
+
+/** A page that offers almost nothing to use: no menu, no text box, at most one button and a few
+ *  links. Read from the aria snapshot (what is really shown). On a page just opened, that is a
+ *  robot check or a block page, not the site (amazon.in run 2026-12-03 d94af02c: "Continue shopping"). */
+export function isBarePage(snapshot: string): boolean {
+  const count = (re: RegExp) => snapshot.split("\n").filter((l) => re.test(l)).length;
+  if (!snapshot.trim() || count(/^\s*-\s+navigation\b/) > 0) return false;
+  if (count(/^\s*-\s+(textbox|searchbox|combobox|spinbutton)\b/) > 0) return false;
+  return count(/^\s*-\s+button\b/) <= 1 && count(/^\s*-\s+link\b/) <= 3;
+}
+
+/** Why the page the walk stopped on is a wall, or undefined. `justOpened`: no action since the page
+ *  was opened, so its shape is the site's answer to a visit, not to something the test did. */
+async function wallReason(page: Page, docStatus: number | undefined, justOpened: boolean): Promise<string | undefined> {
+  if (docStatus === 403 || docStatus === 429 || docStatus === 503) return `the site refused the visit (HTTP ${docStatus})`;
+  if (await page.locator(CAPTCHA_SELECTOR).count().catch(() => 0)) return "the site showed a robot check (a CAPTCHA)";
+  if (!justOpened) return undefined;
+  const snapshot = await page.locator("body").ariaSnapshot({ timeout: 5000 }).catch(() => "");
+  return isBarePage(snapshot) ? "the site showed a near-empty page (no menu, no box to type in) instead of the expected one, as a robot check does" : undefined;
+}
+
+/**
+ * Phase 4: what the test-drive says about a real run that FAILED. Reads `12-trial.json` from `dir`.
+ * - `blocked`: the test-drive stopped on a wall, and the real run failed there or later.
+ * - `incomplete`: the real run failed at the very action step the test-drive could not do.
+ * Null when the flag is off, the real run passed, there is no record, or neither holds.
+ */
+export function trialVerdict(dir: string, real: { passed: boolean; raw?: unknown }): { blocked?: BlockedInfo; incomplete?: true } | null {
+  if (!trialHonestResultsEnabled() || real.passed) return null;
+  let r: TrialRecord;
+  try { r = JSON.parse(readFileSync(path.join(dir, "12-trial.json"), "utf8")); } catch { return null; }
+  if (r.outcome !== "broke" || !r.brokeAt) return null;
+  const at = r.brokeAt.index + 1;
+  const failedStep = extractFailureDetail(real.raw).failedStep;
+  if (r.wall && (failedStep === undefined || failedStep >= at)) {
+    const shot = path.join(dir, "12-trial-break.png");
+    return { blocked: { reason: r.wall, screenshot: existsSync(shot) ? shot : null } };
+  }
+  if (failedStep === at && r.steps[r.brokeAt.index]?.action !== "assert") return { incomplete: true };
+  return null;
+}
+
+/** The case status with Phase 4 applied: an incomplete test is not a site failure. */
+export function honestStatus<S extends string>(status: S, verdict: { incomplete?: true } | null): S | "truncated_no_assertion" {
+  return status === "failed" && verdict?.incomplete ? "truncated_no_assertion" : status;
+}
+
 // ---- the walk ----------------------------------------------------------------------------------
 
 /** Walk the case's steps once and return what happened, plus the IR to use (changed only by Phase 2
@@ -387,6 +458,7 @@ export async function testDrive(
   const record: TrialRecord = {
     version: 1, title: ir.meta.title, startedAt: new Date(started).toISOString(), ms: 0,
     outcome: "reached-end", steps: [],
+    phases: { repairSteps: trialRepairStepsEnabled(), fixChecks: trialFixChecksEnabled(), honestResults: trialHonestResultsEnabled() },
   };
   let outIr = ir;
   // The same credential rules the grounding replay uses (replayAndSnapshot): only the LAST fill of
@@ -413,6 +485,11 @@ export async function testDrive(
     const page = await browser.newPage(browserContextOptions());
     page.setDefaultTimeout(STEP_TIMEOUT_MS);
     prepareReplayPage(page, ir.steps);
+    // Phase 4: the status of the last page the walk opened (redirects end on the final answer).
+    let docStatus: number | undefined;
+    page.on("response", (res) => {
+      if (res.request().isNavigationRequest() && res.frame() === page.mainFrame()) docStatus = res.status();
+    });
     const act = async (step: Step, i: number) => {
       await waitForTarget(page, step);
       if (i === lastAct && !before) before = await pageState(page);
@@ -433,8 +510,15 @@ export async function testDrive(
         entry.result = "broke";
         entry.reason = shortReason(err);
       }
+      // Phase 4: judged BEFORE any repair, so a step is never "repaired" onto a robot check's own
+      // button ("Continue shopping").
+      if (entry.result === "broke" && trialHonestResultsEnabled()) {
+        const prev = lastActionBefore(steps, i);
+        const justOpened = step.action === "navigate" || (prev >= 0 && steps[prev].action === "navigate");
+        record.wall = await wallReason(page, docStatus, justOpened);
+      }
       // Phase 2: a broken action gets one repair try, while the case has repairs left.
-      if (entry.result === "broke" && repairsOn && repairsLeft > 0 && repairable(step, fieldMap)) {
+      if (entry.result === "broke" && !record.wall && repairsOn && repairsLeft > 0 && repairable(step, fieldMap)) {
         repairsLeft--;
         const repair: StepRepair = { index: i, was: formatIrStep(step) };
         (record.repairs ??= []).push(repair);
@@ -524,6 +608,9 @@ export async function recordTestDrive(
     writeFileSync(path.join(dir, "12-trial.json"), JSON.stringify(record, null, 2));
     const where = record.brokeAt ? ` at step ${record.brokeAt.index + 1} (${record.brokeAt.label}): ${record.brokeAt.reason}` : "";
     console.log(`[trial] ${record.outcome}${where} — ${record.ms} ms`);
+    const on = Object.entries(record.phases ?? {}).filter(([, v]) => v).map(([k]) => k);
+    console.log(`[trial] phases on: ${on.length ? on.join(", ") : "none (record only)"}${testCase ? "" : " — no test case given, so repairs and check fixes cannot run"}`);
+    if (record.wall) console.log(`[trial] wall: ${record.wall}`);
     for (const r of record.repairs ?? []) {
       console.log(r.now ? `[trial] step ${r.index + 1} repaired: ${r.was} -> ${r.now}` : `[trial] step ${r.index + 1} not repaired: ${r.notApplied}`);
     }

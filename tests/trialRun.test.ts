@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import http from "node:http";
-import { mkdtempSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -12,7 +12,7 @@ vi.mock("../src/llm/client.js", () => ({
 
 import { AppModel } from "../src/schema/appModel.js";
 import { IR } from "../src/schema/ir.js";
-import { testDrive, recordTestDrive, pageChanges, trailingChecksStart, lastActionBefore, controlsFromSnapshot, repairable } from "../src/stages/trialRun.js";
+import { testDrive, recordTestDrive, pageChanges, trailingChecksStart, lastActionBefore, controlsFromSnapshot, repairable, isBarePage, trialVerdict, honestStatus } from "../src/stages/trialRun.js";
 
 /**
  * Plan D, the test-drive (D-89 record only, D-90 final checks from what changed), EXECUTED in real
@@ -40,6 +40,14 @@ const results = (q: string) => `<!doctype html><title>Results</title>
 // The only text box cannot be typed into: a repair that picks it must not be kept.
 const READONLY = `<!doctype html><title>Home</title><label for="q">Search</label><input id="q" name="q" readonly>`;
 
+// Shaped like a robot check (amazon.in 2026-12-03 d94af02c): one button, two footer links, no menu.
+const WALL = `<!doctype html><title>Amazon.in</title><p>Click the button below to continue shopping</p>
+<form action="/"><button type="submit">Continue shopping</button></form>
+<a href="/terms">Conditions of Use</a> <a href="/privacy">Privacy Policy</a>`;
+// A full page, but with a CAPTCHA frame.
+const CAPTCHA = `<!doctype html><title>Home</title><nav><a href="/">Home</a></nav>
+<label for="q">Search</label><input id="q" name="q"><iframe src="/recaptcha/api2/anchor" title="challenge"></iframe>`;
+
 let server: http.Server;
 let base = "";
 
@@ -47,6 +55,9 @@ beforeAll(async () => {
   server = http.createServer((req, res) => {
     const u = new URL(req.url ?? "/", "http://x");
     res.setHeader("content-type", "text/html");
+    if (u.pathname === "/busy") { res.statusCode = 503; res.end(HOME); return; }
+    if (u.pathname === "/wall") { res.end(WALL); return; }
+    if (u.pathname === "/captcha") { res.end(CAPTCHA); return; }
     res.end(u.pathname === "/results" ? results(u.searchParams.get("q") ?? "") : u.pathname === "/late" ? LATE : u.pathname === "/ro" ? READONLY : HOME);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -87,6 +98,7 @@ describe("testDrive (record only)", () => {
     expect(r.outcome).toBe("reached-end");
     expect(r.steps.map((s) => s.result)).toEqual(["ok", "ok", "ok", "ok", "ok", "ok"]);
     expect(r.steps[5].url).toBe(`${base}/results`);   // no query string recorded
+    expect(r.phases).toEqual({ repairSteps: false, fixChecks: false, honestResults: false });   // TRIAL_RUN_ENABLED unset here
     expect(ir.steps).toHaveLength(6);                  // unchanged
   }, 60_000);
 
@@ -152,6 +164,7 @@ describe("Phase 3: final check from what changed", () => {
     expect(ir.meta.trialNote).toContain("Results for watch");
     expect(r.checkFix?.replaced[0]).toContain("field-keywords=watch");
     expect(r.checkFix?.now).toContain("Results for watch");
+    expect(r.phases?.fixChecks).toBe(true);
   }, 60_000);
 
   it("compares the page before the last real action, not before a wait after it (amazon.in 2026-12-08T12-06)", async () => {
@@ -280,6 +293,103 @@ describe("Phase 2: repair a broken action", () => {
     expect(controlsFromSnapshot(snap, ["button", "link"])).toEqual([
       { role: "button", name: "Later" }, { role: "button", name: "Go" }, { role: "link", name: 'Say "hi"' },
     ]);
+  });
+});
+
+describe("Phase 4: walls, judged by the page's shape", () => {
+  const on = () => { process.env.TRIAL_RUN_ENABLED = "true"; };
+  const openThenType = (url: string) => irOf([{ id: "s1", action: "navigate", target: { url } }, { id: "s2", action: "click", target: { role: "button", name: "Find" } }]);
+
+  it("calls a just-opened near-empty page a wall, only with TRIAL_RUN_ENABLED on", async () => {
+    const off = await testDrive(openThenType("/wall"), model());
+    expect(off.record.outcome).toBe("broke");
+    expect(off.record.wall).toBeUndefined();
+    on();
+    const { record: r } = await testDrive(openThenType("/wall"), model());
+    expect(r.brokeAt?.index).toBe(1);
+    expect(r.wall).toContain("near-empty page");
+  }, 60_000);
+
+  it("sees a CAPTCHA frame on a full page, and an HTTP 503 refusal", async () => {
+    on();
+    expect((await testDrive(openThenType("/captcha"), model())).record.wall).toContain("CAPTCHA");
+    expect((await testDrive(openThenType("/busy"), model())).record.wall).toContain("HTTP 503");
+  }, 60_000);
+
+  it("does not call an ordinary page a wall, nor a bare page the test itself reached by clicking", async () => {
+    on();
+    // HOME has a text box: not bare.
+    expect((await testDrive(irOf([SEARCH[0], { id: "s2", action: "click", target: { role: "button", name: "Find" } }]), model())).record.wall).toBeUndefined();
+    // /results is bare (one link, no box), but the test got there by its own click: its shape is
+    // the site's answer to the test, not to a visit.
+    const { record: r } = await testDrive(irOf([...SEARCH, { id: "s4", action: "click", target: { role: "button", name: "Add to cart" } }]), model());
+    expect(r.brokeAt?.index).toBe(3);
+    expect(r.wall).toBeUndefined();
+  }, 60_000);
+
+  it("never repairs a step onto the wall's own button", async () => {
+    on();
+    process.env.TRIAL_REPAIR_STEPS_ENABLED = "true";
+    llmAnswer.content = JSON.stringify({ choice: 1 });      // would be "Continue shopping"
+    const input = openThenType("/wall");
+    const { record: r, ir } = await testDrive(input, model(), undefined, { testCase: { title: "t" } });
+    expect(r.wall).toBeTruthy();
+    expect(r.repairs).toBeUndefined();
+    expect(llmAnswer.calls).toBe(0);
+    expect(ir).toBe(input);
+  }, 60_000);
+
+  it("isBarePage: no menu, no box, at most one button and three links", () => {
+    expect(isBarePage(`- paragraph: Click below\n- button "Continue shopping"\n- link "Conditions of Use"\n- link "Privacy Policy"`)).toBe(true);
+    expect(isBarePage(`- button "Continue shopping"\n- textbox "Type the characters"`)).toBe(false);
+    expect(isBarePage(`- navigation:\n  - link "Home"\n- button "Go"`)).toBe(false);
+    expect(isBarePage(`- button "A"\n- button "B"`)).toBe(false);
+    expect(isBarePage("")).toBe(false);
+  });
+});
+
+describe("Phase 4: trialVerdict", () => {
+  let dir = "";
+  // Playwright's JSON report, cut down: the step that has `error` is the failing one (1-based).
+  const failedAt = (n: number) => ({ suites: [{ specs: [{ ok: false, tests: [{ results: [{ steps: Array.from({ length: n }, (_, i) => ({ title: `s${i + 1}`, ...(i === n - 1 ? { error: { message: "x" } } : {}) })) }] }] }] }] });
+  const record = (over: object) => writeFileSync(path.join(dir, "12-trial.json"), JSON.stringify({
+    version: 1, title: "t", startedAt: "", ms: 0, outcome: "broke",
+    brokeAt: { index: 2, id: "s3", label: "Click", reason: "r" },
+    steps: [{ action: "navigate" }, { action: "fill" }, { action: "click" }], ...over,
+  }));
+  beforeAll(() => { dir = mkdtempSync(path.join(os.tmpdir(), "verdict-")); });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const on = () => { process.env.TRIAL_RUN_ENABLED = "true"; };
+
+  it("is null with the flag off, after a pass, or with no record", () => {
+    record({ wall: "w" });
+    expect(trialVerdict(dir, { passed: false, raw: failedAt(3) })).toBeNull();
+    on();
+    expect(trialVerdict(dir, { passed: true, raw: failedAt(3) })).toBeNull();
+    expect(trialVerdict(path.join(dir, "none"), { passed: false, raw: failedAt(3) })).toBeNull();
+  });
+
+  it("blocked: a wall, and the real run failed there or later, never earlier", () => {
+    on();
+    record({ wall: "the site showed a robot check (a CAPTCHA)" });
+    expect(trialVerdict(dir, { passed: false, raw: failedAt(3) })?.blocked?.reason).toContain("CAPTCHA");
+    expect(trialVerdict(dir, { passed: false, raw: failedAt(4) })?.blocked).toBeTruthy();
+    expect(trialVerdict(dir, { passed: false, raw: failedAt(2) })).toBeNull();
+  });
+
+  it("incomplete: the real run failed at the very action the test-drive could not do", () => {
+    on();
+    record({});
+    expect(trialVerdict(dir, { passed: false, raw: failedAt(3) })).toEqual({ incomplete: true });
+    expect(trialVerdict(dir, { passed: false, raw: failedAt(4) })).toBeNull();    // failed somewhere else
+    record({ steps: [{ action: "navigate" }, { action: "fill" }, { action: "assert" }] });
+    expect(trialVerdict(dir, { passed: false, raw: failedAt(3) })).toBeNull();    // a failed CHECK is a real failure
+  });
+
+  it("honestStatus only turns a failure into unconfirmed", () => {
+    expect(honestStatus("failed", { incomplete: true })).toBe("truncated_no_assertion");
+    expect(honestStatus("passed", { incomplete: true })).toBe("passed");
+    expect(honestStatus("failed", null)).toBe("failed");
   });
 });
 

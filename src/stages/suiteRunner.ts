@@ -9,7 +9,7 @@ import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { analyzeFailure } from "./failureAnalysis.js";
 import { withFlowNote } from "./salesforceOracles.js";
 import { attemptHeal, isHealable, isValueHealable } from "./heal.js";
-import { recordTestDrive } from "./trialRun.js";
+import { recordTestDrive, trialVerdict, honestStatus } from "./trialRun.js";
 import type { TestCase } from "./testCases.js";
 import type { AppModel } from "../schema/appModel.js";
 import type { OnEvent, StageEvent } from "../orchestrator.js";
@@ -408,8 +408,11 @@ export async function runSuite(
         // rather than re-executed, so its blocked check reads the artifacts the main pipeline
         // already produced — without this the run verdict said "blocked" while this case's own
         // card still said "passed".
-        const primaryBlocked = detectBlocked(primaryResult.result.artifactsDir, originOf(entryUrl), appModel.auth?.relatedHosts);
-        const status = primaryCaseStatus(primaryResult.ir, primaryResult.result, primaryBlocked);
+        // Plan D Phase 4 (D-92): the primary case's test-drive record sits in the run folder.
+        const primaryTrial = trialVerdict(path.dirname(primaryResult.result.artifactsDir), primaryResult.result);
+        const primaryBlocked = detectBlocked(primaryResult.result.artifactsDir, originOf(entryUrl), appModel.auth?.relatedHosts)
+          ?? primaryTrial?.blocked ?? null;
+        const status = honestStatus(primaryCaseStatus(primaryResult.ir, primaryResult.result, primaryBlocked), primaryTrial);
 
         const resultPath = path.join(caseDir, "05-result.json");
         writeFileSync(resultPath, JSON.stringify({
@@ -444,8 +447,11 @@ export async function runSuite(
           whyItMatters: tc.whyItMatters, intent: tc.intent, expected: tc.expected,
           blockedBy: primaryBlocked?.reason,
           // Point at the copy inside the case dir — the source artifacts were copied there above.
+          // A test-drive screenshot (Phase 4) is not in the artifacts: it stays where it is.
           blockedScreenshot: primaryBlocked?.screenshot
-            ? path.join(destArtifacts, path.basename(primaryBlocked.screenshot)) : undefined,
+            ? (primaryBlocked.screenshot === primaryTrial?.blocked?.screenshot
+              ? primaryBlocked.screenshot : path.join(destArtifacts, path.basename(primaryBlocked.screenshot)))
+            : undefined,
           // Reflects whatever orchestrator.ts's own heal already did for the primary case —
           // this branch reuses that result, not a second heal attempt.
           healed: primaryResult.healed,
@@ -593,6 +599,14 @@ export async function runSuite(
             }
             insight("heal", { case: caseId, attempted: true, healed, deterministic: deterministicHeal });
           }
+        }
+
+        // Plan D Phase 4 (D-92, flag off: null): a failed run the test-drive explains is "blocked" or
+        // unconfirmed, not a site failure. A pass (healed or not) is never changed.
+        const trial = trialVerdict(caseDir, result);
+        if (trial) {
+          blocked = blocked ?? trial.blocked ?? null;
+          status = honestStatus(computeCaseStatus(ir, result, blocked), trial);
         }
 
         insight("case-end", { case: caseId, status, healed, blocked: !!blocked?.reason });

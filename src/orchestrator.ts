@@ -36,7 +36,7 @@ import { generateSpec } from "./stages/generator.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, extractFailureDetail } from "./stages/executor.js";
 import { analyzeFailure } from "./stages/failureAnalysis.js";
 import { attemptHeal, isHealable, isValueHealable, selfHealDefault } from "./stages/heal.js";
-import { recordTestDrive } from "./stages/trialRun.js";
+import { recordTestDrive, trialVerdict } from "./stages/trialRun.js";
 import { runSuite, type PrimaryCaseResult } from "./stages/suiteRunner.js";
 import { store } from "./runStore.js";
 import { rememberRunSecrets, scrubRunSecrets } from "./runSecrets.js";
@@ -653,6 +653,12 @@ export async function runPipeline(
       finalResult = { ...result, passed: false, status: "truncated_no_assertion" } as typeof finalResult;
       save("05-result.json", finalResult);
     }
+    // Plan D Phase 4 (D-92, flag off: null): what the test-drive says about a failed run.
+    const trial = trialVerdict(runDir, finalResult);
+    if (trial?.incomplete) {
+      finalResult = { ...finalResult, passed: false, status: "truncated_no_assertion" } as typeof finalResult;
+      save("05-result.json", finalResult);
+    }
 
     // Run every case in the suite through the full per-case pipeline, persisting per-case
     // artifacts under cases/<caseId>/. The primary case was already executed above (and may
@@ -864,7 +870,8 @@ export async function runPipeline(
     // Did the primary case end at a wall automation can't pass? That outranks pass/fail: the
     // app isn't broken and the test didn't succeed, and the user needs to see the proof frame.
     // relatedHosts (D-47): a login that lands on another host of the same app has not left it.
-    const blocked = detectBlocked(path.join(runDir, "artifacts"), originOf(resolvedUrls[0]), appModel.auth?.relatedHosts);
+    const blocked = detectBlocked(path.join(runDir, "artifacts"), originOf(resolvedUrls[0]), appModel.auth?.relatedHosts)
+      ?? trial?.blocked ?? null;
     const blockedScreenshotUrl = blocked?.screenshot
       ? "/" + path.relative(".", blocked.screenshot).replace(/\\/g, "/")
       : undefined;
