@@ -1,5 +1,7 @@
 # Progress - where we are
 
+*Update 2026-12-09: branch discovery/explore-backtrack (uncommitted): explore runs now close covering pop-ups, backtrack when an item is stuck and ask the person instead of stopping inconclusive. Tests and tsc clean. Live learnvibes re-run: complete, 15 screens, 51 moves (was stuck_repeatedly, 34). Commit waits on the user. Start here: journal/2026-12-08.md, Session 3.*
+
 *Update 2026-12-08: new laptop. Repo at Documents\test-AI on discovery/case-library; bundle branches restored; server on :3001 with restored .env. New LLM key + Salesforce connections file in ~/.testbench-secrets (old ones lost: reconnect orgs, re-enter sealed secrets). DB caught up on migrations (20260910120200 user_id FKs deliberately skipped, see 02-decisions.md); agent settings work. Start here: journal/2026-12-08.md, last block.*
 
 *Update 2026-12-06: harness-r4 factory round. Fable research is done (reports/Agentic harness design and optimization.md). PRD approved: 6 items, AC1-AC25. The Architect wrote architecture.md and 8 slices. Product Lead round 1 was REVISE (13 items, applied); round 2 was REVISE with 2 text fixes, which the Foreman applied and verified. Slice 1 (cost/error log) APPROVED at 344a396 after 3 rounds; sprint1 fast-forwarded (2026-12-07). Slices 2-7 run in workflow harness-r4-build. Order (user): build slices 1-7 first, then the slice 8 live test phase. Start here: journal/2026-12-06.md, last block.*

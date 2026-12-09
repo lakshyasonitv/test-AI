@@ -251,6 +251,45 @@ export function pathTo(map: ExploreMap, entryId: string): { short: { url: string
   return { short: entry.reach, full: chain.filter((t) => !t.signIn).flatMap((t) => t.steps) };
 }
 
+/**
+ * The question a stuck item becomes when a walk ends: the person's answer is a hint the model sees on the retry ("The person answered: …").
+ * It names the control only, in fixed words: a screen label could match a form field's label, and an answer whose question names a
+ * field is used as that field's value.
+ */
+export const stuckQuestion = (i: Pick<FrontierItem, "control" | "fields" | "key">) =>
+  `How do I get past "${(i.control?.name ?? i.fields?.join(", ") ?? i.key).slice(0, 80)}"? (a hint, or "skip")`;
+
+/**
+ * When a walk ends, every stuck item waits for the person instead of being dropped: it becomes blocked on a question (the coverage
+ * panel shows it with a box and "Resume exploring"). Returns how many now wait.
+ */
+export function askAboutStuck(map: ExploreMap): number {
+  let n = 0;
+  for (const i of map.frontier) {
+    if (i.status !== "stuck") continue;
+    const q = stuckQuestion(i);
+    i.status = "blocked";
+    i.unlock = q;
+    i.why = `stuck: ${i.why ?? ""}`.slice(0, 200);
+    if (!map.inputs.some((x) => x.name === q)) map.inputs.push({ name: q, secret: false, supplied: false });
+    n++;
+  }
+  return n;
+}
+
+/** An answer of "skip" to a stuck item's question: the item is left (skipped by the person) and the answer is not passed on as a hint. */
+export function skipAnswered(map: ExploreMap, inputs: Record<string, string>): Record<string, string> {
+  const rest: Record<string, string> = {};
+  for (const [name, value] of Object.entries(inputs)) {
+    const items = map.frontier.filter((i) => i.status === "blocked" && i.unlock === name && i.why?.startsWith("stuck:"));
+    if (items.length && /^\s*skip\s*$/i.test(value)) {
+      for (const i of items) { i.status = "skipped"; i.why = "skipped by you"; }
+      map.inputs = map.inputs.filter((x) => x.name !== name);
+    } else rest[name] = value;
+  }
+  return rest;
+}
+
 export function reopen(map: ExploreMap, supplied: string[]): number {
   let n = 0;
   for (const i of map.frontier) if (i.status === "blocked" && i.unlock && supplied.includes(i.unlock)) { i.status = "open"; i.why = undefined; n++; }

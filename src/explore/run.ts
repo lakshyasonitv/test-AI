@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "playwright";
-import { runAgentTask, type Choose, type TrialEvent } from "../agent/loop.js";
-import { exploreSkill, exploreTask, itemCap, type ExploreEnv } from "../agent/skills/explore.js";
+import { runAgentTask, settlePage, type Choose, type TrialEvent } from "../agent/loop.js";
+import { attemptPlans, coverageSentence, exploreSkill, exploreTask, itemCap, type ExploreEnv } from "../agent/skills/explore.js";
 import { skillFor } from "../agent/skills.js";
 import { redactDeep, rememberSecret, secretValuesOf } from "../agent/secrets.js";
 import { fieldRoles } from "../agent/actions.js";
@@ -15,8 +15,9 @@ import type { AuthStep } from "../schema/appModel.js";
 import type { Step } from "../schema/ir.js";
 import type { PdfRun } from "../stages/salesforcePdfTrial.js";
 import type { TrialState } from "../stages/liveStoreTrial.js";
-import { newMap, observe, reopen, summary, type ExploreMap, type FrontierItem, type Transition } from "./map.js";
-import { maskedShot, readFacts, type Ref } from "./page.js";
+import { askAboutStuck, newMap, observe, pathTo, reopen, skipAnswered, summary, type ExploreMap, type FrontierItem, type Transition } from "./map.js";
+import { clearCover, maskedShot, readFacts, type Ref } from "./page.js";
+import { runStepLive } from "../stages/liveExtend.js";
 import { seedRun } from "./seed.js";
 
 /**
@@ -30,9 +31,9 @@ type Engine = ExploreEnv & {
   waiting: boolean;
   waitFrom: number;
   signTries: number;
+  /** Items in a row that ended in an error with no new transition between them (three: the person is asked). */
   errors: number;
-  stuckRun: number;
-  stuckAt: number;
+  errorsAt: number;
 };
 /** Same shape as makeRunId() in orchestrator.ts (which this file does not import: it is heavy and imports the trial code). */
 const newRunId = () => new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID().slice(0, 8);
@@ -125,11 +126,47 @@ function wrap(page: Page, env: Engine, inner: Choose): Choose {
       raw = await inner(prompt);
     }
     const action = rewrite(raw, env.refs, env);
+    // A dialog left open covers the control this action is for (the page behind a modal is inert): close it first, in code.
+    let cleared: string | undefined;
+    const t = action as { action?: unknown; role?: unknown; name?: unknown; nth?: unknown };
+    if (t && typeof t.action === "string" && TARGET.has(t.action) && typeof t.role === "string" && typeof t.name === "string") {
+      const c = await clearCover(page, { role: t.role, name: t.name, ...(typeof t.nth === "number" ? { nth: t.nth } : {}) });
+      if (c !== "clear") cleared = c === "still" ? "a dialog covers it and would not close" : `closed the dialog covering it (${c === "escape" ? "Escape" : "its close button"})`;
+    }
     try {
-      writeFileSync(path.join(env.dir, "turns", n + ".json"), JSON.stringify(redactDeep({ n, item: item?.id ?? null, code, prompt, reply: raw, action }, secretValuesOf(page)), null, 1));
+      writeFileSync(path.join(env.dir, "turns", n + ".json"), JSON.stringify(redactDeep({ n, item: item?.id ?? null, code, prompt, reply: raw, action, ...(cleared ? { cleared } : {}) }, secretValuesOf(page)), null, 1));
     } catch { /* evidence is best-effort */ }
     return action;
   };
+}
+
+/**
+ * Backtracking after a stuck item: back to a screen the map knows, by its recorded path, so the next item starts on a clean page (no
+ * dialog left open, no half-filled form). The stuck item's own screen first, then the start page. A sign-in page counts as arrived:
+ * the loop's own sign-in handling takes it from there. False: no known screen could be reached (the caller asks the person).
+ */
+export async function backtrack(page: Page, map: ExploreMap, entryId: string | undefined): Promise<boolean> {
+  const same = (a: string[], b: string[]) => a.join("|") === b.join("|");
+  const walk = async (url: string, steps: Step[]) => {
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15_000 });
+    await settlePage(page);
+    for (const s of steps) { await runStepLive(page, s, map.scope.origin); await settlePage(page, true); }
+  };
+  const entry = map.entries.find((e) => e.id === entryId);
+  const p = entry ? pathTo(map, entry.id) : undefined;
+  if (entry && p && !("blockedBy" in p)) {
+    for (const plan of attemptPlans(map, p)) {
+      try { for (const w of plan) await walk(w.url, w.steps); } catch { continue; }
+      const f = await readFacts(page);
+      if (f.signInWall || (f.route === entry.route && same(entry.heads, f.heads)) || entry.instances.includes(f.route)) { map.current = entry.id; return true; }
+    }
+  }
+  try { await walk(map.startUrl, []); } catch { return false; }
+  const f = await readFacts(page);
+  if (!f.heads.length && !f.controls.length) return false;
+  const home = map.entries.find((e) => (e.route === f.route && same(e.heads, f.heads)) || e.instances.includes(f.route));
+  map.current = home?.id;
+  return true;
 }
 
 /** The id shape makeRunId() makes: checked before it becomes part of a path. */
@@ -165,6 +202,7 @@ function takeInputs(page: Page, state: TrialState, map: ExploreMap, inputs: Reco
 export function supplyInputs(page: Page, run: PdfRun, state: TrialState, inputs: Record<string, string>): boolean {
   const env = engines.get(run);
   if (!env) return false;
+  inputs = skipAnswered(env.map, inputs);
   takeInputs(page, state, env.map, inputs);
   reopen(env.map, Object.keys(inputs));
   env.map.stop = undefined;
@@ -189,8 +227,9 @@ function makeEngine(page: Page, startUrl: string, state: TrialState, run: PdfRun
   let model = "";
   try { model = cacheModelDimension("main"); } catch { /* no model configured: a test run */ }
   const map = prior ?? newMap(runId, startUrl, { scope: { origin, pathPrefix: ex.scope?.startsWith("/") ? ex.scope : "/" }, budget, model });
-  const supplied = Object.keys(ex.inputs ?? {});
-  takeInputs(page, state, map, ex.inputs ?? {});
+  const given = prior ? skipAnswered(map, ex.inputs ?? {}) : ex.inputs ?? {};
+  const supplied = Object.keys(given);
+  takeInputs(page, state, map, given);
   if (prior) reopen(map, supplied);
   if (run.task.explore) delete run.task.explore.inputs;
   // The login stays in memory only, and is hidden from every text from now on.
@@ -212,7 +251,7 @@ function makeEngine(page: Page, startUrl: string, state: TrialState, run: PdfRun
       state.explore = summary(map);
     },
     writeShot(rel, bytes) { try { writeFileSync(path.join(dir, rel), bytes); } catch { /* best-effort */ } },
-    login, loginUrl: "", waiting: false, waitFrom: 0, signTries: 0, errors: 0, stuckRun: 0, stuckAt: 0,
+    login, loginUrl: "", waiting: false, waitFrom: 0, signTries: 0, errors: 0, errorsAt: 0,
   };
   // A non-GET request to the site between an action and the next turn is a commit: backtracking never replays it.
   page.on("request", (r) => { try { if (r.method() !== "GET" && new URL(r.url()).origin === origin) env.committed = true; } catch { /* not a URL */ } });
@@ -313,6 +352,14 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
     const item: FrontierItem | undefined = env.active;
     const leave = (s: FrontierItem["status"], why: string, unlock?: string) => { if (item) { item.status = s; item.why = why; if (unlock) item.unlock = unlock; if (s === "stuck") env!.noNew.add(item.id); env!.active = undefined; } };
     const resume = () => { state.question = undefined; state.stuckReason = ""; state.status = "running"; state.detail = ""; env!.save(); };
+    // The person is asked now (Take control, an answer, or Stop the run): the run comes back here when they answer or hand back.
+    const askPerson = (why: string) => {
+      state.status = "needs_input";
+      state.stuckReason = why.slice(0, 600);
+      state.question = { kind: "stuck", text: ("I'm stuck. " + why + " What should I do?").slice(0, 560), options: ["Take control", "Stop the run"] };
+      env!.save();
+    };
+    const lost = (from: string | undefined) => `I could not get back to a screen I know (tried ${from ? `"${env!.map.entries.find((e) => e.id === from)?.label ?? from}" and ` : ""}the start page).`;
     idle = env.turnNo === before ? idle + 1 : 0;
     if (idle >= 3) { env.map.stop = state.stopRun ? "stopped" : "no_progress"; env.done = true; env.save(); return; }
 
@@ -325,10 +372,13 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
       const q = state.question;
       if (q.kind === "purchase") leave("blocked", "would place a real order", `Turn on Test site for ${new URL(page.url()).host} (orders here are real)`);
       else if (q.kind === "stuck") {
+        // Stuck on one item is not the end of the site: the item waits for the person when the walk ends, and the run goes back to a
+        // screen it knows (a clean page: no dialog left open) and carries on with what is left. Budgets bound the walk, not a stuck count.
+        const from = item?.entry ?? env.map.current;
         leave("stuck", state.stuckReason || "stuck");
-        env.stuckRun = env.map.transitions.length === env.stuckAt ? env.stuckRun + 1 : 1;
-        env.stuckAt = env.map.transitions.length;
-        if (env.stuckRun >= 3) { env.map.stop = "stuck_repeatedly"; resume(); state.status = "inconclusive"; state.report = { verdict: "inconclusive", saved: "unverified", source: "runner", stage: "locate_record_or_upload", expected: "", record: "", checkedAt: new Date().toISOString(), observed: "Stuck three times in a row without a new transition." }; env.save(); return; }
+        resume();
+        if (!await backtrack(page, env.map, from)) { askPerson(lost(from)); return; }
+        continue;
       } else {
         const need = q.text.replace(/\s+/g, " ").slice(0, 80);
         if (!env.map.inputs.some((i) => i.name === need)) env.map.inputs.push({ name: need, secret: false, supplied: false });
@@ -337,16 +387,28 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
       resume();
       continue;
     }
-    if (status === "inconclusive" && !env.done && !state.stopRun && env.errors < 3) {
-      // An error inside one item (invalid replies, a page with no controls) ends that item, not the whole exploration.
-      env.errors = env.map.transitions.length === env.stuckAt ? env.errors + 1 : 1;
-      env.stuckAt = env.map.transitions.length;
-      leave("stuck", (state.report?.observed ?? "run error").slice(0, 160));
+    if (status === "inconclusive" && !env.done && !state.stopRun) {
+      // An error inside one item (invalid replies, a page with no controls) ends that item, not the whole exploration. Three in a row
+      // with nothing new found in between is not one item's trouble (the model or the site is failing): the person is asked now.
+      env.errors = env.map.transitions.length === env.errorsAt ? env.errors + 1 : 1;
+      env.errorsAt = env.map.transitions.length;
+      const why = (state.report?.observed ?? "run error").slice(0, 160);
+      const from = item?.entry ?? env.map.current;
+      leave("stuck", why);
       state.report = undefined;
       resume();
+      if (env.errors >= 3) { env.errors = 0; askPerson(`Three items in a row ended in an error. The last one: ${why}`); return; }
+      if (!await backtrack(page, env.map, from)) { askPerson(lost(from)); return; }
       continue;
     }
+    // "stuck_repeatedly" is no longer what a run of stuck items does (they backtrack, then ask): it stays as the value for a walk that
+    // ended for any other reason, and for maps saved before the change.
     if (!env.map.stop) env.map.stop = state.stopRun ? "stopped" : "stuck_repeatedly";
+    // The walk ended: what got stuck now waits for the person (a hint, or "skip"), each with a box in the coverage panel.
+    // Only a walk that ended on its own (nothing left, or a budget used): not one the person stopped or took control of.
+    if (env.done && env.map.stop !== "stopped" && askAboutStuck(env.map)) {
+      if (state.report) state.report = { ...state.report, observed: coverageSentence(env.map) };
+    }
     env.save();
     return;
   }

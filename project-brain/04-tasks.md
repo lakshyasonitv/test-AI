@@ -7,6 +7,10 @@
 - [ ] Reconnect Salesforce orgs; re-enter sealed test-account secrets
 - [ ] Fix paths in Desktop/new/.claude/start-*.cmd (old testbench layout)
 - [ ] Re-run the 4 timed-out test files, then G5 acceptance
+- [x] Explore: dismiss covering pop-ups, backtrack when stuck, ask the person (discovery/explore-backtrack, uncommitted), 2026-12-09
+- [x] Live re-run learnvibes: complete, 51 moves, 0 stuck (run 46f92d2c), 2026-12-09
+- [ ] Commit discovery/explore-backtrack (waits on the user)
+- [ ] Site-map display redesign: research session waiting on the user's choice of direction
 
 ## Agentic discovery regression (2026-12-04, discovery/sprint1, wt-disc-s1)
 - [x] Fixes 1 and 2 (7ec49f5, ba252ab), tick state in the tree (599c81f), need blocks only its branch (de0708d), 2026-12-04
