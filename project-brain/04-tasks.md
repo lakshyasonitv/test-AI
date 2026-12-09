@@ -10,6 +10,8 @@
 - [ ] Plan step 4: misbehaviour drills (tiny turn/token budget, exhausted run budget, flag typo, each provider).
 - [ ] Plan step 5: PR with the flag off only if every pass criterion holds; then a week on in Azure.
 - [ ] TD-205: fix the double count of IR calls in its own PR; then correct the pricing document's IR figures.
+- [ ] Renumber this branch's D-89 / TD-205: `Lakshya/agentic` uses D-88 (twice), D-89 and TD-205..217 (agree numbers with Lakshya).
+- [ ] Tell Lakshya: `laptop-backup/` is committed on `Lakshya/agentic` (no credentials found by scan, but it must not reach main); `migrationSiteModel` test fails in CI on a shallow clone.
 
 ## "Browse Jira" (D-87, 2026-12-01)
 
