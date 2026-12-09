@@ -1,5 +1,13 @@
 # Open tasks
 
+## New laptop setup (2026-12-08)
+- [x] Clone, bundle branches, npm ci, Playwright browsers (manual download), web:build, Claude config, Obsidian link
+- [x] New LLM key + Salesforce connections file in ~/.testbench-secrets
+- [x] Database caught up (0910 batch minus the user_id FK migration, 1007, the four Dec migrations); agent-settings route 200, 2026-12-08
+- [ ] Reconnect Salesforce orgs; re-enter sealed test-account secrets
+- [ ] Fix paths in Desktop/new/.claude/start-*.cmd (old testbench layout)
+- [ ] Re-run the 4 timed-out test files, then G5 acceptance
+
 ## Agentic sprints (2026-12-02, see sprints.md)
 - [ ] NOW: purchase guard (never place a real order or payment; ask the person) — review, merge
 - [ ] Sprint 3a via lsfactory: PRD → user yes → architect → slices → gates G1–G5 → merge → show

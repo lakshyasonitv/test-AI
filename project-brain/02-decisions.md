@@ -225,3 +225,9 @@ Rejected:
 What: a visible phone box (type=tel, or named mobile/phone/मोबाइल) whose form or page shows OTP wording (otpLogin.ts OTP_TERM) is treated like a password wall. The run pauses for the person, and the screen is checked again after each model reply.
 Why: on sabjimitra the agent typed seeded test data into the OTP login and pressed "Send OTP". With a valid-looking number, a real SMS would have gone to a stranger.
 Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages.
+
+## 2026-12-08 - Do not apply 20260910120200_user_id_foreign_keys to the shared database
+- **Decision:** leave the user_id -> auth.users foreign keys out when catching the database up.
+- **Why:** with AUTH_ENABLED=false the server stamps rows with the synthetic owner 00000000-0000-4000-8000-000000000001, which has no auth.users row; 349 existing rows carry it. Validated FKs fail to add, and even NOT VALID ones would reject every new local-mode save.
+- **Rejected:** adding them NOT VALID (still blocks new local-mode writes); creating a fake auth.users row for the synthetic owner (writes into Supabase's auth schema).
+- **Revisit when:** local mode stops writing the synthetic id to the shared database, or that id gets a real auth user.
