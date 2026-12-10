@@ -23,6 +23,7 @@
  * screenshots without an Azure setting change. Every failure is logged and swallowed: losing an
  * upload costs a screenshot after a restart, never a run.
  */
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { getServiceClient, isDbEnabled } from "./db.js";
@@ -156,7 +157,7 @@ export async function putStoredJson(key: string, value: unknown): Promise<boolea
   if (!key.startsWith(MODEL_PREFIX) || key.includes("..") || !artifactStoreEnabled()) return false;
   try {
     if (!(await ensureBucket())) return false;
-    const { error } = await getServiceClient()!.storage.from(artifactBucket()).upload(key, Buffer.from(JSON.stringify(value), "utf8"), { contentType: "application/json", upsert: true });
+    const { error } = await getServiceClient()!.storage.from(artifactBucket()).upload(key, Buffer.from(JSON.stringify(value), "utf8"), { contentType: "application/json", upsert: true, cacheControl: "0" });
     if (error) { console.error(`[artifacts] could not store ${key}: ${error.message}`); return false; }
     return true;
   } catch (err) {
@@ -166,10 +167,16 @@ export async function putStoredJson(key: string, value: unknown): Promise<boolea
 }
 
 /** Read one JSON object back from site-models/; null when the store is off, the object is missing or it cannot be read. */
+/**
+ * Download options for an object that is written over in place. Storage sits behind a cache that went on answering
+ * with the previous version after an upload (2026-12-10, two reads in a row gave the old and then the new one).
+ */
+export const freshRead = (): { cacheNonce: string } => ({ cacheNonce: randomUUID() });
+
 export async function getStoredJson<T>(key: string): Promise<T | null> {
   if (!key.startsWith(MODEL_PREFIX) || key.includes("..") || !artifactStoreEnabled()) return null;
   try {
-    const { data, error } = await getServiceClient()!.storage.from(artifactBucket()).download(key);
+    const { data, error } = await getServiceClient()!.storage.from(artifactBucket()).download(key, freshRead());
     if (error || !data) return null;
     return JSON.parse(await data.text()) as T;
   } catch { return null; }

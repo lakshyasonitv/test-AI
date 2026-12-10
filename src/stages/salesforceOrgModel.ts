@@ -206,7 +206,7 @@ type Rule = { name: string; field?: string; message: string; condition?: string 
 const MAX_RULE_FORMULAS = 20;
 
 /** Active validation rules per object, from the Tooling API; null when the API refused. */
-async function readValidationRules(apiGet: ApiGet, objects: string[]): Promise<Map<string, Rule[]> | null> {
+export async function readValidationRules(apiGet: ApiGet, objects: string[]): Promise<Map<string, Rule[]> | null> {
   if (!objects.length) return new Map();
   const inList = objects.map((o) => `'${o.replace(/'/g, "")}'`).join(",");
   const q = "SELECT Id, ValidationName, ErrorDisplayField, ErrorMessage, EntityDefinition.QualifiedApiName "

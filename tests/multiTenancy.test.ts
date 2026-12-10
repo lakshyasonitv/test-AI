@@ -373,6 +373,24 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "set org A's agent settings", method: "put", path: `/api/projects/${PROJ_A1}/agent-settings`, body: { agentEnabled: false }, mounted: "PUT /api/projects/:projectId/agent-settings" },
   { name: "read org A's test-site switch", method: "get", path: `/api/projects/${PROJ_A1}/test-site`, mounted: "GET /api/projects/:projectId/test-site" },
   { name: "set org A's test-site switch", method: "put", path: `/api/projects/${PROJ_A1}/test-site`, body: { enabled: true, host: "shop.example.com" }, mounted: "PUT /api/projects/:projectId/test-site" },
+  // API_TESTS_ENABLED: Salesforce API tests name a project; every route proves the project is the caller's organisation's (the gate answers 404 while the flag is off).
+  { name: "read org A's API tests", method: "get", path: `/api/projects/${PROJ_A1}/api-tests`, mounted: "GET /api/projects/:projectId/api-tests" },
+  { name: "draft an API test in org A's project", method: "post", path: `/api/projects/${PROJ_A1}/api-tests/draft`, body: { connectionId: "x", object: "Lead" }, mounted: "POST /api/projects/:projectId/api-tests/draft" },
+  { name: "save an API test into org A's project", method: "post", path: `/api/projects/${PROJ_A1}/api-tests`, body: { connectionId: "x", tests: [] }, mounted: "POST /api/projects/:projectId/api-tests" },
+  { name: "edit org A's API test", method: "put", path: `/api/projects/${PROJ_A1}/api-tests/${randomUUID()}`, body: { connectionId: "x", test: {} }, mounted: "PUT /api/projects/:projectId/api-tests/:testId" },
+  { name: "delete org A's API test", method: "delete", path: `/api/projects/${PROJ_A1}/api-tests/${randomUUID()}`, mounted: "DELETE /api/projects/:projectId/api-tests/:testId" },
+  { name: "roll back org A's API test records", method: "post", path: `/api/projects/${PROJ_A1}/api-tests/rollback`, body: { connectionId: "x" }, mounted: "POST /api/projects/:projectId/api-tests/rollback" },
+  { name: "run org A's API tests", method: "post", path: `/api/projects/${PROJ_A1}/api-tests/run`, body: { connectionId: "x" }, mounted: "POST /api/projects/:projectId/api-tests/run" },
+  // HTTP_API_TESTS_ENABLED: HTTP API tests (any website) name a project; every route proves it is the caller's organisation's (the gate answers 404 while the flag is off).
+  { name: "read org A's HTTP API tests", method: "get", path: `/api/projects/${PROJ_A1}/http-tests`, mounted: "GET /api/projects/:projectId/http-tests" },
+  { name: "save an HTTP API test into org A's project", method: "post", path: `/api/projects/${PROJ_A1}/http-tests`, body: { tests: [] }, mounted: "POST /api/projects/:projectId/http-tests" },
+  { name: "reorder org A's HTTP API tests", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/order`, body: { ids: [] }, mounted: "PUT /api/projects/:projectId/http-tests/order" },
+  { name: "set org A's HTTP API test variables", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/vars`, body: { vars: [] }, mounted: "PUT /api/projects/:projectId/http-tests/vars" },
+  { name: "set org A's HTTP API write hosts", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/write-hosts`, body: { hosts: [] }, mounted: "PUT /api/projects/:projectId/http-tests/write-hosts" },
+  { name: "send a request in org A's project", method: "post", path: `/api/projects/${PROJ_A1}/http-tests/send`, body: { request: { method: "GET", url: "https://example.com", headers: [] } }, mounted: "POST /api/projects/:projectId/http-tests/send" },
+  { name: "run org A's HTTP API tests", method: "post", path: `/api/projects/${PROJ_A1}/http-tests/run`, body: {}, mounted: "POST /api/projects/:projectId/http-tests/run" },
+  { name: "edit org A's HTTP API test", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/${randomUUID()}`, body: { test: {} }, mounted: "PUT /api/projects/:projectId/http-tests/:testId" },
+  { name: "delete org A's HTTP API test", method: "delete", path: `/api/projects/${PROJ_A1}/http-tests/${randomUUID()}`, mounted: "DELETE /api/projects/:projectId/http-tests/:testId" },
 ];
 
 /**

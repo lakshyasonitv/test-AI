@@ -1,0 +1,61 @@
+/* API tests tab. Everything is scoped under .rx-api; colours come from the theme variables, so light and dark both work. */
+.rx-api { display: flex; flex-direction: column; gap: 14px; }
+.rx-api-form { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.rx-api-form > input, .rx-api-form > textarea, .rx-api-form > select { width: 100%; max-width: 520px; }
+.rx-api-form > textarea { resize: vertical; font-family: inherit; }
+.rx-api-form > label { font-size: .78rem; font-weight: 500; margin-top: 4px; }
+.rx-api-part { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; padding: 8px 10px; min-width: 0; }
+.rx-api-part legend { font-size: .72rem; padding: 0 6px; color: var(--text-2); }
+.rx-api-field { display: grid; grid-template-columns: minmax(90px, 160px) minmax(0, 1fr) auto; gap: 6px 8px; align-items: center; margin-bottom: 6px; }
+.rx-api-field label { font-size: .75rem; overflow-wrap: anywhere; }
+.rx-api-wide { grid-column: 1 / -1; margin: 0; }
+.rx-api-notes { margin: 6px 0; padding-left: 18px; font-size: .78rem; }
+.rx-api-counts { margin: 8px 0; font-size: .85rem; }
+.rx-api-result { overflow-wrap: anywhere; border-top: 1px solid var(--line); padding: 8px 0; }
+.rx-api-result summary { cursor: pointer; }
+.rx-api-steps { margin: 8px 0 0; padding-left: 20px; font-size: .78rem; }
+.rx-api-steps li { margin-bottom: 8px; }
+.rx-api-choice { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; font-size: .82rem; }
+.rx-api-choice input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; }
+.rx-api-choice .hrow-meta { display: block; }
+.rx-api-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rx-api-json { margin-top: 10px; }
+.rx-api-json label { font-size: .75rem; font-weight: 500; }
+.rx-api-json textarea { display: block; width: 100%; margin-top: 4px; font-family: ui-monospace, Consolas, monospace; font-size: .75rem; line-height: 1.5; resize: vertical; }
+.rx-api-call { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px; margin: 6px 0; }
+.rx-api-call > div { min-width: 0; }
+.rx-api-call pre { margin: 4px 0 0; padding: 8px 10px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .72rem; line-height: 1.5; border: 1px solid var(--line); border-radius: 8px; }
+.rx-api-checks { border-collapse: collapse; margin: 6px 0; font-size: .72rem; display: block; max-width: 100%; overflow-x: auto; }
+.rx-api-checks th, .rx-api-checks td { border: 1px solid var(--line); padding: 3px 7px; text-align: left; overflow-wrap: anywhere; }
+.rx-api-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rx-api .rx-api-draft .hrow { align-items: flex-start; }
+.rx-api .rx-api-draft .hrow > input[type=checkbox] { flex: none; width: 18px; height: 18px; margin: 2px 0 0; }
+.rx-api .rx-api-draft .hrow-main { min-width: 0; }
+.rx-api .run-btn { width: auto; max-width: 100%; }
+
+/* Scenarios: several steps with linked records. */
+.rx-api .rx-api-steplist { margin: 8px 0; padding-left: 22px; font-size: .82rem; }
+.rx-api .rx-api-step { margin: 0 0 6px; padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
+.rx-api .rx-api-step.open { border-bottom-color: var(--line); }
+.rx-api .rx-api-steprow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; }
+.rx-api .rx-api-stepbtn { flex: 1 1 200px; min-width: 0; margin: 0; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.rx-api .rx-api-stepbtn:hover { background: var(--surface-hover); }
+.rx-api .rx-api-stepbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rx-api .rx-api-stepacts { display: flex; flex-wrap: wrap; gap: 4px; }
+.rx-api .rx-api-steppanel { margin: 8px 0 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); min-width: 0; }
+.rx-api .rx-api-steppanel .rx-api-part { background: var(--surface); }
+.rx-api .rx-api-lookup { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rx-api .rx-api-lookup > * { width: 100%; min-width: 0; }
+.rx-api .rx-api-outcome .rx-api-choice { padding: 3px 0; }
+.rx-api .rx-api-addstep { align-items: flex-end; }
+.rx-api .rx-api-lab { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rx-api .rx-api-lab label { font-size: .72rem; color: var(--text-2); }
+.rx-api .rx-api-calls { margin: 6px 0; }
+.rx-api .rx-api-calls > summary, .rx-api .rx-api-cleanup > summary { cursor: pointer; font-size: .75rem; }
+.rx-api .rx-api-cleanup { margin: 2px 0; }
+@media (max-width: 520px) {
+  .rx-api .rx-api-steplist { padding-left: 18px; }
+  .rx-api .rx-api-steppanel { padding: 6px; }
+  .rx-api-field { grid-template-columns: minmax(0, 1fr) auto; }
+  .rx-api-field label { grid-column: 1 / -1; }
+}

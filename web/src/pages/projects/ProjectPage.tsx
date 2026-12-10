@@ -9,6 +9,11 @@ import { MembersCard } from "./components/MembersCard";
 import { SignInCard } from "./components/SignInCard";
 import { SiteMapTab } from "./components/SiteMapTab";
 import { useSiteModel } from "../../lib/useSiteModel";
+import { useApiTests } from "../../lib/useApiTests";
+import { useHttpApiTests } from "../../lib/useHttpApiTests";
+import { HttpTestsTab } from "./httpTests/HttpTestsTab";
+import { ApiTestsTab } from "./apiTests/ApiTestsTab";
+import { isSalesforceBaseUrl } from "./apiTests/logic";
 import { errText } from "./helpers";
 import "../../styles/library.css";
 
@@ -36,8 +41,11 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   const [q, setQ] = useState("");
   // The tab lives in the hash (#/projects/<id>?tab=map) so a reload keeps it; replaceState fires no hashchange.
   const siteModel = useSiteModel();
-  const [tab, setTab] = useState<"overview" | "map">(() => (location.hash.includes("tab=map") ? "map" : "overview"));
-  const pickTab = (t: "overview" | "map") => { setTab(t); history.replaceState(null, "", `#/projects/${encodeURIComponent(projectId)}${t === "map" ? "?tab=map" : ""}`); };
+  const apiTestsOn = useApiTests();
+  const httpTestsOn = useHttpApiTests();
+  type Tab = "overview" | "map" | "api";
+  const [tab, setTab] = useState<Tab>(() => (location.hash.includes("tab=map") ? "map" : location.hash.includes("tab=api") ? "api" : "overview"));
+  const pickTab = (t: Tab) => { setTab(t); history.replaceState(null, "", `#/projects/${encodeURIComponent(projectId)}${t === "overview" ? "" : `?tab=${t}`}`); };
   // suiteId -> its cases, fetched once per suite on the first search of this visit (D-82).
   const [suiteCases, setSuiteCases] = useState<Map<string, CaseRow[] | "loading">>(new Map());
 
@@ -75,6 +83,11 @@ export function ProjectPage({ projectId }: { projectId: string }) {
     );
   }
 
+  // Each tab shows only for its own feature; with both off the page is exactly as before.
+  const isSf = isSalesforceBaseUrl(p.baseUrl);
+  const showApiTab = isSf ? apiTestsOn : httpTestsOn;
+  const showTabs = siteModel || showApiTab;
+  const shownTab: Tab = tab === "map" && siteModel ? "map" : tab === "api" && showApiTab ? "api" : "overview";
   const canManage = canManageProjects(me, unavailable);
   const canAuthor = canAuthorSuites(me, unavailable);
   const canDelete = canDeleteSuites(me, unavailable);
@@ -209,11 +222,13 @@ export function ProjectPage({ projectId }: { projectId: string }) {
           <a className="run-btn" href="#/">+ New test here</a>
         </div>
       </div>
-      {siteModel && <div data-dash="actions" role="tablist">
-        <button type="button" role="tab" className="dl-btn-inline" aria-selected={tab === "overview"} onClick={() => pickTab("overview")}>Overview</button>
-        <button type="button" role="tab" className="dl-btn-inline" aria-selected={tab === "map"} onClick={() => pickTab("map")}>Site map</button>
+      {showTabs && <div data-dash="actions" role="tablist">
+        <button type="button" role="tab" className="dl-btn-inline" aria-selected={shownTab === "overview"} onClick={() => pickTab("overview")}>Overview</button>
+        {siteModel && <button type="button" role="tab" className="dl-btn-inline" aria-selected={shownTab === "map"} onClick={() => pickTab("map")}>Site map</button>}
+        {showApiTab && <button type="button" role="tab" className="dl-btn-inline" aria-selected={shownTab === "api"} onClick={() => pickTab("api")}>API tests</button>}
       </div>}
-      {siteModel && tab === "map" ? <SiteMapTab projectId={projectId} canStart={recorder && canAuthor} /> : <>
+      {shownTab === "map" ? <SiteMapTab projectId={projectId} canStart={recorder && canAuthor} />
+        : shownTab === "api" ? (isSf ? <ApiTestsTab projectId={projectId} baseUrl={p.baseUrl || ""} canAuthor={canAuthor} /> : <HttpTestsTab projectId={projectId} baseUrl={p.baseUrl || ""} canAuthor={canAuthor} canManage={canManage} />) : <>
       {note && <p className={note.error ? "team-error" : "team-ok"}>{note.msg}</p>}
       {form?.mode === "project-edit" && (
         <div data-dash="card">

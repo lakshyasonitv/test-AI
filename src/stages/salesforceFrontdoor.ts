@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Page } from "playwright";
+import type { ApiSend } from "../apiTest/schema.js";
 
 /**
  * The Salesforce org connection a run signs in with (SALESFORCE_OAUTH_ENABLED, D-63).
@@ -46,6 +47,12 @@ export interface FrontdoorSession {
    * Throws a sentence with the HTTP status.
    */
   apiPost?(path: string, body: unknown): Promise<any>;
+  /**
+   * API_TESTS_ENABLED: any of GET/POST/PATCH/DELETE, answering {status, body} for EVERY HTTP answer
+   * (4xx/5xx included: a test judges the refusal). Rejects only with no answer (network, 30 s timeout)
+   * or a path that is not under the API root. Used by src/apiTest only.
+   */
+  apiSend?: ApiSend;
   /** Phase C: a second user of the same org (the approver), signed in by SECOND_USER_REF. */
   second?: FrontdoorSession;
   /**

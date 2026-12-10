@@ -162,6 +162,9 @@ import { generateSpec } from "../stages/generator.js";
 import { IR as IRSchema } from "../schema/ir.js";
 import { deleteTestAsset, saveTestAsset, testAssetEnabled, testAssetMaxBytes } from "../testAssetStore.js";
 import { registerMapRoutes } from "./mapRoutes.js";
+import { registerApiTestRoutes } from "./apiTestRoutes.js";
+import { registerHttpTestRoutes, httpApiTestsEnabled } from "./httpTestRoutes.js";
+import { apiTestsEnabled } from "../apiTest/schema.js";
 import { runExploreCases } from "../explore/cases.js";
 import { agentSettings, testSiteHostFor, testSiteSetting } from "../kb/projectMap.js";
 import { rememberRunSecrets, rememberRunSecretStrings } from "../runSecrets.js";
@@ -1109,6 +1112,10 @@ app.get("/api/health", (_req, res) => {
     ...(personasEnabled() ? { personas: true } : {}),
     // ADDITIVE, only with SITE_MODEL_ENABLED: the web app then shows the Site map tab, Explore again, case suggestions and the stale-case chip.
     ...(siteModelEnabled() ? { siteModel: true } : {}),
+    // ADDITIVE, only with API_TESTS_ENABLED and org connections on: the web app then shows the Salesforce API tests tab.
+    ...(apiTestsEnabled() && salesforceOAuthEnabled() ? { apiTests: true } : {}),
+    // ADDITIVE, only with HTTP_API_TESTS_ENABLED: the web app then shows the HTTP API tests tab (any website).
+    ...(httpApiTestsEnabled() ? { httpApiTests: true } : {}),
     ...(liveStoreEnabled() ? {liveStoreTrial:true} : {}),
     ...(livePdfEnabled() ? {salesforcePdfTrial:true} : {}),
     // ADDITIVE, only with SITE_MAP_GRAPH_ENABLED: the React app then draws the site map as a connected picture (SiteMapGraph).
@@ -1595,6 +1602,8 @@ app.post("/api/organisations", async (req, res) => {
 // --------------------------------------------------------------------------
 
 registerMapRoutes(app);
+registerApiTestRoutes(app);
+registerHttpTestRoutes(app);
 
 app.get("/api/projects", requireRole("viewer"), async (req, res) => {
   try {
@@ -3593,6 +3602,12 @@ export const BOOLEAN_ENV_FLAGS = [
   "SALESFORCE_OAUTH_ENABLED",
   "TEST_DATA_ENABLED",
   "SALESFORCE_PRODUCTION_ORGS_ENABLED",
+  // Salesforce API tests (src/apiTest/): create, read, update, delete and refused saves through the org's REST API. Off: routes answer 404.
+  "API_TESTS_ENABLED",
+  // HTTP API tests of any website (src/apiTest/http/): typed, cURL or Postman requests with checks. Off: routes answer 404.
+  "HTTP_API_TESTS_ENABLED",
+  // Lets HTTP API tests call localhost and private addresses. A local development server only. Off: those are refused.
+  "API_TESTS_ALLOW_PRIVATE_NETWORK",
   // Phase D (src/stages/salesforceCleanup.ts): delete what a run created in the org. Off: nothing deleted.
   "SALESFORCE_CLEANUP_ENABLED",
   // Phase D (src/stages/salesforceOracles.ts): read each created record through the API after a case. Off: no reads.

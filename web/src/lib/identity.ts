@@ -35,6 +35,10 @@ export interface Health {
   exploreRecovery?: boolean;
   /** REACT_UI_ONLY: "/" opens this app and the classic UI is only a back-up, so no page links into it. */
   reactUiOnly?: boolean;
+  /** API_TESTS_ENABLED: the API tests tab is offered on a Salesforce project. */
+  apiTests?: boolean;
+  /** HTTP_API_TESTS_ENABLED: API tests for any website (typed request, cURL, Postman) are offered on a non-Salesforce project. */
+  httpApiTests?: boolean;
 }
 
 /** True when the server says the React app is the only UI (REACT_UI_ONLY): hide every link into the classic UI. */
@@ -69,6 +73,8 @@ export function loadHealth(): Promise<Health> {
         siteMapGraph: h?.siteMapGraph === true,
         exploreRecovery: h?.exploreRecovery === true,
         reactUiOnly: h?.reactUiOnly === true,
+        apiTests: h?.apiTests === true,
+        httpApiTests: h?.httpApiTests === true,
       }))
       .catch(() => {
         // Not cached: a page opened while the server was restarting kept "recorder off" (and hid

@@ -6763,3 +6763,15 @@ or ask each persona's login, so a change that needs a walk is grounded as the de
 trace (later personas: screenshots only); (4) a login with MFA or CAPTCHA cannot be replayed (TOTP / auth
 profile work); (5) an org-connection Salesforce run cannot use personas (refused by the run route); (6) not yet
 confirmed by a real AI run on a real site. Do not enable the flag in production until (1)–(2) and (6).
+
+### TD-219. Salesforce API tests (API_TESTS_ENABLED): limits of the first version — Medium / Incomplete — **Open**
+
+(1) The one-run-per-project lock and the list of runs being executed live in one server process. With several replicas, two runs can start in one project, their writes to the one JSON document can overwrite each other, and another replica shows a live run as stopped. Keep it to one replica until the store has a real lock. (2) Lookups work in scenarios only, not in the one-record kinds; a flow with decisions, formulas, loops or scheduled paths gets a note and no test; 200 records at once and duplicate rules are not covered. (3) No per-role tests yet, although personas already have their own connections. (4) When a create gets no answer, the record may exist and is not looked for; the summary names its unique token. (5) Deleting a project leaves its stored document behind. (6) A validation-rule test proves the rule still works, not that the rule is what the business wanted.
+
+### TD-220. The recorder's address guard misses IPv4-mapped IPv6 in hex — Medium / Security — **Open**
+
+`isBlockedAddress` (`src/stages/recorder.ts`) unwraps `::ffff:127.0.0.1` only in dotted form, but `new URL` rewrites it to `[::ffff:7f00:1]`, which the function calls allowed. It also knows no NAT64 (`64:ff9b::/96`), 6to4, `192.0.0.0/24` or `198.18.0.0/15`. Read in code, not tried in the recording browser. Fix: use `isPublicAddress` from `src/apiTest/http/send.ts`, which allows global unicast only.
+
+### TD-221. API tests for any website (HTTP_API_TESTS_ENABLED): limits of the first version — Medium / Incomplete — **Open**
+
+(1) One server process only, like TD-219 (1): same document, same in-memory lock. (2) No OpenAPI import, no form-data or file bodies, no OAuth or digest sign-in, no XML paths. (3) Records a test creates are not cleaned up: add a DELETE test after it. (4) A GET that changes data cannot be recognised. (5) Secret fields of an answer are recognised by name; an unnamed or oddly named one is stored in the latest 3 runs. (6) The "certificate is not valid" answer has no test.

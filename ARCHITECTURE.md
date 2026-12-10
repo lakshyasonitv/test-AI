@@ -386,6 +386,36 @@ Full walkthrough of the editing flow, saved cases and gate cases both:
 | `backoff.ts` | Exponential backoff, per-attempt timeout, rate-limit detection + key rotation |
 | `json.ts` | Strip markdown fences and parse JSON from LLM output |
 
+### `src/apiTest/` — Salesforce API tests (D-92, behind `API_TESTS_ENABLED`)
+
+No browser and no IR: these run through the org connection (`FrontdoorSession.apiSend`).
+
+| File | Job |
+|---|---|
+| `schema.ts` | The format: `ApiTestDraft` (lifecycle / saved / refused), where each expected result came from, results and runs |
+| `describe.ts` | `readFields` from the org's describe; `checkDraft` refuses a draft the org could not take or whose check proves nothing |
+| `draft.ts` | `draftTests`: the standard test with no model, plus one optional model call whose expected values code verifies |
+| `linked.ts`, `flows.ts` | The parents a record needs, and scenarios made from an active flow's definition (no model) |
+| `scenario.ts` | Runs a scenario's steps through run.ts's calls and judging, and cleans up newest first |
+| `run.ts`, `compare.ts` | `runApiTest`: sends, judges, always deletes; `deleteLeft`, `enoughCalls`; comparison by value |
+
+`src/server/apiTestStore.ts` keeps one JSON document per project; `src/server/apiTestRoutes.ts` holds the seven
+`/api/projects/:projectId/api-tests` routes (404 when the flag is off). Each step of the latest 3 runs keeps its request and
+the org's answer. UI: `web/src/pages/projects/apiTests/`, as a project tab and as "API testing" in the menu (`#/api`).
+
+### `src/apiTest/http/` — API tests for any website (D-93, behind `HTTP_API_TESTS_ENABLED`)
+
+| File | Job |
+|---|---|
+| `schema.ts` | The format: request, checks, values kept for later tests, variables. Pure: the web app imports it |
+| `importers.ts`, `variants.ts` | cURL and Postman to drafts, secrets moved out, scripts never run; related tests from HTTP conventions. Pure |
+| `vars.ts`, `path.ts`, `judge.ts` | Filling and masking `{{variables}}`, reading a JSON path, judging the checks. Pure |
+| `send.ts` | The only place that calls a typed address: public addresses only, no redirects, size and time limits |
+| `run.ts` | One test: fill, guard writes, send, judge, keep values, build what may be stored |
+
+`src/server/httpTestRoutes.ts` holds the `/api/projects/:projectId/http-tests` routes; the data is the `http` part of the document
+in `apiTestStore.ts`. UI: `web/src/pages/projects/httpTests/`.
+
 ### `src/jira/` — Jira Phase 1 (D-71, behind `JIRA_ENABLED`)
 
 | File | LLM? | Purpose |

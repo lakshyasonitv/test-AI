@@ -534,6 +534,26 @@ export function frontdoorSessionFor(
       if (!res.ok) throw new Error(`Salesforce API POST ${path.split("?")[0]} answered HTTP ${res.status}`);
       return res.json();
     },
+    apiSend: async (method, path, body) => {
+      if (!path.startsWith("/") || path.includes("://") || path.includes("..") || path.includes("//")) {
+        throw new Error("Salesforce API path is not allowed");
+      }
+      await refreshIfOld(c, cfg, fetchImpl);
+      const runId = currentRunId();
+      if (runId) rememberRunSecretStrings(runId, [c.accessToken]);
+      const res = await fetchImpl(`${c.instanceUrl}/services/data/${SF_API_VERSION}${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${c.accessToken}`, accept: "application/json",
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      // 204 and non-JSON answers have no body to parse.
+      const parsed = await res.json().then((b: any) => b, () => null).catch(() => null);
+      return { status: res.status, body: parsed ?? null };
+    },
   };
 }
 

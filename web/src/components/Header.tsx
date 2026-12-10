@@ -14,10 +14,11 @@ export function Header({ route, me }: { route: Route; me: Identity | null }) {
   const on = (yes: boolean) => (yes ? "on" : "");
   const [recorder, setRecorder] = useState(false);
   const [agentic, setAgentic] = useState(false);
+  const [apiTests, setApiTests] = useState(false);
   const reactOnly = useReactUiOnly();
   // Re-read on every page change: free once the server has answered (cached), and a menu that
   // missed the answer — the server was restarting — gets the Record item back on the next click.
-  useEffect(() => { loadHealth().then((h) => { setRecorder(h.recorder); setAgentic(!!h.salesforcePdfTrial || !!h.liveStoreTrial); }).catch(() => {}); }, [route.name]);
+  useEffect(() => { loadHealth().then((h) => { setRecorder(h.recorder); setApiTests(h.apiTests === true || h.httpApiTests === true); setAgentic(!!h.salesforcePdfTrial || !!h.liveStoreTrial); }).catch(() => {}); }, [route.name]);
 
   return (
     <header className="rx-top">
@@ -27,6 +28,7 @@ export function Header({ route, me }: { route: Route; me: Identity | null }) {
         <a href="#/" className={on(route.name === "newtest")}>New test</a>
         <a href="#/projects" className={on(inLibrary)}>Projects</a>
         <a href="#/history" className={on(route.name === "history" || route.name === "run")}>History</a>
+        {apiTests && <a href="#/api" className={on(route.name === "api")}>API testing</a>}
         {recorder && <a href="#/record" className={on(route.name === "record")}>● Record</a>}
         {agentic && <a href="#/agentic" className={on(route.name === "agentic")}>Agentic testing</a>}
         {showTeam && <a href="#/team" className={on(route.name === "team")}>Team</a>}
