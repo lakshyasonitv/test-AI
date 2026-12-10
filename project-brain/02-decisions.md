@@ -241,3 +241,14 @@ Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages
 - **Decision:** step 1 (now): REACT_UI_ONLY sends "/" to /app/, keeps the classic UI at /classic/ as a back-up, and the React app stops linking into it. Step 2 (later): delete the classic UI and its tests.
 - **Why:** the user wants the React app only, for the long run; every newer feature (Record, Agentic testing, Site map) lives only there, and it already has every classic page.
 - **Rejected for now:** deleting the classic UI at once: ~40 test files read public/app.js, CLAUDE.md rules 3/4 are written around it, and merging to main deploys to Azure for teammates. A flag (default off) keeps Azure unchanged until it is set there.
+
+## 2026-11-19 — The brain loads with one command, `/brain` (user)
+The user asked for a way to initialise the brain "every time by a command", using another project's brain zip as
+the reference. **Why a skill:** a skill in `.claude/skills/brain/` is a `/brain` slash command and is in git (the
+brain before 2026-10-13 was lost because it lived only on one machine). **Why the zip's shape:** a rewritten
+`Current state` + `Start here next time` under a `last_log` frontmatter keeps the start read short. The old stacked
+"Last updated" paragraphs had grown to 165 lines and already missed the 2026-11-18 push. **Why a drift check:**
+commits after the last brain commit are listed at start, so an unlogged commit shows up instead of silently making
+the brain wrong (the 2026-09-18 lesson in CLAUDE.md). **Rejected:** copying the zip's `00-overview.md` /
+`01-architecture.md` (they would restate `README.md` / `ARCHITECTURE.md`, D-01), and importing the zip itself (it
+is a different project's brain).

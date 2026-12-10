@@ -42,6 +42,15 @@
 - [ ] Scroll/reveal step (TD-204), download comparison (TD-206), sha256 check at replay (TD-207).
 - [ ] Assets off local disk; clean up trial PDFs that were never saved (TD-208).
 - [ ] Live Salesforce rerun of the trial with a final report, still unproven.
+*Last updated: 2026-11-19 (the `## Now` section). The topic sections below were last reviewed 2026-11-06
+and may be stale.*
+
+## Now
+
+- [ ] USER: give Manager credentials for LearnVibes; then write the Manager-role cases.
+- [ ] USER: decide on case `621fc78e`: it stores a literal admin email/password in its steps (rule 5).
+- Standing: keep `local/run-creds-from-env` local and never push it. Real submissions on LearnVibes need the
+  user's OK each time.
 
 ## File upload phase (2026-11-30, `codex/recorder-dashboard-fix`)
 

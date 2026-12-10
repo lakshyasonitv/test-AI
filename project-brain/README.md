@@ -5,6 +5,10 @@ Read `03-progress.md` and the newest file in `journal/` at the start of every se
 journal + progress + tasks (and `02-decisions.md` for process decisions, with reasons) at the end of
 every session that changes anything.
 
+**Command:** `/brain` (or `/brain start`) loads it and gives the "where we left off" summary with a drift
+check against git; `/brain log` writes the session in; `/brain init` creates missing files only. The
+command lives in `.claude/skills/brain/SKILL.md` (tracked; the rest of `.claude/` stays ignored).
+
 | File | Holds |
 |---|---|
 | `03-progress.md` | Where things stand right now: branch, last commits, test baseline, what is shipped and what is open |

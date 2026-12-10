@@ -44,6 +44,39 @@ Verification: tsc, web typecheck and web build are clean. Full vitest run: 3386 
 
 Proven only on a synthetic site. No real Salesforce trial can be saved yet, because each needs a hand
 sign-in (TD-205). Open gaps are TD-204..TD-211. See journal/2026-12-01.md.*
+---
+project: Testbench
+status: active
+last_log: 2026-12-10
+---
+
+# Progress — where we are
+
+`/brain` reads this file down to `## History`; `/brain log` rewrites the two sections below. Everything
+under `## History` is frozen. From 2026-11-19 on, the journal is the history.
+
+## Current state
+
+*2026-12-10.*
+- **Working branch `feat/qa-all-features`**, pushed to origin. `80add99` is the API testing work: Salesforce
+  records, flows, triggers and approvals (D-92), and any website's HTTP API (D-93). Both flags default off.
+- `main` is untouched by this work; a push to `main` deploys. Its Jira work is not in this branch yet
+  (7 doc/test conflicts in a trial merge).
+- `local/run-creds-from-env` (`d4b66d6`) stays **local only: never push it.** It is not in this branch.
+- On the scratch org 17 of 18 scenarios pass. The failing one shows a gap in the org: see the 2026-12-10 journal.
+- Baseline (2026-12-10): `tsc` clean. Full `vitest` run 4756 passed / 1 failed / 23 skipped; the failure was a
+  test edited while the run was going, and it passes since. No full run was made after that.
+
+## Start here next time
+
+1. `applyCredentials` password leak (`src/stages/credentials.ts`): the user decides between the default path and a
+   flag. Keep `LOGIN_BY_CODE_ENABLED` off until it is fixed.
+2. Bring `main`'s Jira work into the branch, then a PR to `main` (user has not decided).
+3. API tests offered next: per-role permissions, 200 records at once, duplicate rules, OpenAPI import.
+4. Still open from 2026-11-19: case `621fc78e` stores a literal admin login (rule 5); Manager-role cases for
+   LearnVibes need credentials from the user.
+
+## History
 
 *Last updated: 2026-11-30. On `codex/recorder-dashboard-fix`, first file-upload vertical slice is
 implemented but uncommitted: default-off flag, recorder file picker/raw route, opaque local asset
