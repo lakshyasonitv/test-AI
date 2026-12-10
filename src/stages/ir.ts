@@ -23,7 +23,7 @@ import { applyTestData, dateTimeFills, datedFieldChecks, testDataEnabled } from 
 import {
   applyCredentials, credentialPolicyFor, promptCarriesCredentials,
   credentialFieldMap, credentialKindForTarget, credentialFieldsNeeded, envValueRef, isEnvValueRef,
-  NEGATIVE_CATEGORIES, type Credentials, type CredentialKind,
+  NEGATIVE_CATEGORIES, type Credentials, type CredentialFieldMap,
 } from "./credentials.js";
 import { fixedLoginRun, sameSalesforceApp } from "./salesforceOrgLogin.js";
 import { llmCacheGet, llmCacheSet, makeCacheKey, isCacheableResult, llmCacheVersion } from "../kb/llmCache.js";
@@ -746,7 +746,7 @@ export function irAlreadyLogsIn(ir: IR, auth: AuthOutcome | undefined, model: Ap
  * already added); this function only decides WHAT.
  */
 export function swapInRecordedLogin(
-  steps: Step[], auth: AuthOutcome | undefined, fieldMap: Map<string, CredentialKind>,
+  steps: Step[], auth: AuthOutcome | undefined, fieldMap: CredentialFieldMap,
 ): Step[] | null {
   if (auth?.status !== "authenticated" || !auth.loginUrl || !auth.loginSteps?.length) return null;
   const recorded = new Set(auth.loginSteps.filter((s) => s.credential).map((s) => s.css.toLowerCase()));
@@ -2474,6 +2474,8 @@ Example — handling duplicate selectors with nth:
     entryUrl, system, cacheModelDimension("main"), llmCacheDimension("main"), llmCacheVersion(), ...mapSignature,
     // TD-139: an IR cached before the request-values check could replay one that drops the values.
     ...(currentRunTargetApp() === "salesforce" ? ["ir-values:1", `sf-micro:${SALESFORCE_MICRO_ELEMENTS}`] : []),
+    // TD-222: an IR cached before it can hold the real password's reference in a box that is not the login's.
+    ...(creds ? ["login-fields:1"] : []),
     // TD-162: an IR cached without the guard can end on the page's own error. Only guarded cases' keys change.
     ...(refuseErrors ? ["hollow-guards:1"] : []),
     // D-85: screen mode grounds differently (and every screen-mode run may take one more attempt when

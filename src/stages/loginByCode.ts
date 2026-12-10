@@ -1,6 +1,6 @@
 import type { Step } from "../schema/ir.js";
 import type { AuthOutcome } from "../schema/appModel.js";
-import { credentialKindForTarget, envValueRef, isEnvValueRef, type CredentialKind, type CredentialPolicy } from "./credentials.js";
+import { credentialKindForTarget, envValueRef, isEnvValueRef, type CredentialFieldMap, type CredentialPolicy } from "./credentials.js";
 import { stripModelLogin } from "./personas.js";
 
 /**
@@ -49,7 +49,7 @@ export function enforceLoginByCode(args: {
   isLoginCase: boolean;
   credPolicy: CredentialPolicy;
   auth: AuthOutcome | undefined;
-  fieldMap: Map<string, CredentialKind>;
+  fieldMap: CredentialFieldMap;
   baseUrl: string;
   /** The recorded login, as steps (buildLoginPrefix); empty when none was recorded. */
   recordedLogin: Step[];

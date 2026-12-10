@@ -6775,3 +6775,19 @@ confirmed by a real AI run on a real site. Do not enable the flag in production 
 ### TD-221. API tests for any website (HTTP_API_TESTS_ENABLED): limits of the first version — Medium / Incomplete — **Open**
 
 (1) One server process only, like TD-219 (1): same document, same in-memory lock. (2) No OpenAPI import, no form-data or file bodies, no OAuth or digest sign-in, no XML paths. (3) Records a test creates are not cleaned up: add a DELETE test after it. (4) A GET that changes data cannot be recognised. (5) Secret fields of an answer are recognised by name; an unnamed or oddly named one is stored in the latest 3 runs. (6) The "certificate is not valid" answer has no test.
+
+### TD-222. The real password could go into a form that is not the login — High / Security — **Fixed 2026-12-10; limits open**
+
+`lastFillIndexByKind` (`credentials.ts`) gave the real password to the LAST fill whose name held "pass", on any page: a
+"Password hint", a "New password", or the Password of an "Add user" form after the login. The login then kept the
+model's invented value. The live walk used the same function, so it did the same. None of the saved runs on the dev
+laptop had hit it.
+**Fix:** the login is picked by the steps' structure (a fill that already holds the reference; else the first form with
+exactly one password box, preferring one that asks only for credentials; then its repeat, for wrong-then-right cases).
+A field the DOM says is not `type=password` is no password on a site that uses that type. The IR and walk cache keys
+gained `login-fields:1` for runs with an account. `tests/credentialLeak.test.ts` (with a real browser); old and new code
+choose the same fields on all 386 saved IRs compared.
+**Still open:** (1) a case with NO login step whose only form has one password box (an "Add user" form, a sign-up at an
+address that does not say so) still counts that form as the login. (2) With no password fill at all, the last
+email-like field still gets the real username. (3) The fix applies when a test is compiled: a test saved with the
+reference in a wrong box keeps it until it is edited.

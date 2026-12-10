@@ -20,11 +20,14 @@ export interface Credentials {
 // ---------------------------------------------------------------------------
 
 export type CredentialKind = "username" | "password";
+/** What the DOM says about each field. "other": named like a password, but its input is not one ("Password hint"). */
+export type CredentialFieldMap = Map<string, CredentialKind | "other">;
 
 // Password is checked first (more specific); the identifier family is broad. Login forms
 // don't tag fields machine-readably — the AppModel just has role "textbox" with a human
 // name — so this matches on that name.
-const PASSWORD_NAME = /pass/i;
+// Not "Passport", "Passeport" or "Passenger". Kept as broad as it was otherwise: Passwort, mot de passe, passord.
+const PASSWORD_NAME = /pass(?!e?port|enger)/i;
 const USERNAME_NAME = /user|email|login|account/i;
 
 const normKey = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -42,11 +45,11 @@ const normKey = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
  * instead. The answer was already in the same app model — inputType email / password — and
  * simply wasn't being read.
  */
-export function credentialFieldMap(appModel: AppModel): Map<string, CredentialKind> {
-  const map = new Map<string, CredentialKind>();
-  const add = (field: { name?: string; placeholder?: string; label?: string; id?: string },
-               kind: CredentialKind) => {
-    for (const s of [field.placeholder, field.name, field.label, field.id]) {
+export function credentialFieldMap(appModel: AppModel): CredentialFieldMap {
+  const map: CredentialFieldMap = new Map();
+  const add = (field: { name?: string; placeholder?: string; label?: string; id?: string; ariaLabel?: string },
+               kind: CredentialKind | "other") => {
+    for (const s of [field.placeholder, field.name, field.label, field.id, field.ariaLabel]) {
       const k = normKey(s ?? "");
       // First writer wins: a password field's own strings must never be relabelled by a
       // later field that happens to share a placeholder.
@@ -79,6 +82,15 @@ export function credentialFieldMap(appModel: AppModel): Map<string, CredentialKi
       });
     }
   }
+  // Last, so a real credential field keeps its strings. Only on a site seen to use type=password: one that
+  // draws its password box as plain text still has nothing but the name to go by.
+  const fields = appModel.pages.flatMap((p) => (p.forms ?? []).flatMap((f) => f.fields ?? []));
+  if (fields.some((f) => (f.inputType ?? "").toLowerCase() === "password")) {
+    for (const f of fields) {
+      if ((f.inputType ?? "").toLowerCase() === "password") continue;
+      if ([f.placeholder, f.name, f.label, f.id, f.ariaLabel].some((x) => PASSWORD_NAME.test(x ?? ""))) add(f, "other");
+    }
+  }
   return map;
 }
 
@@ -90,7 +102,7 @@ export function credentialFieldMap(appModel: AppModel): Map<string, CredentialKi
  *  sites where DOM discovery found no forms at all. */
 export function credentialKindForTarget(
   target: Target | undefined,
-  fieldMap?: Map<string, CredentialKind>,
+  fieldMap?: CredentialFieldMap,
 ): CredentialKind | undefined {
   if (fieldMap?.size) {
     // Target carries placeholder/label directly as well as the accessible name, and any of
@@ -98,7 +110,7 @@ export function credentialKindForTarget(
     // stripped to their bare value so an id-keyed field still matches.
     for (const s of [target?.name, target?.placeholder, target?.label, target?.css, target?.testId]) {
       const hit = s && fieldMap.get(normKey(String(s).replace(/^#/, "")));
-      if (hit) return hit;
+      if (hit) return hit === "other" ? undefined : hit;
     }
   }
   const name = target?.name ?? "";
@@ -117,7 +129,7 @@ export function credentialKindForTarget(
 export function credentialForTarget(
   target: Target | undefined,
   creds: Credentials,
-  fieldMap?: Map<string, CredentialKind>,
+  fieldMap?: CredentialFieldMap,
   policy: CredentialPolicy = "full",
 ): string | undefined {
   const kind = credentialKindForTarget(target, fieldMap);
@@ -159,7 +171,7 @@ export function credentialForTarget(
  */
 export function credentialKindForStep(
   step: { target?: Target; value?: string } | undefined,
-  fieldMap?: Map<string, CredentialKind>,
+  fieldMap?: CredentialFieldMap,
 ): CredentialKind | undefined {
   const kind = kindOfEnvVar(isEnvValueRef(step?.value));
   if (kind) return kind;
@@ -170,7 +182,7 @@ export function credentialKindForStep(
 export function credentialForStep(
   step: { target?: Target; value?: string } | undefined,
   creds: Credentials,
-  fieldMap?: Map<string, CredentialKind>,
+  fieldMap?: CredentialFieldMap,
   policy: CredentialPolicy = "full",
 ): string | undefined {
   const kind = credentialKindForStep(step, fieldMap);
@@ -415,7 +427,7 @@ export interface CredentialRestoration {
 export function restoreCredentialRefs(
   edited: Step[],
   originals: Step[],
-  fieldMap?: Map<string, CredentialKind>,
+  fieldMap?: CredentialFieldMap,
 ): CredentialRestoration {
   const steps = edited.map((s) => ({ ...s }));
   const live = edited.map((s) => ({ ...s }));
@@ -765,54 +777,89 @@ export function credentialPolicyFor(
 
 const REGISTRATION_URL = /register|signup|sign-up|create-account|join/i;
 
-/** For each credential kind, the index of its fill step in this list that would actually
- *  be substituted.
+const LOGIN_URL = /log-?in|sign-?in|auth/i;
+
+type FillStep = { action: string; target?: Target; value?: string };
+
+/** The same box on the page: by selector when both steps have one, else by what it is called. */
+function sameField(a: Target | undefined, b: Target | undefined): boolean {
+  if (a?.css && b?.css) return a.css === b.css;
+  const key = (t: Target | undefined) => normKey(t?.name || t?.label || t?.placeholder || t?.testId || "");
+  return key(a) !== "" && key(a) === key(b);
+}
+
+/** Is the password fill at `at` another try at the login whose password is at `first`? Only when nothing between
+ *  them leads elsewhere: one click (the submit, or a "Log in" link after going back), and no other address. */
+function isAnotherTry(steps: FillStep[], first: number, at: number): boolean {
+  if (!sameField(steps[first].target, steps[at].target)) return false;
+  const pathBefore = (i: number): string | undefined => {
+    for (let j = i; j >= 0; j--) {
+      const url = steps[j].action === "navigate" ? steps[j].target?.url : undefined;
+      if (url) try { return new URL(url, "http://x").pathname.replace(/\/+$/, "") || "/"; } catch { return url; }
+    }
+    return undefined;
+  };
+  let clicks = 0;
+  let moved = false;
+  for (let i = first + 1; i < at; i++) {
+    if (steps[i].action === "navigate") { clicks = 0; moved = true; }
+    else if (steps[i].action === "click" || steps[i].action === "press") clicks++;
+  }
+  if (clicks > 1) return false;
+  const path = pathBefore(at);
+  return !moved || path === pathBefore(first) || LOGIN_URL.test(path ?? "");
+}
+
+/**
+ * For each credential kind, the index of the fill step that signs in; that step alone gets the real value.
  *
- *  When a password field is present, the login form is the form containing the LAST password
- *  fill step (handling compound valid+invalid attempts), and the paired username field is the
- *  username fill step immediately associated with that password field. Post-login fields
- *  (e.g. Email in an Add User or Checkout form) that appear after the login form are excluded. */
+ * It used to be the LAST password-like fill, so a "Password hint" or an "Add user" form after the login got the real
+ * password and the login kept an invented one (TD-222). Now decided by the steps' structure:
+ *   1. a password fill that already holds the reference (the recorded login) is the login;
+ *   2. else the first form with exactly ONE password box (two is a sign-up or a change of password), preferring one
+ *      that asks for nothing but credentials;
+ *   3. then its last repeat, for a case that logs in wrong first and right second (`isAnotherTry`).
+ * The username is the closest one before that password, or after it in the same form.
+ */
 export function lastFillIndexByKind(
-  steps: { action: string; target?: Target; value?: string }[],
-  fieldMap?: Map<string, CredentialKind>,
+  steps: FillStep[],
+  fieldMap?: CredentialFieldMap,
   legUrlAt?: (string | null | undefined)[],
 ): Map<CredentialKind, number> {
   const last = new Map<CredentialKind, number>();
-
-  const fillInfos: { index: number; kind: CredentialKind }[] = [];
-  steps.forEach((step, i) => {
-    if (step.action !== "fill") return;
-    if (legUrlAt && REGISTRATION_URL.test(legUrlAt[i] ?? "")) return;
-    // Value-first, the same resolution `runStepLive` uses. This MUST match, or the two disagree
-    // about which fills are credential fills: the walk would substitute a real password into a
-    // step this function never classified, which is exactly the compound-login case ("wrong
-    // password, then the right one") whose earlier leg must keep the value it was authored with.
-    // While the field map was the only signal, an unclassifiable box made this map empty and
-    // every fill looked like the final attempt — so the bug was masked rather than compounded.
-    const kind = credentialKindForStep(step, fieldMap);
-    if (kind) {
-      fillInfos.push({ index: i, kind });
-    }
+  // Value-first, the same resolution `runStepLive` uses. This MUST match, or the live walk and the
+  // executed test disagree about which fills are credential fills (TD-84).
+  const kinds = steps.map((step, i) =>
+    step.action !== "fill" || (legUrlAt && REGISTRATION_URL.test(legUrlAt[i] ?? "")) ? undefined : credentialKindForStep(step, fieldMap));
+  // One form, as far as steps can show it: the fills between two clicks, key presses or navigations.
+  const formAt: number[] = [];
+  let form = 0;
+  steps.forEach((s, i) => {
+    if (s.action === "click" || s.action === "press" || s.action === "navigate") form++;
+    formAt[i] = form;
   });
 
-  const lastPasswordInfo = [...fillInfos].reverse().find((f) => f.kind === "password");
-
-  if (lastPasswordInfo) {
-    last.set("password", lastPasswordInfo.index);
-    // Paired username field: closest username fill step at or before (or immediately adjacent to)
-    // the last password field.
-    const pairedUsername = [...fillInfos]
-      .filter((f) => f.kind === "username" && f.index <= lastPasswordInfo.index + 2)
-      .pop();
-    if (pairedUsername) {
-      last.set("username", pairedUsername.index);
-    }
-  } else {
-    // Fallback if no password field was identified
-    const lastUsername = [...fillInfos].reverse().find((f) => f.kind === "username");
-    if (lastUsername) last.set("username", lastUsername.index);
+  const passwords = kinds.flatMap((k, i) => (k === "password" ? [i] : []));
+  if (!passwords.length) {
+    const username = kinds.lastIndexOf("username");
+    if (username >= 0) last.set("username", username);
+    return last;
   }
 
+  let login = passwords.filter((i) => isEnvValueRef(steps[i].value)).pop();
+  if (login === undefined) {
+    const single = passwords.filter((i) => !passwords.some((j) => j !== i && formAt[j] === formAt[i]));
+    const onlyCredentials = (i: number) => !steps.some((s, j) =>
+      formAt[j] === formAt[i] && (s.action === "fill" || s.action === "select") && !kinds[j]);
+    const first = single.find(onlyCredentials) ?? single[0];
+    if (first === undefined) return last;
+    login = first;
+    for (const i of single) if (i > login && isAnotherTry(steps, login, i)) login = i;
+  }
+  last.set("password", login);
+  for (let i = kinds.length - 1; i >= 0; i--) {
+    if (kinds[i] === "username" && (i < login || formAt[i] === formAt[login])) { last.set("username", i); break; }
+  }
   return last;
 }
 
@@ -828,7 +875,7 @@ export function applyCredentials(
   creds: Credentials,
   policy: CredentialPolicy = "full",
   legUrlAt?: (string | null | undefined)[],
-  fieldMap?: Map<string, CredentialKind>,
+  fieldMap?: CredentialFieldMap,
 ): void {
   // A fill whose value IS the user's real credential becomes the env reference whatever the
   // case's policy (TECH_DEBT.md TD-156). The same value is typed at run time (the executor puts it

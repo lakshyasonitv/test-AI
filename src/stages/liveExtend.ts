@@ -10,8 +10,8 @@ import {
 } from "./discovery.js";
 import { resolveLive, chooseLive, lookupLive } from "./targetResolver.js";
 import {
-  credentialForStep, redactCredentials, credentialFieldMap, credentialKindForStep,
-  lastFillIndexByKind, type Credentials, type CredentialKind, type CredentialPolicy,
+  credentialForStep, redactCredentials, credentialFieldMap, credentialKindForStep, isEnvValueRef,
+  lastFillIndexByKind, type Credentials, type CredentialFieldMap, type CredentialPolicy,
 } from "./credentials.js";
 import { isAuthTriggeringStep, waitForAuthSettle } from "./authSettle.js";
 import { llmCacheGet, llmCacheSet, makeCacheKey, credentialFingerprint, isCacheableResult, llmCacheVersion } from "../kb/llmCache.js";
@@ -107,7 +107,7 @@ export async function runStepLive(
   /** Same DOM-derived field map the IR uses. Without it the replay can't tell which box is
    *  the password on an unlabelled login form, types the wrong value, never gets past the
    *  login, and every later step loses its grounding. */
-  fieldMap?: Map<string, CredentialKind>,
+  fieldMap?: CredentialFieldMap,
   policy: CredentialPolicy = "full",
   /** False for an earlier, deliberately-different login attempt in a compound case (e.g. the
    *  wrong-password half of a "verify invalid login, then verify valid login" flow) — mirrors
@@ -490,6 +490,8 @@ export function walkCacheKey(
   // only when asked for, so every existing key is unchanged. :2 — Phase A also reads page-level
   // alerts that are new after the last interaction; a :1 walk lacks them.
   if (options.errorSignals) keyParts.push("error-signals:2");
+  // TD-222: an older walk may have typed the real login into another form. Only walks with an account.
+  if (creds) keyParts.push("login-fields:1");
   // D-63: a walk signed in through an org connection carries `${env:SF_FRONTDOOR_URL}`, the same
   // string for every connection; the key names the org it signed into. Absent on every other run.
   const frontdoor = currentFrontdoor();
@@ -610,7 +612,8 @@ async function replayAndSnapshot(
       // which fills are credential fills or `isFinalAttempt` is computed against a different set
       // of steps than the substitution uses. TD-84.
       const kind = credentialKindForStep(step, fieldMap);
-      const isFinalAttempt = kind ? lastOfKind.get(kind) === i : true;
+      // A step that already holds the reference is typed as the real value, as the spec does.
+      const isFinalAttempt = kind && !isEnvValueRef(step.value) ? lastOfKind.get(kind) === i : true;
       if (kind && creds && isFinalAttempt) credentialFill = { url: page.url(), target: step.target };
       await runStepLive(page, step, model.baseUrl, creds, fieldMap, policy, isFinalAttempt);
       // After an auth‑triggering step (click/press on a login‑verb button),
