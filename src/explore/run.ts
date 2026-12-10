@@ -526,6 +526,15 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
 
     if (status === "running") continue;
     if (status === "waiting") {
+      // A page that failed to load (chrome-error://, about:blank) is off the site to the sign-in check, but it is no sign-in wall:
+      // the item did not load, and the run goes back to a screen it knows.
+      if (!/^https?:/i.test(page.url())) {
+        const from = item?.entry ?? env.map.current;
+        leave("stuck", "the page did not load (" + page.url().split(/[/?#]/)[0] + ")");
+        resume();
+        if (!await backtrack(page, env.map, from, env.mark.url, state.notSignIn)) { askPerson(lost(from)); return; }
+        continue;
+      }
       const w = await atWall(page, env, state);
       if (w === true) continue;
       if (typeof w === "string") askPerson(w);

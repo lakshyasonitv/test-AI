@@ -46,6 +46,9 @@
 - [ ] generalAgent on current code: 48 pass, 2 time out at 240 s (custom dropdown fixture b; shared-name hint fixture c), 3 not run; HEAD and 9 Dec snapshot were 53/53. Re-run alone with more free memory
 - [ ] Prove one checkout journey live: demoblaze explore with a person typing a test card, then replay the journey case; replay the 6 qa-practice journeys
 - [ ] Agent runs with sign-in on (D-92, pushed ded7a17): live signed-in local run with the user, then Azure checklist (docs/guides/LIVE_RECORDER_HANDOFF.md: one replica or sticky sessions, memory, runs/ storage, migrations) and the first Docker build on GitHub
+- [ ] Second-account check: a tester from another org is refused a live recording and its /runs files (route-tested only)
+- [ ] Why an explore's Cart load once ended on a page with no address (TD-218, not reproduced)
+- [ ] Run page after a server restart: says 'Lost contact, retrying' forever for a run that no longer exists; say it ended
 - [ ] Status report doc: update when the numbers change (https://claude.ai/artifact/MEFpPaPTrKa364hQpeJ6tV)
 - [ ] Cassette re-record for bench (ask first, ~170-200 calls) - only AFTER the agent quick wins settle
 - [x] (2026-12-09) Agent quick wins 1-4: one click/submit verdict, same-screen forms finish, refused-only forms skipped, repeat guard

@@ -1026,6 +1026,17 @@ function startTrialRun(s: Session, choose?: Choose): void {
       startTrialRun(s, choose);
     }), stuckWaitMs());
     s.stuckTimer.unref();
+  }).catch((err: unknown) => {
+    // One run's error ends that run, never the server: an unhandled rejection here stopped the whole process (2026-12-10, a page that
+    // failed to load during an explore), taking every other person's run with it.
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[trial] run " + s.id + " stopped on an error:", message);
+    if (s.closed) return;
+    trial.question = undefined;
+    trial.status = "inconclusive";
+    trial.report = { verdict: "inconclusive", saved: "unverified", source: "runner", stage: "locate_record_or_upload", expected: "", record: "", checkedAt: new Date().toISOString(),
+      observed: ("The run stopped on an internal error: " + message).slice(0, 600) };
+    if (s.trial?.explore?.stop) mergeExplore(s);
   });
 }
 

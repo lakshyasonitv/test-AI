@@ -136,7 +136,8 @@ export function newMap(runId: string, startUrl: string, opts: Pick<ExploreMap, "
     setup: [], inputs: [], entries: [], transitions: [], frontier: [] };
 }
 
-const segs = (route: string) => new URL(route).pathname.split("/").filter(Boolean);
+// A route that is no web address (a failed load reads as "null/") has no segments: it must never throw inside a live run.
+const segs = (route: string): string[] => { try { return new URL(route).pathname.split("/").filter(Boolean); } catch { return []; } };
 const parentOf = (route: string) => "/" + segs(route).slice(0, -1).join("/");
 const tkey = (role: string, name: string) => `${role}|${name.toLowerCase().replace(/\d+/g, "#")}`;
 /** Structural signature: main-region control and field names, headings excluded. */
