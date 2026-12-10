@@ -6,6 +6,7 @@ import { runStepLive } from "../stages/liveExtend.js";
 import type { Step } from "../schema/ir.js";
 import { observe, pathTo, type MapEntry } from "./map.js";
 import { maskedShot, readFacts } from "./page.js";
+import { openUrl } from "./openUrl.js";
 import type { SiteSeed } from "./siteModel.js";
 
 const MAX_SCREENS = 80;
@@ -35,7 +36,7 @@ export async function seedRun(page: Page, env: ExploreEnv & { login?: { username
 
   const stop = Date.now() + map.budget.minutes * 30_000;
   const walk = async (url: string, steps: Step[]) => {
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15_000 });
+    await openUrl(page, url);
     await settlePage(page);
     for (const s of steps) { await runStepLive(page, s, map.scope.origin); await settlePage(page, true); }
   };

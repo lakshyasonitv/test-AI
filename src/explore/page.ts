@@ -1,6 +1,7 @@
 /** The browser half of explore: what the page shows (facts), a tree with references, a text search, a masked screenshot. No site-specific rule. */
 import type { Page } from "playwright";
 import { QUIET_REGIONS, screenSignals } from "../agent/guards.js";
+import { redactSecrets, secretValuesOf } from "../agent/secrets.js";
 import type { ControlFact, ScreenFacts } from "./map.js";
 
 export type Facts = ScreenFacts & {
@@ -8,6 +9,12 @@ export type Facts = ScreenFacts & {
   counts: string;
   controls: (ControlFact & { nth?: number })[];
 };
+
+/** TS mirror of the path rule in SCREEN_FACTS' norm(): "/index.html" is "/", a trailing slash is dropped (but for the root). */
+export function canonPath(pathname: string): string {
+  const p = pathname.replace(/\/index\.(html?|php|aspx?|jsp)$/i, "/");
+  return p.length > 1 ? p.replace(/\/+$/, "") : p;
+}
 
 /**
  * Read in the page, as a STRING (tsx's __name helper does not exist there, see guards.ts). route = origin + path with digit runs
@@ -22,20 +29,46 @@ export const SCREEN_FACTS = new Function("quiet", `
     try {
       var x = new URL(u, location.href);
       if (x.origin !== origin) return "";
-      return origin + x.pathname.replace(/\\d+/g, "%23") + (x.hash.indexOf("#/") === 0 ? x.hash.replace(/\\d+/g, "%23") : "");
+      // One address per page: "/index.html" is "/", and a trailing slash is dropped (but for the root).
+      var pth = x.pathname.replace(/\\/index\\.(html?|php|aspx?|jsp)$/i, "/");
+      if (pth.length > 1) pth = pth.replace(/\\/+$/, "");
+      return origin + pth.replace(/\\d+/g, "%23") + (x.hash.indexOf("#/") === 0 ? x.hash.replace(/\\d+/g, "%23") : "");
     } catch (e) { return ""; }
   };
   var CHROME = "header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]";
   var inChrome = function (e) { return !!e.closest(CHROME); };
   var FIELD = "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=image]):not([type=reset]),select,textarea";
+  // A label's own words: its text without any field, button or label nested in it.
+  var labelText = function (l) {
+    var c = l.cloneNode(true);
+    Array.prototype.forEach.call(c.querySelectorAll("input, select, textarea, button, label"), function (x) { x.remove(); });
+    return text(c);
+  };
+  // A field's name, in the accessible-name order (so it matches Playwright's own name for the field): aria-labelledby (its first element
+  // with text), aria-label, the label (label for= the id, or the one around the field, minus what is nested in it), the placeholder, then
+  // the name attribute and the id. ONLY when several labels point at one field (a page can: "Total: 720" and "Name:") is the single label
+  // nearest before the field used, never the joined text. The FIND code below picks the same label, so find and facts name a field alike.
   var nameOf = function (e) {
-    return e.getAttribute("aria-label") || (e.labels && e.labels[0] ? text(e.labels[0]) : "") || e.getAttribute("placeholder") || e.getAttribute("name") || e.id || "";
+    var own = "", i;
+    var ids = (e.getAttribute("aria-labelledby") || "").split(/\\s+/).filter(Boolean);
+    for (i = 0; i < ids.length && !own; i++) { var ref = document.getElementById(ids[i]); if (ref) own = text(ref); }
+    if (!own) own = (e.getAttribute("aria-label") || "").trim();
+    if (!own) {
+      var labs = e.labels ? Array.prototype.slice.call(e.labels) : [], lab = labs[0];
+      for (i = 1; i < labs.length; i++) { if (labs[i].compareDocumentPosition(e) & 4) lab = labs[i]; }
+      if (lab) own = labelText(lab);
+    }
+    return own || e.getAttribute("placeholder") || e.getAttribute("name") || e.id || "";
   };
   var holdsField = function (e) { return Array.prototype.some.call(e.querySelectorAll(FIELD), function (f) { return shown(f) && !inChrome(f); }); };
   var groups = [];
   var DIALOG = 'dialog, [role=dialog], [aria-modal="true"]';
+  var fieldDialog = null; // set below, once the overlay is known: the MODAL (or detected overlay) that holds shown fields
   var groupOf = function (e) {
-    if (inChrome(e) || e.closest(DIALOG) || inOverlay(e)) return "";
+    if (inChrome(e)) return "";
+    // A control inside a modal that holds fields is that modal's own group; every other control keeps the normal grouping (the page's form stays a form).
+    if (fieldDialog && fieldDialog.contains(e)) return fieldDialog.id || "dialog";
+    if (e.closest(DIALOG) || inOverlay(e)) return "";
     for (var a = e.parentElement; a && a !== document.body; a = a.parentElement) {
       if (/^(form|section)$/i.test(a.tagName) && holdsField(a)) {
         var i = groups.indexOf(a); if (i < 0) { groups.push(a); i = groups.length - 1; }
@@ -59,7 +92,19 @@ export const SCREEN_FACTS = new Function("quiet", `
   };
   var ROLES = { button: 1, link: 1, tab: 1, menuitem: 1 };
   var modal = Array.prototype.filter.call(document.querySelectorAll('dialog:modal, [aria-modal="true"]'), shown)[0];
-  var dh = modal ? modal.querySelector("h1,h2,h3,[role=heading]") : null;
+  // A layer's name: the text of the element its aria-labelledby points at, else its aria-label, else its first heading (h1 to h6); "" when none.
+  var layerName = function (l) {
+    var ids = (l.getAttribute("aria-labelledby") || "").split(/\\s+/).filter(Boolean), t = "";
+    for (var k = 0; k < ids.length && !t; k++) { var le = document.getElementById(ids[k]); if (le) t = text(le); }
+    if (!t) t = (l.getAttribute("aria-label") || "").trim();
+    // Only a layer with a dialog role has its label as its accessible name; a plain aria-modal div does not.
+    lname = t && l.matches('dialog, [role=dialog], [role=alertdialog]') ? "label" : "other";
+    if (!t) { var hh = l.querySelector("h1,h2,h3,h4,h5,h6,[role=heading]"); if (hh) { t = text(hh); lname = "heading"; } }
+    return t.slice(0, 120);
+  };
+  var lname = "other";
+  var dname = modal ? layerName(modal) : "";
+  var dsrc = lname;
   // A dialog built with no dialog markup (a plain div): a fixed layer over the middle of the screen that holds controls, while a
   // control outside it can no longer be clicked (the point under that control's centre belongs to something else). Geometry only.
   // Not a header or nav (an open menu there is not a dialog), and not a fixed app shell (every control is inside it, none covered).
@@ -84,7 +129,8 @@ export const SCREEN_FACTS = new Function("quiet", `
     }
   }
   var inOverlay = function (e) { return !!overlay && overlay.contains(e); };
-  var oh = overlay ? overlay.querySelector("h1,h2,h3,[role=heading]") : null;
+  var oname = overlay ? layerName(overlay) : "";
+  var osrc = lname;
   var opener = Array.prototype.filter.call(document.querySelectorAll('[aria-expanded="true"][aria-haspopup], [aria-expanded="true"][aria-controls]'), shown)[0];
   var tab = Array.prototype.filter.call(document.querySelectorAll('[role=tab][aria-selected="true"]'), shown)[0];
   var outside = function (e) { return shown(e) && !e.closest('[role=tabpanel], dialog, [role=dialog], [aria-modal="true"], [role=menu]') && !inOverlay(e); };
@@ -92,19 +138,27 @@ export const SCREEN_FACTS = new Function("quiet", `
     return Array.prototype.filter.call(document.querySelectorAll(sel), function (e) { return outside(e) && !(calm && e.closest(quiet)); }).map(text).filter(Boolean);
   };
   // A heading is never empty: the h1 and h2 outside quiet regions; else the same ignoring them; else the step indicator; else any heading; else the page title.
+  // headSource says whether the heads are real h1/h2/h3 headings ("heading") or the fallback chain's (step, tab, legend, title: "other").
+  var headSource = "heading";
   var heads = headsOf("h1,h2", true);
   if (!heads.length) heads = headsOf("h1,h2", false);
-  if (!heads.length) heads = Array.prototype.filter.call(document.querySelectorAll('[aria-current="step"], [role=tab][aria-selected="true"] , legend'), outside).slice(0, 1).map(text).filter(Boolean);
+  if (!heads.length) { heads = Array.prototype.filter.call(document.querySelectorAll('[aria-current="step"], [role=tab][aria-selected="true"] , legend'), outside).slice(0, 1).map(text).filter(Boolean); if (heads.length) headSource = "other"; }
   if (!heads.length) heads = headsOf("h3", false).slice(0, 1);
-  if (!heads.length) heads = [document.title || "page"];
-  var fields = Array.prototype.filter.call(document.querySelectorAll(FIELD), function (e) { return shown(e) && !inChrome(e) && !e.closest(DIALOG) && !inOverlay(e); }).map(function (e) {
+  if (!heads.length) { heads = [document.title || "page"]; headSource = document.title ? "title" : "other"; }
+  // A MODAL (dialog:modal, aria-modal=true, shown) or the detected overlay that holds a shown field: its fields are reported apart, as
+  // dialogFields; fields stays the page's own. A non-modal role=dialog, or a hidden modal (no shown field), never counts.
+  fieldDialog = Array.prototype.filter.call(document.querySelectorAll('dialog:modal, [aria-modal="true"]'), function (d) { return shown(d) && holdsField(d); })[0] || (overlay && holdsField(overlay) ? overlay : null);
+  var fieldFact = function (e) {
     var t = e.tagName.toLowerCase(), ty = (e.type || "").toLowerCase();
     var role = t === "select" ? "combobox" : ty === "checkbox" ? "checkbox" : ty === "radio" ? "radio" : ty === "number" ? "spinbutton" : ty === "search" ? "searchbox" : "textbox";
     var f = { role: role, name: nameOf(e).slice(0, 120), required: !!e.required || e.getAttribute("aria-required") === "true",
       filled: ty === "checkbox" || ty === "radio" ? !!e.checked : !!e.value, secret: ty === "password" || e.__tbSecret === true };
     if (t === "select") f.options = Array.prototype.map.call(e.options, function (o) { return (o.label || o.textContent || "").trim(); }).slice(0, 20);
     return f;
-  });
+  };
+  var shownFields = Array.prototype.filter.call(document.querySelectorAll(FIELD), function (e) { return shown(e) && !inChrome(e); });
+  var fields = shownFields.filter(function (e) { return !e.closest(DIALOG) && !inOverlay(e); }).map(fieldFact);
+  var dialogFields = fieldDialog ? shownFields.filter(function (e) { return fieldDialog.contains(e); }).map(fieldFact) : [];
   var seen = {};
   var controls = [];
   Array.prototype.forEach.call(document.querySelectorAll("a[href], button, [role=button], [role=tab], [role=menuitem], [role=link], input[type=submit], input[type=button]"), function (e) {
@@ -113,9 +167,25 @@ export const SCREEN_FACTS = new Function("quiet", `
     var name = (e.getAttribute("aria-label") || text(e) || e.value || e.getAttribute("title") || "").slice(0, 120);
     if (!name) return;
     var c = { role: role, name: name, region: regionOf(e) };
-    if (role === "link") { var h = norm(e.href); if (h) c.href = h; }
+    if (role === "link") {
+      // The raw attribute decides, never the text: an empty href, "#", a "#fragment" that is not a "#/" route, or "javascript:" is a script
+      // link (it runs code on this page). norm() would turn it into this page's own address, so it would be read as a link to itself.
+      var raw = (e.getAttribute("href") || "").trim();
+      if (!raw || raw === "#" || raw.toLowerCase().indexOf("javascript:") === 0) c.inPage = true;
+      else if (raw.charAt(0) === "#" && raw.indexOf("#/") !== 0) {
+        // "#frag": a same-page anchor when its target id or name exists here (no href, no inPage: it is no item); with no target it is a script link.
+        var id = raw.slice(1);
+        try { id = decodeURIComponent(id); } catch (x) { /* keep as written */ }
+        var target = document.getElementById(id) || Array.prototype.filter.call(document.getElementsByName(id), function (n) { return n !== e; })[0];
+        if (target) c.anchor = true; else c.inPage = true;
+      }
+      else { var h = norm(e.href); if (h) c.href = h; }
+    }
     var g = groupOf(e); if (g) c.group = g;
     if (e.hasAttribute("aria-expanded") || e.hasAttribute("aria-haspopup")) c.expands = true;
+    var ty = (e.type || "").toLowerCase();
+    if (e.form && ((e.tagName === "BUTTON" && ty === "submit") || (e.tagName === "INPUT" && (ty === "submit" || ty === "image")))) c.submits = true;
+    if (e.hasAttribute("data-dismiss") || e.hasAttribute("data-bs-dismiss") || e.getAttribute("formmethod") === "dialog") c.dismiss = true;
     var k = role + "|" + name;
     seen[k] = (seen[k] || 0) + 1;
     if (seen[k] > 1) return;
@@ -137,9 +207,9 @@ export const SCREEN_FACTS = new Function("quiet", `
     return (((e.getAttribute("aria-label") || "") + " " + text(e)).match(/\\d+/g) || []).join(",");
   }).join("|");
   return {
-    url: location.href, route: norm(location.href) || location.origin, heads: heads,
-    dialog: dh ? text(dh) : modal ? "dialog" : overlay ? (oh ? text(oh) : "dialog") : "", menu: opener ? (opener.getAttribute("aria-label") || text(opener)) : "", tab: tab ? text(tab) : "",
-    fields: fields, controls: controls, counts: counts, shape: shape.join(","), labels: labels,
+    url: location.href, route: norm(location.href) || location.origin, heads: heads, headSource: headSource,
+    dialog: modal ? (dname || "dialog") : overlay ? (oname || "dialog") : "", dialogNamed: modal ? (dname ? dsrc : undefined) : overlay ? (oname ? osrc : undefined) : undefined, menu: opener ? (opener.getAttribute("aria-label") || text(opener)) : "", tab: tab ? text(tab) : "",
+    fields: fields, dialogFields: dialogFields.length ? dialogFields : undefined, controls: controls, counts: counts, shape: shape.join(","), labels: labels,
     signInWall: Array.prototype.some.call(document.querySelectorAll("input[type=password]"), shown),
     status: (function () { try { return performance.getEntriesByType("navigation")[0].responseStatus || 0; } catch (e) { return 0; } })()
   };
@@ -212,6 +282,68 @@ export async function clearCover(page: Page, target: Ref): Promise<"clear" | "es
 /** A page whose run is following a link that opened a new tab: set (before any await) by the session, resolved when the run's own page has been moved on. */
 export const newTabWaits = new WeakMap<Page, Promise<unknown>>();
 
+/** Native alert/confirm/prompt texts shown since the last acting turn, per page: facts.alerts, never facts.errors (an alert is not validation). */
+const alerts = new WeakMap<Page, string[]>();
+const watched = new WeakSet<Page>();
+export function watchAlerts(page: Page): void {
+  if (watched.has(page)) return;
+  watched.add(page);
+  page.on("dialog", (d) => {
+    try {
+      const text = redactSecrets(d.message().replace(/\s+/g, " ").trim().slice(0, 200), secretValuesOf(page));
+      if (text) {
+        const list = alerts.get(page) ?? [];
+        if (!list.includes(text)) list.push(text);
+        alerts.set(page, list);
+      }
+      dialogKinds.set(page, [...(dialogKinds.get(page) ?? []), d.type()]);
+    } catch { /* evidence only */ }
+    // A page with no other handler would freeze on the dialog: accept it (when the session's own handler already did, this is a no-op).
+    d.accept().catch(() => {});
+  });
+}
+/** In-flight same-site writes (non-GET requests), keyed by request object so a finish or a failure releases exactly the one that started. */
+export function createWriteCounter() {
+  const open = new Set<unknown>();
+  return { start: (r: unknown) => { open.add(r); }, end: (r: unknown) => { open.delete(r); }, count: () => open.size };
+}
+const writeCounters = new WeakMap<Page, ReturnType<typeof createWriteCounter>>();
+/** Starts counting this page's in-flight same-site non-GET requests (called once, with the run's own site). */
+export function trackWrites(page: Page, siteHost: string): void {
+  if (writeCounters.has(page)) return;
+  const c = createWriteCounter();
+  writeCounters.set(page, c);
+  page.on("request", (r) => { try { if (r.method() !== "GET" && sameSite(new URL(r.url()).hostname, siteHost)) c.start(r); } catch { /* not a URL */ } });
+  page.on("requestfinished", (r) => c.end(r));
+  page.on("requestfailed", (r) => c.end(r));
+}
+/** After a move that wrote to the site: wait (up to maxMs) for the write to finish, then settle briefly so a dialog raised by its response is caught. */
+export async function settleWrites(page: Page, maxMs = 4000, settleMs = 400): Promise<void> {
+  const c = writeCounters.get(page);
+  if (!c) return;
+  const end = Date.now() + maxMs;
+  while (c.count() > 0 && Date.now() < end) await page.waitForTimeout(50).catch(() => {});
+  await page.waitForTimeout(settleMs).catch(() => {});
+}
+
+/** Same hostname, or subdomains sharing the last two labels (www.x.com and api.x.com). */
+// ponytail: last-two-labels ceiling; a public suffix like co.uk (a.co.uk vs b.co.uk) reads as the same site. Add a suffix list if that ever matters.
+export function sameSite(a: string, b: string): boolean {
+  if (a === b) return true;
+  const root = (h: string) => h.split(".").slice(-2).join(".");
+  return a.includes(".") && b.includes(".") && root(a) === root(b);
+}
+
+/** Native dialog TYPES (alert, confirm, prompt, beforeunload) shown since the last acting turn, per page. */
+const dialogKinds = new WeakMap<Page, string[]>();
+export function dialogTypesOf(page: Page): string[] { return dialogKinds.get(page) ?? []; }
+export function clearAlerts(page: Page): void { alerts.delete(page); dialogKinds.delete(page); }
+
+/** Routes that stayed title-only after waiting for a heading, per page: the wait happens once per route. */
+const titleOnly = new WeakMap<Page, Set<string>>();
+/** The address last settled for each page, and whether the network actually went quiet. */
+const settled = new WeakMap<Page, { url: string; idle: boolean }>();
+
 /** Facts, with the visible validation messages. A page that is mid-navigation reads as empty. */
 export async function readFacts(page: Page): Promise<Facts> {
   const wait = newTabWaits.get(page);
@@ -222,10 +354,37 @@ export async function readFacts(page: Page): Promise<Facts> {
   }
   for (let i = 0; i < 3; i++) {
     try {
-      const f = await page.evaluate(SCREEN_FACTS, QUIET_REGIONS);
+      // A page whose data request is still in flight reads half-empty: on a new address, let the network go quiet first.
+      const st = settled.get(page);
+      if (!st || st.url !== page.url()) {
+        const idle = await page.waitForLoadState("networkidle", { timeout: 3000 }).then(() => true, () => false);
+        settled.set(page, { url: page.url(), idle });
+      }
+      let f = await page.evaluate(SCREEN_FACTS, QUIET_REGIONS);
+      // A heading filled by the page's script after load is not there yet: wait once per route for one, then read again.
+      const seen = titleOnly.get(page) ?? new Set<string>();
+      if (f.headSource === "title" && !seen.has(f.route)) {
+        let idle = settled.get(page)?.idle ?? false;
+        // inlined arrow, no named inner function (esbuild's __name would not exist in the page)
+        const got = await page.waitForFunction(() => Array.from(document.querySelectorAll("h1,h2")).some((e) => {
+          const r = e.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && (e.textContent ?? "").trim().length > 0;
+        }), undefined, { timeout: 3000 }).then(() => true, () => false);
+        if (got) f = await page.evaluate(SCREEN_FACTS, QUIET_REGIONS);
+        if (!got && !idle) {
+          idle = await page.waitForLoadState("networkidle", { timeout: 1000 }).then(() => true, () => false);
+          settled.set(page, { url: page.url(), idle });
+          if (idle) f = await page.evaluate(SCREEN_FACTS, QUIET_REGIONS);
+        }
+        // Only a page that went quiet and still has no heading is remembered as title-only.
+        if (idle && f.headSource === "title") { seen.add(f.route); titleOnly.set(page, seen); }
+      }
       // A control that shares its role and name with others needs nth; only the first is listed, so the caller counts from 1.
       const controls = f.controls.map((c) => { const { dups, ...rest } = c as typeof c & { dups?: number }; return dups && dups > 1 ? { ...rest, nth: 1 } : rest; });
-      return { ...f, controls, errors: (await screenSignals(page)).errors };
+      const errors = [...(await screenSignals(page)).errors];
+      // Redacted again here, since a secret may have been typed after the alert was stored.
+      const seenAlerts = (alerts.get(page) ?? []).map((a) => redactSecrets(a, secretValuesOf(page)));
+      return { ...f, controls, errors, alerts: seenAlerts };
     } catch { await page.waitForTimeout(300); }
   }
   return { url: page.url(), route: page.url(), heads: [], dialog: "", menu: "", tab: "", fields: [], controls: [], errors: [], signInWall: false, counts: "" };
@@ -241,7 +400,9 @@ export function annotate(snapshot: string): { tree: string; refs: Map<string, Re
   const all = new Map<string, number>();
   const lines = snapshot.split("\n");
   const parsed = lines.map((line) => {
-    const m = /^(\s*- )([a-z]+) "((?:[^"\\]|\\.)*)"(.*)$/.exec(line);
+    // A name holding ": " makes the snapshot YAML-quote the whole line; unwrap it so the control still gets a ref.
+    const q = /^(\s*- )'((?:[^']|'')*)'(.*)$/.exec(line);
+    const m = /^(\s*- )([a-z]+) "((?:[^"\\]|\\.)*)"(.*)$/.exec(q ? q[1] + q[2].replace(/''/g, "'") + q[3] : line);
     if (!m || !INTERACTIVE.has(m[2])) return null;
     let name = m[3];
     try { name = JSON.parse('"' + m[3] + '"'); } catch { /* keep as written */ }
@@ -271,9 +432,18 @@ const FIND = new Function("needle", `
     if (t === "input") return ty === "checkbox" ? "checkbox" : ty === "radio" ? "radio" : /^(submit|button|image|reset)$/.test(ty) ? "button" : ty === "number" ? "spinbutton" : ty === "search" ? "searchbox" : "textbox";
     return t === "a" ? "link" : t === "button" ? "button" : /^h[1-6]$/.test(t) ? "heading" : t === "select" ? "combobox" : t === "textarea" ? "textbox" : "text";
   };
+  // One label: the only one as its full text (as before); with several, the nearest before the field minus nested fields, as SCREEN_FACTS does.
+  var labelOf = function (e) {
+    var labs = Array.prototype.slice.call(e.labels), lab = labs[0], j;
+    if (labs.length === 1) return text(lab);
+    for (j = 1; j < labs.length; j++) { if (labs[j].compareDocumentPosition(e) & 4) lab = labs[j]; }
+    var c = lab.cloneNode(true);
+    Array.prototype.forEach.call(c.querySelectorAll("input, select, textarea, button, label"), function (x) { x.remove(); });
+    return text(c);
+  };
   var nameOf = function (e) {
     var t = e.tagName.toLowerCase();
-    var own = e.getAttribute("aria-label") || (t === "input" && /^(submit|button|image|reset)$/i.test(e.type) ? e.value : "") || (e.labels && e.labels[0] ? text(e.labels[0]) : "") || (t === "input" || t === "textarea" ? e.getAttribute("placeholder") || "" : "");
+    var own = e.getAttribute("aria-label") || (t === "input" && /^(submit|button|image|reset)$/i.test(e.type) ? e.value : "") || (e.labels && e.labels[0] ? labelOf(e) : "") || (t === "input" || t === "textarea" ? e.getAttribute("placeholder") || "" : "");
     return (own || text(e)).slice(0, 160);
   };
   var list = document.querySelectorAll("a,button,[role],input:not([type=hidden]),select,textarea,h1,h2,h3,h4,p,li,td,th,span");

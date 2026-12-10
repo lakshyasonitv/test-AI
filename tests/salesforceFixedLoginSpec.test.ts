@@ -258,6 +258,8 @@ describe("flag off: every spec is byte-identical to the code before D-65", () =>
     // origin/main's generator (1fb9dcb), which has no D-65 code, when main was merged in: main's own
     // generator changes moved the bytes, and "flag off = the ordinary generator's spec exactly"
     // is the invariant. Re-captured 2026-11-26 after clicks gained navigation-aware settling.
+    // Re-captured 2026-12-09: the shared pop-up scope helper now picks the outermost visible dialog (Bootstrap's
+    // .modal-footer used to win); every byte outside scopeOf() was checked identical before re-capturing.
     // An IR without meta.fixedLogin —
     // every IR when SALESFORCE_FIXED_LOGIN is off — must not change by a single byte.
     const { readFileSync } = await import("node:fs");

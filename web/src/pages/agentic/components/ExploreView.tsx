@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ExploreMap, ExploreSummary, MapEntry } from "../../../../../src/explore/map";
 import type { Seen } from "../../../../../src/explore/siteModel";
 import { ExploreCases } from "./ExploreCases";
@@ -63,16 +63,30 @@ function Detail({ map, e, stored }: { map: ExploreMap; e: MapEntry; stored?: boo
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 type Row = ExploreSummary["entries"][number] & { seen?: Seen };
 
-/** The map as it grows (from the 1-second poll), grouped by route. A click loads map.json for the evidence. With `model` (the stored site model) it shows that instead: by route, last seen and stale per screen, no polling. */
-export function ExploreView({ summary, model }: { summary?: ExploreSummary; model?: { map: ExploreMap; screens: Record<string, Seen> } }) {
-  const [fetched, setMap] = useState<ExploreMap | null>(null);
-  const [sel, setSel] = useState("");
+/** The map file of a run (map.json), loaded again when `key` changes (the map grew). */
+export function useExploreMap(summary?: ExploreSummary, key = ""): ExploreMap | null {
+  const [map, setMap] = useState<ExploreMap | null>(null);
+  useEffect(() => { if (summary) fetchExploreFile<ExploreMap>(summary.runId, "map.json").then(setMap).catch(() => {}); }, [summary?.runId, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return map;
+}
+
+/**
+ * The map as it grows (from the 1-second poll), grouped by route. A click loads map.json for the evidence. With `model` (the stored site model) it shows that instead: by route, last seen and stale per screen, no polling.
+ * `run` is the run page's Site map tab: no panel, no heading, no cases (they have their own tab); the map file, the selection and a `before` strip come from the caller.
+ */
+export function ExploreView({ summary, model, run, map: given, sel: selProp, onSel, before, after }: {
+  summary?: ExploreSummary; model?: { map: ExploreMap; screens: Record<string, Seen> };
+  run?: boolean; map?: ExploreMap | null; sel?: string; onSel?: (id: string) => void; before?: ReactNode; after?: ReactNode;
+}) {
+  const [selOwn, setSelOwn] = useState("");
+  const sel = selProp ?? selOwn;
+  const setSel = onSel ?? setSelOwn;
   const rows: Row[] = model
     ? model.map.entries.map((e) => ({ id: e.id, label: e.label, route: e.route, kind: e.kind, instances: e.instances.length, from: e.from, blocked: 0, status: e.status, seen: e.contentKey ? model.screens[e.contentKey] : undefined }))
     : summary!.entries;
-  const map = model ? model.map : fetched;
   const n = rows.length;
-  useEffect(() => { if (!model) fetchExploreFile<ExploreMap>(summary!.runId, "map.json").then(setMap).catch(() => {}); }, [summary?.runId, n]); // eslint-disable-line react-hooks/exhaustive-deps
+  const own = useExploreMap(model || given !== undefined ? undefined : summary, String(n));
+  const map = model ? model.map : given !== undefined ? given : own;
   // SITE_MAP_GRAPH_ENABLED: the picture first, the route list one click away. Off: only the list, exactly as before.
   const [graphOn, setGraphOn] = useState(false);
   const [asList, setAsList] = useState(false);
@@ -82,17 +96,19 @@ export function ExploreView({ summary, model }: { summary?: ExploreSummary; mode
   const groups = new Map<string, Row[]>();
   for (const e of rows) groups.set(e.route, [...(groups.get(e.route) ?? []), e]);
   const entry = map?.entries.find((e) => e.id === sel);
-  return <section className="panel rx-ag-section" aria-label="Site map">
-    <h2>Site map ({n})</h2>
-    {graphOn && !!n && <div className="hrow-actions">
-      <button type="button" className="dl-btn-inline" aria-pressed={!asList} onClick={() => setAsList(false)}>Map</button>
-      <button type="button" className="dl-btn-inline" aria-pressed={asList} onClick={() => setAsList(true)}>List</button>
-    </div>}
+  const detail = useRef<HTMLDivElement>(null);
+  /** A click on a screen toggles it; `force` (a state box of an already picked screen) always selects. */
+  const pick = (id: string, force = false) => setSel(!force && sel === id ? "" : id);
+  const toggle = graphOn && !!n && <div className="hrow-actions">
+    <button type="button" className="dl-btn-inline" aria-pressed={!asList} onClick={() => setAsList(false)}>Map</button>
+    <button type="button" className="dl-btn-inline" aria-pressed={asList} onClick={() => setAsList(true)}>List</button>
+  </div>;
+  const body = <>
     {!n && <p className="rx-ag-hint">Screens appear here as the agent finds them.</p>}
-    {picture && <SiteMapGraph map={map!} sel={sel} onPick={(id) => setSel(sel === id ? "" : id)} stale={stale} />}
+    {picture && <SiteMapGraph map={map!} sel={sel} onPick={pick} stale={stale} />}
     {!picture && [...groups].map(([route, es]) => <div key={route} className="rx-ag-route">
       <div className="rx-ag-hint rx-ag-url">{route.replace(/^https?:\/\/[^/]+/, "") || "/"}</div>
-      {es.map((e) => <button key={e.id} type="button" className="rx-ag-entry" aria-pressed={sel === e.id} onClick={() => setSel(sel === e.id ? "" : e.id)}>
+      {es.map((e) => <button key={e.id} type="button" className="rx-ag-entry" aria-pressed={sel === e.id} onClick={() => pick(e.id)}>
         {e.label}{e.status ? ` · ${e.status}` : ""}
         {e.instances > 0 && <small> +{e.instances} similar</small>}
         {e.kind === "sign-in" && <small> sign-in</small>}
@@ -101,7 +117,18 @@ export function ExploreView({ summary, model }: { summary?: ExploreSummary; mode
         {e.blocked > 0 && <small className="rx-ag-unmet"> {e.blocked} blocked</small>}
       </button>)}
     </div>)}
-    {sel && (entry && map ? <Detail key={entry.id} map={map} e={entry} stored={!!model} /> : <p className="rx-ag-hint">Loading…</p>)}
+    {run
+      ? sel && <div className="rx-ag-drawer" ref={detail} role="region" aria-label="Screen evidence">
+        <button type="button" className="dl-btn-inline rx-ag-drawer-x" onClick={() => setSel("")}>Close</button>
+        {entry && map ? <Detail key={entry.id} map={map} e={entry} stored={!!model} /> : <p className="rx-ag-hint">Loading…</p>}
+      </div>
+      : <div ref={detail}>{sel && (entry && map ? <Detail key={entry.id} map={map} e={entry} stored={!!model} /> : <p className="rx-ag-hint">Loading…</p>)}</div>}
+  </>;
+  if (run) return <section className="rx-ag-mapwrap" aria-label="Site map">{before}{toggle}{body}{after}</section>;
+  return <section className="panel rx-ag-section" aria-label="Site map">
+    <h2>Site map ({n})</h2>
+    {toggle}
+    {body}
     {map && !model && <ExploreCases map={map} onPick={setSel} />}
   </section>;
 }

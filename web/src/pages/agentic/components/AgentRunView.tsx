@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ErrorNote } from "../../../components/ui";
 import { LiveScreen } from "../../record/components/LiveScreen";
+import { suggest } from "../../../../../src/explore/suggest";
 import { FileDrop } from "./AgentStartForm";
 import { ChecksCard } from "./ChecksCard";
-import { ExploreCoverage } from "./ExploreCoverage";
-import { ExploreView } from "./ExploreView";
-import { answerTrial, continueTrial, handBack, pauseTrial, supplyPdf, type RecState } from "../../record/recorderApi";
+import { ExploreAttention, ExploreBudget, ExploreStats, ExploreUnlocks, exploreCounts, exploreNow, unlockGroups } from "./ExploreCoverage";
+import { ExploreCases } from "./ExploreCases";
+import { ExploreView, useExploreMap } from "./ExploreView";
+import { NeedsYou, QuestionCard, type Need } from "./NeedsYou";
+import { continueTrial, handBack, pauseTrial, supplyPdf, type RecState } from "../../record/recorderApi";
 import type { Suite } from "../../../lib/api";
 
 const CHIPS: Record<string, [string, string]> = {
@@ -22,67 +25,26 @@ interface Props {
   act: (fn: () => Promise<RecState>) => Promise<void>; take: (s: RecState) => void; save: () => void; cancel: () => void;
 }
 
-type Question = NonNullable<NonNullable<RecState["trial"]>["question"]>;
 const PROOF: Record<string, string> = { record: "Saved on the record", acceptance: "Accepted by the form", round_trip: "Round trip" };
 const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+const ENDED = ["passed", "failed", "inconclusive", "blocked"];
+const lower = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+const hostOf = (u: string) => { try { return new URL(u).host; } catch { return u; } };
 
-/** The agent asked something, or got stuck: answer with a button, with text, or take over. It takes focus when it appears. */
-function QuestionCard({ id, question, act }: { id: string; question: Question; act: Props["act"] }) {
-  const [text, setText] = useState("");
-  const [remember, setRemember] = useState(false);
-  const card = useRef<HTMLElement>(null);
-  useEffect(() => {
-    // Stacked layout: bring the card into view. Three columns: it is already pinned in view.
-    if (!matchMedia("(min-width: 1200px)").matches) card.current?.scrollIntoView({ block: "nearest" });
-    card.current?.focus({ preventScroll: true });
-  }, []);
-  const purchase = question.kind === "purchase";
-  const stuck = question.kind === "stuck" || purchase;
-  const confirm = question.kind === "confirm";
-  const send = (answer: string) => void act(() => answerTrial(id, answer, remember));
-  // An offer of result candidates: the person ticks what proves the goal worked; code checks every tick again.
-  const offer = confirm ? question.candidates : undefined;
-  const [ticked, setTicked] = useState<string[]>([]);
-  const offerKey = offer?.map(c => c.id).join("|");
-  const tick = (id: string, on: boolean) => setTicked(prev => on ? [...new Set([...prev, id])] : prev.filter(t => t !== id));
-  useEffect(() => setTicked([]), [offerKey]); // only a really different candidate list clears the ticks
-  const [sending, setSending] = useState(false);
-  const canConfirm = ticked.some(t => offer?.find(c => c.id === t)?.kind !== "text");
-  const sendTicks = (answer: string, ids: string[]) => { setSending(true); void act(() => answerTrial(id, answer, false, ids)).finally(() => setSending(false)); };
-  return <section ref={card} tabIndex={-1} role="status" className="rx-ag-question" aria-label={purchase ? "A real order needs you" : stuck ? "The agent is stuck" : confirm ? "Confirm the result" : "The agent has a question"}>
-    <p className="rx-ag-ask">{question.text}</p>
-    {offer && <>
-      <fieldset className="rx-ag-opts" disabled={sending}>
-        <legend className="field-label">What proves the goal worked?</legend>
-        {offer.map(c => <label key={c.id} className="rx-ag-check"><input type="checkbox" checked={ticked.includes(c.id)}
-          onChange={e => tick(c.id, e.target.checked)} /> {c.label}</label>)}
-      </fieldset>
-      {!!question.evidence?.length && <p className="rx-ag-hint">Also shown: {question.evidence.join(", ")}</p>}
-      <div className="rx-ag-btns">
-        <button type="button" className="run-btn rx-ag-cta" disabled={!canConfirm || sending} aria-describedby="rxConfirmWhy" onClick={() => sendTicks("Confirm", ticked)}>Confirm</button>
-        <button type="button" className="dl-btn-inline" disabled={sending} onClick={() => sendTicks("None of these", [])}>None of these</button>
-      </div>
-      <p id="rxConfirmWhy" className="rx-ag-hint">{canConfirm ? "" : "Tick a heading or an address to confirm. Text alone cannot prove it."}</p>
-    </>}
-    {!offer && <div className="rx-ag-btns">
-      {stuck && <>
-        <button type="button" className="run-btn rx-ag-cta" onClick={() => void act(() => pauseTrial(id))}>Take control</button>
-        <button type="button" className="dl-btn-inline" onClick={() => void act(() => answerTrial(id, "Stop the run"))}>Stop the run</button>
-      </>}
-      {question.options.filter(o => !stuck || (o !== "Take control" && o !== "Stop the run")).map(o => <button key={o} type="button" className="dl-btn-inline" onClick={() => send(o)}>{o}</button>)}
-    </div>}
-    {!confirm && !purchase && <>
-      <label className="field" style={{ display: "block" }}>
-        <span className="field-label">{stuck ? "Or tell the agent what to do" : "Or type your answer"}</span>
-        <textarea value={text} maxLength={500} onChange={e => setText(e.target.value)} />
-      </label>
-      <div className="rx-ag-btns">
-        <button type="button" className="run-btn rx-ag-cta" disabled={!text.trim()} onClick={() => send(text)}>Send answer</button>
-        <label className="rx-ag-check"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Remember for this site</label>
-      </div>
-      {remember && <p className="rx-ag-hint">Saved as a proposed fact. It is used only after someone approves it.</p>}
-    </>}
-  </section>;
+/** Step text for display only: no leading verb the marker already shows, no leading icon glyphs from the site's link text. Stored data is untouched. */
+const shownText = (a: string, m: string) => {
+  const t = a.toLowerCase().startsWith(m.toLowerCase() + " ") ? a.slice(m.length + 1) : a;
+  return t.replace(/^[^\p{L}\p{N}"'(\[{“‘]+/u, "") || t;
+};
+
+/** A small type marker for a step line, from the start of its text. */
+function marker(a: string): [string, string] {
+  if (/^(Clicked|Searched)/i.test(a)) return ["Clicked", "click"];
+  if (/^(Filled|Chose|Ticked|Unticked|Selected|Attached|Typed)/i.test(a)) return ["Filled", "fill"];
+  if (/^Planned/i.test(a)) return ["Planned", "plan"];
+  if (/alert|dialog|pop-?up|^Stopped|error|failed/i.test(a)) return ["Alert", "alert"];
+  if (/^(Asked|Answered)/i.test(a)) return ["You", "you"];
+  return ["Step", "other"];
 }
 
 export function AgentRunView(p: Props) {
@@ -91,7 +53,8 @@ export function AgentRunView(p: Props) {
   const report = trial.report;
   const [uploading, setUploading] = useState(false);
   const general = state.taskKind === "general";
-  const [chip, tone] = CHIPS[general && trial.proposedChecks && trial.status === "needs_input" ? "approve" : trial.status] ?? [trial.status, "run"];
+  const waitingApproval = general && !!trial.proposedChecks && trial.status === "needs_input";
+  const [chip, tone] = CHIPS[waitingApproval ? "approve" : trial.status] ?? [trial.status, "run"];
   const { fillForm } = p;
   const explore = trial.explore;
   const [chipText, chipTone] = explore && trial.status === "passed" ? ["Explored", "ok"] : [chip, tone];
@@ -111,8 +74,10 @@ export function AgentRunView(p: Props) {
   const canSave = !trial.explore && salesforceTrial && trial.status === "passed" && state.steps.length > 1;
   const gaps = trial.replayGaps ?? [];
   const answers = trial.answers ?? [];
-  const finished = !!report;
+  const over = ENDED.includes(trial.status);
+  const finished = !!report || over;
   const inControl = trial.status === "paused" || trial.status === "waiting";
+  const running = trial.status === "running";
 
   // Elapsed time stops when the run ends.
   const [now, setNow] = useState(() => Date.now());
@@ -120,49 +85,191 @@ export function AgentRunView(p: Props) {
   const ended = useRef<number | null>(null);
   if (finished && ended.current === null) ended.current = Date.now();
   useEffect(() => { if (finished) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [finished]);
+  // A reload restarts the local clock; an explore run carries its own used time, so take the larger.
+  const elapsed = clock(Math.max((ended.current ?? now) - began.current, explore?.used.ms ?? 0));
+
+  // The explore map file and the person's selection are shared by the Site map and Test cases tabs.
+  const map = useExploreMap(explore, explore ? `${explore.entries.length}:${explore.coverage.transitions}:${explore.used.turns}:${trial.status}` : "");
+  const [sel, setSel] = useState("");
+  const suggested = useMemo(() => (map ? suggest(map).length : null), [map]);
 
   // Newest step at the bottom, in view.
   const steps = useRef<HTMLOListElement>(null);
   useEffect(() => { const el = steps.current; if (el) el.scrollTop = el.scrollHeight; }, [trial.actions.length, trial.detail]);
 
-  const controls = <>
-    {trial.status === "running" && <button type="button" className="dl-btn-inline" disabled={!!trial.pauseRequested} onClick={() => void act(() => pauseTrial(id))}>
-      {trial.pauseRequested ? "Pausing after this action" : "Take control"}</button>}
-    {inControl && <button type="button" className="run-btn rx-ag-cta" onClick={() => void act(() => handBack(id))}>Hand back</button>}
-  </>;
+  // Header: one status chip, one plain sentence, one progress bar (explore).
+  const last = trial.actions[trial.actions.length - 1];
+  const now_ = explore ? exploreNow(explore, over) : report ? verdict : (last ?? (trial.detail || "Getting ready…"));
+  const counts = explore ? exploreCounts(explore) : null;
+  const pct = counts && counts.total ? Math.round((counts.explored / counts.total) * 100) : 0;
+  // A reopened run has no local start address: take it from the run state (the explore scope, else the page now open).
+  const startUrl = p.startUrl || (explore?.scope.match(/https?:\/\/[^\s]+/)?.[0] ?? "") || state.url;
+  const name = p.projectName || hostOf(startUrl) || (salesforceTrial ? "AI agent test" : "Demo store test");
 
-  return <div className="wide rx-ag rx-ag-wide">
-    <div className="rx-ag-run">
-      <aside className="rx-ag-left" aria-label="Test summary">
-        <section className="panel rx-ag-section">
-          <h1 className="rx-ag-title">{salesforceTrial ? "AI agent test" : "Demo store test"}</h1>
-          <span className={`rx-ag-chip ${chipTone}`} role="status">{chipText}</span>
-          <dl className="rx-ag-dl rx-ag-summary">
-            {row("Project", p.projectName || "Not set")}
-            {row("Start address", <span className="rx-ag-url">{p.startUrl}</span>)}
-            {row("Test site", trial.testSiteHost ? "Test site: orders allowed on " + trial.testSiteHost : "")}
-            {salesforceTrial && <><dt>Goal</dt><dd>{p.goal}{p.record && p.verification === "record" ? <span className="rx-ag-hint"> Record: {p.record}</span> : null}
-              <br /><button type="button" className="rx-ag-link" disabled title="The goal cannot change during a run">Edit</button></dd></>}
-          </dl>
+  // The only place the run asks the person for something.
+  const needs: Need[] = [];
+  const q = trial.question;
+  if (trial.status === "needs_input" && q) needs.push({
+    key: "question:" + q.text,
+    headline: q.kind === "purchase" ? "A real order needs you" : q.kind === "stuck" ? "The agent is stuck" : q.kind === "confirm" ? "Confirm the result" : "The agent has a question",
+    body: <QuestionCard key={q.text} id={id} question={q} act={act} />,
+  });
+  if (waitingApproval) needs.push({ key: "checks", headline: "Approve the success checks to start", body: <ChecksCard id={id} trial={trial} act={act} error={p.error} /> });
+  if (explore) {
+    const g = unlockGroups(explore);
+    if (g.length) needs.push({
+      key: "unlock",
+      headline: g.length === 1 ? `The run needs ${lower(g[0].unlock.replace(/:\s*$/, ""))} to keep exploring` : `The run needs ${g.length} values to keep exploring`,
+      body: <ExploreUnlocks summary={explore} id={id} act={act} />,
+    });
+  }
+  const drop = (needed: boolean) => <div className="rx-ag-need-drop">
+    <div className="field-label">{needed ? (fillForm ? "The agent needs a file to continue" : "The agent needs a PDF to continue") : (fillForm ? "File for this run (optional)" : "PDF for this run")}</div>
+    <FileDrop file={null} busy={uploading} any={fillForm} label={fillForm ? "File for this run" : "PDF for this run"} onFile={f => {
+      if (!f) return;
+      setUploading(true);
+      void act(async () => { await supplyPdf(id, f); return continueTrial(id); }).finally(() => setUploading(false));
+    }} />
+  </div>;
+  if (trial.status === "ready") needs.push({
+    key: "ready", headline: "The browser is ready",
+    body: <>
+      {salesforceTrial && drop(false)}
+      <div className="rx-ag-btns"><button type="button" className="run-btn rx-ag-cta" onClick={() => void act(() => continueTrial(id))}>Continue test</button></div>
+    </>,
+  });
+  if (salesforceTrial && trial.status === "needs_pdf") needs.push({ key: "pdf", headline: fillForm ? "The run needs a file to finish" : "The run needs a PDF to finish", body: drop(true) });
+  const control = (note: string) => <>
+    <p className="rx-ag-note" role="status">{note}</p>
+    <div className="rx-ag-btns">
+      <button type="button" className="run-btn rx-ag-cta" onClick={() => void act(() => handBack(id))}>Hand back</button>
+    </div>
+  </>;
+  if (trial.status === "waiting") needs.push({ key: "waiting", headline: "Sign in, then hand control back", body: control("Sign in in the live browser, then hand back. Your clicks and typing are saved as test steps; a password is saved only as a reference, never the typed value.") });
+  if (trial.status === "paused") needs.push({ key: "paused", headline: "You are in control of the browser", body: control("Your clicks and typing are saved as test steps; a password is saved only as a reference. Hand back when you are done.") });
+
+  return <div className="wide rx-ag rx-ag-wide rx-ag-runpage">
+    <header className="rx-ag-runhead" aria-label="Test summary">
+      <div className="rx-ag-hrow">
+        <h1 className="rx-ag-title">{name}{hostOf(startUrl) !== name && <span className="rx-ag-host">{hostOf(startUrl)}</span>}</h1>
+        <span className={`rx-ag-chip ${chipTone}`} role="status">{chipText}</span>
+        <span className="rx-ag-gspace" />
+        <span className="rx-ag-elapsed" title="Time since the run started">{elapsed}</span>
+        {running && <button type="button" className="dl-btn-inline" disabled={!!trial.pauseRequested} onClick={() => void act(() => pauseTrial(id))}>
+          {trial.pauseRequested ? "Pausing after this action" : "Take control"}</button>}
+        {trial.status !== "running" && <a className="dl-btn-inline" download={salesforceTrial ? "live-pdf-trial.json" : "live-store-trial.json"}
+          href={"data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(trial, null, 2))}>Download evidence</a>}
+        <button type="button" className="dl-btn-inline" onClick={p.cancel}>Close</button>
+      </div>
+      <p className="rx-ag-now" title={now_}>{now_}</p>
+      {counts && <div className="rx-ag-prog" role="progressbar" aria-label="Exploration progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={`${counts.explored} of ${counts.total} explored`}><span style={{ width: `${pct}%` }} /></div>}
+    </header>
+
+    {p.error && !waitingApproval && <ErrorNote error={p.error} />}
+    <NeedsYou needs={needs} />
+
+    <div className={`rx-ag-cols${inControl ? " rx-ag-cols-live" : ""}${explore ? " rx-ag-cols-explore" : ""}`}>
+      {/* The live screen is inert unless the person is in control (sign-in wait or pause). */}
+      <div className="rx-ag-left rx-ag-stack">
+      <section className="rx-ag-live-col" aria-label="Live browser">
+        <div className="rx-ag-bar"><input className="project-form-input rx-ag-addr" readOnly aria-label="Page address" value={state.url} /></div>
+        <div className={inControl ? "rx-ag-live rx-ag-control" : "rx-ag-live"} ref={node => { if (node) node.inert = !inControl; }}><LiveScreen id={id} checkMode={false} onState={p.take} /></div>
+      </section>
+
+      <div className="rx-ag-steps-col rx-ag-stack">
+        <section className="panel rx-ag-section rx-ag-steps" aria-label="Agent steps">
+          <h2>Steps</h2>
+          {!!trial.goalSteps?.length && <ol className="rx-ag-steps-list" aria-label="Planned steps">{trial.goalSteps.map((g, i) => <li key={i}>{g.name} <span className="rx-ag-hint">{g.done ? "Done" : "To do"}</span></li>)}</ol>}
+          {trial.actions.length ? <ol className="rx-ag-timeline" ref={steps}>
+            {trial.actions.map((a, i) => { const [m, k] = marker(a); return <li key={i}><span className="rx-ag-mk" data-k={k}>{m}</span><span className="rx-ag-tl-text">{shownText(a, m)}</span></li>; })}
+            {trial.detail && trial.status !== "failed" && trial.status !== "blocked" && <li className="rx-ag-skipped"><span className="rx-ag-mk" data-k="other">Now</span><span className="rx-ag-tl-text">{trial.detail}</span></li>}
+          </ol> : <p className="rx-ag-hint">Each action the agent takes will appear here.</p>}
+          {trial.detail && (trial.status === "failed" || trial.status === "blocked") && <ErrorNote error={trial.detail} />}
         </section>
-        {explore && <ExploreCoverage summary={explore} id={id} act={act} />}
-        {general && <ChecksCard id={id} trial={trial} act={act} error={p.error} />}
-        {salesforceTrial && !general && !explore && <section className="panel rx-ag-section" aria-label="Success checks">
+        {(answers.length > 0 || trial.memoryNote) && <section className="panel rx-ag-section rx-ag-talk" aria-label="Conversation">
+          <h2>Conversation</h2>
+          {answers.length > 0 && <ul className="rx-ag-thread">{answers.map((a, i) => <li key={i}><span>{a.question}</span><b>You: {a.answer}</b></li>)}</ul>}
+          {trial.memoryNote && <p className="rx-ag-hint" role="status">{trial.memoryNote}</p>}
+        </section>}
+      </div>
+
+      </div>
+
+      <div className="rx-ag-main-col rx-ag-stack">
+        {explore ? <ExploreView run summary={explore} map={map} sel={sel} onSel={setSel} before={<ExploreStats summary={explore} suggested={suggested} />} after={<ExploreAttention summary={explore} />} /> : <>
+        {report ? <section className="panel rx-ag-section" aria-label={fillForm ? "Test result" : "PDF test result"}>
+          <h2>Result</h2>
+          <p className={`rx-ag-verdict ${report.verdict}`}>{verdict}</p>
+          <dl className="rx-ag-dl">
+            {row("Check", stageLabels[report.stage])}
+            {row("Expected", report.expected)}
+            {row(report.source === "application" ? "Application evidence" : "Testbench reported", report.observed)}
+            {row("Record", report.record)}
+            {row("File", report.file)}
+          </dl>
+        </section> : !canSave && !(trial.detail && (trial.status === "failed" || trial.status === "blocked")) && <p className="rx-ag-hint">The result appears here when the run ends.</p>}
+        {!report && trial.detail && (trial.status === "failed" || trial.status === "blocked") && <ErrorNote error={trial.detail} />}
+        {general && !waitingApproval && <ChecksCard id={id} trial={trial} act={act} error={p.error} />}
+        {salesforceTrial && !general && <section className="panel rx-ag-section" aria-label="Success checks">
           <h2>Success checks</h2>
           <p className="rx-ag-hint">{fillForm ? "The site confirms the submission." : PROOF[p.verification] ?? p.verification}</p>
+        </section>}
+        {canSave && <section className="panel rx-ag-section" aria-label="Save this run as a test">
+          <h2>Save as a test</h2>
+          <p className="rx-ag-hint">A saved test repeats these steps with no AI. It {fillForm ? "types new details and attaches the file under a new name" : "uploads the file under a new name"} on every run.</p>
+          <ol className="rx-ag-steps-list" style={{ marginTop: 8 }}>{state.steps.map(s => <li key={s.id}>{s.text}</li>)}</ol>
+          {gaps.length ? <>
+            <p className="rx-ag-hint">This run cannot be saved as a repeatable test yet, because it needed the following.</p>
+            <ul className="rx-ag-warn">{gaps.map((g, i) => <li key={i}>{g}</li>)}</ul>
+          </> : <>
+            <label className="field" style={{ marginTop: 6 }}>
+              <span className="field-label">Test name</span>
+              <input className="project-form-input" value={p.title} onChange={e => p.setTitle(e.target.value)} placeholder="e.g. Attach a PDF to a case" />
+            </label>
+            {p.suites.length > 0 && <label className="field" style={{ marginTop: 10 }}>
+              <span className="field-label">Add to suite (optional)</span>
+              <select className="team-select" value={p.suiteId} onChange={e => p.setSuiteId(e.target.value)}>
+                <option value="">No suite</option>
+                {p.suites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>}
+            <div className="rx-ag-btns" style={{ marginTop: 12 }}>
+              <button type="button" className="run-btn rx-ag-cta" disabled={p.busy || !p.hasResultCheck} onClick={p.save}>{p.busy ? "Saving…" : "Save as a test"}</button>
+            </div>
+            {!p.hasResultCheck && <p className="rx-ag-hint" style={{ marginTop: 6 }}>This run has no result check step, so it cannot be saved.</p>}
+          </>}
+        </section>}
+      </>}
+      </div>
+    </div>
+
+    {explore && (map
+      ? <section className="panel rx-ag-section rx-ag-cases-wrap"><ExploreCases map={map} onPick={setSel} /></section>
+      : <p className="rx-ag-hint">Test cases appear once the agent has found screens.</p>)}
+
+    <details className="rx-ag-more panel rx-ag-section rx-ag-details">
+      <summary>Details</summary>
+      <div className="rx-ag-stack">
+        <section className="panel rx-ag-section" aria-label="Run details">
+          <h2>Run details</h2>
+          <dl className="rx-ag-dl">
+            {row("Project", p.projectName || "Not set")}
+            {row("Start address", <span className="rx-ag-url">{startUrl}</span>)}
+            {row("Test site", trial.testSiteHost ? "Test site: orders allowed on " + trial.testSiteHost : "")}
+            {salesforceTrial && p.goal && row("Goal", <>{p.goal}{p.record && p.verification === "record" ? <span className="rx-ag-hint"> Record: {p.record}</span> : null}</>)}
+          </dl>
+        </section>
+        {explore && <section className="panel rx-ag-section" aria-label="Exploration budget">
+          <h2>Scope and budget</h2>
+          <ExploreBudget summary={explore} />
         </section>}
         <section className="panel rx-ag-section" aria-label="Run totals">
           <h2>This run</h2>
           <dl className="rx-ag-dl">
             <dt>Actions</dt><dd>{trial.actions.length}</dd>
             <dt>Model turns</dt><dd>{trial.modelTurns?.length ?? 0}</dd>
-            <dt>Time</dt><dd>{clock((ended.current ?? now) - began.current)}</dd>
+            <dt>Time used</dt><dd>{explore ? `${elapsed} of ${explore.budget.minutes} min` : elapsed}</dd>
           </dl>
-          <div className="rx-ag-btns" style={{ marginTop: 12 }}>
-            {trial.status !== "running" && <a className="dl-btn-inline" download={salesforceTrial ? "live-pdf-trial.json" : "live-store-trial.json"}
-              href={"data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(trial, null, 2))}>Download evidence</a>}
-            <button type="button" className="dl-btn-inline" onClick={p.cancel}>Close</button>
-          </div>
         </section>
         {(trial.modelTurns?.length || trial.screens.length) ? <details className="rx-ag-more panel rx-ag-section">
           <summary>Behind the scenes</summary>
@@ -176,90 +283,7 @@ export function AgentRunView(p: Props) {
           </section>}
           <details className="rx-ag-more"><summary>Observed screens</summary>{trial.screens.map((s, i) => <pre key={i}>{s}</pre>)}</details>
         </details> : null}
-      </aside>
-
-      <section className="rx-ag-center" aria-label="Live browser">
-        <div className="rx-ag-bar">
-          <input className="project-form-input rx-ag-addr" readOnly aria-label="Page address" value={state.url} />
-          <span className={`rx-ag-chip ${chipTone}`}>{chipText}</span>
-          {controls}
-        </div>
-        {trial.status === "ready" && <div className="rx-ag-callout">
-          <b>The browser is ready.</b>
-          <button type="button" className="run-btn rx-ag-cta" onClick={() => void act(() => continueTrial(id))}>Continue test</button>
-        </div>}
-        {salesforceTrial && ["ready", "needs_pdf"].includes(trial.status) && <div style={{ marginBottom: 8 }}>
-          <div className="field-label" style={{ marginBottom: 6 }}>{trial.status === "needs_pdf" ? (fillForm ? "The agent needs a file to continue" : "The agent needs a PDF to continue") : (fillForm ? "File for this run (optional)" : "PDF for this run")}</div>
-          <FileDrop file={null} busy={uploading} any={fillForm} label={fillForm ? "File for this run" : "PDF for this run"} onFile={f => {
-            if (!f) return;
-            setUploading(true);
-            void act(async () => { await supplyPdf(id, f); return continueTrial(id); }).finally(() => setUploading(false));
-          }} />
-        </div>}
-        {trial.status === "waiting" && <p className="rx-ag-note" role="status"><b>Needs you: sign in in the live screen, then hand back.</b> Your clicks and typing are saved as test steps; a password is saved only as a reference, never the typed value.</p>}
-        {trial.status === "paused" && <p className="rx-ag-note" role="status"><b>You are in control.</b> Your clicks and typing are saved as test steps; a password is saved only as a reference.</p>}
-        {/* The live screen stays inert unless the person is in control (sign-in wait or pause). */}
-        <div className={inControl ? "rx-ag-live rx-ag-control" : "rx-ag-live"} ref={node => { if (node) node.inert = !inControl; }}><LiveScreen id={id} checkMode={false} onState={p.take} /></div>
-        {p.error && <ErrorNote error={p.error} />}
-      </section>
-
-      <aside className="rx-ag-right" aria-label="Agent steps and conversation">
-        {explore ? <div className="rx-ag-top"><ExploreView summary={explore} /></div> : (report || canSave) && <div className="rx-ag-top">
-          {report && <section className="panel rx-ag-section" aria-label={fillForm ? "Test result" : "PDF test result"}>
-            <h2>Result</h2>
-            <p className={`rx-ag-verdict ${report.verdict}`}>{verdict}</p>
-            <dl className="rx-ag-dl">
-              {row("Check", stageLabels[report.stage])}
-              {row("Expected", report.expected)}
-              {row(report.source === "application" ? "Application evidence" : "Testbench reported", report.observed)}
-              {row("Record", report.record)}
-              {row("File", report.file)}
-            </dl>
-          </section>}
-          {canSave && <section className="panel rx-ag-section" aria-label="Save this run as a test">
-            <h2>Save as a test</h2>
-            <p className="rx-ag-hint">A saved test repeats these steps with no AI. It {fillForm ? "types new details and attaches the file under a new name" : "uploads the file under a new name"} on every run.</p>
-            <ol className="rx-ag-steps-list" style={{ marginTop: 8 }}>{state.steps.map(s => <li key={s.id}>{s.text}</li>)}</ol>
-            {gaps.length ? <>
-              <p className="rx-ag-hint">This run cannot be saved as a repeatable test yet, because it needed the following.</p>
-              <ul className="rx-ag-warn">{gaps.map((g, i) => <li key={i}>{g}</li>)}</ul>
-            </> : <>
-              <label className="field" style={{ marginTop: 6 }}>
-                <span className="field-label">Test name</span>
-                <input className="project-form-input" value={p.title} onChange={e => p.setTitle(e.target.value)} placeholder="e.g. Attach a PDF to a case" />
-              </label>
-              {p.suites.length > 0 && <label className="field" style={{ marginTop: 10 }}>
-                <span className="field-label">Add to suite (optional)</span>
-                <select className="team-select" value={p.suiteId} onChange={e => p.setSuiteId(e.target.value)}>
-                  <option value="">No suite</option>
-                  {p.suites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-              </label>}
-              <div className="rx-ag-btns" style={{ marginTop: 12 }}>
-                <button type="button" className="run-btn rx-ag-cta" disabled={p.busy || !p.hasResultCheck} onClick={p.save}>{p.busy ? "Saving…" : "Save as a test"}</button>
-              </div>
-              {!p.hasResultCheck && <p className="rx-ag-hint" style={{ marginTop: 6 }}>This run has no result check step, so it cannot be saved.</p>}
-            </>}
-          </section>}
-        </div>}
-
-        <section className="panel rx-ag-section rx-ag-steps" aria-label="Agent steps">
-          <h2>Steps</h2>
-          {!!trial.goalSteps?.length && <ol className="rx-ag-steps-list" aria-label="Planned steps">{trial.goalSteps.map((g, i) => <li key={i}>{g.name} <span className="rx-ag-hint">{g.done ? "Done" : "To do"}</span></li>)}</ol>}
-          {trial.actions.length ? <ol className="rx-ag-timeline" ref={steps}>
-            {trial.actions.map((a, i) => <li key={i}>{a}</li>)}
-            {trial.detail && trial.status !== "failed" && trial.status !== "blocked" && <li className="rx-ag-skipped">{trial.detail}</li>}
-          </ol> : <p className="rx-ag-hint">Each action the agent takes will appear here.</p>}
-          {trial.detail && (trial.status === "failed" || trial.status === "blocked") && <ErrorNote error={trial.detail} />}
-        </section>
-
-        {(trial.status === "needs_input" && trial.question) || answers.length > 0 || trial.memoryNote ? <section className="panel rx-ag-section rx-ag-talk" aria-label="Conversation">
-          <h2>Conversation</h2>
-          {answers.length > 0 && <ul className="rx-ag-thread">{answers.map((a, i) => <li key={i}><span>{a.question}</span><b>You: {a.answer}</b></li>)}</ul>}
-          {trial.memoryNote && <p className="rx-ag-hint" role="status">{trial.memoryNote}</p>}
-          {trial.status === "needs_input" && trial.question && <QuestionCard key={trial.question.text} id={id} question={trial.question} act={act} />}
-        </section> : null}
-      </aside>
-    </div>
+      </div>
+    </details>
   </div>;
 }

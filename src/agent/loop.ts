@@ -1,6 +1,6 @@
 import type { ElementHandle, Locator, Page } from "playwright";
 import { agentAction, controlRoles, describeActions, targetKinds, type AgentAction } from "./actions.js";
-import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, assertSearchControl, clickRefusal, clickRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState } from "./guards.js";
+import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, assertSearchControl, clickRefusal, clickRefused, controlPath, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState } from "./guards.js";
 import { holdSubmit, PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion, type PurchaseHit } from "./purchaseGuard.js";
 import type { Skill } from "./skills.js";
 import { controlIdentity } from "./identity.js";
@@ -67,6 +67,38 @@ export type AgentTask = {
 };
 
 export const actionTimeout = 6000;
+
+/** A locator count that survives a navigation: the page destroys the execution context under it, so wait for the new document and ask once more; 0 when it still fails. */
+export async function safeCount(page: Page, locator: Pick<Locator, "count">): Promise<number> {
+  try { return await locator.count(); } catch {
+    await page.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => {});
+    return await locator.count().catch(() => 0);
+  }
+}
+
+/**
+ * Explore only: a click on a link to a slow page times out while the browser is already on its way there. When a main-frame navigation
+ * request started during the click, the click counts as done: wait (up to 30 s) for the new page to load instead of failing the item.
+ */
+export async function clickWatchingNavigation(page: Page, target: Pick<Locator, "click">, timeout = actionTimeout, loadWait = 30_000): Promise<void> {
+  let nav: { response(): Promise<unknown> } | undefined;
+  const seen = (r: { isNavigationRequest(): boolean; frame(): unknown; response(): Promise<unknown> }) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) nav = r; };
+  let committed: () => void = () => {};
+  const landed = new Promise<void>((ok) => { committed = ok; });
+  const navigated = (fr: unknown) => { if (nav && fr === page.mainFrame()) committed(); };
+  page.on("request", seen);
+  page.on("framenavigated", navigated);
+  try { await target.click({ timeout }); }
+  catch (err) {
+    if (!(err instanceof Error && err.name === "TimeoutError" && nav)) throw err;
+    // waitForLoadState alone would return at once: the page still shows the OLD document until the slow answer commits. Wait for the answer, then the commit.
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise((ok) => { timer = setTimeout(ok, loadWait); });
+    await Promise.race([nav.response().catch(() => {}).then(() => landed), limit]);
+    clearTimeout(timer);
+    await page.waitForLoadState("load", { timeout: loadWait }).catch(() => {});
+  } finally { page.off("request", seen); page.off("framenavigated", navigated); }
+}
 
 export type Verdict = PdfTrialReport["verdict"];
 export type Ctx = {
@@ -153,6 +185,23 @@ export type Choose = (prompt: string) => Promise<unknown>;
 export const settleCapMs = 6000;
 
 /**
+ * A sign-in alarm raised at the top of a turn can be false: Bootstrap-style hidden modals (Log in / Sign up) hold a password box that is
+ * only hidden once the stylesheet lands, and the alarm is read before the page settles. Settle, wait until every stylesheet link has its
+ * sheet (about 3s at most; a link that never loads is read as it is), then ask again. Never throws.
+ */
+export async function stillSignedOut(page: Page, signedOut: () => Promise<boolean>, capMs = 3000): Promise<boolean> {
+  await settlePage(page).catch(() => {});
+  const deadline = Date.now() + capMs;
+  while (Date.now() < deadline) {
+    // Inline callback, no inner named function: tsx's __name helper does not exist in the page.
+    const loaded = await page.evaluate(() => Array.prototype.every.call(document.querySelectorAll('link[rel~="stylesheet"]'), (l: Element) => !!(l as HTMLLinkElement).sheet)).catch(() => true);
+    if (loaded) break;
+    await page.waitForTimeout(100).catch(() => {});
+  }
+  return signedOut();
+}
+
+/**
  * Lets a client-rendered page finish before it is read: load, quiet network (long-polls ignored), steady
  * DOM, and a control inside <main>. All of it shares one budget (`settleCapMs`). `skipMain`: the last
  * snapshot already had controls on this URL, so the wait for the first control is not needed.
@@ -206,6 +255,34 @@ const OTP_SMS_SCREEN = new Function("src", `
   return false;
 `) as (src: [string, string]) => boolean;
 
+/** A page's identity for "this is not a sign-in": origin + path, no query; a hash route (#/x or #!/x) stays, other hashes drop. "" when the address is not a URL. */
+export function notSignInKey(url: string): string {
+  try { const u = new URL(url); return u.origin + u.pathname + (/^#!?\//.test(u.hash) ? u.hash : ""); } catch { return ""; }
+}
+
+/**
+ * Should the run stop as signed out? Off the start origin always; a sign-in wall only when the person has not already said this page
+ * is not one (a hand-back with nothing signed in). `wall` is read lazily, so a listed page costs no check.
+ */
+export async function shouldStopForSignIn(url: string, origin: string, notSignIn: readonly string[] | undefined, wall: () => Promise<boolean>): Promise<boolean> {
+  let o = "";
+  try { o = new URL(url).origin; } catch { /* not a URL: treated as off-origin */ }
+  if (o !== origin) return true;
+  const key = notSignInKey(url);
+  if (key && notSignIn?.includes(key)) return false;
+  return wall();
+}
+
+/** A visible password box, a one-time-code box, or an SMS-code screen: structure, not wording. Never throws. */
+export async function pageSignInWall(page: Page): Promise<boolean> {
+  const password = page.locator('input[type="password"]:visible');
+  // A one-time-code box stops the run only when it is in the active form or an open dialog, never one elsewhere on the page.
+  // A screen that signs in by SMS code: a person types the number and the code, never the agent (a real SMS would go out).
+  return await safeCount(page, password) > 0
+    || await page.evaluate(OTP_WALL).catch(() => false)
+    || await page.evaluate(OTP_SMS_SCREEN, [OTP_TERM.source, PHONE_HINT.source] as [string, string]).catch(() => false);
+}
+
 export async function runAgentTask(
   page: Page,
   task: AgentTask,
@@ -217,14 +294,10 @@ export async function runAgentTask(
   const handler = skill.handler;
   await installSecretWatch(page);
   const origin = new URL(task.startUrl).origin;
-  // A password box, or a box the page itself marks as taking a one-time code: structure, not wording.
-  const password = page.locator('input[type="password"]:visible');
-  // A one-time-code box stops the run only when it is in the active form or an open dialog, never one elsewhere on the page.
-  const codeBox = async () => await page.evaluate(OTP_WALL).catch(() => false);
-  // A screen that signs in by SMS code: a person types the number and the code, never the agent (a real SMS would go out).
+  // A page the person handed back from without signing in is not a sign-in wall for this run (state.notSignIn); off-origin still is.
   const smsWall = async () => await page.evaluate(OTP_SMS_SCREEN, [OTP_TERM.source, PHONE_HINT.source] as [string, string]).catch(() => false);
-  const signInWall = async () => await password.count() > 0 || await codeBox() || await smsWall();
-  const signedOut = async () => new URL(page.url()).origin !== origin || await signInWall();
+  const signInWall = () => pageSignInWall(page);
+  const signedOut = async () => shouldStopForSignIn(page.url(), origin, state.notSignIn, signInWall);
   const waitForPerson = () => {
     state.status = "waiting";
     state.detail = "Needs you: sign in in the live screen, then hand back.";
@@ -301,7 +374,8 @@ export async function runAgentTask(
       if (pausedNow()) return;
       handler.begin();
       ctx.identity = undefined;
-      if (await signedOut()) {
+      await page.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => {}); // a click that started a slow navigation: read the new page, not the old one
+      if (await signedOut() && await stillSignedOut(page, signedOut)) {
         if (await handler.offSite?.(ctx)) return;
         waitForPerson();
         return;
@@ -457,7 +531,7 @@ export async function runAgentTask(
         continue;
       }
 
-      const control = next as Extract<AgentAction, { role: string }>;
+      let control = next as Extract<AgentAction, { role: string }>;
       try {
         const named = page.getByRole(control.role, { name: control.name, exact: true });
         // Several controls with one name: the model may say which, counting the VISIBLE ones from 1. Never a guess by code.
@@ -498,14 +572,24 @@ export async function runAgentTask(
         ctx.identity = await controlIdentity(page, target, control.role, control.name, total);
         lastTarget = target;
         lastBlockers = await blockers(page, target);
+        // Explore: click and submit reach ONE verdict, decided by structure first (does this control submit a form?). A form's submit button
+        // goes down the submit path whatever the model called it, any other button down the click path; a refusal never names a tool that
+        // would refuse the same control (guards.ts controlPath).
+        if (handler.explores && (control.action === "click" || control.action === "submit")) {
+          const path = controlPath(control.role, control.name, await target.evaluate(submitsForm));
+          if (path === "refuse") { ctx.note(clickRefusal(control.name, task.scope)); continue; }
+          if (path !== control.action) control = { ...control, action: path } as typeof control;
+        }
         if (control.action === "search") {
           assertSearchControl(control.role, control.name);
           await target.fill(control.query, { timeout: actionTimeout });
           if (control.submit) await target.press("Enter", { timeout: actionTimeout });
           await ctx.emit({ kind: "search", role: control.role, name: control.name, query: control.query, submit: control.submit });
         } else if (control.action === "click") {
-          if (clickRefused(control.role, control.name)) {
-            ctx.note(clickRefusal(control.name, task.scope) + (control.role === "button" && skill.tools.includes("submit") ? " To send a form, use submit with this button." : ""));
+          if (!handler.explores && clickRefused(control.role, control.name)) {
+            // Submit is recommended only for a control the submit path would take: a form's submit button whose name it does not refuse.
+            const viaSubmit = control.role === "button" && skill.tools.includes("submit") && controlPath(control.role, control.name, await target.evaluate(submitsForm)) === "submit";
+            ctx.note(clickRefusal(control.name, task.scope) + (viaSubmit ? " To send a form, use submit with this button." : ""));
             continue;
           }
           const href = control.role === "link" ? await target.getAttribute("href") : null;
@@ -521,7 +605,8 @@ export async function runAgentTask(
           const clickKey = targetKey(control.role, control.name);
           repeats.before(clickKey);
           const effect = await clickEffect(page, target);
-          await target.click({ timeout: actionTimeout });
+          if (handler.explores) await clickWatchingNavigation(page, target);
+          else await target.click({ timeout: actionTimeout });
           pending = { key: clickKey, digest: effect.digest, container: effect.container };
           await ctx.emit({ kind: "click", role: control.role, name: control.name });
         } else {

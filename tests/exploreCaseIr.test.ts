@@ -45,7 +45,7 @@ const reach = (path: string): Suggestion => ({
 describe("caseIr start address and sign-in", () => {
   const signedIn = (): ExploreMap => {
     const m = mapWithSteps();
-    m.signIn = { loginUrl: `${H}/login`, steps: [{ id: "pw", action: "fill", target: { role: "textbox", name: "Password" }, value: PASSWORD_REF }, click("Sign in")] };
+    m.signIn = { loginUrl: `${H}/login`, steps: [{ id: "us", action: "fill", target: { role: "textbox", name: "Email" }, value: "${env:TEST_USERNAME}" }, { id: "pw", action: "fill", target: { role: "textbox", name: "Password" }, value: PASSWORD_REF }, click("Sign in")] };
     m.transitions.find((t) => t.id === "t1")!.steps = [click("Orders")];
     return m;
   };

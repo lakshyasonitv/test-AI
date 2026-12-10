@@ -13,8 +13,49 @@
 - [x] Site-map display redesign: researched, prototyped (artifact "Interactive site map"), built behind SITE_MAP_GRAPH_ENABLED on Lakshya/agentic, 2026-12-09
 - [x] Commit the site map work on Lakshya/agentic (a802751), 2026-12-09
 - [x] Pushed Lakshya/agentic to origin (a802751), 2026-12-09
-- [x] React app only, step 1 (REACT_UI_ONLY, / -> /app/, classic at /classic/, Pro warnings panel ported), 2026-12-09, uncommitted
+- [x] React app only, step 1 (REACT_UI_ONLY, / -> /app/, classic at /classic/, Pro warnings panel ported), 2026-12-09, committed + pushed 1de292a
 - [ ] React app only, step 2: delete the classic UI + its app.js tests, rewrite CLAUDE.md rules 3/4 (after teammates agree)
+- [x] B1: Greenleaf map -> 9 saved cases -> replay 6/2/1; standalone spec passes under plain Playwright, 2026-12-09
+- [x] B2: broken Greenleaf, 5 of 6 breakages caught (order failure missed), 2026-12-09
+- [x] Fix reveal cases (steps on mid-item reveal states) and heading-role expectations, 2026-12-09, uncommitted
+- [x] Fix false sign-in wall on demoblaze (atWall settles and re-checks), 2026-12-09, uncommitted
+- [x] Script links clicked, sign-in pop-ups skipped, hidden-link reload, pop-up forms read, alerts as messages, plan need -> card question, 2026-12-09, uncommitted
+- [x] Independent Opus review of the explore fixes, 2026-12-09
+- [x] Rework per review with src/agent edits (sign-in recheck in loop.ts, plan need, item-start reload, dialog fields separate, alerts not cases), 2026-12-09, uncommitted
+- [ ] Live re-score explore-greenleaf (13/13) and explore-northwind after the rework
+- [ ] Re-record the 27 bench cassettes once (npm run bench -- --live --record, ~170-200 model calls); ask the user first
+- [ ] demoblaze: fresh run, user answers the Credit card question within 10 min of the run ending; confirm Purchase + thank-you recorded (6c8b5d7e reached the single card question; the answer hit a reaped session)
+- [x] demoblaze checkout reached with a user-typed card (run d7a3c9bc), 2026-12-09
+- [x] Run-screen layout rework (2026-12-09): two columns live browser+steps | live map, cases below, details folded (tabs version rejected by the user); final screenshots at 800/1440 still to show
+- [ ] Seeded "Explore again" runs: canonicalise routes and de-template the seed map (review finding 6)
+- [ ] Late JS redirect after a link/control item is still lost (review finding 10)
+- [ ] Map granularity (implemented + reviewed, must-fixes in progress; verify live): one move per click (split bundled moves, keep pop-ups/thank-you as states); draw same-screen states as branches; "/" = "/index.html"; template grouping must not merge sibling pages whose paths differ by a word (qa-practice like_a_button/disabled); qa-practice sidebar toggles refused as leaving the workspace; stuck question shown as "Failed to fetch"
+- [x] (2026-12-09) UX: explore inputs box stays shown after the recording session is reaped (10 min idle after a run ends, 30 min hard cap); answers get a silent 404. Show "session closed, start again" or keep the session alive while inputs are pending
+- [ ] UX: the 'sign in' message flashes before atWall's re-check clears it (loop.ts reports first)
+- [ ] Name box read as 'Total:' on demoblaze (label points at the wrong input): consider the nearest label over labels[0]
+- [ ] Re-run demoblaze, then qa-practice.com, then parabank (no sign-in); judge with scripts/exploreReport.ts
+- [ ] Re-run B1/B2 on a fresh Greenleaf explore: reveal cases pass, order-failure case fails
+- [ ] Suite Run all never asks for a case's secret input (Valid coupon blocked)
+- [ ] Explore cases add unneeded setup (add Oranges to cart first) and hard-wire the map's host:port
+- [ ] A hand sign-in during an explore is saved with every click made while waiting (demoblaze: ~75 steps); trim it to the real sign-in
+- [ ] Ask the user: move the settle-before-signedOut fix into src/agent/loop.ts (other skills hit the same false wall)
+- [ ] Decide whether to commit scripts/exploreReport.ts; delete scripts/tmp (now also listCases.ts, liveSuggest.ts, irTry.ts, dlg.ts)
+- [x] (2026-12-09) qa-practice run b22c55ef passed the Password field page (24 screens, budget_turns)
+- [x] (2026-12-09) Opus review of the case-quality fixes: all 14 findings fixed; full suite run
+- [ ] User testing demoblaze + qa-practice themselves (fresh runs need the restarted server)
+- [ ] generalAgent on current code: 48 pass, 2 time out at 240 s (custom dropdown fixture b; shared-name hint fixture c), 3 not run; HEAD and 9 Dec snapshot were 53/53. Re-run alone with more free memory
+- [ ] Prove one checkout journey live: demoblaze explore with a person typing a test card, then replay the journey case; replay the 6 qa-practice journeys
+- [ ] Plan deployment: explore/goal runs need AUTH_ENABLED off and bind 127.0.0.1 (livePdfEnabled, index.ts:2753/3735)
+- [ ] Status report doc: update when the numbers change (https://claude.ai/artifact/MEFpPaPTrKa364hQpeJ6tV)
+- [ ] Cassette re-record for bench (ask first, ~170-200 calls) - only AFTER the agent quick wins settle
+- [x] (2026-12-09) Agent quick wins 1-4: one click/submit verdict, same-screen forms finish, refused-only forms skipped, repeat guard
+- [ ] Agent review #5 counters reset by supplyInputs; #6 icon-glyph name drift; call-based budget; bench measuring exploration; per-skill cassette fingerprint
+- [ ] Remove scratchpad worktrees head-wt / today-wt (git worktree remove)
+- [ ] Add a TECH_DEBT entry for the Bootstrap modal scope bug (fixed) and the 'Filled X from a supplied input' prose link
+- [ ] Fresh demoblaze run: setup no longer holds the checkout (countsGrew)
+- [ ] Submit cases: store a structural marker for supplied-input fills instead of parsing the action line
+- [x] (2026-12-09) demoblaze field names merged with nearby labels: single-label facts + durable css for multi-label fields
+- [ ] Non-explore runs: timer restarts at 0:00 after reload (no start time in state)
 - [ ] Site model keeps the dashboard twice (greeting changes with the time of day), so Home is drawn twice
 
 ## Agentic discovery regression (2026-12-04, discovery/sprint1, wt-disc-s1)

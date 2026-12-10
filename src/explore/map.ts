@@ -9,8 +9,16 @@ export interface ScreenFacts {
   url: string; route: string;
   heads: string[];
   dialog: string; menu: string; tab: string;
+  /** Where the open dialog's name came from: "label" = aria-labelledby/aria-label on a dialog-role layer (its accessible name), "heading" = its first heading, "other" = anything else. Absent: no name, or a map saved before this was recorded. */
+  dialogNamed?: "label" | "heading" | "other";
   fields: FieldFact[]; controls: ControlFact[];
+  /** The fields of an open MODAL (or detected overlay) that holds shown fields; `fields` stays the page's own. Absent when there is none. */
+  dialogFields?: FieldFact[];
   errors: string[];
+  /** Native alert/confirm/prompt texts since the last acting turn. A page message, never validation: no state or suggestion is made from them. */
+  alerts?: string[];
+  /** Whether `heads` are real h1/h2/h3 headings or the fallback chain's (step indicator, selected tab, legend, document title). */
+  headSource?: "heading" | "title" | "other";
   signInWall: boolean;
   /** Block element kinds of the main content, in order (repeats collapsed), and the texts of its dt and th elements. */
   shape?: string; labels?: string[];
@@ -21,12 +29,22 @@ export interface FieldFact { role: string; name: string; required: boolean; opti
 export interface ControlFact extends ScreenMapControl {
   region: "chrome" | "main" | "dialog" | "menu";
   href?: string;
+  /** A link whose href attribute is empty, "#", "javascript:" or a "#fragment" with no target on the page: it runs script here, so it is clicked like a button. */
+  inPage?: boolean;
+  /** A "#fragment" link whose target id or name exists on this page: a same-page anchor, never an item. */
+  anchor?: boolean;
   group?: string;
   expands?: boolean;
+  /** A form-owned submit button (a submit-type button or input with a form owner). Structure, not its label. */
+  submits?: boolean;
+  /** A control that only closes its dialog (data-dismiss, formmethod=dialog): never a way to submit. */
+  dismiss?: boolean;
 }
 export interface MapEntry {
   id: string; label: string;
   route: string; heads: string[];
+  /** Set from the facts when the entry is made; absent on older maps (read as "other"). */
+  headSource?: "heading" | "title" | "other";
   kind: "page" | "step" | "sign-in";
   instances: string[];
   template?: string;
@@ -49,6 +67,10 @@ export interface ScreenState {
   by: string;
   added: string[]; removed: string[]; errors: string[];
   before?: string; after?: string;
+  /** A dialog state only: where its name (`added[0]`) came from, as ScreenFacts.dialogNamed. Absent on older maps. */
+  named?: "label" | "heading" | "other";
+  /** Set only when no transition (`by` is "") recorded the move: the steps taken so far in the item that showed this state, the last one being the one that revealed it. */
+  steps?: Step[];
   /** Site model only: the run whose folder holds `before` and `after`. */
   shotRun?: string;
 }
@@ -62,6 +84,12 @@ export interface Transition {
   turns: number[];
   commits: boolean;
   signIn?: boolean; inferred?: boolean;
+  /** Where this move's own part starts in `steps` / `actions` (both stay cumulative from the item's start, so the move replays from its `from` screen). Absent = 0. */
+  own?: { steps: number; actions: number };
+  /** The state (id of a ScreenState) of the `from` screen that was open at the click (dialog, menu or tab), and the state the move produced when it stayed on the same screen. */
+  fromState?: string; toState?: string;
+  /** The inputs the person supplied during this move: `at` is the index into the cumulative `steps` where that fill belongs (the value is never stored). Absent on older maps: suggest then parses the "Filled X from a supplied input." action line. */
+  supplied?: { name: string; at: number }[];
   /** Site model only. */
   contentKey?: string;
 }
@@ -121,23 +149,32 @@ function jaccard(a: Set<string>, b: Set<string>): number {
 }
 const fieldNames = (fs: FieldFact[]) => fs.map((f) => f.name);
 const sameHeads = (a: string[], b: string[]) => a.join("|") === b.join("|");
+/** A digit run (norm writes digits as %23) in the last path segment: the address of a record, not of a named screen. (A hex id holds digits too, so it is covered.) */
+const ID_SEG = /%23/;
+const lastSeg = (r: string) => segs(r).at(-1) ?? "";
 
 export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entry: MapEntry; isNew: boolean; transition?: Transition } {
   const prev = map.entries.find((e) => e.id === map.current);
   const itemRef = last.item ? map.frontier.find((i) => i.id === last.item) : undefined;
-  let entry = map.entries.find((e) => e.route === facts.route && sameHeads(e.heads, facts.heads)
-    && labelOverlap(fieldNames(e.fields), fieldNames(facts.fields)) >= 0.5)
+  // Steps of one form share route and headings and may all match: the screen the run is on wins. A screen recorded with no fields that
+  // now shows some (same route and headings) is the same screen with a form revealed (an iframe pop-up's form), not a second step.
+  const same = map.entries.filter((e) => e.route === facts.route && sameHeads(e.heads, facts.heads)
+    && (e.fields.length === 0 || labelOverlap(fieldNames(e.fields), fieldNames(facts.fields)) >= 0.5));
+  let entry = same.find((e) => e.id === map.current) ?? same[0]
     ?? map.entries.find((e) => e.instances.includes(facts.route));
   let isNew = false, instance = false;
   if (!entry && !((facts.status ?? 0) >= 400) && !map.entries.some((e) => e.route === facts.route) && segs(facts.route).length >= 2 && itemRef?.control?.region === "main") {
     const mine = sig(facts.controls, facts.fields);
-    const hit = map.entries.find((e) => segs(e.route).length >= 2 && parentOf(e.route) === parentOf(facts.route)
+    // Pages one word apart that show the same headings are sibling screens (tabs of a section); a record shows its own heading, or has an id in its address.
+    // Heads that are only the document title or a fallback ("other") say nothing about being tabs of one section: they never make two pages siblings.
+    const recordOf = (e: MapEntry) => !sameHeads(e.heads, facts.heads) || facts.headSource === "other" || e.headSource === "other" || ID_SEG.test(lastSeg(e.route)) || ID_SEG.test(lastSeg(facts.route));
+    const hit = map.entries.find((e) => segs(e.route).length >= 2 && parentOf(e.route) === parentOf(facts.route) && recordOf(e)
       && mine.size >= 3 && sig(e.controls, e.fields).size >= 3 && jaccard(mine, sig(e.controls, e.fields)) >= 0.8);
     // Control-less record pages: the same content shape and the same term labels make siblings of one template.
     const bare = sig(facts.controls, facts.fields).size === 0; // only pages with no main control or field: listings share a layout but differ in links
     const alike = (e: MapEntry) => bare && sig(e.controls, e.fields).size === 0 && !!facts.shape && facts.shape.split(",").length >= 3 && e.shape === facts.shape
       && ((!e.labels?.length && !facts.labels?.length) || jaccard(new Set(e.labels), new Set(facts.labels)) >= 0.8);
-    const twin = hit ?? map.entries.find((e) => segs(e.route).length >= 2 && parentOf(e.route) === parentOf(facts.route) && alike(e));
+    const twin = hit ?? map.entries.find((e) => segs(e.route).length >= 2 && parentOf(e.route) === parentOf(facts.route) && recordOf(e) && alike(e));
     if (twin) { entry = twin; instance = true; twin.instances.push(facts.route); twin.template = parentOf(facts.route) + "/*"; }
   }
   if (!entry) {
@@ -147,7 +184,7 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
     entry = {
       id: "s" + (map.entries.length + 1),
       label: facts.heads.length ? facts.heads.slice(0, 2).join(" · ") : facts.route,
-      route: facts.route, heads: facts.heads, shape: facts.shape, labels: facts.labels, ...((facts.status ?? 0) >= 400 ? { status: facts.status } : {}), kind, instances: [], fields: [...facts.fields], controls: [...facts.controls], states: [],
+      route: facts.route, heads: facts.heads, ...(facts.headSource ? { headSource: facts.headSource } : {}), shape: facts.shape, labels: facts.labels, ...((facts.status ?? 0) >= 400 ? { status: facts.status } : {}), kind, instances: [], fields: [...facts.fields], controls: [...facts.controls], states: [],
       reach: last.urlLoaded || !prev ? { url: facts.url, steps: [] } : { url: prev.reach.url, steps: [...prev.reach.steps, ...last.steps] },
       from: null, requiresSignIn: false, shot: last.shot(), depth: prev ? prev.depth + 1 : 0,
     };
@@ -163,14 +200,16 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
   }
   if (!isNew && !instance) {
     const by = transition?.id ?? "";
-    const state = (kind: ScreenState["kind"], added: string[], errors: string[] = []) => {
+    const state = (kind: ScreenState["kind"], added: string[], errors: string[] = [], named?: ScreenState["named"]) => {
       if (entry!.states.some((s) => s.kind === kind && s.added.join("|") === added.join("|") && s.errors.join("|") === errors.join("|"))) return;
-      entry!.states.push({ id: `${entry!.id}.${entry!.states.length + 1}`, kind, by, added, removed: [], errors });
+      entry!.states.push({ id: `${entry!.id}.${entry!.states.length + 1}`, kind, by, added, removed: [], errors, ...(named ? { named } : {}),
+        // Mid-item there is no transition yet to carry the steps; without them a case built from this state has no way to repeat what showed it.
+        ...(!transition && last.steps.length ? { steps: last.steps } : {}) });
     };
     const newFields = facts.fields.filter((f) => !entry!.fields.some((x) => x.name === f.name));
     if (newFields.length) { state("reveal", fieldNames(newFields)); const id = entry.states.at(-1)!.id; for (const f of newFields) entry.fields.push({ ...f, revealedBy: id }); }
     if (facts.errors.length) state("validation", [], facts.errors);
-    if (facts.dialog) state("dialog", [facts.dialog]);
+    if (facts.dialog) state("dialog", [facts.dialog], [], facts.dialogNamed);
     if (facts.menu) state("menu", [facts.menu]);
     if (facts.tab) state("tab", [facts.tab]);
     const newCtl = facts.controls.filter((c) => !entry!.controls.some((x) => x.role === c.role && x.name === c.name));
@@ -183,6 +222,9 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
   map.current = entry.id;
   return { entry, isNew, transition };
 }
+
+/** A form item made from a modal's own fields (key `F|<entry>|dialog|<names>`): its fields are never part of the page's form. */
+export const isDialogForm = (i: Pick<FrontierItem, "kind" | "key"> | undefined): boolean => i?.kind === "form" && i.key.includes("|dialog|");
 
 const knownEntry = (map: ExploreMap, href: string) => map.entries.find((e) => e.route === href || e.instances.includes(href))
   ?? map.entries.find((e) => e.template && e.template === parentOf(href) + "/*" && segs(href).length >= 2);
@@ -199,20 +241,36 @@ function linkEdges(map: ExploreMap, entry: MapEntry) {
 }
 
 /** The one scope rule: an address (origin + path) is in scope when it starts with the scope's origin and path prefix. */
-export const inScope = (scope: ExploreMap["scope"], address: string) => address.startsWith(scope.origin + scope.pathPrefix);
+export const inScope = (scope: ExploreMap["scope"], address: string) =>
+  address.startsWith(scope.origin + scope.pathPrefix) || (address + "/").startsWith(scope.origin + scope.pathPrefix.replace(/\/*$/, "/"));
+
+/** The open pop-up of a screen as one of its recorded states: a dialog first, then a menu, then a tab, matched on kind and its first added name. Undefined when none is open or recorded. */
+export function stateAt(entry: MapEntry | undefined, facts: Pick<ScreenFacts, "dialog" | "menu" | "tab">): ScreenState | undefined {
+  if (!entry) return undefined;
+  const pairs: [ScreenState["kind"], string][] = [["dialog", facts.dialog], ["menu", facts.menu], ["tab", facts.tab]];
+  for (const [kind, name] of pairs) if (name) return entry.states.find((s) => s.kind === kind && s.added[0] === name);
+  return undefined;
+}
 
 function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Step[]) {
   const add = (key: string, kind: FrontierItem["kind"], extra: Partial<FrontierItem>) => {
     if (map.frontier.some((i) => i.key === key)) return;
     map.frontier.push({ id: "i" + (map.frontier.length + 1), key, entry: entry.id, kind, via: [], status: "open", code: false, tries: 0, turns: 0, ...extra });
   };
-  const formFields = facts.fields.length && facts.controls.some((c) => c.group) ? fieldNames(facts.fields).sort() : null;
-  const form = formFields && map.frontier.find((i) => i.kind === "form" && i.entry === entry.id);
+  // A modal's controls carry the modal's group (region "dialog"): they never make the page a form.
+  const formFields = facts.fields.length && facts.controls.some((c) => c.group && c.region !== "dialog") ? fieldNames(facts.fields).sort() : null;
+  const form = formFields && map.frontier.find((i) => i.kind === "form" && i.entry === entry.id && !isDialogForm(i));
   if (form) form.fields = [...new Set([...(form.fields ?? []), ...formFields!])].sort(); // a field a choice reveals belongs to the same form
   else if (formFields) add(`F|${entry.id}|${formFields.join(",")}`, "form", { fields: formFields });
+  // The open modal's own fields are a separate form (never merged into the page's), opened by the steps that showed it.
+  const dialogNames = facts.dialogFields?.length ? fieldNames(facts.dialogFields).sort() : null;
+  const dform = dialogNames && map.frontier.find((i) => isDialogForm(i) && i.entry === entry.id && (i.fields ?? []).some((n) => dialogNames.includes(n)));
+  if (dform) dform.fields = [...new Set([...(dform.fields ?? []), ...dialogNames!])].sort();
+  else if (dialogNames) add(`F|${entry.id}|dialog|${dialogNames.join(",")}`, "form", { fields: dialogNames, via });
   for (const c of facts.controls) {
     const hidden = c.region === "menu" || c.region === "dialog" ? via : [];
-    if (c.role === "link") {
+    if (c.anchor) continue; // a same-page anchor: nothing to explore
+    if (c.role === "link" && !c.inPage) {
       if (!c.href || !inScope(map.scope, c.href)) { add(`L|out|${c.name}`, "link", { control: c, status: "out_of_scope", why: "outside the site scope" }); continue; }
       const known = knownEntry(map, c.href);
       add(`L|${c.href}`, "link", { control: c, via: hidden, code: true, ...(known ? { status: "collapsed", into: known.id } : {}) });
@@ -220,17 +278,54 @@ function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Ste
     }
     // A button that steps back in a multi-step form is its own item; every other grouped control belongs to the form.
     const back = c.role === "button" && backNamed(c.name);
-    if (c.group && formFields && !back) continue;
+    if (c.group && (c.region === "dialog" ? dialogNames : formFields) && !back) continue;
     const key = c.region === "chrome" ? `C|${tkey(c.role, c.name)}` : `C|${entry.id}|${c.region}|${tkey(c.role, c.name)}`;
-    add(key, "control", { control: c, via: hidden, code: !!c.expands || c.role === "tab" || c.role === "menuitem" || (c.role === "button" && (!c.group || back)) });
+    add(key, "control", { control: c, via: hidden, code: !!c.expands || c.inPage === true || c.role === "tab" || c.role === "menuitem" || (c.role === "button" && (!c.group || back)) });
   }
   linkEdges(map, entry);
 }
 
-export function nextItem(map: ExploreMap, here: { entry: string; visible: Set<string> }): FrontierItem | undefined {
+/** Share of the turn budget after which open forms go before everything else: a form must not starve behind endless links and controls. */
+export const FORM_RESERVE = 0.6;
+
+/** Role and name of a control, as the site-frame check compares them (digits folded). */
+const ctlTkey = (c: { role: string; name: string }) => tkey(c.role, c.name);
+
+/**
+ * Site-frame controls: the same role and name present on most known screens (a sidebar or nav toggle every page repeats). Needs at least
+ * three screens, so a small site never has one. Structure only: the controls the screens recorded, never their text or headings.
+ */
+export function frameControls(map: Pick<ExploreMap, "entries">): Set<string> {
+  const n = map.entries.length, seen = new Map<string, number>();
+  if (n < 3) return new Set();
+  for (const e of map.entries) for (const k of new Set(e.controls.filter((c) => c.role !== "link" || c.inPage).map(ctlTkey))) seen.set(k, (seen.get(k) ?? 0) + 1);
+  return new Set([...seen].filter(([, c]) => c >= Math.max(3, Math.ceil(n * 0.5))).map(([k]) => k));
+}
+
+/** A control item that repeats the site frame AND whose twin (same role and name) on another screen was already tried: nothing new to learn from it. */
+export function isRepeatFrame(map: Pick<ExploreMap, "entries" | "frontier">, i: FrontierItem, frame: Set<string> = frameControls(map)): boolean {
+  if (i.kind !== "control" || !i.control) return false;
+  const k = ctlTkey(i.control);
+  return frame.has(k) && map.frontier.some((o) => o !== i && o.kind === "control" && !!o.control && ctlTkey(o.control) === k && ["done", "stuck", "skipped", "collapsed"].includes(o.status));
+}
+
+/**
+ * The order the open items are tried in, as lists (the first list with an item wins). Normally: links, menus, tabs and content buttons first
+ * (a form often needs what they set up), then forms, then the site-frame controls already tried on another screen. Once FORM_RESERVE of the
+ * turn budget is spent, open forms go first. Where nothing is starved this is the old order.
+ */
+export function pickLists(map: Pick<ExploreMap, "entries" | "frontier" | "budget" | "used">): FrontierItem[][] {
   const open = map.frontier.filter((i) => i.status === "open");
-  // Links, menus, tabs and content buttons (Add to cart) first: a form often needs what they set up. Forms come when nothing else is left.
-  for (const list of [open.filter((i) => i.kind !== "form"), open.filter((i) => i.kind === "form")]) {
+  const frame = frameControls(map);
+  const forms = open.filter((i) => i.kind === "form");
+  const repeats = open.filter((i) => i.kind !== "form" && isRepeatFrame(map, i, frame));
+  const rest = open.filter((i) => i.kind !== "form" && !repeats.includes(i));
+  const late = map.budget.turns > 0 && map.used.turns >= map.budget.turns * FORM_RESERVE;
+  return late ? [forms, rest, repeats] : [rest, forms, repeats];
+}
+
+export function nextItem(map: Pick<ExploreMap, "entries" | "frontier" | "budget" | "used">, here: { entry: string; visible: Set<string> }): FrontierItem | undefined {
+  for (const list of pickLists(map)) {
     const hit = list.find((i) => here.visible.has(i.key)) ?? list.find((i) => i.entry === here.entry && !i.via.length) ?? list[0];
     if (hit) return hit;
   }

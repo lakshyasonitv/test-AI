@@ -265,3 +265,31 @@ describe("rule 0 guards", () => {
     expect(JSON.stringify(m)).toBe(before);
   });
 });
+
+describe("mergeRun: move fields in the model's id space", () => {
+  it("fromState and toState follow the state ids the merge renumbers, and own is kept; the move key does not change", () => {
+    const home = ent("s1", ["Home"], { states: [{ id: "s1.1", kind: "dialog", by: "t1", added: ["New message"], removed: [], errors: [] }] });
+    const t = tr("t1", "s1", "s1", "Contact", { fromState: "s1.1", toState: "s1.1", own: { steps: 1, actions: 1 } });
+    const plain = tr("t1", "s1", "s1", "Contact");
+    const m = merge(null, mapOf("r1", [home, ent("s2", ["Other"])], [t]));
+    const e = m.map.entries.find((x) => x.heads[0] === "Home")!;
+    const mt = m.map.transitions.find((x) => x.actions[0] === "Contact");
+    // The run's entries are renumbered into the model's: a state id the model gave is the one fromState names.
+    expect(mt?.own).toEqual({ steps: 1, actions: 1 });
+    expect(e.states.map((s) => s.id)).toContain(mt?.fromState ?? "none");
+    expect(mt?.toState).toBe(mt?.fromState);
+    expect(moveKey(t, "a", "a")).toBe(moveKey(plain, "a", "a"));
+  });
+  it("a state id that really changes is renumbered, and one that maps to nothing is removed, not kept in the run's id space", () => {
+    const first = merge(null, mapOf("r1", [ent("s1", ["Home"]), ent("s2", ["Other"])]));
+    const home = ent("s2", ["Home"], { states: [{ id: "s2.1", kind: "dialog", by: "t1", added: ["New message"], removed: [], errors: [] }] });
+    const t = tr("t1", "s2", "s2", "Contact", { fromState: "s2.1", toState: "s2.9" });
+    const m = merge(first, mapOf("r2", [ent("s1", ["Other"]), home], [t]));
+    const e = m.map.entries.find((x) => x.heads[0] === "Home")!;
+    expect(e.id).toBe("s1"); // the run called it s2
+    const mt = m.map.transitions.find((x) => x.actions[0] === "Contact")!;
+    expect(e.states[0].id).toBe("s1.1");
+    expect(mt.fromState).toBe("s1.1");
+    expect(mt.toState).toBeUndefined();
+  });
+});

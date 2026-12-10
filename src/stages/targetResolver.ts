@@ -161,6 +161,32 @@ export const DIALOG_SELECTOR =
 export const VISIBLE_DIALOG_SELECTOR = DIALOG_SELECTOR.split(",").map((s) => `${s.trim()}:visible`).join(", ");
 
 /**
+ * Picks the dialog to scope to from ALL visible matches of VISIBLE_DIALOG_SELECTOR: the index of the
+ * LAST (newest stacked) match that has no matching ancestor, or -1 for none.
+ *
+ * Why outermost-only: the class sniff matches every layer of a Bootstrap modal (`.modal`,
+ * `.modal-dialog`, `.modal-content`, `.modal-header`, `.modal-body`, `.modal-footer`), and plain
+ * `.last()` in document order picked `.modal-footer` -- which holds buttons but no fields -- so
+ * every field lookup in an open modal found nothing (demoblaze's order pop-up). A match nested in
+ * another match is a piece of that dialog, never a separate stacked one.
+ *
+ * A string for the generated spec to interpolate (it cannot import), with `for` loops and no inner
+ * named functions (TD-40 `__name` rule). `dialogPickFn` is the real function `evaluateAll` needs (TD-78).
+ */
+export const DIALOG_PICK_JS = `(els) => {
+  let pick = -1;
+  for (let i = 0; i < els.length; i++) {
+    let nested = false;
+    for (let j = 0; j < els.length; j++) {
+      if (j !== i && els[j].contains(els[i])) { nested = true; break; }
+    }
+    if (!nested) pick = i;
+  }
+  return pick;
+}`;
+export const dialogPickFn = new Function(`return (${DIALOG_PICK_JS});`)() as (els: Element[]) => number;
+
+/**
  * Find the control a visible label belongs to, by DOM ORDER rather than by pixel distance.
  *
  * THE FAILURE THIS REPLACES. Run `2026-09-06T13-05-36-248Z-db2c0b4c`: a New User modal with
@@ -520,7 +546,10 @@ export async function resolveScope(page: LocatorRoot): Promise<Locator> {
   // the scope and every lookup searched an invisible container.
   const dialogs = page.locator(VISIBLE_DIALOG_SELECTOR);
   try {
-    if (await dialogs.count() > 0) return dialogs.last();
+    if (await dialogs.count() > 0) {
+      const i = await dialogs.evaluateAll(dialogPickFn);
+      if (i >= 0) return dialogs.nth(i);
+    }
   } catch { /* selector unsupported on some engines — fall through to the page */ }
   return page.locator("body");
 }

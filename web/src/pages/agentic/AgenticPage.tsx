@@ -2,11 +2,27 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Project, type Suite } from "../../lib/api";
 import { ErrorNote } from "../../components/ui";
 import { loadHealth } from "../../lib/identity";
+import { closeOnLeave } from "./leaveRun";
 import { continueTrial, getState, type ExploreOptions, saveRecording, startRecording, stopRecording, supplyPdf, type RecState, type SuccessCheck } from "../record/recorderApi";
 import { AgentStartForm, attachesToRecord, type Verification } from "./components/AgentStartForm";
 import { AgentRunView } from "./components/AgentRunView";
 import "../record/record.css"; // the shared two-column layout and live screen
 import "./agentic.css";
+
+// Same shape the server accepts for a recording id (src/server/index.ts RECORDING_ID).
+const RECORDING_ID = /^[0-9a-f]{32}$/;
+const readRunParam = (): string | null => {
+  const run = new URLSearchParams(location.hash.split("?")[1] ?? "").get("run");
+  return run && RECORDING_ID.test(run) ? run : null;
+};
+// Keeps the running id in the address (replaceState: no history entry, no hashchange) so a reload or a second tab can reopen the run.
+const writeRunParam = (id: string | null) => {
+  const [path, query = ""] = location.hash.split("?");
+  const q = new URLSearchParams(query);
+  if (id) q.set("run", id); else q.delete("run");
+  const rest = q.toString();
+  history.replaceState(null, "", `${path || "#/agentic"}${rest ? `?${rest}` : ""}`);
+};
 
 /**
  * Agentic testing (#/agentic, or #/agentic/<projectId>): an AI agent drives a live browser on the
@@ -21,6 +37,8 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
   const [id, setId] = useState<string | null>(null);
   const [state, setState] = useState<RecState | null>(null);
   const [error, setError] = useState("");
+  // A poll that failed is not a failed action: it clears itself the next time the server answers.
+  const [pollError, setPollError] = useState("");
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState("");
   const [suiteId, setSuiteId] = useState("");
@@ -34,6 +52,27 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
   const [pdf, setPdf] = useState<File | null>(null);
   const [checks, setChecks] = useState<SuccessCheck[]>([]);
   const project = projects.find((x) => x.id === projectId) ?? null;
+  const [restoring, setRestoring] = useState(() => readRunParam() !== null);
+  const [gone, setGone] = useState("");
+
+  // #/agentic?run=<id>: reopen a run that is still going on the server (after a reload, or in another tab).
+  const shown = useRef<string | null>(null);
+  shown.current = id;
+  useEffect(() => {
+    const reattach = () => {
+    const run = readRunParam();
+    if (run && shown.current) return; // a run is already shown
+    if (!run) { if (new URLSearchParams(location.hash.split("?")[1] ?? "").has("run")) { writeRunParam(null); setGone("That run has ended or is no longer available."); } return; }
+    getState(run).then((s) => { if (!alive) return; setSalesforceTrial(!!s.trial); setId(run); setState(s); setRestoring(false); })
+      .catch(() => { if (!alive) return; writeRunParam(null); setGone("That run has ended or is no longer available."); setRestoring(false); });
+    };
+    let alive = true;
+    reattach();
+    // Only the hash changed (same document): a run id that appears while none is shown is reopened too.
+    const onHash = () => { if (readRunParam() && !shown.current) { setRestoring(true); reattach(); } };
+    addEventListener("hashchange", onHash);
+    return () => { alive = false; removeEventListener("hashchange", onHash); };
+  }, []);
 
   useEffect(() => { void loadHealth().then(h => { setTrialEnabled(!!h.liveStoreTrial); setSalesforceEnabled(!!h.salesforcePdfTrial); }).catch(() => {}); }, []);
   useEffect(() => {
@@ -53,17 +92,20 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
   useEffect(() => {
     if (!id) return;
     let alive = true;
-    const t = setInterval(() => { getState(id).then((s) => { if (alive) take(s); }).catch((e) => { if (alive) setError(String(e.message ?? e)); }); }, 1000);
+    const t = setInterval(() => { getState(id).then((s) => { if (alive) { setPollError(""); take(s); } }).catch(() => { if (alive) setPollError("Lost contact with the server, retrying"); }); }, 1000);
     return () => { alive = false; clearInterval(t); };
   }, [id]);
 
   // Leaving the page closes the browser on the server (unless it was saved, which already did).
-  useEffect(() => () => { if (id && !saved.current) void stopRecording(id); }, [id]);
-  useEffect(() => {
-    if (!id) return;
-    const bye = () => { if (!saved.current) void stopRecording(id); };
-    window.addEventListener("beforeunload", bye);
-    return () => window.removeEventListener("beforeunload", bye);
+  // Only a run that has finished with nothing pending is closed on leaving (frees a browser slot). A running, waiting (sign-in), paused or
+  // ready run, or one with a question or a pending input, is left alone, so a reload, another route or a closed tab never ends it:
+  // ?run=<id> reopens it; the Close button and the server's caps (see sessionExpired) end it.
+  // There is deliberately no beforeunload/pagehide stop here (the record page keeps its own).
+  const latest = useRef<RecState | null>(null);
+  latest.current = state;
+  useEffect(() => () => {
+    // A finished explore run still waiting for a test input (a card number) stays open: the person may come back to it (?run=).
+    if (id && closeOnLeave(latest.current?.trial, saved.current)) void stopRecording(id);
   }, [id]);
 
   const start = async (demo = false, salesforce = false, explore?: ExploreOptions) => {
@@ -72,6 +114,7 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
       const { recordingId } = await startRecording(projectId, startUrl, demo, explore ? { goal: "Explore the site", record: "", kind: "explore", explore } : salesforce ? (attachesToRecord(startUrl, goal) ? { goal, record, verification, kind: "auto" } : { goal, record: "", kind: "auto", ...(checks.length ? { checks } : {}) }) : undefined);
       setSalesforceTrial(salesforce);
       setId(recordingId);
+      writeRunParam(recordingId);
       setPdf(null);
       if (salesforce && pdf) await supplyPdf(recordingId, pdf);
       take(await (salesforce ? continueTrial(recordingId) : getState(recordingId)));
@@ -111,15 +154,17 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
     if (id) await stopRecording(id);
     saved.current = true;
     if (fromRoute) { location.hash = `#/projects/${encodeURIComponent(fromRoute)}`; return; }
+    writeRunParam(null);
     setId(null); setState(null); setTitle("");
     saved.current = false;
   };
 
   if (id && state?.trial) {
     return <AgentRunView id={id} state={state} salesforceTrial={salesforceTrial} fillForm={!attachesToRecord(startUrl, goal)} goal={goal} record={record} verification={verification} projectName={project?.name ?? ""} startUrl={startUrl}
-      error={error} busy={busy} title={title} setTitle={setTitle} suites={suites} suiteId={suiteId} setSuiteId={setSuiteId}
+      error={error || pollError} busy={busy} title={title} setTitle={setTitle} suites={suites} suiteId={suiteId} setSuiteId={setSuiteId}
       hasResultCheck={hasResultCheck} act={act} take={take} save={() => void save()} cancel={() => void cancel()} />;
   }
+  if (restoring) return <div className="wide rx-ag"><p className="tagline" role="status" style={{ marginTop: 24 }}>Reopening the run…</p></div>;
   if (id) return <div className="wide rx-ag"><p className="tagline" role="status" style={{ marginTop: 24 }}>Starting the browser…</p>{error && <ErrorNote error={error} />}</div>;
 
   return (
@@ -145,6 +190,7 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
               goal={goal} setGoal={setGoal} record={record} setRecord={setRecord} verification={verification} setVerification={setVerification}
               pdf={pdf} setPdf={setPdf} checks={checks} setChecks={setChecks} onStart={() => void start(false, true)} seed={again === "signed-in" ? again : undefined} onExplore={(o) => void start(false, true, o)} onDemo={trialEnabled ? () => void start(true) : undefined} />
           : <p className="rx-ag-hint" style={{ marginTop: 16 }}>Agentic testing is not turned on for this server.</p>}
+        {gone && <p className="rx-ag-hint" role="status" style={{ marginTop: 12 }}>{gone}</p>}
         {error && <ErrorNote error={error} />}
       </div>
     </div>

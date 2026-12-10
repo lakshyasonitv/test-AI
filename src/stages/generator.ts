@@ -1,7 +1,7 @@
 import type { IR, Step } from "../schema/ir.js";
 import {
   resolveCode as locator, frameRootCode,
-  DOM_ORDER_FIELD_JS, FIELD_SELECTOR, VISIBLE_DIALOG_SELECTOR,
+  DOM_ORDER_FIELD_JS, DIALOG_PICK_JS, FIELD_SELECTOR, VISIBLE_DIALOG_SELECTOR,
   SELECTABLE_JS, OPTION_PROBE_JS, MATCH_OPTION_INDEX_JS, OPTION_ERROR_JS, SELECT_TIMEOUT_MS,
 } from "./targetResolver.js";
 import { isAuthTriggeringStep } from "./authSettle.js";
@@ -823,7 +823,10 @@ const SCOPE_HELPER = `
 async function scopeOf(page) {
   const dialogs = page.locator(${JSON.stringify(VISIBLE_DIALOG_SELECTOR)});
   try {
-    if (await dialogs.count() > 0) return dialogs.last();
+    if (await dialogs.count() > 0) {
+      const i = await dialogs.evaluateAll(${DIALOG_PICK_JS});
+      if (i >= 0) return dialogs.nth(i);
+    }
   } catch (e) {}
   return page.locator('body');
 }

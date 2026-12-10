@@ -414,3 +414,78 @@ Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages
 - **Decision:** step 1 (now): REACT_UI_ONLY sends "/" to /app/, keeps the classic UI at /classic/ as a back-up, and the React app stops linking into it. Step 2 (later): delete the classic UI and its tests.
 - **Why:** the user wants the React app only, for the long run; every newer feature (Record, Agentic testing, Site map) lives only there, and it already has every classic page.
 - **Rejected for now:** deleting the classic UI at once: ~40 test files read public/app.js, CLAUDE.md rules 3/4 are written around it, and merging to main deploys to Azure for teammates. A flag (default off) keeps Azure unchanged until it is set there.
+## 2026-12-09 - A sign-in wall seen before the page settles is re-checked, in the explorer
+- **Decision:** atWall (src/explore/run.ts) settles the page and re-checks (origin + shown password box) before recording a wall; if gone, the run continues with nothing skipped. A second flag at the same settled page counts as real.
+- **Why:** the agent loop checks signedOut() before settling; demoblaze's hidden Bootstrap login modals are visible until CSS loads, so every new page looked like a login and its items were skipped.
+- **Rejected for now:** fixing the order in src/agent/loop.ts (the real cause, and it would help every skill): src/agent/** stays untouched to keep bench cassettes valid unless the user agrees.
+
+## 2026-12-09 - Case expectations assert a heading the previous screen lacks
+- **Decision:** reach/flow/blocked cases expect element_visible heading <name> where name is the target's first head not shown on the from-screen; none -> the person supplies expected text.
+- **Why:** text_visible "Checkout" passed on every checkout step, so a broken order placement still passed (B2).
+- **Rejected:** keeping text_visible on heads[0] (shared heads prove nothing); emitting reveal cases with a 'needs' input when no revealing step is known (any typed text satisfies it and the case still fails).
+## 2026-12-09 - Pop-up forms are explored; sign-in pop-ups are not
+- **Decision:** an open dialog or overlay that holds fields is the form the run works on (its fields, its buttons grouped); the fields are recorded as revealed so the screen key is unchanged. A pop-up with a password box opened by an item is skipped, never filled.
+- **Why:** demoblaze puts every form (order, contact, log in, sign up) in a pop-up; ignoring them meant Purchase was clicked on an empty form. Filling a sign-up pop-up would create a real account.
+- **Rejected:** keeping dialog fields out (the old rule, no recorded reason); signing in through a pop-up with the stored login (cannot tell sign-in from sign-up structurally).
+
+## 2026-12-09 - Fix the explorer around src/agent, not inside it
+- **Decision:** the loop's early signedOut() check and the plan schema's missing need field are handled in src/explore (atWall re-check, wrap() replaying a plan's need as a code reply).
+- **Why:** src/agent/** stays untouched so the bench cassettes stay valid.
+- **Rejected for now:** fixing loop.ts ordering and adding need to the plan schema (cleaner; needs the user's OK and a cassette refresh).
+## 2026-12-09 (later) - src/agent may be edited; workarounds moved back into it (supersedes "Fix the explorer around src/agent")
+- **Decision:** the user allowed src/agent edits. The sign-in recheck lives in loop.ts (all skills), `need` is part of the plan schema, the item-start reload and dialog-form reopen live in explore.ts prepare. The src/explore workarounds were deleted. Batch src/agent edits; re-record the 27 cassettes once, after asking.
+- **Why:** an independent review showed the cassette fingerprint covers all of src/agent, while explore tasks have no cassettes: staying out of src/agent saved one re-record and cost duplicate mechanisms plus a skill-wide bug left unfixed.
+- **Rejected:** keeping the workarounds (two mechanisms for one problem, a cross-turn state machine for the card question, other skills still paused on demoblaze).
+
+## 2026-12-09 - Pop-up fields are a separate fact, alerts are never test cases
+- **Decision:** page.ts reports dialogFields only for a modal dialog or detected overlay; page fields, screen keys and page-form grouping are untouched. Native alerts go to facts.alerts and appear on moves as "Alert: ...", never as validation states or cases.
+- **Why:** replacing page fields broke screen identity on any site with a cookie/newsletter pop-up; an alert's text is never on the page, so a text check built from it can never pass.
+
+## 2026-12-09 - Same-heading sibling pages are separate screens; one URL per page
+- **Decision:** template grouping only groups siblings whose headings differ or whose last segment is an id (%23 digits); "/index.html" and a trailing slash canonicalise to one route. Moves keep cumulative steps (replay needs them) and mark their own part with `own`.
+- **Why:** qa-practice tabs (simple / like_a_button / disabled) were merged into one template, hiding pages; demoblaze "/" and "/index.html" were two screens. Dropping via steps from moves would break pathTo/caseIr replay.
+- **Rejected:** a pure URL-token rule (book slugs vs tab words differ only by - vs _); dropping via steps from transitions.
+
+## 2026-12-09 - Run screen: rework layout, keep the look
+- **Decision:** the user chose to restructure the agent run screen (tabs, one "Needs you" bar, header) with the app's existing colours and components, not a new visual style.
+- **Why:** faster, consistent with the rest of the app; the complaint was clarity, not branding.
+
+## 2026-12-09 - Run screen: live map beside the live browser, no tabs
+- **Decision:** the run screen shows the live browser (+ steps) and the site map side by side, test cases always below, details folded; no tabs.
+- **Why:** the user could not watch the map grow while it hid behind a tab.
+- **Rejected:** tabs (built first, rejected); a big map with a small browser window; the old three columns tidied.
+
+## 2026-12-09 - Leaving the page never stops a running run
+- **Decision:** the run id lives in the address (#/agentic?run=<id>); reload/hashchange reopens it; only Close or the server idle timeout ends a run. Unmount closes only finished runs with no pending inputs.
+- **Why:** a reload killed a live explore run; a finished run waiting on a card would lose its input box.
+
+## 2026-12-09 - Hand-back without signing in means "not a sign-in page"
+- **Decision:** when a run waiting for sign-in is handed back with nothing signed in and the wall still showing, that page (origin+path) goes into trial.notSignIn and stops counting as a wall for the run. Password fills stay refused.
+- **Why:** practice pages with a lone password box looped forever; the person's hand-back is the structural signal, not page wording.
+
+## 2026-12-09 - Setup only when header counts grow
+- **Decision:** an explore move becomes setup only if the header numbers rose and none fell (countsGrew).
+- **Why:** a finished checkout emptied the cart, changed the counts and became the setup replayed before every case.
+
+## 2026-12-09 - Journey cases on top of one-move cases
+- **Decision:** keep one-move cases (reach/dialog/change/submit) and add up to 6 journey cases that walk start -> setup -> each page (arrival assert per hop) -> outcome, listed first.
+- **Why:** the user asked about multi-page flows; one-move cases can't catch a broken checkout chain. Several asserts in one IR already replay in order.
+- **Rejected:** replacing one-move cases (they localise a failure to one move); a model choosing journeys (a model proposes, never writes; the map's tree is enough).
+
+## 2026-12-09 - Auto sign-in only on a real login form
+- **Decision:** explore signs in with the project's test login only when a password box shares a form with an identifier box, or right after an identifier-first gate in the same item. A lone password box asks the person; a no-sign-in hand-back marks the page notSignIn.
+- **Why:** qa-practice's Password-field practice page was "signed in", so every later case started with 10 junk steps.
+
+## 2026-12-09 - Dialog scope = outermost visible dialog match
+- **Decision:** resolver and generated spec share DIALOG_PICK_JS: the last visible dialog match with no matching ancestor.
+- **Why:** class*="modal" matches every Bootstrap layer; .last() picked .modal-footer, so no pop-up field could be found.
+
+## 2026-12-09 - A setup is counts-grew OR a write-with-alert click
+- **Decision:** a move is a setup when header counts grew (no commit), or when it stayed on the screen, was clicks only, sent a same-site write request and raised a native alert (not confirm/prompt), with counts not going down.
+- **Why:** demoblaze has no cart counter and writes to a subdomain API; counts-only lost add-to-cart, so no checkout/journey case.
+- **Rejected:** any count change (recorded carousel/About us junk); matching button text like "Add" (prose, TD-01 class).
+
+## 2026-12-09 - One click/submit verdict, decided by structure
+- **Decision:** guards.ts controlPath decides click vs submit vs refuse from whether the control submits a form, then the name; both tools follow it in explore.
+- **Why:** the click path refused "Submit" by name and pointed to submit; the submit path refused non-form buttons and pointed to click; the model ping-ponged (20 of 80 prompts on qa-practice).
+- **Rejected:** prompt rewording; adding words to one regex only. Sending contact messages stays refused until the user decides otherwise.

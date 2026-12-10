@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import type { ExploreMap, FrontierItem, MapEntry, Transition } from "../src/explore/map.js";
-import { NODE_H, NODE_W, siteGraph } from "../src/explore/siteGraph.js";
+import { NODE_H, NODE_W, siteGraph, type SiteGraph } from "../src/explore/siteGraph.js";
 
 const O = "https://lms.example.test";
 const entry = (id: string, path: string, label: string, over: Partial<MapEntry> = {}): MapEntry => ({
@@ -15,6 +15,9 @@ const item = (id: string, entryId: string, name: string, region: "chrome" | "mai
 const move = (id: string, from: string, to: string, itemId: string, over: Partial<Transition> = {}): Transition => ({
   id, from, to, item: itemId, actions: [`Clicked ${itemId}`], steps: [], stepText: [], observed: [], turns: [], commits: false, ...over,
 });
+
+const tops = (g: SiteGraph) => g.nodes.filter((n) => !n.parent);
+const flat = (g: SiteGraph) => g.edges.filter((e) => e.kind !== "state");
 
 /** A made-up learning site: sign-in, home, a menu of areas, an admin page with tabs, lessons sharing a template. */
 function lms(): ExploreMap {
@@ -50,15 +53,17 @@ function lms(): ExploreMap {
 
 it("draws one box per screen: tabs fold into their page, template pages into one box", () => {
   const g = siteGraph(lms());
-  expect(g.nodes.map((n) => n.id)).toEqual(["s1", "s2", "s3", "s4", "s6", "s8", "s9"]);
+  expect(tops(g).map((n) => n.id)).toEqual(["s1", "s2", "s3", "s4", "s6", "s7", "s8", "s9"]);
   const admin = g.nodes.find((n) => n.id === "s4")!;
   expect(admin.views).toEqual([{ id: "s5", label: "Admin · Modules" }]);
   expect(admin.dialogs).toEqual(["Import from CSV"]);
   expect(admin.refused).toBe(1);
-  const lesson = g.nodes.find((n) => n.id === "s6")!;
-  expect(lesson.entries).toEqual(["s6", "s7"]);
-  expect(lesson.similar).toBe(2);
+  const lesson = g.nodes.find((n) => n.id === "s7")!;
+  expect(lesson.entries).toEqual(["s7"]);
+  expect(lesson.similar).toBe(1);
   expect(lesson.path).toBe("/lesson/*");
+  // The sibling /lesson/alpha-one is its own box now: no template guessing from a sibling's template.
+  expect(g.nodes.find((n) => n.id === "s6")!.path).toBe("/lesson/alpha-one");
 });
 
 it("links every way between boxes once, by kind, and none inside a box", () => {
@@ -72,7 +77,8 @@ it("links every way between boxes once, by kind, and none inside a box", () => {
   expect(by("s6", "s3")).toMatchObject({ kind: "page", label: "Reading" });
   expect(by("s3", "s8")).toMatchObject({ kind: "page", label: "Old link" });
   expect(g.edges.some((e) => e.from === e.to)).toBe(false);
-  expect(g.edges).toHaveLength(7);
+  expect(by("s6", "s7")).toMatchObject({ kind: "page", label: "Next" });
+  expect(flat(g)).toHaveLength(8);
   const ids = new Set(g.nodes.map((n) => n.id));
   for (const e of g.edges) { expect(ids.has(e.from)).toBe(true); expect(ids.has(e.to)).toBe(true); }
 });
@@ -99,13 +105,15 @@ it("lays boxes out left to right by clicks from the start, inside the picture an
   const g = siteGraph(lms());
   const d = Object.fromEntries(g.nodes.map((n) => [n.id, n.depth]));
   expect(d).toMatchObject({ s1: 0, s2: 1, s3: 2, s4: 2, s6: 2, s8: 3, s9: 1 });
+  expect(d.s7).toBe(3); // the sibling lesson is reached from s6
   for (const n of g.nodes) {
     expect(n.x).toBeGreaterThanOrEqual(0); expect(n.y).toBeGreaterThanOrEqual(0);
-    expect(n.x + NODE_W).toBeLessThanOrEqual(g.width); expect(n.y + NODE_H).toBeLessThanOrEqual(g.height);
+    expect(n.x + n.w).toBeLessThanOrEqual(g.width); expect(n.y + n.h).toBeLessThanOrEqual(g.height);
   }
+  expect(NODE_W).toBe(200); expect(NODE_H).toBe(164);
   for (const a of g.nodes) for (const b of g.nodes) {
     if (a === b) continue;
-    const apart = a.x + NODE_W <= b.x || b.x + NODE_W <= a.x || a.y + NODE_H <= b.y || b.y + NODE_H <= a.y;
+    const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
     expect(apart, `${a.id} overlaps ${b.id}`).toBe(true);
   }
   for (const e of g.edges) {
@@ -125,15 +133,95 @@ it("a screen no line reaches still gets a box, in a last column", () => {
 it("without a sign-in, every screen opened by address starts the picture", () => {
   const m = lms();
   m.signIn = undefined;
-  const d = Object.fromEntries(siteGraph(m).nodes.map((n) => [n.id, n.depth]));
+  const d = Object.fromEntries(tops(siteGraph(m)).map((n) => [n.id, n.depth]));
   expect(d).toMatchObject({ s1: 0, s2: 0, s9: 0, s3: 1, s4: 1, s6: 1 });
 });
 
 it("the saved greenleaf map: every screen is a box and every move between screens a line", () => {
   const map = JSON.parse(readFileSync(new URL("./fixtures/explore-greenleaf-map.json", import.meta.url), "utf8")) as ExploreMap;
   const g = siteGraph(map);
-  expect(g.nodes).toHaveLength(map.entries.length);
-  expect(g.edges.map((e) => `${e.from}>${e.to}`).sort()).toEqual(["s1>s2", "s1>s3", "s3>s4", "s3>s5"]);
+  expect(tops(g)).toHaveLength(map.entries.length);
+  expect(flat(g).map((e) => `${e.from}>${e.to}`).sort()).toEqual(["s1>s2", "s1>s3", "s3>s4", "s3>s5"]);
   expect(g.nodes.every((n) => n.depth >= 0)).toBe(true);
   expect(g.edges.find((e) => e.from === "s3" && e.to === "s4")!.label).toBe("Click Pay by card");
+});
+
+/** The demoblaze shape: a cart whose Place Order opens a pop-up, whose Purchase opens another, whose OK goes home. */
+function shop(): ExploreMap {
+  const m = lms();
+  m.signIn = undefined;
+  m.entries = [
+    entry("s1", "/", "Store"),
+    entry("s4", "/cart.html", "Cart", { from: "t11", states: [
+      { id: "s4.1", kind: "dialog", by: "t13", added: ["Place order"], removed: [], errors: [], after: "shots/a.jpg" },
+      { id: "s4.2", kind: "change", by: "t37", added: ["Delete"], removed: [], errors: [] },
+      { id: "s4.3", kind: "dialog", by: "t39", added: ["Thank you for your purchase!"], removed: [], errors: [] },
+    ] }),
+  ];
+  const t = (id: string, from: string, to: string, item: string, over: Partial<Transition & { own: { steps: number; actions: number }; fromState: string; toState: string }>) => move(id, from, to, item, over);
+  m.transitions = [
+    t("t11", "s1", "s4", "i4", {}),
+    t("t13", "s4", "s4", "i22", { actions: ["Clicked Cart", "Clicked Place Order"], own: { steps: 1, actions: 1 }, toState: "s4.1" } as never),
+    t("t37", "s4", "s4", "i23", { toState: "s4.2" } as never),
+    // A form move: its own part (from action 2) is [Planned…, Filled…, Clicked Purchase], not just the click.
+    t("t39", "s4", "s4", "i23", { actions: ["Clicked Cart", "Clicked Place Order", "Planned 2 fields: Name, Card.", "Filled Name.", "Clicked Purchase"], own: { steps: 2, actions: 2 }, fromState: "s4.1", toState: "s4.3" } as never),
+    t("t62", "s4", "s1", "i23", { actions: ["Clicked Purchase", "Clicked OK"], own: { steps: 1, actions: 1 }, fromState: "s4.3" } as never),
+    t("t63", "s4", "s4", "i25", { actions: ["Clicked Close"], fromState: "s4.1" } as never), // closes a pop-up: stays undrawn
+  ];
+  m.frontier = [item("i4", "s1", "Cart", "chrome"), item("i22", "s4", "Place Order", "main"), item("i23", "s4", "Purchase", "dialog"), item("i25", "s4", "Close", "dialog")];
+  return m;
+}
+
+it("hangs a screen's states under it and draws the move that made each, from the state it was made in", () => {
+  const g = siteGraph(shop());
+  const kids = g.nodes.filter((n) => n.parent === "s4");
+  expect(kids.map((k) => k.label)).toEqual(["Place order", "Shows Delete", "Thank you for your purchase!"]);
+  expect(kids.every((k) => k.child === "state")).toBe(true);
+  const e = (from: string, to: string) => g.edges.find((x) => x.from === from && x.to === to);
+  expect(e("s4", "s4#s4.1")).toMatchObject({ kind: "state", label: "Place Order", transitions: ["t13"] });
+  expect(e("s4#s4.1", "s4#s4.3")).toMatchObject({ kind: "state", label: "Purchase" });
+  expect(e("s4", "s4#s4.2")).toMatchObject({ kind: "state", label: "i23" }); // no own: the move's last action
+  expect(e("s4#s4.3", "s1")).toMatchObject({ kind: "page", label: "OK" });
+  expect(e("s4#s4.3", "s1")!.transitions).toEqual(["t62"]);
+  expect(g.edges.some((x) => x.transitions.includes("t63"))).toBe(false);
+  expect(kids[0].shot).toBe("shots/a.jpg");
+  expect(kids[0].via).toBe("Place Order");
+});
+
+it("hung boxes sit under their screen, indented, and never overlap anything", () => {
+  const g = siteGraph(shop());
+  for (const a of g.nodes) {
+    expect(a.x).toBeGreaterThanOrEqual(0); expect(a.y).toBeGreaterThanOrEqual(0);
+    expect(a.x + a.w).toBeLessThanOrEqual(g.width); expect(a.y + a.h).toBeLessThanOrEqual(g.height);
+    for (const b of g.nodes) {
+      if (a === b) continue;
+      expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.id} overlaps ${b.id}`).toBe(true);
+    }
+  }
+  const cart = g.nodes.find((n) => n.id === "s4")!;
+  for (const k of g.nodes.filter((n) => n.parent === "s4")) { expect(k.x).toBeGreaterThan(cart.x); expect(k.y).toBeGreaterThanOrEqual(cart.y + cart.h); }
+  for (const e of g.edges) expect(e.d).toMatch(/^M[\d.]+,[\d.]+( [LQ][\d., ]+)+$/);
+});
+
+it("caps hung boxes per screen and says how many were left off", () => {
+  const m = shop();
+  m.entries[1].states = Array.from({ length: 9 }, (_, i) => ({ id: `s4.${i + 1}`, kind: "change" as const, by: `x${i}`, added: [`Item ${i}`], removed: [], errors: [] }));
+  const g = siteGraph(m);
+  expect(g.nodes.filter((n) => n.parent === "s4")).toHaveLength(6);
+  expect(g.nodes.find((n) => n.id === "s4")!.more).toBe(3);
+});
+
+it("a step view is hung under its page and drawn from the move that showed it", () => {
+  const g = siteGraph(lms());
+  const v = g.nodes.find((n) => n.child === "view")!;
+  expect(v).toMatchObject({ parent: "s4", label: "Admin · Modules", entries: ["s5"] });
+  expect(g.edges.find((e) => e.from === "s4" && e.to === v.id)).toMatchObject({ kind: "state", label: "i3" });
+});
+
+it("a map with no states or views has no hung boxes and no state lines", () => {
+  const m = lms();
+  m.entries = m.entries.filter((e) => e.kind !== "step"); m.entries.forEach((e) => { e.states = []; });
+  const g = siteGraph(m);
+  expect(g.nodes.some((n) => n.parent)).toBe(false);
+  expect(g.edges.some((e) => e.kind === "state")).toBe(false);
 });

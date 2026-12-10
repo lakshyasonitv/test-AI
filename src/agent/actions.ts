@@ -29,6 +29,8 @@ export const actionSchemas = [
     steps: z.array(z.string().trim().min(1).max(60)).max(8).optional(),
     // Only the older form task reads it; a reply that sends anything but text here is not worth refusing.
     expect: z.string().trim().max(300).catch(""),
+    /** Explore skill only: a secret box or code-less value the plan cannot make (a card number). Code resolves the name to a field on screen; other skills ignore it. A malformed one is dropped, not refused. */
+    need: z.object({ input: z.string().trim().min(1).transform((s) => s.slice(0, 200)), why: z.string().trim().max(200).default("") }).optional().catch(undefined),
   }),
   z.object({ action: z.literal("fill"), ...field }),
   z.object({ action: z.literal("select"), ...field }),
@@ -49,7 +51,7 @@ export const actionSchemas = [
   // Explore skill (explore.ts): read-only lookups and the two ways to leave an item. None names a page element for the loop to act on.
   z.object({ action: z.literal("find"), text: z.string().trim().min(1).max(120) }),
   z.object({ action: z.literal("inspect"), ref: z.string().regex(/^e\d{1,4}$/) }),
-  z.object({ action: z.literal("need"), input: z.string().trim().min(1).max(80), why: z.string().trim().max(200).default("") }),
+  z.object({ action: z.literal("need"), input: z.string().trim().min(1).transform((s) => s.slice(0, 200)), why: z.string().trim().max(200).default("") }),
   z.object({ action: z.literal("skip"), why: z.string().trim().min(1).max(200) }),
   // Allowed for every skill: the loop owns it. The question and options are shown to a person; page text never fills them.
   z.object({ action: z.literal("ask"), question: z.string().trim().min(1).max(300), options: z.array(z.string().trim().min(1).max(80)).max(4).default([]) }),

@@ -42,6 +42,8 @@ export function trialState() {
     stopRun: "",
     // The host an admin marked "Test site: orders and payments here are not real" (purchaseGuard.ts), or "".
     testSiteHost: "",
+    // Pages (origin + path) the person handed back from without signing in: not a sign-in wall for this run (agent/loop.ts).
+    notSignIn: [] as string[],
     // Why a stuck run stopped, kept while the person decides (shown nowhere until the run ends).
     stuckReason: "",
     // A general run: the checks the agent proposed (waiting for a person to approve them), the approved list (frozen),

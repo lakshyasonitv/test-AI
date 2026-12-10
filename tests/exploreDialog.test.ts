@@ -19,7 +19,7 @@ const PLAIN = (open: boolean, extra = "") => `<div id="ov" style="position:fixed
 <button>Create new module</button><button onclick="document.getElementById('ov').style.display='none';window.cancelled=true">Cancel</button>${extra}</div></div>`;
 
 describe("a dialog with no dialog markup", () => {
-  it("is read as a dialog: the screen keeps its headings and fields, its controls are dialog controls", async () => {
+  it("is read as a dialog: the screen keeps its headings and fields; the dialog's own field is reported apart, its controls are dialog controls", async () => {
     await page.setContent(ADMIN(PLAIN(false)));
     const closed = await readFacts(page);
     await page.setContent(ADMIN(PLAIN(true)));
@@ -28,6 +28,8 @@ describe("a dialog with no dialog markup", () => {
     expect(open.dialog).toBe("Import CSV");
     expect(open.heads).toEqual(closed.heads);
     expect(open.fields).toEqual(closed.fields);
+    expect(open.dialogFields!.map((x) => x.name)).toEqual(["CSV file"]); // the overlay holds a field: reported as dialogFields only
+    expect(closed.dialogFields).toBeUndefined();
     expect(open.shape).toBe(closed.shape);
     expect(open.controls.find((c) => c.name === "Cancel")?.region).toBe("dialog");
     expect(open.controls.find((c) => c.name === "Create new module")?.region).toBe("dialog");
@@ -89,6 +91,66 @@ describe("clearing a dialog that covers the next control", () => {
 <div style="background:#fff;padding:20px"><h2>Your order</h2><button onclick="window.orderCancelled=true">Cancel order</button><button>Confirm</button></div></div>`));
     expect(await clearCover(page, lp)).toBe("still");
     expect(await page.evaluate(() => (window as unknown as { orderCancelled?: boolean }).orderCancelled)).toBeUndefined();
+  });
+});
+
+describe("fields inside an open modal are a separate fact", () => {
+  const PAGE_FORM = `<h1>Cart</h1><form id="pf"><input aria-label="Coupon"><button>Apply</button></form>`;
+  const MODAL = (open: boolean, body: string, attrs = `aria-modal="true"`) => `<div id="m" role="dialog" ${attrs} style="display:${open ? "block" : "none"};position:fixed;top:20%;left:20%;width:60%;background:#fff"><h2>Place order</h2>${body}<button type="button">Close</button></div>`;
+  const ORDER = `<form><input aria-label="Name"><input aria-label="Card"><button>Purchase</button></form>`;
+  const read = async (html: string) => { await page.setContent(html); return readFacts(page); };
+  const names = (fs?: { name: string }[]) => (fs ?? []).map((x) => x.name);
+  const grp = (f: { controls: { name: string; group?: string }[] }, n: string) => f.controls.find((c) => c.name === n)?.group ?? "";
+  it("a hidden modal is ignored", async () => {
+    const f = await read(PAGE_FORM + MODAL(false, ORDER));
+    expect(names(f.fields)).toEqual(["Coupon"]);
+    expect(f.dialogFields).toBeUndefined();
+    expect(grp(f, "Apply")).toBe("pf");
+  });
+  it("an open aria-modal that holds fields: the page's fields stay, the modal's are dialogFields, the page form's own button keeps its group", async () => {
+    const f = await read(PAGE_FORM + MODAL(true, ORDER));
+    expect(names(f.fields)).toEqual(["Coupon"]);
+    expect(names(f.dialogFields)).toEqual(["Name", "Card"]);
+    expect(grp(f, "Purchase")).toBe("m");
+    expect(grp(f, "Close")).toBe("m");
+    expect(grp(f, "Apply")).toBe("pf");
+    expect(f.dialog).toBe("Place order");
+  });
+  it("a real dialog element opened with showModal counts as a modal", async () => {
+    const f = await read(`${PAGE_FORM}<dialog id="d"><h2>Order</h2><input aria-label="Name"><button>Send</button></dialog><script>document.getElementById("d").showModal()</script>`);
+    expect(names(f.dialogFields)).toEqual(["Name"]);
+    expect(names(f.fields)).toEqual(["Coupon"]);
+    expect(grp(f, "Send")).toBe("d");
+  });
+  it("a non-modal role=dialog with a field is not a modal: no dialogFields, its controls stay ungrouped", async () => {
+    const f = await read(PAGE_FORM + MODAL(true, `<input aria-label="Name"><button>Send</button>`, ""));
+    expect(f.dialogFields).toBeUndefined();
+    expect(names(f.fields)).toEqual(["Coupon"]);
+    expect(grp(f, "Send")).toBe("");
+    expect(grp(f, "Apply")).toBe("pf");
+  });
+  it("an open modal with no fields reports none", async () => {
+    const f = await read(PAGE_FORM + MODAL(true, "<p>Thanks</p>"));
+    expect(f.dialogFields).toBeUndefined();
+    expect(grp(f, "Close")).toBe("");
+    expect(grp(f, "Apply")).toBe("pf");
+  });
+  it("a plain-div overlay with inputs reports them as dialogFields", async () => {
+    const f = await read(`<h1>Cart</h1><input aria-label="Coupon"><button>Apply</button><div id="ov" style="position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center"><div style="background:#fff;padding:20px"><input aria-label="Name"><button>Send</button></div></div>`);
+    expect(names(f.fields)).toEqual(["Coupon"]);
+    expect(names(f.dialogFields)).toEqual(["Name"]);
+    expect(grp(f, "Send")).toBe("ov");
+    expect(grp(f, "Apply")).toBe("");
+  });
+});
+
+describe("page headings and their source", () => {
+  const src = async (html: string) => { await page.setContent(html); const f = await readFacts(page); return [f.heads, f.headSource] as const; };
+  it("h1/h2 and h3 are real headings; a legend, a step indicator and the title are the fallback chain", async () => {
+    expect(await src(`<main><h1>Orders</h1></main>`)).toEqual([["Orders"], "heading"]);
+    expect(await src(`<main><h3>Small</h3></main>`)).toEqual([["Small"], "heading"]);
+    expect(await src(`<main><form><fieldset><legend>Delivery</legend><input aria-label="x"></fieldset></form></main>`)).toEqual([["Delivery"], "other"]);
+    expect(await src(`<title>Just a title</title><main><p>hi</p></main>`)).toEqual([["Just a title"], "title"]);
   });
 });
 

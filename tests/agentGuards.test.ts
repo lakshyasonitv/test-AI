@@ -29,6 +29,10 @@ describe("link guard", () => {
     expect(leavesOrigin("javascript:void(0)", origin + "/", origin)).toBe(false);
     expect(leavesOrigin(null, origin + "/", origin)).toBe(false);
   });
+  it("allows any javascript: link, whatever follows the scheme", () => {
+    for (const h of ["javascript:;", "JavaScript:void 0", " javascript:", "javascript:void(0)"]) expect(leavesOrigin(h, origin + "/", origin)).toBe(false);
+    expect(leavesOrigin("https://evil.test/javascript:", origin + "/", origin)).toBe(true);
+  });
   it("refuses a link to another origin", () => {
     expect(leavesOrigin("https://evil.example.net/x", origin + "/", origin)).toBe(true);
     expect(() => assertLinkInOrigin("https://evil.example.net/x", origin + "/", origin)).toThrow(/leaves the authorized workspace/);

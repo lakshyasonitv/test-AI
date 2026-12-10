@@ -2,23 +2,25 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "playwright";
-import { runAgentTask, settlePage, type Choose, type TrialEvent } from "../agent/loop.js";
+import { notSignInKey, runAgentTask, settlePage,type Choose, type TrialEvent } from "../agent/loop.js";
 import { attemptPlans, coverageSentence, exploreSkill, exploreTask, itemCap, type ExploreEnv } from "../agent/skills/explore.js";
 import { skillFor } from "../agent/skills.js";
 import { redactDeep, rememberSecret, secretValuesOf } from "../agent/secrets.js";
 import { fieldRoles } from "../agent/actions.js";
 import { cacheModelDimension } from "../llm/client.js";
-import { loginOnPage, verifySession } from "../stages/hybridDiscovery.js";
+import { countPasswordBoxes, hasLoginGate, loginOnPage, verifySession } from "../stages/hybridDiscovery.js";
 import { PASSWORD_REF, USERNAME_REF } from "../stages/recorder.js";
 import { formatIrStep } from "../stages/stepText.js";
 import type { AuthStep } from "../schema/appModel.js";
 import type { Step } from "../schema/ir.js";
 import type { PdfRun } from "../stages/salesforcePdfTrial.js";
 import type { TrialState } from "../stages/liveStoreTrial.js";
-import { askAboutStuck, newMap, observe, pathTo, reopen, skipAnswered, summary, type ExploreMap, type FrontierItem, type Transition } from "./map.js";
-import { clearCover, maskedShot, readFacts, type Ref } from "./page.js";
+import { askAboutStuck, inScope, newMap, observe, pathTo, reopen, skipAnswered, summary, type ExploreMap, type FrontierItem, type MapEntry, type ScreenFacts, type Transition } from "./map.js";
+import { clearAlerts, clearCover, maskedShot, readFacts, sameSite, trackWrites, watchAlerts, type Ref } from "./page.js";
 import { runStepLive } from "../stages/liveExtend.js";
 import { seedRun } from "./seed.js";
+import { openUrl } from "./openUrl.js";
+import { pageFingerprint, REPEAT_LEAVE, REPEAT_NOTE, RepeatGuard } from "./repeat.js";
 
 /**
  * runExplore: segments of the agent loop around one map. Code does the work between segments: signing in behind a redirect, turning
@@ -34,6 +36,8 @@ type Engine = ExploreEnv & {
   /** Items in a row that ended in an error with no new transition between them (three: the person is asked). */
   errors: number;
   errorsAt: number;
+  /** Whether the screen the last turn started from was a login gate, and the item it was for (run.ts inSignInFlow). */
+  gate?: { item: string; gate: boolean };
 };
 /** Same shape as makeRunId() in orchestrator.ts (which this file does not import: it is heavy and imports the trial code). */
 const newRunId = () => new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID().slice(0, 8);
@@ -52,7 +56,7 @@ export function rewrite(raw: unknown, refs: Map<string, Ref>, env: Pick<ExploreE
   if (r.action === "sequence" || (steps.length && !(r.action === "plan" && Array.isArray(r.fields) && r.fields.length))) {
     if (steps.length) { r = { ...(steps[0] as Record<string, unknown>) }; multi = true; }
   } else if (r.action === "plan" && isObj(r.plan) && Array.isArray(r.plan.fields) && !Array.isArray(r.fields)) {
-    const { plan, ...rest } = r; r = { ...rest, fields: plan.fields as unknown[] };
+    const { plan, ...rest } = r; r = { ...rest, fields: plan.fields as unknown[], ...(plan.need !== undefined ? { need: plan.need } : {}) };
   }
   if (r.action === "plan" && Array.isArray(r.steps) && r.steps.some((x) => typeof x !== "string")) delete r.steps; // action objects are not goal steps
   // {"fill":{...}} or {"fill":[...]}: no action key, one key that names a tool.
@@ -104,11 +108,17 @@ export function rewrite(raw: unknown, refs: Map<string, Ref>, env: Pick<ExploreE
   return r;
 }
 
+/** Replies that read or leave: they do not act on the page, so an alert the page showed stays pending across them. */
+const PASSIVE = new Set(["find", "inspect", "skip", "done", "need", "ask"]);
+
 function wrap(page: Page, env: Engine, inner: Choose): Choose {
   const map = env.map;
+  const repeat = new RepeatGuard();
   return async (prompt) => {
     const n = ++env.turnNo;
     const item = env.active;
+    // The screen this turn's action leaves: whether it is a login gate decides if a password-only page after it is a second step.
+    env.gate = item ? { item: item.id, gate: await observeGate(page) } : undefined;
     let raw: unknown;
     let code = false;
     if (item) env.mark.turns.push(n);
@@ -125,7 +135,16 @@ function wrap(page: Page, env: Engine, inner: Choose): Choose {
       map.used.calls++;
       raw = await inner(prompt);
     }
-    const action = rewrite(raw, env.refs, env);
+    let action = rewrite(raw, env.refs, env);
+    // NoProgress is off in explore: code notices the same action on an unchanged page. A second time is told it changed nothing, a third ends the item.
+    let repeated = "";
+    if (item && !code) {
+      repeated = repeat.check(item.id, action, pageFingerprint(env.prev));
+      if (repeated === "note") { env.carry = REPEAT_NOTE; action = { action: "scroll" }; }
+      else if (repeated === "leave") action = { action: "skip", why: REPEAT_LEAVE };
+    }
+    const kind = (action as { action?: unknown } | null)?.action;
+    if (typeof kind === "string" && !PASSIVE.has(kind)) clearAlerts(page);
     // A dialog left open covers the control this action is for (the page behind a modal is inert): close it first, in code.
     let cleared: string | undefined;
     const t = action as { action?: unknown; role?: unknown; name?: unknown; nth?: unknown };
@@ -134,7 +153,7 @@ function wrap(page: Page, env: Engine, inner: Choose): Choose {
       if (c !== "clear") cleared = c === "still" ? "a dialog covers it and would not close" : `closed the dialog covering it (${c === "escape" ? "Escape" : "its close button"})`;
     }
     try {
-      writeFileSync(path.join(env.dir, "turns", n + ".json"), JSON.stringify(redactDeep({ n, item: item?.id ?? null, code, prompt, reply: raw, action, ...(cleared ? { cleared } : {}) }, secretValuesOf(page)), null, 1));
+      writeFileSync(path.join(env.dir, "turns", n + ".json"), JSON.stringify(redactDeep({ n, item: item?.id ?? null, code, prompt, reply: raw, action, ...(repeated && repeated !== "ok" ? { repeat: repeated } : {}), ...(cleared ? { cleared } : {}) }, secretValuesOf(page)), null, 1));
     } catch { /* evidence is best-effort */ }
     return action;
   };
@@ -145,25 +164,46 @@ function wrap(page: Page, env: Engine, inner: Choose): Choose {
  * dialog left open, no half-filled form). The stuck item's own screen first, then the start page. A sign-in page counts as arrived:
  * the loop's own sign-in handling takes it from there. False: no known screen could be reached (the caller asks the person).
  */
-export async function backtrack(page: Page, map: ExploreMap, entryId: string | undefined): Promise<boolean> {
+/**
+ * The screen a stuck item's click has already carried the run to, when that is safe to take as the clean page without a reload: a known
+ * screen other than the item's own, with no pop-up open, the ONLY known screen that fits (steps of one same-URL form share route and
+ * headings), and a different address than the one the item began on. Anything else is reloaded.
+ */
+export function landedEntry(map: Pick<ExploreMap, "entries">, landed: Pick<ScreenFacts, "route" | "heads" | "dialog" | "url" | "signInWall" | "status"> | undefined, entryId: string | undefined, since: string | undefined, notSignIn?: readonly string[]): MapEntry | undefined {
+  if (!landed || wallNow(landed, notSignIn) || (landed.status ?? 0) >= 400 || landed.dialog || !since || landed.url === since) return undefined;
+  const fits = map.entries.filter((e) => (e.route === landed.route && e.heads.join("|") === landed.heads.join("|")) || e.instances.includes(landed.route));
+  return fits.length === 1 && fits[0].id !== entryId ? fits[0] : undefined;
+}
+
+export async function backtrack(page: Page, map: ExploreMap, entryId: string | undefined, since?: string, notSignIn?: readonly string[]): Promise<boolean> {
   const same = (a: string[], b: string[]) => a.join("|") === b.join("|");
   const walk = async (url: string, steps: Step[]) => {
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15_000 });
+    await openUrl(page, url);
     await settlePage(page);
     for (const s of steps) { await runStepLive(page, s, map.scope.origin); await settlePage(page, true); }
   };
+  // A click may have started a slow navigation: let it land, and if the page is a screen the map knows, that is where the run is.
+  await page.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => {});
+  const landed = await readFacts(page).catch(() => undefined);
+  // Only another screen than the item's own, reached by a real navigation: its own screen may hold a half-filled form or an open dialog, which the reload below clears.
+  const known = landedEntry(map, landed, entryId, since, notSignIn);
+  if (known) { map.current = known.id; return true; }
   const entry = map.entries.find((e) => e.id === entryId);
   const p = entry ? pathTo(map, entry.id) : undefined;
   if (entry && p && !("blockedBy" in p)) {
     for (const plan of attemptPlans(map, p)) {
       try { for (const w of plan) await walk(w.url, w.steps); } catch { continue; }
       const f = await readFacts(page);
-      if (f.signInWall || (f.route === entry.route && same(entry.heads, f.heads)) || entry.instances.includes(f.route)) { map.current = entry.id; return true; }
+      if (wallNow(f, notSignIn) || (f.route === entry.route && same(entry.heads, f.heads)) || entry.instances.includes(f.route)) { map.current = entry.id; return true; }
     }
   }
-  try { await walk(map.startUrl, []); } catch { return false; }
+  let slow = false;
+  // A start page that is only slow (timed out, interrupted) leaves the page as it is, which may still be one of the site's; a refused connection is a lost site.
+  try { await walk(map.startUrl, []); } catch (err) { if (!/Timeout|interrupted/i.test(err instanceof Error ? err.message : "")) return false; slow = true; }
   const f = await readFacts(page);
   if (!f.heads.length && !f.controls.length) return false;
+  // After a slow start page: the page is in scope and shows something, so the next record sees which screen it is. Anything else is lost.
+  if (slow && !inScope(map.scope, f.url)) return false;
   const home = map.entries.find((e) => (e.route === f.route && same(e.heads, f.heads)) || e.instances.includes(f.route));
   map.current = home?.id;
   return true;
@@ -240,7 +280,7 @@ function makeEngine(page: Page, startUrl: string, state: TrialState, run: PdfRun
   const env: Engine = {
     map, dir, started: Date.now(), testHost: state.testSiteHost, refs: new Map(), tree: "", carry: "", changed: [],
     mark: { steps: 0, actions: 0, turns: [], url: "", loads: 0, counts: "" }, pre: { steps: [], actions: [] },
-    loads: 0, committed: false, turnNo: lastNo(path.join(dir, "turns")), shotNo: lastNo(path.join(dir, "shots")), signedIn: false, noNew: new Set(), retried: new Set(), forceStuck: false, fresh: false, done: false,
+    loads: 0, committed: false, wrote: false, turnNo: lastNo(path.join(dir, "turns")), shotNo: lastNo(path.join(dir, "shots")), signedIn: false, noNew: new Set(), retried: new Set(), forceStuck: false, fresh: false, done: false,
     inputs: supplied,
     steps: () => run.steps?.() ?? [],
     save() {
@@ -254,8 +294,17 @@ function makeEngine(page: Page, startUrl: string, state: TrialState, run: PdfRun
     login, loginUrl: "", waiting: false, waitFrom: 0, signTries: 0, errors: 0, errorsAt: 0,
   };
   // A non-GET request to the site between an action and the next turn is a commit: backtracking never replays it.
-  page.on("request", (r) => { try { if (r.method() !== "GET" && new URL(r.url()).origin === origin) env.committed = true; } catch { /* not a URL */ } });
+  page.on("request", (r) => {
+    try {
+      if (r.method() === "GET") return;
+      const u = new URL(r.url());
+      if (u.origin === origin) env.committed = true;
+      if (sameSite(u.hostname, new URL(origin).hostname)) env.wrote = true;
+    } catch { /* not a URL */ }
+  });
   page.on("domcontentloaded", () => { env.loads++; });
+  watchAlerts(page);
+  trackWrites(page, new URL(origin).hostname);
   return env;
 }
 
@@ -265,21 +314,105 @@ const toIr = (auth: AuthStep[]): Step[] => auth.filter((a) => a.action !== "wait
   ...(a.action === "fill" ? { value: a.credential === "password" ? PASSWORD_REF : USERNAME_REF } : {}),
 }));
 
-/** The login page was reached by an action: record it and the redirect, then sign in with the test login or hand over. True: go on. */
-async function atWall(page: Page, env: Engine, state: TrialState): Promise<boolean> {
+/** Is the page still the screen the run was on (same route and headings, or a known instance of it)? Then a sign-in form on it is an overlay, not a redirect. */
+export function isOverlayOnScreen(entry: Pick<MapEntry, "route" | "heads" | "instances"> | undefined, f: Pick<ScreenFacts, "route" | "heads">): boolean {
+  return !!entry && ((f.route === entry.route && f.heads.join("|") === entry.heads.join("|")) || entry.instances.includes(f.route));
+}
+
+/**
+ * A sign-in or sign-up form opened ON the screen the run was on (a pop-up: no navigation) is that item's own result, not a redirect: the
+ * item is skipped, nothing is signed in (a stored login would otherwise submit a sign-UP form), and the page is reloaded clean.
+ * undefined: this is no pop-up. True: reloaded, go on. A string: the run could not get back to a screen it knows, so the person is asked
+ * (the wall is never handled as a sign-in page, and the stored login is never used on a pop-up).
+ */
+export async function popupWall(page: Page, env: Pick<Engine, "map" | "active" | "pre" | "mark" | "committed" | "wrote" | "steps"> & { supplied?: unknown }, state: Pick<TrialState, "actions" | "status" | "detail">, f: Pick<ScreenFacts, "route" | "heads">): Promise<true | string | undefined> {
+  const map = env.map;
+  const item = env.active;
+  const src = map.current;
+  if (!item || !isOverlayOnScreen(src ? map.entries.find((e) => e.id === src) : undefined, f)) return undefined;
+  item.status = "skipped"; item.why = "opens a sign-in or sign-up form";
+  if (!await backtrack(page, map, src, env.mark.url)) {
+    env.active = undefined;
+    return `A sign-in or sign-up form opened on "${map.entries.find((e) => e.id === src)?.label ?? src}" and I could not get back to a screen I know.`;
+  }
+  env.active = undefined;
+  env.pre = { steps: [], actions: [] };
+  env.supplied = undefined; // supplied-input marks belong to the move being built; a reset starts a new one
+  env.mark.steps = env.steps().length;
+  env.mark.actions = state.actions.length;
+  env.mark.turns = [];
+  env.mark.moved = undefined; // the next record starts its move marks from the page as it is then
+  env.committed = false; env.wrote = false;
+  state.status = "running"; state.detail = "";
+  return true;
+}
+
+/** Is the page a sign-in wall now? The facts' wall, unless the person already said this page is not one (state.notSignIn). */
+export function wallNow(f: Pick<ScreenFacts, "signInWall" | "url">, notSignIn?: readonly string[]): boolean {
+  if (!f.signInWall) return false;
+  const key = notSignInKey(f.url);
+  return !(key && notSignIn?.includes(key));
+}
+
+/**
+ * A login FORM, by structure: a visible password box and a visible identifier box (text, email or tel) in the same form (no form: the
+ * page). A lone password box (a practice page for a password field) is not one, so the stored test login is never typed into it.
+ * Written with no inner named functions: page.evaluate runs in the browser, where tsx's __name helper does not exist (TD-40).
+ */
+export async function isLoginForm(page: Page): Promise<boolean> {
+  return await page.evaluate(() => {
+    const inputs = Array.from(document.querySelectorAll("input"));
+    for (const pw of inputs) {
+      if (pw.type !== "password" || pw.disabled) continue;
+      const pr = pw.getBoundingClientRect();
+      if (!(pr.width > 0 && pr.height > 0 && getComputedStyle(pw).visibility !== "hidden")) continue;
+      const form = pw.closest("form");
+      for (const el of inputs) {
+        if (el === pw || el.disabled || el.closest("form") !== form) continue;
+        const t = (el.getAttribute("type") || "text").toLowerCase();
+        if (t !== "text" && t !== "email" && t !== "tel") continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden") return true;
+      }
+    }
+    return false;
+  }).catch(() => false);
+}
+
+/** Is the screen in front of the run a login gate (a login form, or the first screen of an identifier-first login)? Read before an action, so it describes the screen the action leaves. */
+export async function observeGate(page: Page): Promise<boolean> {
+  if (await isLoginForm(page)) return true;
+  // No password box and still a gate: hasLoginGate's identifier-first detection.
+  return await countPasswordBoxes(page).then((n) => n === 0).catch(() => false) && await hasLoginGate(page).catch(() => false);
+}
+
+/**
+ * The run is in a sign-in flow only when the screen before the wall was itself a login gate, seen within the same item just before it
+ * (an identifier page, then a password-only page). Typing into some other text box (a search box, a practice input) never counts.
+ */
+export function inSignInFlow(prev: { item: string; gate: boolean } | undefined, item: string | undefined): boolean {
+  return !!prev && prev.gate && !!item && prev.item === item;
+}
+
+/** The login page was reached by an action: record it and the redirect, then sign in with the test login or hand over. True: go on; a string: ask the person with it. */
+async function atWall(page: Page, env: Engine, state: TrialState): Promise<boolean | string> {
   const map = env.map;
   const item = env.active;
   const src = map.current;
   const f = await readFacts(page);
+  const popup = await popupWall(page, env, state, f);
+  if (popup !== undefined) return popup;
   const loginUrl = page.url();
   let shot = "";
   const res = observe(map, { ...f, tab: "", dialog: "", menu: "", errors: [] }, { steps: [], actions: [], turns: [], commits: false, urlLoaded: true, shot: () => (shot = `shots/${++env.shotNo}.jpg`) });
   if (shot) { const b = await maskedShot(page); if (b) env.writeShot(shot, b); }
-  for (const i of map.frontier) if (i.entry === res.entry.id && i.status === "open") { i.status = "skipped"; i.why = "sign-in page: the run signs in separately"; }
+  for (const i of map.frontier) if (i.entry === res.entry.id && i.status === "open") { i.status = "skipped"; i.why = SIGN_IN_SKIP_WHY; }
   const emitted = env.steps().slice(env.mark.steps);
   env.pre = { steps: [...env.pre.steps, ...emitted], actions: [...env.pre.actions, ...state.actions.slice(env.mark.actions)] };
   env.mark.steps = env.steps().length;
   env.mark.actions = state.actions.length;
+  env.mark.moved = undefined;
+  env.supplied = undefined; // the steps just moved into pre: marks indexed on them must not attach to a later move
   if (src && res.entry.id !== src) {
     map.current = src;
     if (!map.transitions.some((t) => t.from === src && t.to === res.entry.id && t.signIn)) {
@@ -295,7 +428,8 @@ async function atWall(page: Page, env: Engine, state: TrialState): Promise<boole
   }
   env.loginUrl = loginUrl;
   const login = env.login;
-  if (!login || env.signTries >= 3) { env.waiting = true; env.waitFrom = env.steps().length; env.save(); return false; }
+  // The stored login only goes into a real login form (password + identifier box), or a password-only page that follows an identifier page.
+  if (!login || env.signTries >= 3 || !(await isLoginForm(page) || inSignInFlow(env.gate, item?.id))) { env.waiting = true; env.waitFrom = env.steps().length; env.save(); return false; }
   env.signTries++;
   try {
     const auth = await loginOnPage(page, { username: login.username, password: login.password, secret: true });
@@ -310,7 +444,7 @@ async function atWall(page: Page, env: Engine, state: TrialState): Promise<boole
     map.role = "Signed in with the run's test login";
     env.signedIn = true;
     // The sign-in's own POST is not a commit of the item.
-    env.committed = false;
+    env.committed = false; env.wrote = false;
     state.status = "running";
     state.detail = "";
     env.save();
@@ -321,8 +455,27 @@ async function atWall(page: Page, env: Engine, state: TrialState): Promise<boole
   }
 }
 
+export const SIGN_IN_SKIP_WHY = "sign-in page: the run signs in separately";
+
+/**
+ * The person said the page the wall hit is not a sign-in: undo what atWall did on the assumption that it was. The entry's items open
+ * again and the transition that reached it becomes a normal move (journeys skip signIn transitions), keeping its steps.
+ */
+export function reopenNotSignIn(map: ExploreMap, route: string): void {
+  const entry = map.entries.find((e) => e.route === route || e.instances.includes(route));
+  if (!entry) return;
+  for (const i of map.frontier) if (i.entry === entry.id && i.status === "skipped" && i.why === SIGN_IN_SKIP_WHY) { i.status = "open"; i.why = undefined; }
+  for (const t of map.transitions) if (t.to === entry.id && t.signIn) {
+    t.signIn = false;
+    t.observed = t.observed.filter((o) => o !== "redirected: sign-in required");
+  }
+}
+
 /** The scope of the explore run's map, or undefined when this run is not an explore run (or has not started). */
 export function exploreScope(run: PdfRun): ExploreMap["scope"] | undefined { return engines.get(run)?.map.scope; }
+
+/** True when the map still lists an input the person has not supplied (what supplyInputs is for). */
+export function hasUnsuppliedInputs(run: PdfRun): boolean { return !!engines.get(run)?.map.inputs.some((i) => !i.supplied); }
 
 /** True while the run is signing itself in behind a redirect: the loop has already said "waiting", but no person is needed, so callers show "running". */
 export function signingIn(run: PdfRun | undefined, state: TrialState | undefined): boolean {
@@ -333,14 +486,22 @@ export function signingIn(run: PdfRun | undefined, state: TrialState | undefined
 export async function runExplore(page: Page, startUrl: string, state: TrialState, run: PdfRun, choose: Choose, onEvent: (event: TrialEvent) => void | Promise<void> = () => {}): Promise<void> {
   let env = engines.get(run);
   if (!env) { env = makeEngine(page, startUrl, state, run); engines.set(run, env); await seedRun(page, env, run.seed); }
-  if (env.waiting) {
+  if (env.waiting && (state.notSignIn ?? []).includes(notSignInKey(page.url()))) {
+    // The person handed back without signing in, and this page is not a sign-in: nobody signed in, so no sign-in steps, no role change.
+    env.waiting = false;
+    env.mark.steps = env.steps().length;
+    env.mark.moved = undefined;
+    env.committed = false; env.wrote = false;
+    await reopenNotSignIn(env.map, (await readFacts(page)).route);
+  } else if (env.waiting) {
     // A person signed in while the run waited: their steps are the sign-in, and the transition keeps only the item's own.
     env.waiting = false;
     env.signedIn = true;
     env.map.role = "Signed in by you";
     env.map.signIn ??= { loginUrl: env.loginUrl, steps: env.steps().slice(env.waitFrom) };
     env.mark.steps = env.steps().length;
-    env.committed = false;
+    env.mark.moved = undefined;
+    env.committed = false; env.wrote = false;
   }
   const wrapped = wrap(page, env, choose);
   let idle = 0;
@@ -365,7 +526,9 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
 
     if (status === "running") continue;
     if (status === "waiting") {
-      if (await atWall(page, env, state)) continue;
+      const w = await atWall(page, env, state);
+      if (w === true) continue;
+      if (typeof w === "string") askPerson(w);
       return;
     }
     if (status === "needs_input" && state.question) {
@@ -377,7 +540,7 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
         const from = item?.entry ?? env.map.current;
         leave("stuck", state.stuckReason || "stuck");
         resume();
-        if (!await backtrack(page, env.map, from)) { askPerson(lost(from)); return; }
+        if (!await backtrack(page, env.map, from, env.mark.url, state.notSignIn)) { askPerson(lost(from)); return; }
         continue;
       } else {
         const need = q.text.replace(/\s+/g, " ").slice(0, 80);
@@ -398,7 +561,7 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
       state.report = undefined;
       resume();
       if (env.errors >= 3) { env.errors = 0; askPerson(`Three items in a row ended in an error. The last one: ${why}`); return; }
-      if (!await backtrack(page, env.map, from)) { askPerson(lost(from)); return; }
+      if (!await backtrack(page, env.map, from, env.mark.url, state.notSignIn)) { askPerson(lost(from)); return; }
       continue;
     }
     // "stuck_repeatedly" is no longer what a run of stuck items does (they backtrack, then ask): it stays as the value for a walk that

@@ -13,6 +13,10 @@ export function ExploreCases({ map, onPick, save }: { map: ExploreMap; onPick: (
   return save ? <SaveCases map={map} save={save} /> : <RunCases map={map} onPick={onPick} />;
 }
 
+type Sg = ReturnType<typeof suggest>[number];
+const stepLine = (st: Sg["steps"][number]) => st.fill ? `Fill ${st.fill.field} with ${typeof st.fill.value === "string" ? `"${st.fill.value}"` : "your input"}` : st.click ? `Click ${st.click}` : st.check ? `Check: ${st.check}` : "Step";
+const expectText = (e: Sg["expect"]) => e ? `Expect: ${e.type === "text_visible" ? `"${e.text}" visible` : e.type === "element_visible" ? `${e.name} visible` : e.type === "title_contains" ? `page title contains ${e.value}` : `URL contains ${e.value}`}` : "Expected result not known yet";
+
 function RunCases({ map, onPick }: { map: ExploreMap; onPick: (entryId: string) => void }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [inputs, setInputs] = useState<Record<string, string>>({});
@@ -27,26 +31,43 @@ function RunCases({ map, onPick }: { map: ExploreMap; onPick: (entryId: string) 
   const ready = all.filter((s) => picked.has(s.id) && !missing(s));
   const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (!n.delete(id)) n.add(id); return n; });
   const label = (id: string) => map.entries.find((e) => e.id === id)?.label ?? id;
-  return <section className="panel rx-ag-section" aria-label="Suggested cases">
-    <h2>Suggested cases ({all.length})</h2>
-    {!all.length && <p className="rx-ag-hint">Suggestions appear once the map has forms, validation or a flow.</p>}
-    {GROUPS.map(([kind, title]) => { const list = all.filter((s) => s.kind === kind); return list.length > 0 && <div key={kind}>
-      <h3>{title}</h3>
-      <ul className="rx-ag-list">{list.map((s) => <li key={s.id}>
-        <label><input type="checkbox" checked={picked.has(s.id)} onChange={() => toggle(s.id)} /> <b>{s.title}</b></label>
-        <span>{s.expect ? `Expect: ${s.expect.type === "text_visible" ? `"${s.expect.text}" visible` : s.expect.type === "element_visible" ? `${s.expect.name} visible` : `URL contains ${s.expect.value}`}` : "Expected result not known yet"}</span>
-        <span>Evidence: {s.evidence.entries.map((id) => <button key={id} type="button" className="rx-ag-entry" onClick={() => onPick(id)}>{label(id)}</button>)}</span>
-        {s.needs.map((n) => <label key={n.name} className="rx-ag-hint">{n.name} ({n.why}){" "}
-          <input type={n.secret ? "password" : "text"} value={inputs[n.name] ?? ""} onChange={(e) => setInputs({ ...inputs, [n.name]: e.target.value })} /></label>)}
-      </li>)}</ul>
-    </div>; })}
-    <label className="rx-ag-hint">Test login, for cases that sign in <input aria-label="Test username" value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value })} /> <input aria-label="Test password" type="password" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} /></label>
-    <button type="button" disabled={!ready.length} onClick={() => start(() => runExploreCases(map.runId, { ids: ready.map((s) => s.id), inputs, creds }))}>Run selected ({ready.length})</button>{" "}
-    <button type="button" onClick={() => start(() => replayExploreCases(map.runId, { creds, secret: inputs[all.filter((s) => picked.has(s.id)).flatMap((s) => s.needs).find((n) => n.secret && inputs[n.name])?.name ?? ""] }))}>Replay saved cases (no AI)</button>
+  return <section className="rx-ag-cases" aria-label="Suggested cases">
+    <div className="rx-ag-cases-bar">
+      <h2 className="rx-ag-cases-h">Suggested cases ({all.length})</h2>
+      {all.length > 0 && <span className="rx-ag-hint">{GROUPS.map(([k, t]) => [t, all.filter((x) => x.kind === k).length] as const).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`).join(" · ")}</span>}
+      {all.length > 0 && <button type="button" className="dl-btn-inline" onClick={() => setPicked(picked.size === all.length ? new Set() : new Set(all.map((s) => s.id)))}>{picked.size === all.length ? "Clear selection" : "Select all"}</button>}
+      <span className="rx-ag-gspace" />
+      <button type="button" className="run-btn rx-ag-cta" disabled={!ready.length} onClick={() => start(() => runExploreCases(map.runId, { ids: ready.map((s) => s.id), inputs, creds }))}>Run selected ({ready.length})</button>
+      <button type="button" className="dl-btn-inline" onClick={() => start(() => replayExploreCases(map.runId, { creds, secret: inputs[all.filter((s) => picked.has(s.id)).flatMap((s) => s.needs).find((n) => n.secret && inputs[n.name])?.name ?? ""] }))}>Replay saved cases (no AI)</button>
+    </div>
     {err && <p role="alert" className="rx-ag-unmet">{err}</p>}
     {res?.runId && <p role="status">Started: <a href={`#/run/${res.runId}`}>open the run for steps, verdicts, screenshots and video</a></p>}
     {(() => { const waiting = all.filter((s) => picked.has(s.id) && missing(s)).map((s) => ({ id: s.id, needs: s.needs.filter((n) => !inputs[n.name]?.trim()).map((n) => n.name) })); const list = [...waiting, ...(res?.blocked ?? [])];
-      return list.length > 0 && <div><h3>Needs input, not run</h3><ul className="rx-ag-list">{list.map((b) => <li key={b.id}><b>{all.find((s) => s.id === b.id)?.title ?? b.id}</b> <span className="rx-ag-hint">needs {b.needs.join(", ")}</span></li>)}</ul></div>; })()}
+      return list.length > 0 && <div className="rx-ag-warn"><b>Needs input, not run</b><ul className="rx-ag-list">{list.map((b) => <li key={b.id}><b>{all.find((s) => s.id === b.id)?.title ?? b.id}</b> <span className="rx-ag-hint">needs {b.needs.join(", ")}</span></li>)}</ul></div>; })()}
+    {!all.length && <p className="rx-ag-hint">Suggestions appear once the map has forms, validation or a flow.</p>}
+    {GROUPS.map(([kind, title]) => { const list = all.filter((s) => s.kind === kind); return list.length > 0 && <div key={kind} className="rx-ag-case-group">
+      <h3 className="rx-ag-sub">{title} ({list.length})</h3>
+      <ul className="rx-ag-caselist">{list.map((s) => <li key={s.id} className="rx-ag-case">
+        <div className="rx-ag-case-head">
+          <label className="rx-ag-check"><input type="checkbox" checked={picked.has(s.id)} onChange={() => toggle(s.id)} /> <b>{s.title}</b></label>
+          <span className="case-badge">{title}</span>
+          <span className="rx-ag-hint">{s.steps.length === 1 ? "1 step" : `${s.steps.length} steps`}</span>
+        </div>
+        <span className="rx-ag-case-expect">{expectText(s.expect)}</span>
+        {s.steps.length > 0 && <details className="rx-ag-more"><summary>Steps</summary>
+          <ol className="rx-ag-steps-list">{s.path && <li>Open {s.path}</li>}{s.steps.map((st, i) => <li key={i}>{stepLine(st)}</li>)}</ol></details>}
+        <span className="rx-ag-case-ev">Evidence: {s.evidence.entries.map((id) => <button key={id} type="button" className="rx-ag-entry" onClick={() => onPick(id)}>{label(id)}</button>)}</span>
+        {s.needs.map((n) => <label key={n.name} className="rx-ag-hint">{n.name} ({n.why}){" "}
+          <input className="project-form-input" type={n.secret ? "password" : "text"} value={inputs[n.name] ?? ""} onChange={(e) => setInputs({ ...inputs, [n.name]: e.target.value })} /></label>)}
+      </li>)}</ul>
+    </div>; })}
+    <details className="rx-ag-more">
+      <summary>Test login, for cases that sign in</summary>
+      <div className="rx-ag-btns">
+        <input className="project-form-input" aria-label="Test username" placeholder="Username" value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value })} />
+        <input className="project-form-input" aria-label="Test password" placeholder="Password" type="password" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} />
+      </div>
+    </details>
   </section>;
 }
 
@@ -87,7 +108,7 @@ function SaveCases({ map, save }: { map: ExploreMap; save: SaveTarget }) {
       <h3>{heading}</h3>
       <ul className="rx-ag-list">{list.map((s) => <li key={s.key}>
         <label><input type="checkbox" checked={picked.has(s.key)} onChange={() => toggle(s.key)} /> <b>{s.title}</b></label>
-        <span>{s.expect ? `Expect: ${s.expect.type === "text_visible" ? `"${s.expect.text}" visible` : s.expect.type === "element_visible" ? `${s.expect.name} visible` : `URL contains ${s.expect.value}`}` : "Expected result not known yet"}</span>
+        <span>{expectText(s.expect)}</span>
         <span>Evidence: {s.evidence.entries.map(label).join(", ")}</span>
         {s.needs.map((n) => n.secret
           ? <span key={n.name} className="rx-ag-hint">{n.name}: asked at replay or saved on the project page</span>

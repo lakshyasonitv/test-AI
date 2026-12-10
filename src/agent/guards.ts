@@ -25,14 +25,32 @@ export function clickRefused(role: string, name: string): boolean {
   return !navigationRole.has(role) || unsafeName.test(name);
 }
 
+/** What a submit may never be: a destructive name, or one that sends a message (a contact form's "Send message" is the site's mail, not ours). */
+export const submitNameRefused = (name: string): boolean => destructive.test(name) || /\bsend\b/i.test(name);
+
+/** Words that stop a button that submits nothing (a script button outside any form). "submit" and "save" are not among them: the control's structure, not its label, says what it does. */
+const blocking = /\b(delete|remove|send|publish|pay|sign[ -]?out|log[ -]?out|clear|reset|archive|merge|approve|reject|cancel|new|create|edit|unsubscribe|deactivate)\b/i;
+
+/**
+ * THE verdict for a click or submit on one control, decided by structure first: `submits` is whether it is a form-owned submit button
+ * (`submitsForm`). A real form submit goes down the submit path (its own guard), unless its name is one the submit path refuses; any other
+ * button goes down the click path unless its name could change data. Click and submit both read this, so a refusal never sends the model to
+ * a tool that would refuse the same control.
+ */
+export function controlPath(role: string, name: string, submits: boolean): "click" | "submit" | "refuse" {
+  if (!navigationRole.has(role)) return "refuse";
+  if (submits) return submitNameRefused(name) ? "refuse" : "submit";
+  return blocking.test(name) ? "refuse" : "click";
+}
+
 /** The feedback the model gets for a refused click. `scope` names the task, e.g. "PDF upload task". */
 export function clickRefusal(name: string, scope: string): string {
   return 'Skipped "' + name + '" because it is outside the ' + scope + '. Read the current screen and choose a different action.';
 }
 
-/** True when `href` leaves `origin`. A `javascript:void(0)` link goes nowhere. */
+/** True when `href` leaves `origin`. A `javascript:` link (`void(0)`, `;`, any script) runs on this page and goes nowhere. */
 export function leavesOrigin(href: string | null, pageUrl: string, origin: string): boolean {
-  if (!href || href.startsWith("javascript:void(0)")) return false;
+  if (!href || /^\s*javascript:/i.test(href)) return false;
   return new URL(href, pageUrl).origin !== origin;
 }
 

@@ -1,5 +1,8 @@
 /** PURE: case suggestions built from map evidence. No model, no disk, never stored. */
-import type { ExploreMap, FrontierItem, MapEntry, Transition } from "./map.js";
+import type { Step } from "../schema/ir.js";
+import { SECRET_INPUT_REF } from "../stages/credentials.js";
+import { formatIrStep } from "../stages/stepText.js";
+import type { ExploreMap, FrontierItem, MapEntry, ScreenState, Transition } from "./map.js";
 
 export interface Suggestion {
   id: string;
@@ -8,46 +11,214 @@ export interface Suggestion {
   evidence: { entries: string[]; transitions: string[]; states: string[]; shots: string[] };
   path: string;
   steps: { fill?: { field: string; value: string | { input: string } }; click?: string; check?: string }[];
-  expect: { type: "text_visible"; text: string } | { type: "element_visible"; role: string; name: string } | { type: "url_contains"; value: string } | null;
+  /** The steps caseIr replays as recorded (a transition's, or a reveal state's own); `steps` is then only the display list. Never holds a real secret: a supplied input is the SECRET_INPUT_REF. */
+  recorded?: Step[];
+  /**
+   * A multi-page journey: `recorded` is then the WHOLE case after the start page (the setup, every hop's steps and an {action:"assert"} step
+   * for each screen reached, then the outcome), so caseIr replays it as it is and adds neither a path prefix nor a setup nor a final check.
+   * `expect` is its last assert, for display.
+   */
+  journey?: true;
+  expect: { type: "text_visible"; text: string } | { type: "element_visible"; role: string; name: string } | { type: "url_contains"; value: string } | { type: "title_contains"; value: string } | null;
+  /** The screens this case itself is about (not the other screens that showed the same move, which `evidence` also lists). caseIr reads sign-in and setup from these. */
+  screens?: string[];
+  /** A submit or flow: caseIr gives it the map's most recent valid setup (the same one a journey uses). */
+  needsSetup?: true;
   needs: { name: string; why: string; secret: boolean }[];
 }
 
 const COUPON = /coupon|promo|voucher|discount code|gift card/i;
+const MAX_CHANGES_PER_ENTRY = 3;
+/** The action line the explorer writes for a field it filled from a supplied input; the value is deliberately never stored as a step. */
+const SUPPLIED = /^Filled (.+) from a supplied input\.$/;
+const norm = (x: string) => x.trim().replace(/:$/, "").trim().toLowerCase();
+/** A non-secret supplied input is a fill whose value is this placeholder; caseIr swaps in inputs[name]. A secret one is SECRET_INPUT_REF. */
+export const INPUT_PLACEHOLDER = /^\{input:(.+)\}$/;
+export const inputPlaceholder = (name: string) => `{input:${name}}`;
+
+const commitsSetup = (st: Step[]) => { const f = st.findIndex((y) => y.action === "fill"); return f >= 0 && st.slice(f + 1).some((y) => y.action === "click"); };
+/**
+ * THE setup rule, shared by cases and journeys: the most recent (last recorded) setup that is not a commit (a fill followed by a click is a
+ * form being sent, never replayed). It applies to every submit, flow and journey; any other case gets one only through the screen rule in
+ * caseIr (the setup's own screen and what descends from it), never a plain case on the start screen. A "screens discovered after the setup"
+ * rule was rejected: the map keeps no setup timestamp, so entry order would hand a cart setup to every later sibling page.
+ */
+export const lastSetup = (map: ExploreMap) => [...map.setup].reverse().find((x) => x.steps.length && !commitsSetup(x.steps));
+/** The supplied inputs of a move: the structured record when the map has one, else parsed from the action lines (older maps). `ownOnly` keeps those in the move's own part. */
+export function suppliedOf(t: Transition, ownOnly = false): { name: string; at?: number }[] {
+  if (t.supplied) return t.supplied.filter((x) => !ownOnly || x.at >= (t.own?.steps ?? 0));
+  const lines = ownOnly ? t.actions.slice(t.own?.actions ?? 0) : t.actions;
+  return lines.map((a) => SUPPLIED.exec(a)?.[1]).filter((x): x is string => !!x).map((name) => ({ name }));
+}
 
 export function suggest(map: ExploreMap): Suggestion[] {
-  const out: Suggestion[] = [];
+  const buckets = { journeys: [] as Suggestion[], reach: [] as Suggestion[], dialog: [] as Suggestion[], change: [] as Suggestion[], submit: [] as Suggestion[], rest: [] as Suggestion[] };
   const entry = (id: string) => map.entries.find((e) => e.id === id);
   const trans = (id: string) => map.transitions.find((t) => t.id === id);
-  const clicks = (t?: Transition) => (t?.actions ?? []).map((click) => ({ click }));
-  const add = (s: Omit<Suggestion, "evidence"> & { entries: string[]; transitions?: string[]; states?: string[] }) => {
-    const { entries, transitions = [], states = [], ...rest } = s;
-    out.push({ ...rest, evidence: { entries, transitions, states, shots: entries.flatMap((id) => entry(id)?.shot ?? []) } });
+  /** A case that repeats on every screen of a site frame (a sidebar toggle) is one case: `group` is what it does, `cost` how far it is from the start. */
+  const grouped = new Map<Suggestion, { key: string; cost: number }>();
+  const add = (s: Omit<Suggestion, "evidence"> & { entries: string[]; transitions?: string[]; states?: string[]; group?: { key: string; cost: number } }, bucket: keyof typeof buckets = "rest") => {
+    const { entries, transitions = [], states = [], group, ...rest } = s;
+    const made = { ...rest, screens: entries, evidence: { entries, transitions, states, shots: entries.flatMap((id) => entry(id)?.shot ?? []) } };
+    if (group) grouped.set(made, group);
+    buckets[bucket].push(made);
   };
-  const head = (e?: MapEntry) => (e?.heads[0] ? { type: "text_visible" as const, text: e.heads[0] } : null);
+  /** Keep the cheapest case of each group; the others' screens, moves and states go in its evidence after its own. */
+  const collapse = (list: Suggestion[]): Suggestion[] => {
+    const best = new Map<string, Suggestion>();
+    for (const c of list) { const g = grouped.get(c); if (g && (!best.has(g.key) || g.cost < grouped.get(best.get(g.key)!)!.cost)) best.set(g.key, c); }
+    const uniq = (a: string[]) => [...new Set(a)];
+    return list.filter((c) => { const g = grouped.get(c); return !g || best.get(g.key) === c; }).map((c) => {
+      const g = grouped.get(c);
+      if (!g) return c;
+      const rest = list.filter((x) => x !== c && grouped.get(x)?.key === g.key);
+      if (!rest.length) return c;
+      const ev = (k: "entries" | "transitions" | "states" | "shots") => uniq([...c.evidence[k], ...rest.flatMap((x) => x.evidence[k])]);
+      return { ...c, evidence: { entries: ev("entries"), transitions: ev("transitions"), states: ev("states"), shots: ev("shots") } };
+    });
+  };
+  /** Steps it takes to get from the start to a screen. */
+  const stepsTo = (id: string): number => { const t = trans(entry(id)?.from ?? ""); return t && t.from !== id ? stepsTo(t.from) + t.steps.length : 0; };
+  const pathOf = (route: string) => { try { const u = new URL(route); return u.pathname + u.search; } catch { return route; } };
+  /**
+   * The check that the target screen is showing: its first heading that the screen we came from does not also show. Steps of one URL
+   * share a heading ("Checkout"), so a head the from-screen has is no proof of arriving; when every head is shared there is nothing
+   * structural to assert and the person supplies the text. A REAL h1/h2/h3 heading is asserted as a heading role (a hidden heading does
+   * not match; page text would); a head the page chose from its fallbacks (a legend, a selected tab, the document title) is not a
+   * heading, so it is asserted as text.
+   */
+  const head = (e?: MapEntry, from?: MapEntry) => {
+    // A head the page chose from its fallbacks ("other") that reads "A | B | Site" is a document title of an old map, not a heading: never asserted.
+    const name = e?.heads.find((h) => !from?.heads.includes(h) && !(e.headSource === "other" && h.includes(" | ")));
+    if (!name) return null;
+    if (e!.headSource === "heading") return { type: "element_visible" as const, role: "heading", name };
+    return e!.headSource === "title" ? { type: "title_contains" as const, value: name } : { type: "text_visible" as const, text: name };
+  };
+  /**
+   * The check that a move arrived: the target's heading when it has one the from-screen lacks, else (sibling pages that share a heading)
+   * the target's address. The address is a path, never a host; no check when the target's path says nothing the from-screen's does not.
+   * The route is normalised (a digit run is "%23"): only the stable prefix before the first such segment is checked, never "%23" itself.
+   */
+  const arrived = (e: MapEntry, from: MapEntry): Suggestion["expect"] => {
+    const h = head(e, from);
+    if (h) return h;
+    const segs = pathOf(e.route).split("?")[0].split("/");
+    const at = segs.findIndex((x) => x.includes("%23"));
+    const p = at < 0 ? segs.join("/") : segs.slice(0, at).join("/") + "/";
+    return p.length > 1 && !p.includes("%23") && !pathOf(from.route).split("?")[0].includes(p) ? { type: "url_contains", value: p } : null;
+  };
+  /** The control a move ends on, as role + name; "" when it has no name. */
+  const trigKey = (x?: Step, fallback = "") => { const n = (x && named(x)) || fallback; return n ? `${x?.target?.role ?? ""}|${norm(n)}` : ""; };
+  /** In-page moves a case can repeat from the screen it starts on (a navigate belongs to the path, not to the state). */
+  const REPEATABLE = new Set(["click", "check", "fill", "select", "press"]);
+  const named = (x: Step) => x.target?.name ?? "";
+  /** A recorded step as a line for display; caseIr replays the Step itself. */
+  const shown = (x: Step): Suggestion["steps"][number] =>
+    x.action === "fill" && x.value === SECRET_INPUT_REF && named(x) ? { fill: { field: named(x), value: { input: named(x) } } }
+    : x.action === "fill" && INPUT_PLACEHOLDER.test(x.value ?? "") ? { fill: { field: named(x), value: { input: INPUT_PLACEHOLDER.exec(x.value!)![1] } } }
+    : x.action === "check" && x.value !== "false" && named(x) ? { check: named(x) }
+    : x.action === "click" && named(x) ? { click: named(x) }
+    : (x.action === "fill" || x.action === "select") && named(x) ? { fill: { field: named(x), value: x.value ?? "" } }
+    : { click: formatIrStep(x) };
+  /** A move as display lines built from its recorded Steps (never from its prose action lines), and the Steps themselves for caseIr. A move with no steps (an inferred edge) shows its action text. */
+  const via = (t?: Transition): Pick<Suggestion, "steps" | "recorded"> =>
+    t?.steps.length ? { steps: t.steps.map(shown), recorded: t.steps } : { steps: (t?.actions ?? []).map((click) => ({ click })) };
+  /** What the move clicked last: the name of the control that made the change. */
+  const trigger = (t?: Transition) => {
+    const last = t?.steps.at(-1);
+    return (last && named(last)) || (t?.actions.at(-1) ?? "").replace(/^Clicked /, "") || "";
+  };
+  /** The move's own steps: from the click that started it (steps stay cumulative so the move replays from landing on the screen). */
+  const ownSteps = (t: Transition) => t.steps.slice(t.own?.steps ?? 0);
   const needsText = [{ name: "expected result text", why: "no outcome was observed for this case", secret: false }];
+  const names = (e: MapEntry) => [...e.controls.map((c) => c.name), ...e.fields.map((f) => f.name), ...e.heads].map(norm);
+
+  /**
+   * What a change added, as a check. The added item is a control with a role: assert that role + exact name. Else page text, but only when
+   * no other control, field or heading of the screen carries those words (getByText is a case-insensitive substring: "Inputs" would pass
+   * on a page already showing "TextArea inputs"); otherwise nothing structural, so no case.
+   */
+  const changeExpect = (e: MapEntry, name: string): Suggestion["expect"] => {
+    const c = e.controls.find((x) => x.role && norm(x.name) === norm(name));
+    if (c) return { type: "element_visible", role: c.role, name: c.name };
+    const n = norm(name);
+    return names(e).some((x) => x.includes(n)) ? null : { type: "text_visible", text: name };
+  };
+  /** What a state shows, as a check; null when nothing structural can be asserted. */
+  const stateExpect = (e: MapEntry, s: ScreenState): Suggestion["expect"] => {
+    if (s.kind === "validation") return s.errors[0] ? { type: "text_visible", text: s.errors[0] } : null;
+    const name = s.added[0];
+    if (!name) return null;
+    if (s.kind === "change") return changeExpect(e, name);
+    if (s.kind !== "dialog" || name === "dialog") return null;
+    // The name came from aria-labelledby/aria-label on a dialog-role layer: it IS the accessible name. From a heading inside it: assert the heading.
+    if (s.named === "label") return { type: "element_visible", role: "dialog", name };
+    if (s.named === "heading") return { type: "element_visible", role: "heading", name };
+    // Not an accessible name (or not recorded): page text would also match a control or heading that carries the same words
+    // ("Place Order" button vs the "Place order" pop-up) and pass without the pop-up. In that case an unrecorded source is taken
+    // for a labelled dialog (the common markup); a recorded "other" has nothing structural to assert.
+    if (names(e).includes(norm(name))) return s.named ? null : { type: "element_visible", role: "dialog", name };
+    return { type: "text_visible", text: name };
+  };
+
+  // reach: every screen a move from another screen led to.
+  for (const e of map.entries.filter((x) => !x.status)) {
+    const t = trans(e.from ?? "");
+    const from = entry(t?.from ?? "");
+    if (!t || !from || from.id === e.id || t.commits) continue;
+    const expect = arrived(e, from);
+    add({ id: `reach:${e.id}`, kind: "normal", title: `Open ${e.label} from ${from.label}`, entries: [t.from, e.id], transitions: [t.id], path: t.from, ...via(t), expect, needs: expect ? [] : needsText,
+      group: { key: `reach|${pathOf(e.route)}`, cost: stepsTo(t.from) + t.steps.length } }, "reach");
+  }
 
   for (const e of map.entries.filter((x) => !x.status)) {
     const t = trans(e.from ?? "");
-    const item = map.frontier.find((i) => i.id === t?.item);
-    if (t && item?.via.length && !t.commits) {
-      add({ id: `reach:${e.id}`, kind: "normal", title: `Reach ${e.label}`, entries: [t.from, e.id], transitions: [t.id], path: t.from, steps: clicks(t), expect: head(e), needs: head(e) ? [] : needsText });
-    }
     if (t?.commits) {
-      add({ id: `flow:${e.id}`, kind: "normal", title: `Complete the flow to ${e.label}`, entries: [t.from, e.id], transitions: [t.id], path: t.from, steps: clicks(t), expect: head(e), needs: head(e) ? [] : needsText });
+      const expect = arrived(e, entry(t.from)!);
+      add({ id: `flow:${e.id}`, kind: "normal", title: `Complete the flow to ${e.label}`, entries: [t.from, e.id], transitions: [t.id], path: t.from, ...via(t), expect, needs: expect ? [] : needsText, needsSetup: true });
     }
     const coupon = e.fields.filter((f) => COUPON.test(f.name));
+    let changes = 0;
     for (const s of e.states) {
       const by = trans(s.by);
       const hit = (f: string) => by?.actions.join(" ").toLowerCase().includes(f.toLowerCase());
       const cf = coupon.find((f) => hit(f.name));
+      // The move that produced the state: its transition, else the steps recorded on the state (a map saved with neither offers no case).
+      const rec = by ? [] : s.steps ?? [];
+      const mine = rec.length > 0 && rec.every((x) => REPEATABLE.has(x.action)) ? rec : null;
+      const move = by ? via(by) : mine ? { steps: mine.map(shown), recorded: mine } : null;
+      const what = by ? trigger(by) : mine?.length ? named(mine.at(-1)!) : "";
+      const tk = trigKey(by?.steps.at(-1) ?? mine?.at(-1), what);
+      const filled = by ? ownSteps(by).some((x) => x.action === "fill") || suppliedOf(by, true).length > 0 : false;
+      if (s.kind === "dialog" && move && by?.from === e.id && !filled) {
+        const expect = stateExpect(e, s);
+        if (expect) add({ id: `dialog:${s.id}`, kind: "normal", title: `${what || "The page"} opens ${s.added[0]}`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id, ...move, expect, needs: [],
+          group: tk ? { key: `dialog|${tk}|${norm(s.added[0])}`, cost: stepsTo(e.id) + move.steps.length } : undefined }, "dialog");
+      }
+      if (s.kind === "change" && move && by?.from === e.id && !filled && changes < MAX_CHANGES_PER_ENTRY) {
+        // `controls` already holds what the change added, so "was it visible before" is read from the other states: a name another
+        // state of this screen also adds, or a heading or field, proves nothing. A move that started inside a pop-up only closed it.
+        const others = new Set(e.states.filter((x) => x !== s).flatMap((x) => x.added.map(norm)));
+        const fresh = s.added.find((n) => !others.has(norm(n)) && !e.heads.map(norm).includes(norm(n)) && !e.fields.some((f) => norm(f.name) === norm(n)));
+        const opened = by ? e.states.find((x) => x.id === by.fromState)?.kind : undefined;
+        const seen = fresh && opened !== "dialog" && opened !== "menu" ? changeExpect(e, fresh) : null;
+        if (fresh && seen) {
+          changes++;
+          add({ id: `change:${s.id}`, kind: "normal", title: `${what || "The page"} shows ${fresh}`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id, ...move, expect: seen, needs: [],
+            group: tk ? { key: `change|${tk}|${norm(fresh)}`, cost: stepsTo(e.id) + move.steps.length } : undefined }, "change");
+        }
+      }
       if (s.kind === "validation" && !cf && s.errors.length) {
         add({ id: `required:${s.id}`, kind: "validation", title: `Submit ${e.label} with problems`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id,
-          steps: clicks(by), expect: { type: "text_visible", text: s.errors[0] }, needs: [] });
+          ...via(by), expect: { type: "text_visible", text: s.errors[0] }, needs: [] });
       }
       if (s.kind === "reveal") {
         const f = e.fields.find((x) => x.revealedBy === s.id);
-        if (f) add({ id: `reveal:${s.id}`, kind: "normal", title: `${f.name} appears on ${e.label}`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id,
-          steps: clicks(by), expect: { type: "element_visible", role: f.role, name: f.name }, needs: [] });
+        // Without a transition or recorded steps (a map saved before steps were recorded) there is no case to offer: a "needs" entry
+        // would be satisfied by anything typed into it, and the case would then run without the action and fail for a reason that
+        // has nothing to do with the site.
+        if (f && (by || mine)) add({ id: `reveal:${s.id}`, kind: "normal", title: `${f.name} appears on ${e.label}`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id,
+          ...(by ? via(by) : { steps: mine!.map(shown), recorded: mine! }), expect: { type: "element_visible", role: f.role, name: f.name }, needs: [] });
       }
     }
     for (const f of coupon) {
@@ -62,11 +233,171 @@ export function suggest(map: ExploreMap): Suggestion[] {
           { name: "expected discount text", why: "the discount shown is the pass condition", secret: false }] });
     }
   }
+
+  // submit: a form filled and sent whose outcome was a new state or another screen.
+  const seenOutcome = new Set<string>();
+  const submits: { t: Transition; from: MapEntry; to: MapEntry; toState?: ScreenState; clean: Step[]; expect: NonNullable<Suggestion["expect"]>; outcome: string; needs: Suggestion["needs"] }[] = [];
+  for (const t of map.transitions) {
+    const from = entry(t.from), to = entry(t.to);
+    const toState = from?.states.find((s) => s.id === t.toState);
+    const own = ownSteps(t);
+    const supplied = suppliedOf(t);
+    const ownSupplied = suppliedOf(t, true).length > 0;
+    // The form is filled in this move's own part (a later move from the same open form, like closing the pop-up, is not a submit).
+    if (!from || !to || t.inferred || t.commits || (!own.some((x) => x.action === "fill") && !ownSupplied) || !t.steps.length) continue;
+    if (t.toState && t.toState === t.fromState) continue; // the pop-up stayed as it was: nothing observable
+    const expect = toState ? stateExpect(from, toState) : to.id !== from.id && !to.status ? head(to, from) : null;
+    const outcome = toState?.added[0] ?? toState?.errors[0] ?? (to.id !== from.id ? to.label : "");
+    // Two different forms reaching the same screen are two cases: the outcome is keyed with the form (its item, else its field set).
+    const form = t.item || [...own.filter((x) => x.action === "fill" || x.action === "select" || x.action === "check").map((x) => x.target?.name ?? ""), ...supplied.map((x) => x.name)].sort().join("|");
+    const key = `${form}#${toState?.id ?? (to.id !== from.id ? to.id : "")}`;
+    if (!expect || !outcome || !(toState?.id ?? (to.id !== from.id ? to.id : "")) || seenOutcome.has(key)) continue;
+    // A field filled from a supplied input is not stored with its value (the value must never reach the map). It comes back as a fill step:
+    // a secret input is the SECRET_INPUT_REF, any other the {input:name} placeholder that caseIr swaps for the typed value. Its place is the
+    // `at` the explorer recorded; an older map has only the action line "Filled <field> from a supplied input.", where it is the count of
+    // step-making lines before it.
+    const secrets = supplied.map((sup) => ({ name: sup.name, at: sup.at, input: map.inputs.find((i) => i.name === sup.name) }));
+    const isSecret = (sec: { name: string; input?: { secret: boolean } }) => sec.input?.secret ?? /card|cvv|password|otp/i.test(sec.name);
+    const stepLines = t.actions.filter((a) => /^(Clicked|Filled) /.test(a) && !SUPPLIED.test(a)).length;
+    const recorded = [...t.steps];
+    const role = t.steps.find((x) => x.action === "fill")?.target?.role ?? "textbox";
+    const placed = secrets.map((sec) => {
+      if (sec.at !== undefined) return { sec, at: Math.min(sec.at, t.steps.length) };
+      let at = 0;
+      for (const a of t.actions) { if (SUPPLIED.test(a)) { if (a === `Filled ${sec.name} from a supplied input.`) break; } else if (/^(Clicked|Filled) /.test(a)) at++; }
+      // Lines and steps agree: the fill goes where it happened. They do not: before the last click (the submit), where a form is filled.
+      if (stepLines !== t.steps.length) at = t.steps.length - (t.steps.at(-1)?.action === "click" ? 1 : 0);
+      return { sec, at };
+    }).sort((x, y) => x.at - y.at);
+    placed.forEach(({ sec, at }, k) => {
+      recorded.splice(at + k, 0, { id: `${isSecret(sec) ? "secret" : "input"}-${k}`, action: "fill", target: { role, name: sec.name }, value: isSecret(sec) ? SECRET_INPUT_REF : inputPlaceholder(sec.name) });
+    });
+    seenOutcome.add(key);
+    // The cumulative steps can hold an earlier failed attempt (fill, submit, an alert, fill again, submit). The case is the way to the form
+    // (what came before its first fill) + the LAST value of each field filled + the final click; earlier clicks of that button are dropped.
+    const firstFill = recorded.findIndex((x) => x.action === "fill");
+    const lastClick = recorded.at(-1)?.action === "click" ? recorded.at(-1)! : undefined;
+    const head0 = recorded.slice(0, firstFill < 0 ? recorded.length : firstFill);
+    const body = recorded.slice(head0.length, lastClick ? -1 : undefined);
+    const keyOf = (x: Step) => ["role", "name", "label", "testId", "css"].map((k) => String((x.target as Record<string, unknown> | undefined)?.[k] ?? "")).join("|");
+    const field = (x: Step) => x.action === "fill" || x.action === "select" || x.action === "check";
+    const lastOf = new Map<string, number>();
+    body.forEach((x, i) => { if (field(x)) lastOf.set(`${x.action}|${keyOf(x)}`, i); });
+    const kept = body.filter((x, i) => (field(x) ? lastOf.get(`${x.action}|${keyOf(x)}`) === i : !(lastClick && x.action === "click" && keyOf(x) === keyOf(lastClick))));
+    const clean = [...head0, ...kept, ...(lastClick ? [lastClick] : [])];
+    const shownClean = clean.map(shown);
+    const where = (from.states.find((s) => s.id === t.fromState && s.kind === "dialog")?.added[0]) ?? from.label;
+    const needs = secrets.map((s) => ({ name: s.name, why: "filled from a supplied input during the exploration; the saved test asks for it again", secret: isSecret(s) }));
+    submits.push({ t, from, to, toState, clean, expect, outcome, needs });
+    add({ id: `submit:${t.id}`, kind: "normal", title: `${where}: ${trigger(t) || "Submit"} shows ${outcome}`, entries: to.id === from.id ? [from.id] : [from.id, to.id], transitions: [t.id], states: toState ? [toState.id] : [], path: from.id,
+      steps: shownClean, recorded: clean, expect, needs, needsSetup: true }, "submit");
+  }
+
+  // journeys: the whole way from the start screen to a real outcome, with a check on every screen on the way.
+  const root = map.entries.find((e) => !e.from);
+  const SUPPLIED_LINE = (t: Transition) => suppliedOf(t, true).length > 0;
+  /** The moves from the start screen to a screen (entry.from, first to last); null when the chain is broken or loops. */
+  const chainTo = (id: string): Transition[] | null => {
+    const out: Transition[] = [], seen = new Set<string>();
+    for (let e = entry(id); e?.from; ) {
+      if (seen.has(e.id)) return null;
+      seen.add(e.id);
+      const t = trans(e.from);
+      if (!t || t.from === e.id) return null;
+      out.unshift(t);
+      e = entry(t.from);
+    }
+    return out;
+  };
+  /** A move's steps for a journey: its own part, plus (when it started inside a pop-up or menu) the steps that opened it. */
+  const hopSteps = (t: Transition) => (t.fromState || !t.own ? t.steps : ownSteps(t));
+  const assertOf = (x: NonNullable<Suggestion["expect"]>, id: string): Step =>
+    x.type === "element_visible" ? { id, action: "assert", assertion: "visible", target: { role: x.role, name: x.name } }
+    : x.type === "url_contains" ? { id, action: "assert", assertion: "url_contains", value: x.value }
+    : x.type === "title_contains" ? { id, action: "assert", assertion: "title_contains", value: x.value }
+    : { id, action: "assert", assertion: "text_contains", value: x.text };
+  const setupFor = lastSetup(map); // the same rule caseIr applies to a submit or flow
+  type Cand = { id: string; outcome: boolean; seq: string[]; labels: string[]; recorded: Step[]; expect: Suggestion["expect"]; entries: string[]; transitions: string[]; states: string[]; path: string; needs: Suggestion["needs"] };
+  const cands: Cand[] = [];
+  /** The chain's steps with an arrival check after each hop; null when a hop has no durable steps or lost an input. */
+  const walk = (chain: Transition[], withSetup: boolean) => {
+    const steps: Step[] = [], labels: string[] = [root!.label];
+    let n = 0, last: Suggestion["expect"] = null;
+    const setupAt = withSetup && setupFor ? entry(setupFor.at) : undefined;
+    if (setupFor && withSetup) {
+      steps.push(...setupFor.steps);
+      const got = setupAt && setupAt.id !== root!.id ? arrived(setupAt, root!) : null;
+      if (setupAt && setupAt.id !== root!.id && !chain.some((t) => t.to === setupAt.id)) labels.push(setupAt.label); // a screen the way passes anyway is named once
+      if (got) { steps.push(assertOf(got, `j-a${n++}`)); last = got; }
+      steps.push({ id: `j-n${n++}`, action: "navigate", target: { url: map.startUrl } });
+    }
+    for (const t of chain) {
+      if (t.signIn) continue; // the sign-in is replayed by caseIr, not by the journey
+      const mine = hopSteps(t);
+      if (!mine.length || t.inferred || SUPPLIED_LINE(t)) return null;
+      steps.push(...mine);
+      const to = entry(t.to), from = entry(t.from);
+      labels.push(to?.label ?? t.to);
+      const got = to && from ? arrived(to, from) : null;
+      if (got) { steps.push(assertOf(got, `j-a${n++}`)); last = got; }
+    }
+    return { steps, labels, last };
+  };
+  const chainOk = (chain: Transition[] | null): chain is Transition[] => !!chain && !chain.some((t) => t.commits);
+  if (root) {
+    for (const u of submits) {
+      const chain = chainTo(u.from.id);
+      if (!chainOk(chain)) continue;
+      const w = walk(chain, true);
+      if (!w || (!chain.length && !setupFor)) continue;
+      const dialog = u.from.states.find((x) => x.id === u.t.fromState && x.kind === "dialog")?.added[0];
+      const labels = [...w.labels, ...(dialog && dialog !== w.labels.at(-1) ? [dialog] : []), u.outcome];
+      cands.push({ id: `journey:${u.t.id}`, outcome: true, seq: [...chain.map((t) => t.to), `${u.t.id}>${u.toState?.id ?? u.to.id}`], labels, recorded: [...w.steps, ...u.clean, assertOf(u.expect, "j-end")], expect: u.expect,
+        entries: [root.id, ...(setupFor && entry(setupFor.at) ? [setupFor.at] : []), ...chain.map((t) => t.to), ...(u.to.id === u.from.id ? [] : [u.to.id])], transitions: [...chain.map((t) => t.id), u.t.id], states: u.toState ? [u.toState.id] : [], path: u.from.id, needs: u.needs });
+    }
+    for (const e of map.entries.filter((x) => !x.status)) {
+      const t = trans(e.from ?? "");
+      if (!t?.commits || t.from === e.id || !entry(t.from) || SUPPLIED_LINE(t) || !hopSteps(t).length) continue;
+      const chain = chainTo(t.from);
+      if (!chainOk(chain)) continue;
+      const w = walk(chain, true);
+      if (!w) continue;
+      // The journey ends on the final action, so it needs its own check after it: none that is structural, no journey (the flow: case asks for the text).
+      const got = arrived(e, entry(t.from)!);
+      if (!got) continue;
+      const last = got;
+      cands.push({ id: `journey:${t.id}`, outcome: true, seq: [...chain.map((x) => x.to), e.id], labels: [...w.labels, e.label],
+        recorded: [...w.steps, ...hopSteps(t), assertOf(got, "j-end")], expect: last,
+        entries: [root.id, ...(setupFor && entry(setupFor.at) ? [setupFor.at] : []), ...chain.map((x) => x.to), e.id], transitions: [...chain.map((x) => x.id), t.id], states: [], path: t.from, needs: [] });
+    }
+    const hasChild = (id: string) => map.entries.some((x) => x.id !== id && trans(x.from ?? "")?.from === id);
+    for (const e of map.entries.filter((x) => !x.status && x.depth >= 2 && x.from && !hasChild(x.id))) {
+      const t = trans(e.from ?? "");
+      if (!t || t.commits) continue;
+      const chain = chainTo(e.id);
+      if (!chainOk(chain)) continue;
+      const w = walk(chain, false);
+      if (!w?.last) continue;
+      cands.push({ id: `journey:${t.id}`, outcome: false, seq: chain.map((x) => x.to), labels: w.labels, recorded: w.steps, expect: w.last,
+        entries: [root.id, ...chain.map((x) => x.to)], transitions: chain.map((x) => x.id), states: [], path: t.from, needs: [] });
+    }
+  }
+  // Outcomes first, then the longest; a journey whose screens are the start of a kept one is dropped; six at most.
+  const kept: Cand[] = [];
+  const startsWith = (a: string[], b: string[]) => a.length <= b.length && a.every((x, i) => x === b[i]);
+  for (const c of [...cands].sort((a, b) => Number(b.outcome) - Number(a.outcome) || b.seq.length - a.seq.length)) {
+    if (kept.length < 6 && !kept.some((k) => k.id === c.id || startsWith(c.seq, k.seq))) kept.push(c);
+  }
+  for (const c of kept) {
+    const display = c.recorded.filter((x) => x.action !== "navigate" && x.action !== "assert").map(shown);
+    add({ id: c.id, kind: "normal", title: `Journey: ${c.labels.join(" → ")}`, entries: c.entries, transitions: c.transitions, states: c.states, path: c.path, steps: display, recorded: c.recorded, journey: true, expect: c.expect, needs: c.needs }, "journeys");
+  }
+
   for (const i of map.frontier.filter((x): x is FrontierItem => x.status === "blocked" && !!x.unlock)) {
     const target = entry(i.into ?? "");
     const label = i.label ?? i.control?.name ?? i.fields?.join(", ") ?? i.key;
     add({ id: `blocked:${i.id}`, kind: "normal", title: `${label} on ${entry(i.entry)?.label ?? i.entry}`, entries: [i.entry, ...(target ? [target.id] : [])], path: i.entry,
-      steps: [...(i.choices ?? []).map((c) => ({ check: c })), { fill: { field: i.unlock!, value: { input: i.unlock! } } }], expect: head(target), needs: [{ name: i.unlock!, why: i.why ?? "needed to get past this step", secret: /card|cvv|password|otp/i.test(i.unlock!) }, ...(head(target) ? [] : needsText)] });
+      steps: [...(i.choices ?? []).map((c) => ({ check: c })), { fill: { field: i.unlock!, value: { input: i.unlock! } } }], expect: head(target, entry(i.entry)), needs: [{ name: i.unlock!, why: i.why ?? "needed to get past this step", secret: /card|cvv|password|otp/i.test(i.unlock!) }, ...(head(target, entry(i.entry)) ? [] : needsText)] });
   }
-  return out;
+  return [...buckets.journeys, ...collapse(buckets.reach), ...collapse(buckets.dialog), ...collapse(buckets.change), ...buckets.submit, ...buckets.rest];
 }

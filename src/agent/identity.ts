@@ -159,8 +159,53 @@ export async function priceFreeIdentity(page: Page, target: Locator, role: strin
   try { return await findIdentity(page, handle, " >> " + bare, true, bare); } finally { await handle.dispose().catch(() => {}); }
 }
 
+// A STRING (TD-40). How many labels name the field, and the one nearest before it (its own words, nested fields and labels left out).
+const LABEL_FACTS = new Function("el", `
+  var n = el.labels ? el.labels.length : 0;
+  var ids = (el.getAttribute("aria-labelledby") || "").split(/\\s+/).filter(Boolean).length;
+  var near = null;
+  for (var i = 0; i < n; i++) { if (el.labels[i].compareDocumentPosition(el) & 4) near = el.labels[i]; }
+  near = near || (n ? el.labels[0] : null);
+  var text = "";
+  if (near) {
+    var c = near.cloneNode(true);
+    Array.prototype.forEach.call(c.querySelectorAll("input, select, textarea, button, label"), function (x) { x.remove(); });
+    text = (c.textContent || "").replace(/\\s+/g, " ").trim();
+  }
+  return { joined: n + ids > 1 && !el.getAttribute("aria-label"), text: text };
+`) as (el: Element) => { joined: boolean; text: string };
+
+const FIELD_ROLES = new Set(["textbox", "searchbox", "combobox", "spinbutton", "checkbox", "radio"]);
+
+/**
+ * A field several labels name has an accessible name that joins them ("Total: 720 Name:"), and the extra text changes. The step then
+ * carries an address that does not depend on it: the field's own id, test id or name attribute, else its nearest label as a substring
+ * role match (non-exact on purpose: the joined name still contains it). Each candidate is checked to resolve to exactly this field.
+ * KNOWN LIMIT: the label candidate is a substring (`i`) match, unique when recorded but it breaks strictly if a longer name containing it
+ * ("First Name:") appears later on the page. The exact flag (`s`, supported by the pinned Playwright 1.49) cannot be used here: the
+ * field's accessible name IS the joined text, so an exact "Name:" matches nothing (pinned by tests/exploreFieldNameFixes.test.ts).
+ * Also pre-existing: identityCandidates does not filter generated name attributes. Prefer the id/test id/name candidates, which come first.
+ * Same `css` slot and ` >> visible=true` ending as every identity here, so resolveCode and the replay take it as written. null: none unique.
+ */
+export async function multiLabelIdentity(page: Page, target: Locator, role: string): Promise<string | null> {
+  if (!FIELD_ROLES.has(role)) return null;
+  const handle = await target.elementHandle({ timeout: 2000 }).catch(() => null);
+  if (!handle) return null;
+  try {
+    const label = await handle.evaluate(LABEL_FACTS).catch(() => null);
+    if (!label?.joined) return null;
+    const facts = await handle.evaluate(readFacts).catch(() => null) as Facts | null;
+    const candidates = facts ? identityCandidates({ ...facts, ancestors: [] }, "", true) : [];
+    if (label.text) candidates.push(`internal:role=${role}[name=${JSON.stringify(label.text)}i]${ONE_VISIBLE}`);
+    for (const c of candidates) if (await resolvesToOnly(page, c, handle)) return c;
+    return null;
+  } finally { await handle.dispose().catch(() => {}); }
+}
+
 /** What the loop saves with a control's step: a price-free address when the name holds an amount, else a stable one when several controls share the name. */
 export async function controlIdentity(page: Page, target: Locator, role: string, name: string, total: number): Promise<{ role: string; name: string; css: string | null } | undefined> {
+  const joined = await multiLabelIdentity(page, target, role);
+  if (joined) return { role, name, css: joined };
   const priced = hasAmount(name) ? await priceFreeIdentity(page, target, role, name) : null;
   if (priced) return { role, name, css: priced };
   return total > 1 ? { role, name, css: await stableIdentity(page, target, role, name) } : undefined;

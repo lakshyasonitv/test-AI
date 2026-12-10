@@ -4,10 +4,11 @@ import path from "node:path";
 import type { IR, Step, Target } from "../schema/ir.js";
 import { makeRunId, type StageEvent } from "../orchestrator.js";
 import { SECRET_INPUT_REF, type Credentials } from "../stages/credentials.js";
-import { appendAction, PASSWORD_REF, recordingIr, type RecordedAction } from "../stages/recorder.js";
+import { appendAction, PASSWORD_REF, recordingIr, USERNAME_REF, type RecordedAction } from "../stages/recorder.js";
+import { nextStepId } from "../stages/stepText.js";
 import { runReplay, type ReplayCase } from "../stages/replay.js";
 import { pathTo, type ExploreMap } from "./map.js";
-import { suggest, type Suggestion } from "./suggest.js";
+import { INPUT_PLACEHOLDER, lastSetup, suggest, type Suggestion } from "./suggest.js";
 
 /** Inputs a suggestion still needs. A blank value counts as missing. */
 export const unmetNeeds = (s: Suggestion, inputs: Record<string, string>): string[] =>
@@ -16,16 +17,33 @@ export const unmetNeeds = (s: Suggestion, inputs: Record<string, string>): strin
 const secretNeed = (s: Suggestion, name: string) => s.needs.some((n) => n.name === name && n.secret);
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** A recorded step as the action appendAction takes. Credential refs pass through untouched. */
-function asAction(st: Step, rebase: (u: string) => string): RecordedAction {
+/** A step the recorder's action list has no kind for (a title check) is carried as the Step itself. */
+type Action = RecordedAction | Step;
+/** A stored sign-in that fills a password but never an identifier is a bogus one (an old map's 4x password + Enter): it is not replayed. */
+const usableSignIn = (si?: { steps: Step[] }) => {
+  const fills = (si?.steps ?? []).filter((x) => x.action === "fill");
+  return !fills.some((x) => x.value === PASSWORD_REF) || fills.some((x) => x.value === USERNAME_REF || (x.value !== PASSWORD_REF && x.value !== SECRET_INPUT_REF));
+};
+
+/** A recorded step as the action appendAction takes. Credential refs pass through untouched; an {input:name} placeholder becomes the typed (non-secret) value. */
+function asAction(st: Step, rebase: (u: string) => string, inputs: Record<string, string> = {}): Action {
   const t = st.target ?? {};
   switch (st.action) {
     case "navigate": return { kind: "navigate", url: rebase(t.url ?? "") };
     case "click": return { kind: "click", target: t };
-    case "fill": return { kind: "fill", target: t, value: st.value ?? "", secret: false };
+    case "fill": {
+      const ph = INPUT_PLACEHOLDER.exec(st.value ?? "");
+      return { kind: "fill", target: t, value: ph ? (inputs[ph[1]] ?? "") : st.value ?? "", secret: false };
+    }
     case "check": return { kind: "check", target: t, checked: st.value !== "false" };
     case "select": return { kind: "select", target: t, value: st.value ?? "" };
     case "press": return { kind: "press", key: st.value ?? "" };
+    case "assert":
+      if (st.assertion === "visible" && st.target) return { kind: "assert_visible", target: st.target };
+      if (st.assertion === "url_contains" && st.value) return { kind: "assert_url", value: st.value };
+      if (st.assertion === "text_contains" && st.value) return { kind: "assert_text", text: st.value };
+      if (st.assertion === "title_contains" && st.value) return st;
+      throw new Error(`a recorded ${st.assertion} check cannot be replayed`);
     default: throw new Error(`a recorded ${st.action} step cannot be replayed`);
   }
 }
@@ -46,7 +64,13 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
   const pathSteps = (id: string): Step[] => hops(id).flatMap((t) => t.steps);
   /** Durable locator: a recorded step's target first (it carries css when names collide), else the control or field the map saw. */
   const locate = (name: string): Target => {
-    const rec = map.transitions.flatMap((t) => t.steps).find((x) => x.target?.role && x.target.name && same(x.target.name, name));
+    // A field fact carries the clean label ("Name:"); a recorded step carries Playwright's accessible name, which joins every label
+    // ("Total: 720 Name:"). Exact match first, then a name that ends with the label as a whole token; one with a css/testId wins.
+    const recs = map.transitions.flatMap((t) => t.steps).filter((x) => x.target?.role && x.target.name);
+    const bare = (x: string) => x.trim().replace(/:$/, "").trim().toLowerCase();
+    const tail = (full: string) => { const a = bare(full), b = bare(name); return a.endsWith(b) && (a.length === b.length || /\s/.test(a[a.length - b.length - 1])); };
+    const durable = (x: Step) => !!(x.target?.css || x.target?.testId);
+    const rec = [recs.filter((x) => same(x.target!.name!, name)), recs.filter((x) => tail(x.target!.name!))].map((l) => l.find(durable) ?? l[0]).find(Boolean);
     const seen = [...(entry(s.path)?.fields ?? []), ...(entry(s.path)?.controls ?? [])].find((x) => same(x.name, name));
     const t = rec?.target ?? (seen && { role: seen.role, name: seen.name });
     if (!t) throw new Error(`no recorded locator for "${name}"`);
@@ -56,27 +80,50 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
   // Steps that only repeat the action lines of one transition are replaced by that transition's recorded steps.
   const wholly = from && s.steps.length > 0 && s.steps.every((x) => x.click && from.actions.includes(x.click));
   if (wholly && !from.steps.length) throw new Error("no durable steps were recorded for this action");
-  const own: RecordedAction[] = wholly ? from.steps.map((x) => asAction(x, rebase)) : s.steps.map((x): RecordedAction =>
+  // A reveal with no transition carries the steps that showed it: replayed as recorded (select, untick and press included), not rebuilt from names.
+  const own: Action[] = s.recorded?.length ? s.recorded.map((x) => asAction(x, rebase, inputs)) : wholly ? from.steps.map((x) => asAction(x, rebase, inputs)) : s.steps.map((x): RecordedAction =>
     x.fill ? { kind: "fill", target: locate(x.fill.field), secret: false, value: typeof x.fill.value === "string" ? x.fill.value : secretNeed(s, x.fill.value.input) ? SECRET_INPUT_REF : inputs[x.fill.value.input] }
       : x.check ? { kind: "check", target: locate(x.check) } : { kind: "click", target: locate(x.click ?? "") });
 
-  // Sign in when any screen the case touches needs it: where it starts, the chain it walks, and the screens it ends on.
-  const needsSignIn = [s.path, ...hops(s.path).map((t) => t.from), ...s.evidence.entries].some((id) => entry(id)?.requiresSignIn);
-  const login = needsSignIn ? map.signIn : undefined;
-  if (needsSignIn && !login?.steps.length) throw new Error("needs sign-in steps");
+  // The screens this case is about: its own (the Suggestion records them), where it starts and the chain it walks. A suggestion without them
+  // falls back to the first two of the evidence; the rest of the evidence are other screens that showed the same move (suggest groups them).
+  const mine = s.screens ?? (s.journey ? s.evidence.entries : s.evidence.entries.slice(0, 2));
+  const touched = [s.path, ...hops(s.path).flatMap((t) => [t.from, t.to]), ...mine];
+  // Sign in when any screen the case touches needs it.
+  const needsSignIn = touched.some((id) => entry(id)?.requiresSignIn);
+  if (needsSignIn && !map.signIn?.steps.length) throw new Error("needs sign-in steps");
+  // A stored sign-in with no identifier fill is skipped (the case runs without it) rather than prepended to every case.
+  const login = needsSignIn && usableSignIn(map.signIn) ? map.signIn : undefined;
   const text = s.expect?.type === "text_visible" ? s.expect.text : inputs[s.needs.find((n) => /^(expected|message)/.test(n.name))?.name ?? ""];
-  const end: RecordedAction = s.expect?.type === "element_visible" ? { kind: "assert_visible", target: { role: s.expect.role, name: s.expect.name } }
+  const end: Action = s.expect?.type === "title_contains" ? { id: "end", action: "assert", assertion: "title_contains", value: s.expect.value }
+    : s.expect?.type === "element_visible" ? { kind: "assert_visible", target: { role: s.expect.role, name: s.expect.name } }
     : s.expect?.type === "url_contains" ? { kind: "assert_url", value: s.expect.value } : { kind: "assert_text", text };
-  const loginActions: RecordedAction[] = login ? [{ kind: "navigate", url: rebase(login.loginUrl) }, ...login.steps.map((x) => asAction(x, rebase))] : [];
-  const all: RecordedAction[] = [
+  const loginActions: Action[] = login ? [{ kind: "navigate", url: rebase(login.loginUrl) }, ...login.steps.map((x) => asAction(x, rebase))] : [];
+  /**
+   * The setup a case needs: one recorded for a screen the case touches, or for a screen it walks from (its effect, a cart, matters there).
+   * A setup recorded on the start screen counts for its own screen only: everything descends from the start, so descent would give it to every case.
+   * A setup that fills a form and then clicks is a commit, not a short add-something action: never replayed. The one nearest the end wins.
+   */
+  const link = (id: string) => { const t = map.transitions.find((x) => x.id === entry(id)?.from); return t && t.from !== id ? t.from : undefined; };
+  const ancestors = (id: string): string[] => { const f = link(id); return f ? [f, ...ancestors(f)] : []; };
+  const commits = (st: Step[]) => { const f = st.findIndex((x) => x.action === "fill"); return f >= 0 && st.slice(f + 1).some((x) => x.action === "click"); };
+  // The screens it is on (a hop's start is only where the chain came from, so the start screen is not counted for every case).
+  const on = [s.path, ...hops(s.path).map((t) => t.to), ...mine];
+  const reached = new Set([...on, ...on.flatMap(ancestors)]);
+  // A submit or flow gets the map's most recent valid setup (lastSetup, the rule a journey uses); any other case only the screen rule above.
+  const setup = s.needsSetup ? lastSetup(map) : map.setup
+    .filter((x) => !commits(x.steps) && (on.includes(x.at) || (link(x.at) !== undefined && reached.has(x.at))))
+    .reduce<(typeof map.setup)[number] | undefined>((best, x) => (!best || ancestors(x.at).length >= ancestors(best.at).length ? x : best), undefined);
+  // A journey carries its own setup, every hop and every check in `recorded`; nothing is added around it.
+  const all: Action[] = s.journey ? [...loginActions, { kind: "navigate", url: rebase(map.startUrl) }, ...own] : [
     ...loginActions,
     { kind: "navigate", url: rebase(map.startUrl) },
-    ...(map.setup.at(-1)?.steps ?? []).map((x) => asAction(x, rebase)),
+    ...(setup?.steps ?? []).map((x) => asAction(x, rebase, inputs)),
     { kind: "navigate", url: rebase(map.startUrl) },
-    ...pathSteps(s.path).map((x) => asAction(x, rebase)),
+    ...pathSteps(s.path).map((x) => asAction(x, rebase, inputs)),
     ...own, end,
   ];
-  const reduce = (a: RecordedAction[]) => a.reduce(appendAction as (a: Step[], b: RecordedAction) => Step[], []);
+  const reduce = (a: Action[]) => a.reduce<Step[]>((acc, x) => ("kind" in x ? appendAction(acc, x) : [...acc, { ...x, id: nextStepId(acc) }]), []);
   const steps = reduce(all);
   // appendAction only looks at the last step, so the reduced login part is a prefix of the reduced whole.
   const k = reduce(loginActions).length;
@@ -109,7 +156,8 @@ export async function runExploreCases(o: {
       if (!needs.length) {
         try {
           const mine = s.needs.filter((n) => n.secret).map((n) => o.inputs[n.name]);
-          if (mine.length > 1 || (mine.length && secret && mine[0] !== secret)) throw new Error("one secret input per run");
+          if (mine.length > 1) throw new Error(`one secret input per run: this case asks for ${mine.length} secret inputs (${s.needs.filter((n) => n.secret).map((n) => n.name).join(", ")})`);
+          if (mine.length && secret && mine[0] !== secret) throw new Error("one secret input per run");
           cases.push({ id: s.id, title: s.title, ir: caseIr(map, s, o.inputs, o.baseUrl) });
           secret = mine[0] ?? secret;
           continue;

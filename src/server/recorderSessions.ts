@@ -29,6 +29,7 @@ import { readTestAsset, saveTestAsset, testAssetEnabled, type TestAsset } from "
 export const VIEWPORT = { width: 1280, height: 720 } as const;
 const IDLE_MS = Number(process.env.RECORDER_IDLE_MINUTES ?? 10) * 60_000;
 const HARD_MS = 30 * 60_000;
+const WAIT_MS = Number(process.env.RECORDER_INPUT_WAIT_MINUTES ?? 60) * 60_000;
 const maxSessions = () => Math.max(1, Number(process.env.RECORDER_MAX_SESSIONS ?? 2) || 2);
 const allowPrivateNetwork = () => process.env.RECORDER_ALLOW_PRIVATE_NETWORK === "true";
 
@@ -46,7 +47,8 @@ interface Typing { handle: ElementHandle; target: Target; secret: boolean; otp: 
 import { PURCHASE_STOP_REASON } from "../agent/purchaseGuard.js";
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
-import { exploreScope, signingIn, supplyInputs } from "../explore/run.js";
+import { notSignInKey, pageSignInWall } from "../agent/loop.js";
+import { exploreScope, hasUnsuppliedInputs, isLoginForm, signingIn, supplyInputs } from "../explore/run.js";
 import { inScope } from "../explore/map.js";
 import { newTabWaits } from "../explore/page.js";
 import { exploreEnded } from "./siteModelStore.js";
@@ -219,11 +221,29 @@ export async function closeRecording(s: Session): Promise<void> {
   await s.browser.close().catch(() => {});
 }
 
+/** A finished explore run that still needs an input from the person: nothing polls it, so it must outlive the normal idle limit. */
+export function waitsForInputs(s: Session): boolean {
+  return s.pdfRun?.task.kind === "explore" && s.trial?.status !== "running" && hasUnsuppliedInputs(s.pdfRun);
+}
+
+/** Idle limit for a session: the longer input wait while it waits for inputs, else the normal one. */
+export function idleLimitMs(s: Session): number { return waitsForInputs(s) ? WAIT_MS : IDLE_MS; }
+
+/**
+ * Should the reaper close this session now? Every session has an absolute cap whatever polls it (an open tab keeps lastActive fresh):
+ * HARD_MS, or WAIT_MS while it waits for inputs. A running agent counts as activity (the agent never touches lastActive), so only the
+ * cap applies to it; anything else is also closed once idle past its limit.
+ */
+export function sessionExpired(s: Session, now: number): boolean {
+  const cap = waitsForInputs(s) ? WAIT_MS : HARD_MS;
+  if (now - s.createdAt > cap) return true;
+  if (s.trial?.status === "running") return false;
+  return now - s.lastActive > idleLimitMs(s);
+}
+
 function sweep(): void {
   const now = Date.now();
-  for (const s of sessions.values()) {
-    if (now - s.lastActive > IDLE_MS || now - s.createdAt > HARD_MS) void closeRecording(s);
-  }
+  for (const s of sessions.values()) if (sessionExpired(s, now)) void closeRecording(s);
 }
 setInterval(sweep, 30_000).unref();
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
@@ -1111,8 +1131,12 @@ export function resumePdfTrial(s: Session, choose?: Choose): Promise<void> {
     if (s.pdfRun) await flushTyping(s, true);
     // A sign-in that produced no step (a session the person already had, a page the screen could not click) cannot be repeated by a replay.
     if (s.trial.status === "waiting" && !signInCaptured(s)) {
+      // Nothing was signed in and the page still shows the wall: the person's hand-back says it is not one (recorded so the run does not wait again).
+      // The replay gap stays for a real login form (password + identifier box); a lone password box the person called "not a sign-in"
+      // (a practice page) needs no sign-in to replay, so it must not block Save.
+      const notOne = await noSignInHandBack(s) && !await isLoginForm(s.page);
       const why = "sign-in was done by hand, so a replay needs its own way to sign in";
-      if (!s.trial.replayGaps.includes(why)) s.trial.replayGaps.push(why);
+      if (!notOne && !s.trial.replayGaps.includes(why)) s.trial.replayGaps.push(why);
     }
     s.personFrom = s.steps.length;
     startTrialRun(s, choose);
@@ -1121,6 +1145,14 @@ export function resumePdfTrial(s: Session, choose?: Choose): Promise<void> {
 
 /** The fills the person typed on an agent run (none for a hand recording, which rewrites as before). */
 export const personFillsOf = (s: Session): ReadonlySet<string> | undefined => (s.pdfRun && s.trial ? (s.personFills ?? new Set<string>()) : undefined);
+
+/** Waiting for a sign-in, handed back with none made while the page still shows a sign-in wall: that page is recorded as not a sign-in. */
+async function noSignInHandBack(s: Session): Promise<boolean> {
+  const key = notSignInKey(s.page.url());
+  if (!key || new URL(key).origin !== new URL(s.startUrl).origin || !await pageSignInWall(s.page)) return false;
+  if (!s.trial!.notSignIn.includes(key)) s.trial!.notSignIn.push(key);
+  return true;
+}
 
 /** The person's sign-in was saved as steps: a password reference typed during the wait, then a click or key after it. */
 function signInCaptured(s: Session): boolean {
@@ -1296,7 +1328,8 @@ export async function recordingState(s: Session) {
     id: s.id,
     projectId: s.projectId,
     url: redactDeep(s.pdfRun && ["ready","waiting"].includes(s.trial?.status ?? "") ? s.startUrl : s.page.url(), secrets),
-    title: redactDeep(await s.page.title().catch(() => ""), secrets),
+    // A page that is mid-navigation can leave title() waiting for a long time; the poll must not wait with it.
+    title: redactDeep(await Promise.race([s.page.title().catch(() => ""), new Promise<string>((ok) => setTimeout(() => ok(""), 1000))]), secrets),
     viewport: VIEWPORT,
     frameSeq: s.frameSeq,
     // An explore run keeps its prompts and snapshots in the turn files, so the poll sends none of them.

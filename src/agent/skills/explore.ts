@@ -2,12 +2,13 @@ import type { Page } from "playwright";
 import { actionTimeout, settlePage, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
 import { fieldValue, fillFormHandler, keyOf, newFormState } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
-import { clickRefused, destructiveNamed, targetKey } from "../guards.js";
+import { clickRefused, controlPath, submitNameRefused, targetKey } from "../guards.js";
 import { holdSubmit, purchaseGuard } from "../purchaseGuard.js";
-import { coverage, nextItem, observe, pathTo, type ExploreMap, type FieldFact, type FrontierItem, type MapEntry, type StopReason } from "../../explore/map.js";
+import { coverage, isDialogForm, nextItem, observe, pathTo, stateAt, type ControlFact, type ExploreMap, type FieldFact, type FrontierItem, type MapEntry, type StopReason, type Transition } from "../../explore/map.js";
 import { rememberSecret } from "../secrets.js";
-import { annotate, findText, maskedShot, readFacts, type Facts, type Ref } from "../../explore/page.js";
+import { annotate, dialogTypesOf, findText, maskedShot, readFacts, settleWrites, type Facts, type Ref } from "../../explore/page.js";
 import { runStepLive } from "../../stages/liveExtend.js";
+import { openUrl } from "../../explore/openUrl.js";
 import { formatIrStep } from "../../stages/stepText.js";
 import type { Step } from "../../schema/ir.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
@@ -22,7 +23,81 @@ import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 export const itemCap = (i: { kind: string }) => (i.kind === "form" ? 16 : 8);
 export const SEGMENT_TURNS = 100;
 
+/** True when the header counts GREW (a cart badge 0 to 1): some number went up and none went down. A move that clears them (a purchase) is not a setup. */
+export function countsGrew(before: string, after: string): boolean {
+  const parse = (s: string) => s.split("|").map((c) => (c.match(/\d+/g) ?? []).map(Number));
+  const sum = (a: number[][]) => a.reduce((t, c) => t + c.reduce((x, y) => x + y, 0), 0);
+  const b = parse(before), a = parse(after);
+  if (b.length !== a.length) return sum(a) > sum(b);
+  let up = false;
+  for (let i = 0; i < b.length; i++) {
+    const x = b[i]!, y = a[i]!;
+    const [p, q] = x.length === y.length ? [x, y] : [[x.reduce((t, n) => t + n, 0)], [y.reduce((t, n) => t + n, 0)]];
+    for (let j = 0; j < p.length; j++) { if (q[j]! < p[j]!) return false; if (q[j]! > p[j]!) up = true; }
+  }
+  return up;
+}
+
+/**
+ * Is a finished move a setup (something later cases may rely on, like an item in the cart)? Two structural signals, never text:
+ * the header counts grew without a same-origin commit, or (a shop with no counter) the move only clicked, wrote to the same site and
+ * raised a native alert (a confirm or prompt is a delete or a question, not an add). Any fill/select/type in the move means a form
+ * was submitted, which is never a setup. Counts that went down never qualify.
+ */
+export function isSetupMove(m: { same: boolean; steps: { action: string }[]; wrote: boolean; dialogTypes: string[]; countsBefore: string; countsAfter: string; committed: boolean }): boolean {
+  if (!m.same) return false;
+  if (countsGrew(m.countsBefore, m.countsAfter)) return !m.committed;
+  if (countsGrew(m.countsAfter, m.countsBefore)) return false;
+  return m.wrote && m.dialogTypes.includes("alert") && !m.dialogTypes.some((t) => t !== "alert") && m.steps.every((st) => st.action === "click" || st.action === "press");
+}
+
+/** How an item that used all its turns ends: a form that already recorded a move made progress (done); anything else is stuck. */
+export const capStatus = (item: Pick<FrontierItem, "id" | "kind"> | undefined, map: Pick<ExploreMap, "transitions">): "done" | "stuck" =>
+  item?.kind === "form" && map.transitions.some((t) => t.item === item.id) ? "done" : "stuck";
+
+const FILLS = new Set(["fill", "select", "check", "type"]);
+
+/**
+ * Whether a form move that landed on the form's own screen finishes the item: "repeat" when an earlier move of the same item already
+ * went from this screen and state to the same screen and state by the same own actions; "no new state" when the move filled something
+ * and showed nothing new (a first submit that changes nothing will change nothing the second time). Structure only: ids, states, actions.
+ */
+export function formSettled(transitions: readonly Transition[], t: Transition | undefined, o: { grew: boolean; filled: boolean; answered?: boolean; incomplete?: boolean; needsInput?: boolean }): "" | "repeat" | "no new state" {
+  if (!t) return "";
+  const ownActions = (x: Transition) => x.actions.slice(x.own?.actions ?? 0).join("\n");
+  const again = transitions.some((x) => x.id !== t.id && x.item === t.item && x.from === t.from && x.to === t.to
+    && (x.fromState ?? "") === (t.fromState ?? "") && (x.toState ?? "") === (t.toState ?? "") && ownActions(x) === ownActions(t));
+  if (again) return "repeat";
+  // A validation answer (native alert, messages), a field still empty, or a pending supplied input means the form is not finished: keep going.
+  if (o.answered || o.incomplete || o.needsInput) return "";
+  return o.filled && !o.grew ? "no new state" : "";
+}
+
+/** The ids the second pass opens again: what ended without a new screen (done, stuck or still active), once. An item the model skipped on purpose never is. */
+export function secondPassIds(frontier: readonly Pick<FrontierItem, "id" | "status">[], noNew: ReadonlySet<string>, retried: ReadonlySet<string>): string[] {
+  return frontier.filter((i) => noNew.has(i.id) && !retried.has(i.id) && ["done", "stuck", "active"].includes(i.status)).map((i) => i.id);
+}
+
+/**
+ * A form item whose only way to submit is refused, settled before the model is asked: the reason, or undefined. The form's buttons are the
+ * grouped, non-dismiss buttons of its region (a dialog form's own, else the page's); a button is a way to submit when it is not a dismiss
+ * control (`dismiss`: data-dismiss, formmethod=dialog), and the SAME verdict as a click or submit (controlPath) says whether it is refused.
+ */
+export function onlyRefusedSubmit(item: Pick<FrontierItem, "kind" | "key">, controls: readonly ControlFact[]): string | undefined {
+  if (item.kind !== "form") return undefined;
+  const dialog = isDialogForm(item);
+  const ways = controls.filter((c) => c.role === "button" && !!c.group && !c.dismiss && (dialog ? c.region === "dialog" : c.region === "main"));
+  if (!ways.length || !ways.every((c) => controlPath(c.role, c.name, !!c.submits) === "refuse")) return undefined;
+  const sends = ways.some((c) => /\bsend\b/i.test(c.name));
+  return `its only submit control ("${ways[0]!.name}") is refused${sends ? " (sends a message)" : " (its name suggests it changes data)"}`;
+}
+
 /** The first text-like secret box that a tick just revealed (not shown before, not filled) and that no supplied answer names. */
+/** While a dialog is open, only its own items need the action that opened it; page controls that merely loaded behind it keep their own path. */
+export function takesActionPath(i: FrontierItem, dialogOpen: boolean): boolean {
+  return !dialogOpen || i.control?.region === "dialog" || isDialogForm(i);
+}
+
 export function revealedSecret(before: FieldFact[], now: FieldFact[], answers: { question: string }[]): FieldFact | undefined {
   return now.find((f) => f.role !== "radio" && f.role !== "checkbox" && !f.filled && (f.secret || SECRET_BOX.test(f.name))
     && !before.some((b) => b.role === f.role && b.name === f.name)
@@ -52,6 +127,35 @@ export function attemptPlans(map: Pick<ExploreMap, "startUrl" | "setup">, p: { s
 export const branchGoal = (item: Pick<FrontierItem, "unlock" | "choices">, entryLabel?: string) =>
   `Finish the branch that waited for "${item.unlock}" on "${entryLabel}": ${item.choices?.length ? `choose ${item.choices.join(", ")}, ` : ""}fill "${item.unlock}" with fill and its ref (code uses the supplied test input), fill only what messages name, then press the form's final or continue button once.`;
 
+/**
+ * Where the last RECORDED move of the active item left off (steps and actions are cumulative from the item's start, so a later move still
+ * replays from its own `from` screen; this says where each move's own part begins). `own` is the last move's own start, reused by a move
+ * that is only a late navigation. route, heads and layer (the open dialog, menu and tab) say what the page looked like then.
+ */
+export interface MovedMark { steps: number; actions: number; route: string; heads: string[]; layer: string; own?: { steps: number; actions: number } }
+export const layerOf = (f: Pick<Facts, "dialog" | "menu" | "tab">) => `${f.dialog}|${f.menu}|${f.tab}`;
+export const movedAt = (steps: number, actions: number, f: Pick<Facts, "route" | "heads" | "dialog" | "menu" | "tab">): MovedMark => ({ steps, actions, route: f.route, heads: f.heads, layer: layerOf(f) });
+
+/**
+ * Whether a turn made a move to record: the page changed, or a step was taken, since the last recorded move. A turn that only looked
+ * (find, inspect, a refused ref) after a click is no move; a click whose navigation lands a turn late is (`shifted`).
+ */
+export function moveOf(moved: MovedMark, f: Pick<Facts, "route" | "heads" | "dialog" | "menu" | "tab">, stepsNow: number, preSteps: number): { newStep: boolean; shifted: boolean } {
+  // A layer that CLOSED by itself (dialog gone, no new step) is no late move: only one that opened, or a new route or heading, is.
+  const opened = !!(f.dialog || f.menu || f.tab) && layerOf(f) !== moved.layer;
+  return { newStep: stepsNow > moved.steps || preSteps > 0, shifted: f.route !== moved.route || !sameHeads(moved.heads, f.heads) || opened };
+}
+
+/**
+ * Where a move's own part starts in its cumulative steps and actions: after the steps that reach the item (`via`) for the item's first
+ * move; after the moves already recorded for a later one; the previous start again for a move that is only a late navigation.
+ */
+export function ownOf(moved: MovedMark, mark: { steps: number; actions: number }, newStep: boolean, via: number, pre: { steps: unknown[]; actions: unknown[] }): { steps: number; actions: number } {
+  if (!moved.own) return { steps: via, actions: via };
+  if (!newStep) return moved.own;
+  return { steps: via + pre.steps.length + (moved.steps - mark.steps), actions: via + pre.actions.length + (moved.actions - mark.actions) };
+}
+
 /** What runExplore and the handler share for one explore run. Lives in memory; the map itself goes to disk. */
 export interface ExploreEnv {
   map: ExploreMap;
@@ -70,11 +174,15 @@ export interface ExploreEnv {
   carry: string;
   changed: string[];
   /** Where the active item began: the first step, action, document load and header counts. */
-  mark: { steps: number; actions: number; turns: number[]; url: string; loads: number; counts: string };
+  mark: { steps: number; actions: number; turns: number[]; url: string; loads: number; counts: string; moved?: MovedMark };
   /** Steps and actions that happened before a sign-in wall and belong to the same transition. */
   pre: { steps: Step[]; actions: string[] };
+  /** Fields filled from a supplied input in the move being built: the name and where in the transition's steps it happened (relative to the steps after `via`). Never the value. */
+  supplied?: { name: string; at: number }[];
   loads: number;
   committed: boolean;
+  /** A non-GET request went to the same site (any subdomain) since the last turn. */
+  wrote: boolean;
   prev?: Facts;
   /** The screen as the form item last left it: held in memory, written to shots/ only when a state is recorded after it. */
   before?: Buffer;
@@ -102,6 +210,35 @@ const SECRET = /card|password|secret|\bcvv\b|\bcvc\b|\bcode\b|\bpin\b|token/i;
 const sameHeads = (a: string[], b: string[]) => a.join("|") === b.join("|");
 const matches = (e: MapEntry, f: Facts) => (f.route === e.route && sameHeads(e.heads, f.heads)) || e.instances.includes(f.route);
 const ctlKey = (c: { role: string; name: string }) => c.role + "|" + c.name;
+
+/** What a native alert said, as the lines the model reads. An alert is a page message, not validation: it never makes a state or a case. */
+export const alertLines = (f: Pick<Facts, "alerts">): string[] => (f.alerts ?? []).map((a) => "Alert: " + a);
+
+/** What changed between two reads of a screen: controls that came or went, the page's validation messages, and any native alert. */
+export function observedFor(prev: Pick<Facts, "controls"> | undefined, f: Pick<Facts, "controls" | "errors" | "alerts">): string[] {
+  const was = new Set((prev?.controls ?? []).map(ctlKey)), now = new Set(f.controls.map(ctlKey));
+  return [
+    ...[...now].filter((k) => !was.has(k)).slice(0, 6).map((k) => "+ " + k.replace("|", " ")),
+    ...[...was].filter((k) => !now.has(k)).slice(0, 6).map((k) => "- " + k.replace("|", " ")),
+    ...f.errors.map((e) => "Message: " + e),
+    ...alertLines(f),
+  ];
+}
+
+/**
+ * The field on screen a model's `need` names. The model's wording carries junk ("Credit card (ref e4)", a trailing colon), so names are
+ * compared with it stripped: an exact match first, else the secret box whose name the input contains. With neither, the input as given
+ * (less a trailing "(ref ...)"). The same name is what a plan's need and a standalone need record, so one field is one blocked item.
+ */
+export function resolveNeed(input: string, fields: readonly FieldFact[]): string {
+  const norm = (s: string) => s.toLowerCase().replace(/\(\s*refs?\b[^)]*\)/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const want = norm(input);
+  const exact = fields.find((f) => norm(f.name) === want);
+  if (exact) return exact.name;
+  const secret = fields.find((f) => (f.secret || SECRET_BOX.test(f.name)) && norm(f.name) && want.includes(norm(f.name)));
+  if (secret) return secret.name;
+  return input.replace(/\s*\(\s*refs?\b[^)]*\)\s*$/i, "").trim() || input.trim();
+}
 const viaActions = (via: Step[]) => via.map((s) => "Clicked " + (s.target?.name ?? s.target?.text ?? "element"));
 
 export function coverageSentence(map: ExploreMap): string {
@@ -126,6 +263,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
   let tried = new Set<string>();
   let blockedChoices = new Map<string, string>();
   let warned = false;
+  /** Items whose screen was reloaded once because their control was hidden by an in-page change (never twice: no loop). */
+  const reloaded = new Set<string>();
   const entryOf = (id?: string) => map.entries.find((e) => e.id === id);
 
   const finish = (ctx: Ctx, stop: StopReason) => {
@@ -144,8 +283,17 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     return undefined;
   };
 
+  /** The fields the active form is about: a modal's own when it is a dialog form, else the page's. */
+  const fieldsOf = (f?: Facts): FieldFact[] => (isDialogForm(env.active) ? f?.dialogFields : f?.fields) ?? [];
+
   const visibleNow = (f: Facts, i: FrontierItem) => {
-    if (i.kind === "form") { const e = entryOf(i.entry); return !!e && i.entry === map.current && matches(e, f); }
+    if (i.kind === "form") {
+      const e = entryOf(i.entry);
+      if (!e || i.entry !== map.current || !matches(e, f)) return false;
+      // A form whose fields are not on screen is not here (its dialog is closed): its own steps open it again.
+      const here = (isDialogForm(i) ? f.dialogFields : f.fields) ?? [];
+      return !i.fields?.length || i.fields.some((n) => here.some((x) => x.name === n));
+    }
     const c = i.control;
     return !!c && f.controls.some((x) => x.role === c.role && x.name === c.name && x.region === c.region && (x.href ?? "") === (c.href ?? ""));
   };
@@ -153,8 +301,15 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
   /** Items code can now see are refused or blocked before anyone is pointed at them. */
   async function prescreen(f: Facts) {
     for (const i of map.frontier) {
+      if (i.status === "open" && i.kind === "form") {
+        // A form whose only submit control is refused is settled now, by the same verdict a click or submit gets, not left to cost model calls.
+        const why = onlyRefusedSubmit(i, entryOf(i.entry)?.controls ?? []);
+        if (why) { i.status = "skipped"; i.why = why; }
+        continue;
+      }
       if (i.status !== "open" || !i.control) continue;
-      if (clickRefused(i.control.role, i.control.name)) { i.status = "refused"; i.why = "name suggests it changes data"; continue; }
+      // A button that submits a form keeps the old name rule (code never clicks one on its own); any other follows the shared verdict.
+      if (i.control.submits ? clickRefused(i.control.role, i.control.name) : controlPath(i.control.role, i.control.name, false) === "refuse") { i.status = "refused"; i.why = "name suggests it changes data"; continue; }
       const hit = await purchaseGuard(f.url, null, i.control.name, false, env.testHost, i.control.href);
       if (hit) { i.status = "blocked"; i.unlock = `Turn on Test site for ${new URL(f.url).host} (orders here are real)`; i.why = "would place a real order"; }
     }
@@ -165,9 +320,11 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     const item = env.active;
     const emitted = env.steps().slice(env.mark.steps);
     const acted = !!item && (emitted.length > 0 || env.pre.steps.length > 0);
+    const moved = env.mark.moved ?? movedAt(env.mark.steps, env.mark.actions, env.prev ?? f);
+    const mv = moveOf(moved, f, env.steps().length, env.pre.steps.length);
     const first = !map.entries.length;
     if (!acted && !first && env.prev && env.prev.route === f.route && sameHeads(env.prev.heads, f.heads)) { env.prev = f; return; }
-    const final = acted && (item!.kind !== "form" || (emitted.at(-1) ?? env.pre.steps.at(-1))?.action === "click");
+    const final = acted && (mv.newStep || mv.shifted) && (item!.kind !== "form" || (emitted.at(-1) ?? env.pre.steps.at(-1))?.action === "click");
     const before = new Set(map.frontier.map((i) => i.id));
     const fromEntry = map.current;
     const known = entryOf(fromEntry);
@@ -176,6 +333,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     const via = item && acted ? item.via : [];
     const steps = [...via, ...env.pre.steps, ...emitted];
     const actions = [...viaActions(via), ...env.pre.actions, ...ctx.state.actions.slice(env.mark.actions)];
+    // The pop-up open at the click (before observe changes the map): the state this move starts from.
+    const fromState = final ? stateAt(known, env.prev ?? { dialog: "", menu: "", tab: "" })?.id : undefined;
     let shotRel = "";
     const clean = acted ? f : { ...f, tab: "", dialog: "", menu: "", errors: [] };
     const res = observe(map, clean, {
@@ -195,33 +354,49 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       if (env.before) { const rel = `shots/${++env.shotNo}.jpg`; env.writeShot(rel, env.before); s.before = rel; }
     }
     if (res.transition) {
+      const t = res.transition;
+      // The move's own part: after the steps that reach the item (via), and after the moves already recorded for this item. A move that
+      // is only a late navigation (no step of its own) keeps the previous move's start.
+      const own = ownOf(moved, env.mark, mv.newStep, via.length, env.pre);
+      if (own.steps > 0 || own.actions > 0) t.own = own;
+      if (fromState) t.fromState = fromState;
+      // Where the fills from a supplied input happened, as indexes into this transition's steps (via first). Names only: no value is kept.
+      if (env.supplied?.length) t.supplied = env.supplied.map((s) => ({ name: s.name, at: via.length + s.at }));
+      const into = entry.states.find((s) => s.by === t.id) ?? (res.entry.id === fromEntry && !res.isNew ? stateAt(entry, f) : undefined);
+      if (into) t.toState = into.id;
+      env.mark.moved = { ...movedAt(env.steps().length, ctx.state.actions.length, f), own };
       res.transition.stepText = steps.map(formatIrStep);
-      const was = new Set((env.prev?.controls ?? []).map(ctlKey)), now = new Set(f.controls.map(ctlKey));
-      res.transition.observed = [
-        ...[...now].filter((k) => !was.has(k)).slice(0, 6).map((k) => "+ " + k.replace("|", " ")),
-        ...[...was].filter((k) => !now.has(k)).slice(0, 6).map((k) => "- " + k.replace("|", " ")),
-        ...f.errors.map((e) => "Message: " + e),
-      ];
+      res.transition.observed = observedFor(env.prev, f);
       env.changed = res.transition.observed;
-    } else env.changed = [];
-    // Items first shown by a state (a menu, a tab, a dialog) need the action that showed them.
-    if (acted && !res.isNew && res.entry.id === item!.entry) for (const i of map.frontier) if (!before.has(i.id) && i.status !== "out_of_scope") i.via = [...item!.via, ...env.pre.steps, ...emitted];
+    } else env.changed = alertLines(f); // no transition: the alert still reaches the model's next prompt
+    // Items first shown by a state (a menu, a tab, a dialog) need the action that showed them; behind an open dialog only the dialog's own items do.
+    if (acted && !res.isNew && res.entry.id === item!.entry) for (const i of map.frontier) if (!before.has(i.id) && i.status !== "out_of_scope" && takesActionPath(i, !!f.dialog)) i.via = [...item!.via, ...env.pre.steps, ...emitted];
     await prescreen(f);
     if (final && item) {
       const same = res.entry.id === item.entry && !res.isNew;
-      if (item.kind === "form" && same && item.turns < itemCap(item)) { item.status = "active"; item.into = undefined; }
+      // A form whose move only repeats one already recorded for it, or whose first filled submit showed nothing new, is finished: it would only loop until itemCap.
+      const own = steps.slice(via.length);
+      const settled = item.kind === "form" && same ? formSettled(map.transitions, res.transition, {
+        grew, filled: own.some((s) => FILLS.has(s.action)),
+        answered: (f.alerts ?? []).length > 0 || f.errors.length > 0,
+        // Still empty after the move: a typeable field with nothing in it (a tick box left unticked is a choice, not a gap).
+        incomplete: f.fields.some((x) => !x.filled && !["checkbox", "radio", "switch"].includes(x.role)),
+        needsInput: map.frontier.some((i) => i.status === "blocked" && i.entry === item.entry && !!i.unlock && i.key.startsWith("B|")),
+      }) : "";
+      if (item.kind === "form" && same && !settled && item.turns < itemCap(item)) { item.status = "active"; item.into = undefined; }
       else {
         env.active = undefined;
-        if (same && item.kind !== "link" && !item.control?.expands && !["tab", "menuitem"].includes(item.control?.role ?? "") && !grew) env.noNew.add(item.id);
-        // A click that changed the header counts (a cart badge) and stayed here is a setup action.
-        if (same && f.counts !== env.mark.counts && !env.committed && known) {
+        if (settled) { item.status = "done"; item.why = settled === "repeat" ? "its submit landed on the same screen again" : "its submit landed on the same screen with nothing new"; }
+        if (!settled && same && item.kind !== "link" && !item.control?.expands && !["tab", "menuitem"].includes(item.control?.role ?? "") && !grew) env.noNew.add(item.id);
+        // A click that GREW the header counts (a cart badge 0 to 1) and stayed here is a setup action; one that emptied them (a purchase) is not.
+        if (known && isSetupMove({ same, steps: [...env.pre.steps, ...emitted], wrote: env.wrote, dialogTypes: dialogTypesOf(page), countsBefore: env.mark.counts, countsAfter: f.counts, committed: env.committed })) {
           const p = pathTo(map, entry.id);
           if (!("blockedBy" in p)) map.setup.push({ steps: [...p.full, ...steps], at: entry.id });
         }
       }
     }
-    env.committed = false;
-    if (final) env.pre = { steps: [], actions: [] };
+    env.committed = false; env.wrote = false;
+    if (final) { env.pre = { steps: [], actions: [] }; env.supplied = []; }
     env.prev = f;
   }
 
@@ -232,14 +407,15 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     let item = nextItem(map, { entry: map.current ?? "", visible });
     if (!item && map.setup.length) {
       // Second pass: what ended without reaching a new screen is tried once more now that setup actions exist.
-      for (const i of map.frontier) if (env.noNew.has(i.id) && !env.retried.has(i.id) && ["done", "stuck", "skipped", "active"].includes(i.status)) { i.status = "open"; i.into = undefined; env.retried.add(i.id); }
+      const again = new Set(secondPassIds(map.frontier, env.noNew, env.retried));
+      for (const i of map.frontier) if (again.has(i.id)) { i.status = "open"; i.into = undefined; env.retried.add(i.id); }
       item = nextItem(map, { entry: map.current ?? "", visible });
     }
     return item;
   }
 
   async function walk(url: string, steps: Step[]) {
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15_000 });
+    await openUrl(page, url);
     await settlePage(page);
     for (const s of steps) { await runStepLive(page, s, map.scope.origin); await settlePage(page, true); }
   }
@@ -263,7 +439,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
   /** A form's continue or final button is held back once while choices on screen are untried (a blocked branch counts as tried). */
   const untriedHold = () => {
     if (warned || env.active?.kind !== "form") return "";
-    const left = (env.prev?.fields ?? []).filter((f) => (f.role === "radio" || f.role === "checkbox") && !tried.has(targetKey(f.role, f.name)) && !blockedChoices.has(targetKey(f.role, f.name))).map((f) => f.name);
+    const left = fieldsOf(env.prev).filter((f) => (f.role === "radio" || f.role === "checkbox") && !tried.has(targetKey(f.role, f.name)) && !blockedChoices.has(targetKey(f.role, f.name))).map((f) => f.name);
     if (!left.length) return "";
     warned = true;
     return `Not tried yet: ${left.join(", ")}. Tick each once to see what it reveals, then continue.`;
@@ -281,6 +457,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     async prepare(ctx) {
       if (env.done) return;
       await settlePage(page);
+      // A same-site write the action sent (an add-to-cart POST) may still be running, and its response can raise the alert: wait it out first.
+      if (env.wrote) await settleWrites(page);
       if (await ctx.signedOut()) return "waiting";
       const f = await readFacts(page);
       await record(f, ctx);
@@ -293,10 +471,12 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         const item = await pick(f);
         if (!item) return finish(ctx, "complete");
         item.status = "active"; item.tries = 0; item.turns = 0;
+        reloaded.delete(item.id);
         env.active = item;
-        env.mark = { steps: env.steps().length, actions: ctx.state.actions.length, turns: [], url: f.url, loads: env.loads, counts: f.counts };
+        env.mark = { steps: env.steps().length, actions: ctx.state.actions.length, turns: [], url: f.url, loads: env.loads, counts: f.counts, moved: movedAt(env.steps().length, ctx.state.actions.length, f) };
         env.pre = { steps: [], actions: [] };
-        env.committed = false;
+        env.supplied = [];
+        env.committed = false; env.wrote = false;
         env.carry = "";
         if (item.kind === "form") { run.form = newFormState(); chosen = new Map(); tried = new Set(); blockedChoices = new Map(); warned = false; }
         const key = item.control ? targetKey(item.control.role, item.control.name) : "";
@@ -309,7 +489,11 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       if (item.entry === map.current && visibleNow(f, item)) return look();
       const entry = entryOf(item.entry)!;
       let at = f;
-      if (!matches(entry, f)) {
+      // An in-page filter can hide the item's control while the address and heading stay the same: the screen is reloaded once (a `via`
+      // item is revealed by its own steps below; a screen whose path repeats an order is never walked again here).
+      const hidden = !!item.control && !item.via.length && !visibleNow(f, item) && !reloaded.has(item.id) && !("blockedBy" in pathTo(map, entry.id));
+      if (hidden) reloaded.add(item.id);
+      if (!matches(entry, f) || hidden) {
         const ok = await goTo(entry, ctx, item);
         if (ok === "waiting") return "waiting";
         if (!ok) { if (item.status === "active") { item.status = "stuck"; item.why = "path no longer leads here"; } env.active = undefined; return; }
@@ -367,7 +551,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     async act(ctx, action, target, files) {
       const item = env.active;
       const leave = (status: FrontierItem["status"], why: string, unlock?: string) => {
-        if (item) { item.status = status; item.why = why; if (unlock) item.unlock = unlock; if (status === "skipped" || status === "stuck") env.noNew.add(item.id); env.active = undefined; }
+        // Only a stuck item gets the second pass: one the model skipped on purpose is not opened again (secondPassIds).
+        if (item) { item.status = status; item.why = why; if (unlock) item.unlock = unlock; if (status === "stuck") env.noNew.add(item.id); env.active = undefined; }
         return "continue" as const;
       };
       if (action.action === "find") { env.extra = new Map(); env.extraLeft = 1; env.carry = "Found: " + JSON.stringify(await findText(page, action.text, env.refs, env.extra)); return "continue"; }
@@ -382,7 +567,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       const need = (name: string, why: string, lead?: { role: string; name: string }[]) => {
         if (!map.inputs.some((i) => i.name === name)) map.inputs.push({ name, secret: SECRET.test(name), supplied: false });
         // A way forward without the value: the needed field is not on screen now, or a radio option is still unticked (another branch to take).
-        const fs = env.prev?.fields ?? [];
+        const fs = fieldsOf(env.prev);
         const onward = !fs.some((f) => f.name.toLowerCase() === name.toLowerCase()) || fs.some((f) => f.role === "radio" && !f.filled) || !!lead?.some((f) => f.role === "checkbox");
         if (!item || item.kind !== "form" || !onward) return leave("blocked", why || "needs a test input", name);
         const key = `B|${item.entry}|need|${name}`;
@@ -398,16 +583,21 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         ctx.feedback = `Recorded: "${name}" needs a test input, so that branch waits for it. ${untick}You may make one final choice of an option that does not need it: choose it, fill what the messages name, and press the form's continue or final button.`;
         return "continue";
       };
-      if (action.action === "need") {
-        // Code makes the value for an ordinary field (name, street, city, PIN): a `need` for it is refused, and the item stays open.
-        const asked = action.input.toLowerCase();
-        const fillable = (env.prev?.fields ?? []).filter((f) => {
+      /** A need the model named, by the field it means. Code makes the value of an ordinary field (name, street, city, PIN): a need for it is refused, and the item stays open. */
+      const askNeed = (input: string, why: string) => {
+        const name = resolveNeed(input, fieldsOf(env.prev));
+        const asked = name.toLowerCase();
+        const fillable = fieldsOf(env.prev).filter((f) => {
           const n = f.name.toLowerCase();
           if (!n || !(asked.includes(n) || n.includes(asked)) || f.secret || SECRET_BOX.test(f.name) || CODE_LIKE.test(f.name)) return false;
           return fieldValue(run.task.goal, ctx.state.answers, { label: f.name, purpose: "", type: f.role === "textbox" ? "text" : f.role }) !== undefined || /\bpin\b|post|zip/i.test(f.name);
         });
-        if (fillable.length) { ctx.note(`Code fills ${fillable.map((f) => f.name).join(", ")}: plan it instead.`); return "continue"; }
-        return need(action.input, action.why);
+        return { name, fillable, why };
+      };
+      if (action.action === "need") {
+        const n = askNeed(action.input, action.why);
+        if (n.fillable.length) { ctx.note(`Code fills ${n.fillable.map((f) => f.name).join(", ")}: plan it instead.`); return "continue"; }
+        return need(n.name, n.why);
       }
       // A secret box (a card number) is never planned or code-made: it is filled only from an input the person supplied, else the item waits for it.
       if (action.action === "fill" && target && (SECRET_BOX.test(action.name) || await target.evaluate((el: Element) => (el as { __tbSecret?: boolean }).__tbSecret === true || (el as HTMLInputElement).type === "password"))) {
@@ -419,11 +609,13 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         await target.fill(given.answer, { timeout: actionTimeout });
         await ctx.emit({ kind: "unrecorded", what: `the secret box "${action.name}" was filled from a supplied input: a saved test cannot hold it` });
         ctx.state.actions.push("Filled " + action.name + " from a supplied input.");
+        // The index this fill takes among the move's steps (after via): steps carried over a sign-in wall, then those emitted since the mark.
+        (env.supplied ??= []).push({ name: action.name, at: env.pre.steps.length + (env.steps().length - env.mark.steps) });
         ctx.feedback = "Filled. Click the form's own next or place-order button.";
         return "continue";
       }
       if (action.action === "skip") {
-        if (env.forceStuck) { env.forceStuck = false; return leave("stuck", action.why); }
+        if (env.forceStuck) { env.forceStuck = false; return leave(capStatus(item, map), action.why); }
         return leave("skipped", action.why);
       }
       if (action.action === "done") {
@@ -461,9 +653,9 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
           // A choice that reveals a secret box nobody supplied a value for is recorded here, not left to the model's `need`.
           await settlePage(page, true);
           const now = await readFacts(page);
-          const box = revealedSecret(env.prev?.fields ?? [], now.fields, ctx.state.answers);
+          const box = revealedSecret(fieldsOf(env.prev), fieldsOf(now), ctx.state.answers);
           if (box) { env.prev = now; return need(box.name, `"${box.name}" is a secret box and no test input was supplied`, [{ role: action.role, name: action.name }]); }
-          const left = (env.prev?.fields ?? []).filter((f) => (f.role === "radio" || f.role === "checkbox") && !tried.has(targetKey(f.role, f.name))).map((f) => f.name);
+          const left = fieldsOf(env.prev).filter((f) => (f.role === "radio" || f.role === "checkbox") && !tried.has(targetKey(f.role, f.name))).map((f) => f.name);
           ctx.feedback = left.length ? `Ticked. Not tried yet: ${left.join(", ")}. Try each once, then continue.`
             : "Ticked. Every option has now been tried: leave the choice as it is, fill what the messages name, then press the form's continue or final button.";
         }
@@ -475,9 +667,19 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (p && !p.token && !p.facts.secret) p.token = "123456".slice(0, p.facts.maxLength ?? 6);
       }
       if (action.action === "submit") { const hold = untriedHold(); if (hold) { ctx.feedback = hold; return "continue"; } }
-      if (action.action === "submit" && destructiveNamed(action.name)) { ctx.note(`Skipped "${action.name}" because its name suggests it changes data.`); return "continue"; }
+      if (action.action === "submit" && submitNameRefused(action.name)) { ctx.note(`Skipped "${action.name}" because its name suggests it changes data.`); return "continue"; }
       const out = await base.act(ctx, action, target, files);
-      if (action.action !== "plan" || item?.kind !== "form" || out !== "continue" || !run.form) return out;
+      if (action.action !== "plan") return out;
+      const planned = action.need && item && out === "continue" ? askNeed(action.need.input, action.need.why) : undefined;
+      // The plan's `need` (a secret box the plan cannot make) is recorded after its fills, and not at all when a supplied answer already covers it.
+      const finish = (): typeof out => {
+        if (!planned || planned.fillable.length || ctx.state.answers.some((a) => { const q = a.question.toLowerCase(), n = planned.name.toLowerCase(); return !!q && (q.includes(n) || n.includes(q)); })) return out;
+        const was = ctx.feedback;
+        const res = need(planned.name, planned.why);
+        if (was && ctx.feedback && ctx.feedback !== was) ctx.feedback = `${was} ${ctx.feedback}`;
+        return res;
+      };
+      if (item?.kind !== "form" || out !== "continue" || !run.form) return finish();
       // One turn fills the whole plan: each plain text field goes through the same fill a model's own fill takes (values, steps and recording stay the same).
       const done: string[] = [];
       for (const p of run.form.plan) {
@@ -494,7 +696,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         done.push(p.name);
       }
       if (done.length) ctx.feedback = `Code filled: ${done.join(", ")}. Click the step's continue/next button (or the final button).`;
-      return out;
+      return finish();
     },
 
     report(verdict, saved, source, observed) {

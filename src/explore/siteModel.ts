@@ -134,6 +134,12 @@ export function mergeRun(model: SiteModel | null, run: ExploreMap, ctx: { orgId:
     const made = n >= firstMade;
     if (old < 0 && !made) return;
     const next = { ...structuredClone(t), from, to, item: imap.get(t.item) ?? "", contentKey: key, id: old < 0 ? "t" + (map.transitions.length + 1) : map.transitions[old].id };
+    // The states a move starts from and produced are named in the model's id space, like a state's own `by`.
+    // A state id that did not map is dropped: kept, it would name another screen's state in the model's id space.
+    const nt = next as Transition;
+    const fs = t.fromState && smap.get(t.fromState), ts = t.toState && smap.get(t.toState);
+    if (fs) nt.fromState = fs; else delete nt.fromState;
+    if (ts) nt.toState = ts; else delete nt.toState;
     tmap.set(t.id, next.id);
     if (old < 0) map.transitions.push(next);
     else if (made) map.transitions[old] = next;

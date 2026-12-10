@@ -147,8 +147,9 @@ describe("control-less sibling record pages", () => {
 
   it("groups two siblings with the same shape and labels", () => {
     const map = setup();
-    open(map, rec("/lib/books/alpha", { shape, labels: ["Author", "Year"] }), "Alpha");
-    open(map, rec("/lib/books/beta", { shape, labels: ["Author", "Year"] }), "Beta");
+    // A record shows its own heading (two pages with the same heading are tabs of one section, not records: see "same headings" below).
+    open(map, page("/lib/books/alpha", ["Alpha"], [], { shape, labels: ["Author", "Year"] }), "Alpha");
+    open(map, page("/lib/books/beta", ["Beta"], [], { shape, labels: ["Author", "Year"] }), "Beta");
     expect(map.entries.filter((e) => e.route.includes("/lib/books/")).length).toBe(1);
     expect(map.entries.find((e) => e.route.endsWith("/alpha"))!.instances.length).toBe(1);
   });
@@ -219,5 +220,129 @@ describe("pages that load with an HTTP error status", () => {
       expect(map.frontier.some((i) => i.entry === e.id)).toBe(true);
       expect(coverage(map).broken).toEqual([]);
     }
+  });
+});
+
+it("a field revealed in the middle of an item keeps the steps taken so far; one revealed by a finished move leaves them to its transition", () => {
+  const map = newMap("r", O + "/", { scope: { origin: O, pathPrefix: "/" }, budget: { turns: 1, minutes: 1, calls: 1 }, model: "m" });
+  const form = (fields: FieldFact[], controls: ControlFact[] = []) => page("/ship", ["Delivery"], [ctl("button", "Continue", "main", { group: "f" }), ...controls], { fields });
+  const tick = { id: "t", action: "check" as const, target: { role: "checkbox", name: "Different person?" }, value: "true" };
+  const go = (f: ScreenFacts, steps: typeof tick[], item?: string) =>
+    observe(map, f, { item, steps, actions: [], turns: [], commits: false, urlLoaded: !steps.length, shot: () => "shots/1.jpg" });
+  go(form([fld("Name"), fld("Different person?")]), []);
+  go(form([fld("Name"), fld("Different person?"), fld("Recipient name")]), [tick]);   // mid-item: no item settled, so no transition
+  const state = map.entries[0].states.find((s) => s.kind === "reveal")!;
+  expect(state.by).toBe("");
+  expect(state.steps).toEqual([tick]);
+
+  const m2 = newMap("r", O + "/", { scope: { origin: O, pathPrefix: "/" }, budget: { turns: 1, minutes: 1, calls: 1 }, model: "m" });
+  const first = observe(m2, form([fld("Name")]), { steps: [], actions: [], turns: [], commits: false, urlLoaded: true, shot: () => "shots/1.jpg" });
+  m2.frontier.push({ id: "iX", key: "C|x", entry: first.entry.id, kind: "control", via: [], status: "active", code: false, tries: 0, turns: 0 });
+  const res = observe(m2, form([fld("Name"), fld("Phone")]), { item: "iX", steps: [tick], actions: ["Ticked it"], turns: [], commits: false, urlLoaded: false, shot: () => "shots/2.jpg" });
+  const s2 = res.entry.states.find((s) => s.kind === "reveal")!;
+  expect(s2.by).toBe(res.transition!.id);
+  expect(s2.steps).toBeUndefined();
+});
+
+describe("script links (href #, javascript:)", () => {
+  it("an inPage link is a control item keyed by name, open and not collapsed; a normal link stays keyed by href", () => {
+    const map = fresh();
+    see(map, page("/prod.html", ["Product"], [ctl("link", "Add to cart", "main", { inPage: true }), link("Basket", "/cart.html"), ctl("link", "Log in", "chrome", { inPage: true })]));
+    const add = map.frontier.find((i) => i.control?.name === "Add to cart")!;
+    expect(add).toMatchObject({ kind: "control", status: "open", code: true, key: "C|s1|main|link|add to cart" });
+    expect(add.into).toBeUndefined();
+    expect(map.frontier.find((i) => i.control?.name === "Log in")).toMatchObject({ kind: "control", status: "open", key: "C|link|log in" });
+    expect(map.frontier.find((i) => i.control?.name === "Basket")).toMatchObject({ kind: "link", key: "L|" + O + "/cart.html" });
+  });
+});
+
+describe("a modal that holds fields", () => {
+  const pageForm = [ctl("button", "Apply", "main", { group: "pf" })];
+  const dlg = [ctl("button", "Purchase", "dialog", { group: "m" }), ctl("button", "Close", "dialog", { group: "m" })];
+  const withModal = (extra: Partial<ScreenFacts> = {}) => page("/cart", ["Products"], [ctl("button", "Place Order", "main"), ...pageForm, ...dlg],
+    { dialog: "Place order", fields: [fld("Coupon")], dialogFields: [fld("Name"), fld("Card")], ...extra });
+  it("on first load: the page's form and the modal's form are two items, the screen's fields are the page's, nothing is swallowed wrongly", () => {
+    const map = fresh();
+    const a = see(map, withModal()).entry;
+    expect(a.fields.map((f) => f.name)).toEqual(["Coupon"]);
+    const forms = map.frontier.filter((i) => i.kind === "form");
+    expect(forms.map((i) => i.key).sort()).toEqual([`F|${a.id}|Coupon`, `F|${a.id}|dialog|Card,Name`]);
+    expect(forms.find((i) => i.key.includes("|dialog|"))!.fields).toEqual(["Card", "Name"]);
+    expect(forms.find((i) => !i.key.includes("|dialog|"))!.fields).toEqual(["Coupon"]);
+    // the page form's own button and the modal's buttons are all swallowed by their forms; the ordinary button stays an item
+    expect(map.frontier.some((i) => i.control?.name === "Apply" || i.control?.name === "Purchase" || i.control?.name === "Close")).toBe(false);
+    expect(map.frontier.some((i) => i.control?.name === "Place Order")).toBe(true);
+  });
+  it("the screen keeps its identity when the modal closes or opens", () => {
+    const map = fresh();
+    const a = see(map, page("/cart", ["Products"], [ctl("button", "Place Order", "main"), ...pageForm], { fields: [fld("Coupon")] })).entry;
+    expect(see(map, withModal()).entry.id).toBe(a.id);
+    expect(see(map, page("/cart", ["Products"], [ctl("button", "Place Order", "main"), ...pageForm], { fields: [fld("Coupon")] })).entry.id).toBe(a.id);
+    expect(map.entries.length).toBe(1);
+    expect(map.frontier.filter((i) => i.kind === "form" && !i.key.includes("|dialog|")).length).toBe(1);
+  });
+  it("a dialog form never merges into the page form, and a later read of the same modal does not add another", () => {
+    const map = fresh();
+    const a = see(map, withModal()).entry;
+    see(map, withModal({ dialogFields: [fld("Name"), fld("Card"), fld("CVV")] }));
+    const forms = map.frontier.filter((i) => i.kind === "form");
+    expect(forms.length).toBe(2);
+    expect(forms.find((i) => i.key.includes("|dialog|"))!.fields).toEqual(["CVV", "Card", "Name"]);
+    expect(forms.find((i) => !i.key.includes("|dialog|"))!.fields).toEqual(["Coupon"]);
+    expect(a.fields.map((f) => f.name)).toEqual(["Coupon"]);
+  });
+  it("a modal's grouped buttons do not make a field-holding page a form", () => {
+    const map = fresh();
+    see(map, page("/x", ["X"], dlg, { dialog: "Order", fields: [fld("Search")], dialogFields: [fld("Name")] }));
+    expect(map.frontier.filter((i) => i.kind === "form").map((i) => i.fields)).toEqual([["Name"]]);
+  });
+});
+
+describe("two steps of one URL", () => {
+  it("a read that fits both steps is matched to the screen the run is on", () => {
+    const map = fresh();
+    const step = (fields: FieldFact[]) => page("/checkout", ["Checkout"], [ctl("button", "Continue", "main", { group: "f" })], { fields });
+    const one = see(map, step([fld("Name"), fld("Street")])).entry;
+    const two = see(map, step([fld("Name"), fld("Street"), fld("Card")])).entry; // same URL and headings, a superset of the fields: a new screen? no: it fits step one
+    expect(two.id).toBe(one.id);
+    // make a second entry for the same route/heads by hand (a step the map told apart earlier), then read facts both fit
+    map.entries.push({ ...JSON.parse(JSON.stringify(one)), id: "s9", fields: [{ role: "textbox", name: "Name", required: false, filled: false }, { role: "textbox", name: "Street", required: false, filled: false }, { role: "textbox", name: "Card", required: false, filled: false }] });
+    map.current = "s9";
+    expect(see(map, step([fld("Name"), fld("Street")])).entry.id).toBe("s9");
+    map.current = one.id;
+    expect(see(map, step([fld("Name"), fld("Street")])).entry.id).toBe(one.id);
+  });
+});
+
+describe("screen identity: tabs of a section are not records", () => {
+  const tabsOf = (path: string, heads: string[]) => page(path, heads, ["Alpha", "Beta", "Gamma"].map((n) => ctl("button", n, "main")));
+  const run = (a: string, b: string, headsB: string[]) => {
+    const map = fresh();
+    see(map, page("/elements/", ["Elements"], [link("One", a), link("Two", b)]));
+    see(map, tabsOf(a, ["Button"]), map.frontier.find((i) => i.control?.name === "One")?.id);
+    see(map, tabsOf(b, headsB), map.frontier.find((i) => i.control?.name === "Two")?.id);
+    return map;
+  };
+  it("same headings and a word segment: two screens, no template", () => {
+    const map = run("/elements/button", "/elements/checkbox", ["Button"]);
+    expect(map.entries.filter((e) => e.route.includes("/elements/") && e.route !== O + "/elements/").length).toBe(2);
+    expect(map.entries.some((e) => e.template)).toBe(false);
+  });
+  it("different headings: one template with an instance", () => {
+    const map = run("/elements/button", "/elements/checkbox", ["Checkbox"]);
+    expect(map.entries.filter((e) => e.route.endsWith("/elements/button"))[0].instances).toEqual([O + "/elements/checkbox"]);
+  });
+  it("same heads that are only the document title (headSource other) do not make siblings: still one template", () => {
+    const map = fresh();
+    const titled = (path: string, controls: ControlFact[]) => page(path, ["My Site"], controls, { headSource: "other" });
+    const tabs = ["Alpha", "Beta", "Gamma"].map((n) => ctl("button", n, "main"));
+    see(map, titled("/elements/", [link("One", "/elements/button"), link("Two", "/elements/checkbox")]));
+    see(map, titled("/elements/button", tabs), map.frontier.find((i) => i.control?.name === "One")?.id);
+    see(map, titled("/elements/checkbox", tabs), map.frontier.find((i) => i.control?.name === "Two")?.id);
+    expect(map.entries.filter((e) => e.route.endsWith("/elements/button"))[0].instances).toEqual([O + "/elements/checkbox"]);
+  });
+  it("same headings but an id in the address: still one template", () => {
+    const map = run("/elements/item-%23", "/elements/item-%23x", ["Button"]);
+    expect(map.entries.filter((e) => e.route.includes("/elements/item")).length).toBe(1);
   });
 });
