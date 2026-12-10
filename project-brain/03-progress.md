@@ -1,6 +1,6 @@
 # Progress — where we are
 
-*Last updated: 2026-12-10. `feat/test-drive` pushed up to 6959a3a (Phase 4). UNCOMMITTED, held at the user's word while they check Phase 4: (1) repair aims at the copy the page shows (`nth`) + records `tried`; (2) repair fits the test's GOAL (expected outcome in prompt, pick-an-item steps may choose another fitting item), never offers names with price/% off/countdown, lists `main` first. 36 trialRun tests. Phase 3 has never been reached on Amazon with its flag on (step 5 broke first). Left: Phase 5 (measure).*
+*Last updated: 2026-12-10. `feat/test-drive` pushed up to 23e6b21: (1) repair aims at the copy the page shows (`nth`) + records `tried`; (2) repair fits the test's GOAL (expected outcome in prompt, pick-an-item steps may choose another fitting item), never offers names with price/% off/countdown, lists `main` first. 36 trialRun tests. Phase 3 has never been reached on Amazon with its flag on (step 5 broke first). Left: Phase 5 (measure).*
 
 *Last updated: 2026-12-09, later. `feat/test-drive`: Phase 2 pushed (c068dbe). Phase 4 built, UNCOMMITTED (D-92, on whenever TRIAL_RUN_ENABLED is — the user chose no new switch; no AI): the test-drive judges the page where it stops by shape (HTTP 403/429/503, CAPTCHA frame/form, a just-opened bare page) and a FAILED real run becomes "blocked" (wall) or "Unconfirmed"/truncated_no_assertion (failed at the same action the test-drive could not do). A pass never changes; no repair on a wall. 33 trialRun tests, 10/10 Phase 4 mutations caught. Not run live. Left: Phase 5 (measure).*
 
