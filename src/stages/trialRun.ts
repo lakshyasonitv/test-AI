@@ -5,7 +5,7 @@ import { chromiumLaunchOptions, browserContextOptions } from "../browserLaunch.j
 import type { AppModel } from "../schema/appModel.js";
 import type { IR, Step } from "../schema/ir.js";
 import { runStepLive, prepareReplayPage } from "./liveExtend.js";
-import { resolveLive } from "./targetResolver.js";
+import { resolveLive, resolveScope } from "./targetResolver.js";
 import { credentialFieldMap, credentialKindForStep, lastFillIndexByKind, redactCredentials, type Credentials, type CredentialKind } from "./credentials.js";
 import { isAuthTriggeringStep, waitForAuthSettle } from "./authSettle.js";
 import { stepLabel } from "./generator.js";
@@ -76,7 +76,11 @@ const STEP_TIMEOUT_MS = 10_000;
 /** Most page changes offered to the model. */
 const MAX_CHANGES = 30;
 /** Most page controls offered to the model for one repair. */
-const MAX_CONTROLS = 60;
+const MAX_CONTROLS = 80;
+/** A control name with a part that changes from visit to visit: a price, a "% off", a countdown.
+ *  A step aimed at such a name breaks on the next visit (amazon.in 2026-12-09T12-45: "...50% off"),
+ *  so it is never offered. Narrower than CHANGES_EVERY_VISIT: a model number in a name is stable. */
+const CHANGING_NAME = /[₹$€£¥]|\d\s*%|\b\d{1,2}:\d{2}\b/;
 
 export interface TrialStep {
   index: number;
@@ -116,6 +120,8 @@ export interface StepRepair {
   /** The step as the report words it, before and after. */
   was: string;
   now?: string;
+  /** The step as tried, when the repair did not work: which control the model picked. */
+  tried?: string;
   /** Why it was not repaired, when it was not. */
   notApplied?: string;
 }
@@ -350,33 +356,41 @@ export function repairable(step: Step, fieldMap?: Map<string, CredentialKind>): 
   return !!ROLES_FOR[step.action] && !!step.target && !credentialKindForStep(step, fieldMap);
 }
 
-/** The named controls an aria snapshot lists with one of `roles`, once each, in page order. Only
- *  what the page really shows: the snapshot leaves hidden elements out. */
+/** The named controls an aria snapshot lists with one of `roles`, once each: those inside the
+ *  page's `main` area first (on a big page the menus and filters come first and filled the list),
+ *  then the rest, in page order. Only what the page really shows (the snapshot leaves hidden
+ *  elements out), and never a name that changes per visit (CHANGING_NAME). */
 export function controlsFromSnapshot(snapshot: string, roles: string[]): { role: string; name: string }[] {
-  const out: { role: string; name: string }[] = [];
+  const inMain: { role: string; name: string }[] = [];
+  const rest: { role: string; name: string }[] = [];
   const seen = new Set<string>();
+  let mainIndent = -1;
   for (const line of snapshot.split("\n")) {
+    const indent = line.length - line.trimStart().length;
+    if (mainIndent >= 0 && line.trim() && indent <= mainIndent) mainIndent = -1;
+    if (mainIndent < 0 && /^\s*-\s+main\b/.test(line)) { mainIndent = indent; continue; }
     const m = line.match(/^\s*-\s+([a-z]+)\s+"((?:[^"\\]|\\.)*)"/);
     if (!m || !roles.includes(m[1])) continue;
     const name = m[2].replace(/\\(.)/g, "$1").trim();
     const key = `${m[1]}|${name}`;
-    if (!name || seen.has(key)) continue;
+    if (!name || seen.has(key) || CHANGING_NAME.test(name)) continue;
     seen.add(key);
-    out.push({ role: m[1], name });
-    if (out.length >= MAX_CONTROLS) break;
+    (mainIndent >= 0 ? inMain : rest).push({ role: m[1], name });
   }
-  return out;
+  return [...inMain, ...rest].slice(0, MAX_CONTROLS);
 }
 
-const REPAIR_SYSTEM = `A step of a web test could not be done on the page. You get the test's title, the step, why it failed, and a numbered list of the controls the page really shows.
+const REPAIR_SYSTEM = `A step of a web test could not be done on the page. You get the test's goal (its title and expected outcome), the step, why it failed, and a numbered list of the controls the page really shows.
 Return JSON only: { "choice": <number or null> }
-- "choice": the number of the ONE control the step clearly meant (same purpose, maybe different wording). null if none clearly fits.
-Never guess a control for a different purpose. Never invent a control that is not in the list.`;
+- "choice": the number of the ONE control that does this step's job for the test's goal.
+  - Prefer the control the step names, maybe with different wording.
+  - If it is not there and the step opens or picks ONE item from a list (a product, a search result, a row, a card), choose an item from the list on this page that fits the test's goal.
+- null if no control does this step's job. Never pick a control for a different job (a menu, a filter, a sign-in or a help link when the step opens an item). Never invent a control that is not in the list.`;
 
 /** Ask the model which real control the step meant. Returns its index, or null. */
 async function pickControl(tc: TrialCase, step: Step, reason: string, controls: { role: string; name: string }[]): Promise<number | null> {
   const list = controls.map((c, i) => `${i + 1}. ${c.role} "${c.name}"`).join("\n");
-  const user = `Test: ${tc.title}\nStep: ${formatIrStep(step)}\nWhy it failed: ${reason}\nControls:\n${list}`;
+  const user = `Test: ${tc.title}\nExpected: ${tc.expected ?? "(not stated)"}\nStep: ${formatIrStep(step)}\nWhy it failed: ${reason}\nControls:\n${list}`;
   try {
     const { content } = await llm(user, { systemInstruction: REPAIR_SYSTEM, json: true, role: "lite", stage: "trial_repair" });
     const n = parseJson<{ choice: unknown }>(content).choice;
@@ -386,10 +400,22 @@ async function pickControl(tc: TrialCase, step: Step, reason: string, controls: 
   }
 }
 
-/** The step retargeted at a page control. Built in code: only the target changes, to role + name;
- *  the action, value and id stay. */
-export function retarget(step: Step, control: { role: string; name: string }): Step {
-  return { ...step, target: { role: control.role, name: control.name } };
+/** The step retargeted at a page control. Built in code: only the target changes, to role + name
+ *  (+ nth when the name is on several elements); the action, value and id stay. */
+export function retarget(step: Step, control: { role: string; name: string }, nth?: number): Step {
+  return { ...step, target: { role: control.role, name: control.name, ...(nth !== undefined ? { nth } : {}) } };
+}
+
+/** When several elements share the control's role and name, the index of the first one the page
+ *  SHOWS. The finder would take the first in the page, which can be a hidden copy (amazon.in run
+ *  2026-12-09T12-45: a product link listed twice, the first copy hidden: the repaired click timed
+ *  out). The generated spec's locate() honours the same nth. Undefined when there is one, or none shown. */
+async function visibleCopy(page: Page, control: { role: string; name: string }): Promise<number | undefined> {
+  const all = (await resolveScope(page)).getByRole(control.role as any, { name: control.name, exact: true });
+  const n = await all.count().catch(() => 0);
+  if (n <= 1) return undefined;
+  for (let k = 0; k < Math.min(n, 50); k++) if (await all.nth(k).isVisible().catch(() => false)) return k;
+  return undefined;
 }
 
 // ---- Phase 4: honest results ---------------------------------------------------------------------
@@ -525,7 +551,7 @@ export async function testDrive(
         const snapshot = await page.locator("body").ariaSnapshot({ timeout: 5000 }).catch(() => "");
         const controls = controlsFromSnapshot(snapshot, ROLES_FOR[step.action]!);
         const pick = controls.length ? await pickControl(opts.testCase!, step, entry.reason!, controls) : null;
-        const fixed = pick === null ? null : retarget(step, controls[pick]);
+        const fixed = pick === null ? null : retarget(step, controls[pick], await visibleCopy(page, controls[pick]));
         const same = fixed && step.target?.role === fixed.target!.role && step.target?.name === fixed.target!.name;
         if (!controls.length) repair.notApplied = "the page shows no control that can take this action";
         else if (!fixed) repair.notApplied = "no control on the page clearly fits this step";
@@ -538,6 +564,7 @@ export async function testDrive(
             entry.result = "repaired";
             entry.label = stepLabel(fixed, i, baseUrl);
           } catch (err) {
+            repair.tried = formatIrStep(fixed);
             repair.notApplied = `the repaired step did not work either: ${shortReason(err)}`;
           }
         }
@@ -582,7 +609,7 @@ export async function testDrive(
 function trialNote(record: TrialRecord): string {
   const parts: string[] = [];
   for (const r of record.repairs ?? []) {
-    if (r.now) parts.push(`Step ${r.index + 1} repaired while building: the page had no "${r.was}". Now: ${r.now}.`);
+    if (r.now) parts.push(`Step ${r.index + 1} repaired while building: "${r.was}" did not work on the page. Now: ${r.now}.`);
   }
   const fix = record.checkFix;
   if (fix?.now) {

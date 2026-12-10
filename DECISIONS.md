@@ -2850,6 +2850,29 @@ emits, so it is the least exposed to the live-resolver / generator drift of TD-0
 fill's value or a step's action*: a different action is a different test. *Retrying on a timeout without a new
 target*: the test-drive already waits for each element (D-90).
 
+**Update (amazon.in run 2026-12-09T12-45).** A repair's control comes from the aria snapshot (shown elements only),
+but the finder takes the FIRST element with that role and name, which can be a copy the page does not show (zero
+size, clipped): the repaired click timed out. When the name is on several elements, `retarget` now also sets `nth`
+to the first copy the page shows (the generated spec's `locate()` honours the same `nth`), and a failed repair
+records which control it tried (`tried`). Whether that was the cause on Amazon itself is not confirmed.
+
+**Update 2: a repair fits the TEST'S GOAL, not only the broken step (the user's request, 2026-12-10).** The same run's
+step 5 named a flip-flop ("Crocs ... 50% off") in a women's-watch test; asked only "which control did the step mean",
+the best possible repair was another flip-flop. Now:
+- the model gets the test's title AND expected outcome, and picks the control that does the step's job for that goal:
+  the control the step names if it is there, otherwise, for a step that opens or picks one item from a list (a
+  product, a result, a row), an item on this page that fits the goal. Never a control for another job (menu, filter,
+  sign-in, help);
+- a control whose name has a part that changes per visit (a price, a "% off", a countdown, `CHANGING_NAME`) is never
+  offered, so a repaired step does not break on the next visit. Narrower than CHANGES_EVERY_VISIT on purpose: a model
+  number in a product name is stable;
+- the controls inside the page's `main` area are listed first (on a big results page the first 60 controls were menus
+  and filters, so the results never reached the model), cap 80.
+Everything else is unchanged: same action and value, picked from the page's own list, kept only if it works live, at
+most MAX_TRIAL_REPAIRS, never on a wall, labelled in the report. **Trade-off:** the model now decides WHICH item a
+test opens, which a person reads in "Changed while building"; a test about one specific item named by the user can be
+repaired onto another item that fits the goal.
+
 **Known limits.** A step that "works" on the wrong control of the same role is possible when the model picks badly;
 the real run and the report's "Changed while building" are where a person sees it. Controls without an accessible
 name are never offered. Not yet run against a live site.

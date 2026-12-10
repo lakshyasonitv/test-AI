@@ -149,3 +149,8 @@ in app.js (rule 1/3). The wall is judged before Phase 2 so no step is repaired o
 ## 2026-12-09 — Phase 4 has no switch of its own: it runs with TRIAL_RUN_ENABLED (user's choice)
 "Do not keep it behind a new gate, use one of the old ones." TRIAL_RUN_ENABLED is the natural one: Phase 4 only reads
 the test-drive's record. Consequence: TRIAL_RUN_ENABLED is no longer record-only for FAILED cases (labels only).
+
+## 2026-12-10 — a Phase 2 repair fits the test's goal (D-91 update 2)
+A broken pick-one-item step may be repaired onto another item that fits the test's expected outcome, not only the
+control the step named; names with a price/% off/countdown are never offered; main area first. Why: the user wanted
+step 5 (a flip-flop in a watch test) corrected to the site, and a changing name breaks on the next visit.

@@ -5,9 +5,9 @@ import os from "node:os";
 import path from "node:path";
 
 // The model is faked: each test says what it answers. No network, no cost.
-const llmAnswer = vi.hoisted(() => ({ content: "{}", calls: 0 }));
+const llmAnswer = vi.hoisted(() => ({ content: "{}", calls: 0, prompt: "" }));
 vi.mock("../src/llm/client.js", () => ({
-  llm: vi.fn(async () => { llmAnswer.calls++; return { content: llmAnswer.content }; }),
+  llm: vi.fn(async (prompt: string) => { llmAnswer.calls++; llmAnswer.prompt = prompt; return { content: llmAnswer.content }; }),
 }));
 
 import { AppModel } from "../src/schema/appModel.js";
@@ -48,6 +48,15 @@ const WALL = `<!doctype html><title>Amazon.in</title><p>Click the button below t
 const CAPTCHA = `<!doctype html><title>Home</title><nav><a href="/">Home</a></nav>
 <label for="q">Search</label><input id="q" name="q"><iframe src="/recaptcha/api2/anchor" title="challenge"></iframe>`;
 
+// The same link twice, the first copy hidden (amazon.in 2026-12-09T12-45).
+const DUP = `<!doctype html><title>Results</title><nav><a href="/">Home</a></nav>
+<a href="/results?q=hidden" style="display:inline-block;width:0;height:0;overflow:hidden">Open item</a><a href="/results?q=item">Open item</a>`;
+
+// A results page like amazon.in 2026-12-09T12-45: a menu, then the results. The product the step
+// named is there with a NEW discount in its name; the other product fits the test's goal.
+const SHOP = `<!doctype html><title>Results</title><nav><a href="/">Home</a><a href="/help">Help</a></nav>
+<main><a href="/results?q=crocs">Crocs Women Capri Flip 40% off</a> <a href="/results?q=watch">Titan Women's Watch</a></main>`;
+
 let server: http.Server;
 let base = "";
 
@@ -57,6 +66,8 @@ beforeAll(async () => {
     res.setHeader("content-type", "text/html");
     if (u.pathname === "/busy") { res.statusCode = 503; res.end(HOME); return; }
     if (u.pathname === "/wall") { res.end(WALL); return; }
+    if (u.pathname === "/dup") { res.end(DUP); return; }
+    if (u.pathname === "/shop") { res.end(SHOP); return; }
     if (u.pathname === "/captcha") { res.end(CAPTCHA); return; }
     res.end(u.pathname === "/results" ? results(u.searchParams.get("q") ?? "") : u.pathname === "/late" ? LATE : u.pathname === "/ro" ? READONLY : HOME);
   });
@@ -269,6 +280,36 @@ describe("Phase 2: repair a broken action", () => {
     }
   }, 120_000);
 
+  it("fits a broken pick-an-item step to the test's goal, from results whose names do not change", async () => {
+    on();
+    llmAnswer.content = JSON.stringify({ choice: 1 });       // 1 = "Titan Women's Watch" (main first), 2 = "Home", 3 = "Help"
+    const watchCase = { title: "Add a women's watch to the cart", expected: "the watch is in the cart" };
+    const { record: r, ir } = await testDrive(irOf([
+      { id: "s1", action: "navigate", target: { url: "/shop" } },
+      { id: "s2", action: "click", target: { role: "link", name: "Crocs Women Capri Flip 206780-410 Navy W450% off" } },
+      { id: "s3", action: "assert", assertion: "visible", target: { text: "Results for watch" } },
+    ]), model(), undefined, { testCase: watchCase });
+    // The model saw the goal, the results first, and never the name with a changing discount.
+    expect(llmAnswer.prompt).toContain("Expected: the watch is in the cart");
+    expect(llmAnswer.prompt).toContain(`1. link "Titan Women's Watch"`);
+    expect(llmAnswer.prompt).not.toContain("40% off");
+    expect(r.outcome).toBe("reached-end");
+    expect(ir.steps[1].target).toEqual({ role: "link", name: "Titan Women's Watch" });
+    expect(ir.meta.trialNote).toContain("Step 2 repaired");
+  }, 60_000);
+
+  it("aims at the copy the page shows when the name is on a hidden element too", async () => {
+    on();
+    llmAnswer.content = JSON.stringify({ choice: 2 });       // 1 = "Home", 2 = "Open item"
+    const { record: r, ir } = await testDrive(irOf([
+      { id: "s1", action: "navigate", target: { url: "/dup" } },
+      { id: "s2", action: "click", target: { role: "link", name: "Open the item" } },
+      { id: "s3", action: "assert", assertion: "visible", target: { text: "Results for item" } },
+    ]), model(), undefined, { testCase: tc });
+    expect(r.outcome).toBe("reached-end");
+    expect(ir.steps[1].target).toEqual({ role: "link", name: "Open item", nth: 1 });
+  }, 60_000);
+
   it("does not keep a repair that does not work on the page either", async () => {
     on();
     llmAnswer.content = JSON.stringify({ choice: 1 });
@@ -277,6 +318,7 @@ describe("Phase 2: repair a broken action", () => {
     expect(r.outcome).toBe("broke");
     expect(r.repairs?.[0].now).toBeUndefined();
     expect(r.repairs?.[0].notApplied).toContain("did not work either");
+    expect(r.repairs?.[0].tried).toContain('textbox "Search"');      // says which control it tried
     expect(ir).toBe(input);
   }, 60_000);
 
@@ -286,6 +328,11 @@ describe("Phase 2: repair a broken action", () => {
     expect(repairable(step({ id: "a", action: "wait", value: "1000" }))).toBe(false);
     expect(repairable(step({ id: "a", action: "fill", target: { role: "textbox", name: "Password" }, value: "${env:TEST_PASSWORD}" }))).toBe(false);
     expect(repairable(step({ id: "a", action: "click", target: { role: "button", name: "Go" } }))).toBe(true);
+  });
+
+  it("lists the main area's controls first and drops names that change per visit", () => {
+    const snap = `- navigation:\n  - link "Home"\n  - link "Help"\n- main:\n  - link "Crocs Flip 50% off"\n  - link "Deal ends 05:12"\n  - link "Titan Watch ₹1,299"\n  - link "Titan Watch 2639SL01"\n- contentinfo:\n  - link "Privacy"`;
+    expect(controlsFromSnapshot(snap, ["link"]).map((c) => c.name)).toEqual(["Titan Watch 2639SL01", "Home", "Help", "Privacy"]);
   });
 
   it("lists only named controls of the asked roles, once each", () => {
