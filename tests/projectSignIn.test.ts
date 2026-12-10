@@ -516,6 +516,49 @@ describe("review fixes", () => {
       }
     });
 
+    describe("with sign-in on (AGENT_RUNS_WITH_SIGN_IN, a shared server such as Azure)", () => {
+      const keep = { flag: process.env.AGENT_RUNS_WITH_SIGN_IN, priv: process.env.RECORDER_ALLOW_PRIVATE_NETWORK };
+      const exploreBody = { projectId: PROJ, url: "https://shop.example.com", pdfTask: { goal: "Explore the site", record: "", kind: "explore" } };
+      beforeEach(() => { process.env.AUTH_ENABLED = "true"; delete process.env.AGENT_RUNS_WITH_SIGN_IN; delete process.env.RECORDER_ALLOW_PRIVATE_NETWORK; started.length = 0; });
+      afterAll(() => {
+        for (const [k, v] of [["AGENT_RUNS_WITH_SIGN_IN", keep.flag], ["RECORDER_ALLOW_PRIVATE_NETWORK", keep.priv]] as const) {
+          if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        }
+      });
+
+      it("without the flag an agent run is still refused, as before", async () => {
+        const res = await request(app).post("/api/recordings").set(as(OWNER)).send(exploreBody);
+        expect(res.status).toBe(404);
+        expect(started).toEqual([]);
+      });
+
+      it("with the flag a project's tester starts an explore, filed under the project in the same write, and can view it", async () => {
+        process.env.AGENT_RUNS_WITH_SIGN_IN = "true";
+        const res = await request(app).post("/api/recordings").set(as(TESTER)).send(exploreBody);
+        expect(res.status).toBe(201);
+        expect(started[0]).toMatchObject({ userId: TESTER, orgId: ORG, projectId: PROJ });
+        const runId = started[0].pdfTask.explore.runId;
+        await new Promise((r) => setTimeout(r, 50)); // recordRunStarted is fire-and-forget
+        expect(db.runs.find((r) => r.id === runId)).toMatchObject({ organisation_id: ORG, project_id: PROJ, started_by: TESTER });
+        const { canViewRun } = await import("../src/server/authz.js");
+        expect(await canViewRun(TESTER, runId)).toBe(true);
+        expect(await canViewRun(OWNER_OTHER, runId)).toBe(false);
+      });
+
+      it("someone from another organisation cannot start one on this project", async () => {
+        process.env.AGENT_RUNS_WITH_SIGN_IN = "true";
+        const res = await request(app).post("/api/recordings").set(as(OWNER_OTHER)).send(exploreBody);
+        expect(res.status).not.toBe(201);
+        expect(started).toEqual([]);
+      });
+
+      it("refused when the browser may reach private addresses", async () => {
+        process.env.AGENT_RUNS_WITH_SIGN_IN = "true";
+        process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+        expect((await request(app).post("/api/recordings").set(as(OWNER)).send(exploreBody)).status).toBe(404);
+      });
+    });
+
     it("M2: refuses an agent trial with 403 when the project's agent is off; no row means on", async () => {
       db.project_agent_settings = [{ project_id: PROJ, organisation_id: ORG, agent_enabled: false, heal_enabled: true, map_enabled: true, cleanup_enabled: true }];
       const off = await request(app).post("/api/recordings").set(as(OWNER)).send(pdfBody());

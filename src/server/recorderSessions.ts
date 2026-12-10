@@ -58,7 +58,7 @@ import { proposeFact } from "../kb/projectMap.js";
 import { describeCheck, evaluateCheck, validateChecks } from "../agent/checks.js";
 import { newRunTokenContext } from "../text.js";
 import { FRONTDOOR_REF, openFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
-import { IS_SECRET_JS, markSecrets, matchesSecret, redactDeep, rememberSecret, secretValuesOf } from "../agent/secrets.js";
+import { IS_SECRET_JS, markSecrets, matchesSecret, redactDeep, rememberSecret, SECRET_QUESTION, secretValuesOf } from "../agent/secrets.js";
 
 interface Session {
   pdfRun?: PdfRun;
@@ -1089,10 +1089,15 @@ export function answerTrial(s: Session, answer: string, remember = false, choose
     } else if (q.kind === "stuck" && text === STOP_RUN) {
       t.stopRun = "Stopped by the person after the run got stuck. " + t.stuckReason;
     } else {
+      // One of the question's own options ("Visa or Mastercard?") is a choice, not a secret.
+      const secret = q.kind === "ask" && SECRET_QUESTION.test(q.text) && !(q.options ?? []).includes(text);
+      // A secret answer is hidden from every prompt, poll and report from here on (TD-217); code still fills the box from it.
+      if (secret) rememberSecret(s.page, text);
       t.answers.push({ question: q.text, answer: text, ...(picked ? { ticked: picked } : {}) });
-      t.actions.push("Answered: " + text.slice(0, 100));
+      t.actions.push("Answered: " + (secret ? "[hidden]" : text.slice(0, 100)));
       t.memoryNote = "";
-      if (remember) {
+      if (remember && secret) t.memoryNote = "A secret answer is used for this run only and never saved.";
+      else if (remember) {
         // Only ever a PROPOSED fact: it needs approval, and it is never used as evidence.
         const saved = await proposeFact(s.orgId, s.projectId, {
           kind: "person_answer", subject: { origin: new URL(s.startUrl).origin }, source: "person", confidence: 1,

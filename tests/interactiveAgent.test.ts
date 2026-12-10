@@ -115,6 +115,35 @@ describe("the ask action", () => {
     } finally { await closeRecording(s); }
   }, 120_000);
 
+  it("hides a secret answer (an OTP) from the actions, the next prompt and the poll, and never saves it (TD-217)", async () => {
+    const mock = vi.mocked(proposeFact);
+    mock.mockClear();
+    const s = await start();
+    try {
+      const prompts: string[] = [];
+      const ask = (p: string) => !p.includes("The person answered") && { action: "ask", question: "What one-time code goes in Notes?", options: [] };
+      expect(await runFrom(s, flow(prompts, ask))).toBe("needs_input");
+      // After the answer: plan the Notes box, fill it (code takes the value from the answer), stop.
+      const after = async (p: string) => {
+        prompts.push(p);
+        const pr = progressOf(p);
+        if (!pr.planned.length) return { action: "plan", fields: [{ role: "textbox", name: "Notes", purpose: "one-time code" }], expect: "Your form was received" };
+        if (!pr.filled.includes("Notes")) return { action: "fill", role: "textbox", name: "Notes" };
+        return { action: "stop" };
+      };
+      await answerTrial(s, "482913", true, after);
+      await until(s, ["passed", "failed", "inconclusive"]);
+      expect(await s.page.inputValue("#d")).toBe("482913"); // hidden, yet still typed into the box
+      expect(s.trial!.actions).toContain("Answered: [hidden]");
+      expect(s.trial!.actions.join(" ")).not.toContain("482913");
+      expect(prompts.at(-1)).toContain("The person answered: [hidden]");
+      expect(prompts.join(" ")).not.toContain("482913");
+      expect(JSON.stringify(await recordingState(s))).not.toContain("482913");
+      expect(mock).not.toHaveBeenCalled();
+      expect(s.trial!.memoryNote).toBe("A secret answer is used for this run only and never saved.");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
   it("stores an answer marked remember as a proposed fact, or says it was kept for this run only", async () => {
     const mock = vi.mocked(proposeFact);
     for (const [result, note] of [[null, "Saved for this run only."], [{ id: "f1" }, "Saved as a proposed fact for this site. It needs approval before it is used."]] as const) {

@@ -131,6 +131,7 @@ import {
   cancelJob, createJob, emitJobEvent, getJob, isCancelled, jobEvents, subscribeJob,
 } from "./regroundJobs.js";
 import { deleteRunRow, fetchRunScopes, fetchRunsFromDb, getServiceClient, isDbEnabled, recordRunCases, recordRunProject, recordRunStarted, recordRunStatus } from "../db.js";
+import { listenHost, liveAgentEnabled } from "./liveAgentGate.js";
 import { summariseRun } from "../runStore.js";
 
 import { isAllowedEntryUrl, orgDiscoveryCacheEnabled, savedDiscoveriesFor } from "../stages/hybridDiscovery.js";
@@ -2750,7 +2751,8 @@ app.post("/api/runs/:runId/cases/:caseId/save", requireRunRole("tester"), async 
 // ---------------------------------------------------------------------------------------------
 
 const liveStoreEnabled = () => recorderEnabled() && process.env.LIVE_STORE_TRIAL === "true";
-const livePdfEnabled = () => recorderEnabled() && process.env.AUTH_ENABLED !== "true" && process.env.LIVE_PDF_TRIAL === "true";
+// Agent runs (explore, goal): sign-in off on a local laptop, or sign-in on with AGENT_RUNS_WITH_SIGN_IN (liveAgentGate.ts).
+const livePdfEnabled = () => liveAgentEnabled();
 function recorderEnabled(): boolean {
   return process.env.RECORDER_ENABLED === "true";
 }
@@ -2863,8 +2865,9 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
       }
       if (resume && (!RUN_ID.test(resume) || !(await canViewRun(userId, resume)))) return res.status(400).json({error:"That run cannot be resumed."});
       task.data.explore = { ...task.data.explore, runId: resume ?? exploreRunId };
-      if (!resume) recordRunStarted({ id: exploreRunId, organisation_id: req.organisationId!, started_by: userId, prompt: "Explore " + start, url: start, status: "incomplete", started_at: new Date().toISOString() });
-      if (!resume) recordRunProject(exploreRunId, projectId);
+      // The project in the same write: a separate update can land before the row exists, and a run with no
+      // project is refused to every non-admin (canViewRun), its own tester included.
+      if (!resume) recordRunStarted({ id: exploreRunId, organisation_id: req.organisationId!, project_id: projectId, started_by: userId, prompt: "Explore " + start, url: start, status: "incomplete", started_at: new Date().toISOString() });
     }
     const recordingId = await startRecording({
       userId, orgId: req.organisationId!, projectId, url: start, demo: demo && !task, pdfTask: task?.data,
@@ -3134,8 +3137,7 @@ const exploreCases = (replay: boolean): express.RequestHandler => async (req, re
       },
     });
     if (out.runId) {
-      recordRunStarted({ id: out.runId, organisation_id: req.organisationId!, started_by: userId, prompt: (replay ? "Replayed" : "Ran") + " explored cases", url: null, status: "incomplete", started_at: new Date().toISOString() });
-      if (projectId) recordRunProject(out.runId, projectId);
+      recordRunStarted({ id: out.runId, organisation_id: req.organisationId!, ...(projectId ? { project_id: projectId } : {}), started_by: userId, prompt: (replay ? "Replayed" : "Ran") + " explored cases", url: null, status: "incomplete", started_at: new Date().toISOString() });
       out.done.catch((err) => console.error("[explore] case run failed:", err?.message ?? err));
     }
     res.status(202).json({ runId: out.runId, blocked: out.blocked });
@@ -3467,6 +3469,8 @@ export const BOOLEAN_ENV_FLAGS = [
   "TEST_ASSET_UPLOAD_ENABLED",
   // Local development only: let the recording browser reach private/loopback addresses.
   "RECORDER_ALLOW_PRIVATE_NETWORK",
+  // Agent runs with sign-in on (shared server). Off: they need AUTH_ENABLED off, as before.
+  "AGENT_RUNS_WITH_SIGN_IN",
   "LIVE_STORE_TRIAL",
   "LIVE_PDF_TRIAL",
   // The site map drawn as a connected picture in the React app (SiteMapGraph). Off: /api/health has no
@@ -3732,7 +3736,8 @@ if (isMain) {
   }
 
   const onListen = () => console.log(`AI Test Platform UI: http://localhost:${port}`);
-  if (livePdfEnabled()) app.listen(port, "127.0.0.1", onListen);
+  const host = listenHost();
+  if (host) app.listen(port, host, onListen);
   else app.listen(port, onListen);
 
   // No-op unless RUN_RETENTION_DAYS is set (TECH_DEBT.md TD-16) — see src/server/retention.ts.

@@ -76,6 +76,14 @@ const SCAN = new Function("known", `
   return out;
 `) as (known: string[]) => string[];
 
+/**
+ * A question from the agent that asks for a secret (TD-217): its answer is hidden from every text, prompt and log,
+ * and is never stored as a remembered fact. Code still fills the box from the in-memory answer.
+ * "PIN code" is a postal code (explore.ts), and "card" alone is a choice of card, so neither counts.
+ * ponytail: wording only, the ask carries no box; a secret box filled from it is marked by markSecrets anyway.
+ */
+export const SECRET_QUESTION = /\b(pin(?![- ]?code)|otp|one[- ]time|passcodes?|passwords?|passphrase|cvv|cvc|card number|security code|verification code|2fa|mfa|authenticat\w* code)\b/i;
+
 /** Values typed into secret boxes this session, per page: held in memory only, never persisted or logged. */
 const known = new WeakMap<Page, Set<string>>();
 export const secretValuesOf = (page: Page): string[] => [...(known.get(page) ?? [])];

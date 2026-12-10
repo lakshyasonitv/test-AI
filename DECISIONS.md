@@ -2780,3 +2780,13 @@ A case whose spec the generator refuses for a vacuous assertion (`VacuousAsserti
 **Rejected.** An env flag defaulting off (CLAUDE.md rule 2): this is a safety fix that removes a capability, not a new one. Reading the model's text for intent (a prompt is a preference). A per-project test-shop switch: later, TD-216.
 
 **D-91 amendment (Test site switch).** A project admin may tick "Test site: orders and payments here are not real". The run then treats the start host and its subdomains like a sandbox for name, amount and checkout-path rules, and a replay of that project's saved tests may place orders there. Any other host still stops, and so do card fields and payment iframes (the gateway's test mode cannot be detected). Default stays off. Stored in a new table whose migration is written, not applied; memory fallback meanwhile (TD-216).
+
+## D-92. Agent runs may run with sign-in on (AGENT_RUNS_WITH_SIGN_IN), for a shared server
+
+**Context.** Explore and goal runs start through the PDF-trial switch (`livePdfEnabled`), which since 1756703 (2026-12-01) was on only with `AUTH_ENABLED` off, and then bound the server to 127.0.0.1. Nothing recorded why beyond "a local trial". A merge to main deploys to the Azure Container App with sign-in on, where the agent pages would simply never appear.
+
+**Decision.** `src/server/liveAgentGate.ts`: with sign-in on, agent runs need `AGENT_RUNS_WITH_SIGN_IN=true` (default off, rule 2), and the loopback bind applies only while sign-in is off. Every `/api/recordings` route already checks the signed-in user and organisation, explore runs are filed under their project (now in the same write as the run row: two separate writes could land in either order, and a run with no project is refused to its own tester; a plausible race closed, not one seen happen), and the recording browser's network guard blocks private addresses. So the gate refuses when `RECORDER_ALLOW_PRIVATE_NETWORK=true`. With it: TD-217's secret answers are hidden, and the image builds the React app (`Dockerfile`), which it never did.
+
+**Rejected.** Dropping the auth condition from `LIVE_PDF_TRIAL` (would turn agent runs on for anyone who already had both set). Keeping the loopback bind with the flag on (the cloud ingress could not reach the container).
+
+**Not done.** Sessions live in one server's memory (one replica or sticky sessions); a redeploy ends live runs; DNS rebinding is narrowed, not closed (an egress proxy is the full fix). Verified with route tests under a mocked sign-in (`tests/projectSignIn.test.ts`), not yet on a real signed-in server.

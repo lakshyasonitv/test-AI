@@ -1,5 +1,7 @@
 # Progress - where we are
 
+*Update 2026-12-10 (Session 9): agent runs can run with sign-in on behind AGENT_RUNS_WITH_SIGN_IN (D-92), explore run project race fixed, TD-217 secret answers hidden, Docker image now builds the React app. Route-tested only; uncommitted. Start here: journal/2026-12-10.md Session 9.*
+
 *Update 2026-12-10 (Session 8): three live explore bugs fixed (form answered by an alert, late product data, late add-to-cart alert); honest status report written as a Claude Doc (https://claude.ai/artifact/MEFpPaPTrKa364hQpeJ6tV, about 50% overall); all work committed and pushed on Lakshya/agentic. generalAgent on current code: 48 pass, 2 timeouts under low memory. Start here: journal/2026-12-10.md.*
 
 *Update 2026-12-09 (Session 7): agent review done (waste is harness loops, not the model); quick wins 1-4 in. generalAgent: HEAD 53/53 pass, today's snapshot under test. Start here: journal/2026-12-09.md Session 7.*

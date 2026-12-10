@@ -489,3 +489,8 @@ Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages
 - **Decision:** guards.ts controlPath decides click vs submit vs refuse from whether the control submits a form, then the name; both tools follow it in explore.
 - **Why:** the click path refused "Submit" by name and pointed to submit; the submit path refused non-form buttons and pointed to click; the model ping-ponged (20 of 80 prompts on qa-practice).
 - **Rejected:** prompt rewording; adding words to one regex only. Sending contact messages stays refused until the user decides otherwise.
+
+## 2026-12-10 — Agent runs with sign-in on behind a new flag, not by changing LIVE_PDF_TRIAL
+- **Decision:** AGENT_RUNS_WITH_SIGN_IN (default off) allows explore/goal runs with AUTH_ENABLED=true; the loopback bind stays only for sign-in off; refused with RECORDER_ALLOW_PRIVATE_NETWORK. Repo record: DECISIONS.md D-92.
+- **Why:** the user wants to deploy to Azure (main auto-deploys); every recording route already checks user and org, so the loopback bind was only needed with sign-in off.
+- **Rejected:** dropping the auth condition from LIVE_PDF_TRIAL (silently turns agent runs on wherever both were set); keeping the loopback bind (Azure ingress could not reach the container).
