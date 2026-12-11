@@ -1,5 +1,7 @@
 # Progress - where we are
 
+*Update 2026-12-10 (Session 11): server restarted on usual local settings (sign-in off, 127.0.0.1:3001). Nothing else changed. Start here: journal/2026-12-10.md Session 10.*
+
 *Update 2026-12-10 (Session 10): first signed-in explore on this laptop works (401/403 without sign-in, run rows carry project). It found a crash: one explore's error stopped the whole server (TD-218), now fixed, tested and pushed as fbd1267. Start here: journal/2026-12-10.md Session 10.*
 
 *Update 2026-12-10 (Session 9): agent runs can run with sign-in on behind AGENT_RUNS_WITH_SIGN_IN (D-92), explore run project race fixed, TD-217 secret answers hidden, Docker image now builds the React app. Route-tested only; committed and pushed as ded7a17. Start here: journal/2026-12-10.md Session 9.*
