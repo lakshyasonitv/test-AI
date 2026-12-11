@@ -251,7 +251,7 @@ Compared with what the scratch org `energy-energy-8402` really contains (read on
 | Flow and trigger results | Automation does its job | 1 flow, 1 trigger | **Done** (10 December) |
 | Approval process | Submit, approve, reject, lock | `Work_Statement_Approval` | **Done** (10 December) ([REST resource][sf-approve]) |
 | Role and permission | Each user can do only what they should | 3 custom permission sets | Missing |
-| Many records at once | Triggers survive up to 200 records | `ContactTrigger` | Missing ([one request, one API call][sf-coll]; [Salesforce asks for bulk tests][sf-bulk]) |
+| Many records at once | Triggers survive up to 200 records | `ContactTrigger` | **Done** (11 December): 200 Contacts, Contact Count 200; 5 primaries in one call refused by the trigger ([one request, one API call][sf-coll]) |
 | Duplicate rules | Duplicates are caught | 3 active | Missing |
 | Upsert by external id | Integrations do not create doubles | Not checked | Later |
 | Custom Apex REST, SOAP, Pub/Sub events | The org's own interfaces | No Apex REST class found | Not needed here |

@@ -53,7 +53,11 @@ const base = {
 /** A record a scenario made, by the name it was given: {{acc}} is its id. {{me}} is the id of the user the org is connected as. */
 export const ME_TOKEN = "{{me}}";
 export const RecordName = z.string().regex(/^[a-z][a-zA-Z0-9_]{0,30}$/, "a record's name starts with a small letter: acc, contact1")
-  .refine((n) => n !== "me" && n !== "uid", "that name is taken");
+  .refine((n) => n !== "me" && n !== "uid" && n !== "n", "that name is taken");
+/** createMany: at most one sObject Collections call, which takes 200 records. */
+export const MAX_MANY = 200;
+/** In a createMany value: the record's number, 1 to count. */
+export const N_TOKEN = "{{n}}";
 export const ApprovalStatus = z.enum(["Pending", "Approved", "Rejected", "Removed", "none"]);
 
 /**
@@ -62,6 +66,9 @@ export const ApprovalStatus = z.enum(["Pending", "Approved", "Rejected", "Remove
  */
 export const ScenarioStep = z.discriminatedUnion("do", [
   z.object({ do: z.literal("create"), as: RecordName, object: ObjectName, values: FieldValues, refusal: Refusal.optional() }).strict(),
+  /** `count` records in ONE call, as a data load saves them: triggers and flows see them together. Every one must be saved.
+   *  {{n}} in a value is the record's number. The name is for clean-up and the report; no later step can be about one of them. */
+  z.object({ do: z.literal("createMany"), as: RecordName, object: ObjectName, count: z.number().int().min(2).max(MAX_MANY), values: FieldValues }).strict(),
   z.object({ do: z.literal("update"), record: RecordName, values: SomeFieldValues, refusal: Refusal.optional() }).strict(),
   z.object({ do: z.literal("delete"), record: RecordName, refusal: Refusal.optional() }).strict(),
   /** Read the record until it holds these values, for up to 15 seconds. */
@@ -74,27 +81,33 @@ export type ScenarioStep = z.infer<typeof ScenarioStep>;
 /** Why a list of steps is not a scenario, in a plain sentence, or "". Shared by the schema, the drafts and the page. */
 export function scenarioProblem(steps: ScenarioStep[]): string {
   const made = new Set<string>();
+  const many = new Set<string>();
   const gone = new Set<string>();
   for (const [i, s] of steps.entries()) {
     const at = `Step ${i + 1}`;
-    if (s.do === "create") {
-      if (made.has(s.as)) return `${at} uses the name ${s.as} a second time.`;
+    if (s.do === "create" || s.do === "createMany") {
+      if (made.has(s.as) || many.has(s.as)) return `${at} uses the name ${s.as} a second time.`;
     } else {
+      if (many.has(s.record)) return `${at} is about ${s.record}, which is many records; a step can be about one record only.`;
       if (!made.has(s.record)) return `${at} is about ${s.record}, which no earlier step creates.`;
       if (gone.has(s.record)) return `${at} is about ${s.record}, which an earlier step deletes.`;
     }
-    for (const v of Object.values(s.do === "create" || s.do === "update" ? s.values : s.do === "check" ? s.expect : {})) {
+    for (const v of Object.values(s.do === "create" || s.do === "createMany" || s.do === "update" ? s.values : s.do === "check" ? s.expect : {})) {
       if (typeof v !== "string") continue;
       for (const m of v.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)) {
         if (m[1] === "uid" || m[1] === "me") continue;
+        if (m[1] === "n") { if (s.do === "createMany") continue; return `${at}: {{n}} is the record's number, so it belongs only in a step that creates many records.`; }
+        if (many.has(m[1])) return `${at} uses {{${m[1]}}}, which is many records, not one.`;
         if (!made.has(m[1])) return `${at} uses {{${m[1]}}}, which no earlier step creates.`;
         if (v.trim() !== m[0]) return `${at}: {{${m[1]}}} is a record's id, so it must stand alone.`;
       }
     }
     if (s.do === "create" && !s.refusal) made.add(s.as);
+    if (s.do === "createMany") many.add(s.as);
     if (s.do === "delete" && !s.refusal) gone.add(s.record);
   }
-  if (!steps.some((s) => s.do === "check" || s.do === "approval" || ("refusal" in s && s.refusal))) {
+  // createMany checks itself: every record must be saved.
+  if (!steps.some((s) => s.do === "check" || s.do === "approval" || s.do === "createMany" || ("refusal" in s && s.refusal))) {
     return "Nothing is checked: add an expected value, an expected refusal or an approval state.";
   }
   return "";

@@ -396,7 +396,7 @@ No browser and no IR: these run through the org connection (`FrontdoorSession.ap
 | `describe.ts` | `readFields` from the org's describe; `checkDraft` refuses a draft the org could not take or whose check proves nothing |
 | `draft.ts` | `draftTests`: the standard test with no model, plus one optional model call whose expected values code verifies |
 | `linked.ts`, `flows.ts` | The parents a record needs, and scenarios made from an active flow's definition (no model) |
-| `scenario.ts` | Runs a scenario's steps through run.ts's calls and judging, and cleans up newest first |
+| `scenario.ts` | Runs a scenario's steps through run.ts's calls and judging, and cleans up newest first; `createMany` saves up to 200 records in one sObject Collections call and deletes them 200 to a call |
 | `run.ts`, `compare.ts` | `runApiTest`: sends, judges, always deletes; `deleteLeft`, `enoughCalls`; comparison by value |
 
 `src/server/apiTestStore.ts` keeps one JSON document per project; `src/server/apiTestRoutes.ts` holds the seven

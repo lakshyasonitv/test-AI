@@ -1,5 +1,5 @@
 import {
-  MAX_STEPS, ME_TOKEN, ObjectName, RecordName,
+  MAX_MANY, MAX_STEPS, ME_TOKEN, ObjectName, RecordName,
   type ApiField, type ApiTestDraft, type DraftAnswer, type FieldValue, type FieldValues, type Refusal, type ScenarioStep,
 } from "../../../../../src/apiTest/schema";
 import { defaultValue, parseValue, valueKind, type Item } from "./logic";
@@ -40,7 +40,7 @@ export function mergeAnswer(org: OrgFields, object: string, a: Pick<DraftAnswer,
 }
 
 /** The objects the steps create, each once, in order. */
-export const objectsUsed = (steps: Step[]): string[] => [...new Set(steps.flatMap((s) => (s.do === "create" ? [s.object] : [])))];
+export const objectsUsed = (steps: Step[]): string[] => [...new Set(steps.flatMap((s) => (s.do === "create" || s.do === "createMany" ? [s.object] : [])))];
 export const objectsMissing = (steps: Step[], org: OrgFields): string[] => objectsUsed(steps).filter((o) => !org.fields[o]?.length);
 
 // ------------------------------------------------------------------ plain sentences
@@ -63,7 +63,7 @@ export const APPROVAL_ACTION_LABEL: Record<"" | ApprovalAction, string> = {
 };
 
 export const STEP_KIND_LABEL: Record<StepKind, string> = {
-  create: "A record is created", update: "A record is changed", delete: "A record is deleted", check: "A value is checked", approval: "An approval step",
+  create: "A record is created", createMany: "Many records are created at once", update: "A record is changed", delete: "A record is deleted", check: "A value is checked", approval: "An approval step",
 };
 
 const TOKEN = /^\{\{\s*([^{}]*?)\s*\}\}$/;
@@ -115,6 +115,11 @@ export function stepSentence(steps: Step[], i: number, related?: Related): strin
       const label = objectLabel(s.object);
       const links = [...new Set(Object.values(s.values).map(recordRef).filter(Boolean))];
       return `Create ${article(label)} ${label} (${s.as})${links.length ? ` linked to ${joinWords(links)}` : ""}${refusalWords(s.refusal)}`;
+    }
+    case "createMany": {
+      const label = objectLabel(s.object);
+      const links = [...new Set(Object.values(s.values).map(recordRef).filter(Boolean))];
+      return `Create ${s.count} ${label} records (${s.as}) in one call${links.length ? `, linked to ${joinWords(links)}` : ""}; every one must be saved`;
     }
     case "update": {
       const what = entries(s.values, obj(s.record), " to ");
@@ -218,18 +223,28 @@ const replaceAt = (steps: Step[], i: number, next: Step): Step[] => steps.map((s
 // ------------------------------------------------------------------ one step's values
 
 /** Which part of a step holds field values: what is sent (create, update) or what is expected (check). */
-export const valuePart = (s: Step): "values" | "expect" | null => (s.do === "create" || s.do === "update" ? "values" : s.do === "check" ? "expect" : null);
+export const valuePart = (s: Step): "values" | "expect" | null => (s.do === "create" || s.do === "createMany" || s.do === "update" ? "values" : s.do === "check" ? "expect" : null);
 export function stepValues(s: Step): FieldValues {
-  return s.do === "create" || s.do === "update" ? s.values : s.do === "check" ? s.expect : {};
+  return s.do === "create" || s.do === "createMany" || s.do === "update" ? s.values : s.do === "check" ? s.expect : {};
 }
 function withValues(s: Step, next: FieldValues): Step {
-  return s.do === "create" || s.do === "update" ? { ...s, values: next } : s.do === "check" ? { ...s, expect: next } : s;
+  return s.do === "create" || s.do === "createMany" || s.do === "update" ? { ...s, values: next } : s.do === "check" ? { ...s, expect: next } : s;
+}
+
+/** How many records a "many records" step makes: a whole number from 2 to 200, else the reason. */
+export function setCount(item: Item, i: number, raw: string): Item | string {
+  const d = scenarioOf(item);
+  const s = d?.steps[i];
+  if (!d || !s || s.do !== "createMany") return "This step does not create many records.";
+  const n = Number(raw.trim());
+  if (!Number.isInteger(n) || n < 2 || n > MAX_MANY) return `Type a whole number from 2 to ${MAX_MANY}.`;
+  return change(item, replaceAt(d.steps, i, { ...s, count: n }), false, item.bad);
 }
 
 /** The object whose fields a step's rows are about. */
 export function stepObject(steps: Step[], i: number): string | undefined {
   const s = steps[i];
-  return s.do === "create" ? s.object : objectOfRecord(steps, s.record);
+  return s.do === "create" || s.do === "createMany" ? s.object : objectOfRecord(steps, s.record);
 }
 
 /** Type a value into one field of a step. Readable: the step changes. Not readable: the step stays, the text and the reason are kept. */
@@ -301,6 +316,7 @@ export function fillStepDetails(item: Item, i: number, org: OrgFields): Item {
 
 /** The required fields of a create step that nothing sets yet, by label. Lookups included. */
 export function missingRequired(s: Step, fields: ApiField[]): string[] {
+  if (s.do === "createMany") return fields.filter((f) => f.required && f.createable && !(f.name in s.values)).map((f) => f.label || f.name);
   if (s.do !== "create" || s.refusal) return [];
   return fields.filter((f) => f.required && f.createable && !(f.name in s.values)).map((f) => f.label || f.name);
 }
@@ -311,6 +327,7 @@ export function missingRequired(s: Step, fields: ApiField[]): string[] {
 export function requestLine(steps: Step[], i: number): { method: string; path: string } | null {
   const s = steps[i];
   if (s.do === "create") return { method: "POST", path: `/sobjects/${s.object}/` };
+  if (s.do === "createMany") return { method: "POST", path: "/composite/sobjects" };
   if (s.do === "approval") return null;
   const o = objectOfRecord(steps, s.record) ?? "<object>";
   return { method: s.do === "update" ? "PATCH" : s.do === "delete" ? "DELETE" : "GET", path: `/sobjects/${o}/<${s.record}'s id>` };
@@ -324,7 +341,7 @@ export function freshName(steps: Step[], object: string): string {
   let base = parts.map((w, k) => (k === 0 ? w[0].toLowerCase() : w[0].toUpperCase()) + w.slice(1)).join("");
   if (!/^[a-z]/.test(base)) base = `rec${base}`;
   base = base.slice(0, 27);
-  const taken = new Set(steps.flatMap((s) => (s.do === "create" ? [s.as] : [])));
+  const taken = new Set(steps.flatMap((s) => (s.do === "create" || s.do === "createMany" ? [s.as] : [])));
   for (let n = 1; ; n++) {
     const name = n === 1 ? base : `${base}${n}`;
     if (!taken.has(name) && RecordName.safeParse(name).success) return name;
@@ -335,7 +352,7 @@ export function freshName(steps: Step[], object: string): string {
 export function renameProblem(steps: Step[], i: number, to: string): string {
   const p = RecordName.safeParse(to);
   if (!p.success) return p.error.issues[0]?.message ?? "That is not a usable name.";
-  if (steps.some((s, k) => k !== i && s.do === "create" && s.as === to)) return `Another step already uses the name ${to}.`;
+  if (steps.some((s, k) => k !== i && (s.do === "create" || s.do === "createMany") && s.as === to)) return `Another step already uses the name ${to}.`;
   return "";
 }
 
@@ -347,7 +364,7 @@ const swapRefs = (vals: FieldValues, from: string, to: string): FieldValues => O
 export function renameRecord(item: Item, i: number, to: string): Item {
   const d = scenarioOf(item);
   const s = d?.steps[i];
-  if (!d || !s || s.do !== "create") return item;
+  if (!d || !s || (s.do !== "create" && s.do !== "createMany")) return item;
   const key = stepKey(i, "name");
   const problem = renameProblem(d.steps, i, to);
   if (problem) return { ...item, bad: { ...item.bad, [key]: { raw: to, error: problem } } };
@@ -359,7 +376,7 @@ export function renameRecord(item: Item, i: number, to: string): Item {
   const steps = d.steps.map((x, k): Step => {
     if (k === i) return { ...s, as: to };
     if (k < i || !live) return x;
-    if (x.do === "create") {
+    if (x.do === "create" || x.do === "createMany") {
       if (x.as === from) { live = false; return x; }
       return { ...x, values: swapRefs(x.values, from, to) };
     }
@@ -375,7 +392,7 @@ export function renameRecord(item: Item, i: number, to: string): Item {
 export function setStepRecord(item: Item, i: number, record: string): Item {
   const d = scenarioOf(item);
   const s = d?.steps[i];
-  if (!d || !s || s.do === "create" || s.record === record) return item;
+  if (!d || !s || s.do === "create" || s.do === "createMany" || s.record === record) return item;
   return change(item, replaceAt(d.steps, i, { ...s, record }), isExpectation(s));
 }
 
@@ -388,8 +405,8 @@ export function stepsUsing(steps: Step[], i: number): number[] {
   const out: number[] = [];
   for (let k = i + 1; k < steps.length; k++) {
     const x = steps[k];
-    if (x.do === "create" && x.as === s.as) break;
-    const uses = (x.do !== "create" && x.record === s.as) || Object.values(stepValues(x)).some((v) => recordRef(v) === s.as);
+    if ((x.do === "create" || x.do === "createMany") && x.as === s.as) break;
+    const uses = (x.do !== "create" && x.do !== "createMany" && x.record === s.as) || Object.values(stepValues(x)).some((v) => recordRef(v) === s.as);
     if (uses) out.push(k);
   }
   return out;
@@ -434,6 +451,11 @@ export function newStep(steps: Step[], at: number, kind: StepKind, object?: stri
     const o = (object ?? "").trim();
     if (!ObjectName.safeParse(o).success) return "Choose which kind of record to create.";
     return { do: "create", as: freshName(steps, o), object: o, values: {} };
+  }
+  if (kind === "createMany") {
+    const o = (object ?? "").trim();
+    if (!ObjectName.safeParse(o).success) return "Choose which kind of record to create.";
+    return { do: "createMany", as: `${freshName(steps, o)}s`.slice(0, 31), object: o, count: MAX_MANY, values: {} };
   }
   const made = madeBefore(steps, at);
   const last = made[made.length - 1];
@@ -545,7 +567,7 @@ export function addWhatItNeeds(item: Item, i: number, org: OrgFields): Added {
 export function setRefused(item: Item, i: number, refused: boolean): Item {
   const d = scenarioOf(item);
   const s = d?.steps[i];
-  if (!d || !s || s.do === "check") return item;
+  if (!d || !s || s.do === "check" || s.do === "createMany") return item;
   if (refused === !!s.refusal) return item;
   const { refusal: _drop, ...rest } = s;
   const next = (refused ? { ...rest, refusal: {} } : rest) as Step;
@@ -556,7 +578,7 @@ export function setRefused(item: Item, i: number, refused: boolean): Item {
 export function editStepRefusal(item: Item, i: number, key: "errorCode" | "message" | "field", raw: string): Item {
   const d = scenarioOf(item);
   const s = d?.steps[i];
-  if (!d || !s || s.do === "check" || !s.refusal) return item;
+  if (!d || !s || s.do === "check" || s.do === "createMany" || !s.refusal) return item;
   const t = raw.trim();
   const refusal = { ...s.refusal };
   // A message is kept as typed (the server trims it): trimming here would eat the space between two words.

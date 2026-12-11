@@ -56,6 +56,15 @@ class Org {
     }
     this.tick();
     if (path === "/chatter/users/me") return J(200, { id: this.me });
+    if (path === "/composite/sobjects" && method === "POST") return J(200, this.collection(body));
+    if (path.startsWith("/composite/sobjects?") && method === "DELETE") {
+      const ids = new URL("http://x" + path).searchParams.get("ids")!.split(",");
+      return J(200, ids.map((id) => {
+        if (this.stubborn.has(id)) return { id, success: false, errors: [{ statusCode: "DELETE_FAILED", message: "cannot delete" }] };
+        if (!this.records.delete(id)) return { id, success: false, errors: [{ statusCode: "ENTITY_IS_DELETED", message: "gone" }] };
+        return { id, success: true, errors: [] };
+      }));
+    }
     let m = /^\/sobjects\/(\w+)\/$/.exec(path);
     if (m && method === "POST") return this.create(m[1], body);
     if (path.startsWith("/query?q=")) return this.query(decodeURIComponent(path.slice(9)));
@@ -79,6 +88,23 @@ class Org {
     this.records.delete(rec.id);
     return J(204, null);
   };
+
+  /** sObject Collections, all or none: the first refusal rolls back every record of the call. */
+  private collection(body: any): any[] {
+    const made: string[] = [];
+    const rows: any[] = [];
+    for (const r of body.records as any[]) {
+      const { attributes, ...fields } = r;
+      const a = this.create(attributes.type, fields);
+      if (a.status === 201) { made.push(a.body.id); rows.push({ id: a.body.id, success: true, errors: [] }); continue; }
+      for (const id of made) this.records.delete(id);
+      const e = (a.body as any[])[0];
+      return (body.records as any[]).map((_, i) => (i === rows.length
+        ? { success: false, errors: [{ statusCode: e.errorCode, message: e.message, fields: e.fields }] }
+        : { success: false, errors: [{ statusCode: "ALL_OR_NONE_OPERATION_ROLLED_BACK", message: "Record rolled back because not all records were valid and the request was using AllOrNone header", fields: [] }] }));
+    }
+    return rows;
+  }
 
   private create(object: string, body: any): ApiAnswer {
     const forced = this.refuseCreate[object];
@@ -644,5 +670,92 @@ describe("objectsOf, readFields with lookups, fieldRefusal", () => {
     const lifecycle = ApiTestDraft.parse({ kind: "lifecycle", title: "t", object: "Account", values: { Name: "x" }, update: { Name: "y" }, source: "sent" });
     expect(checkDraft(lifecycle, ACCOUNT)).toEqual([]);
     expect(checkDraft(draft([accS, chk]), ACCOUNT)[0]).toMatch(/checkScenario/);
+  });
+});
+
+describe("many records in one call (createMany)", () => {
+  const many = (n = 200, over: Record<string, any> = {}): ScenarioStep => ({ do: "createMany", as: "contacts", object: "Contact", count: n, values: { LastName: "Bulk {{n}} {{uid}}", AccountId: "{{acc}}", ...over } });
+
+  it("sends all of them in ONE call, numbered, linked; the roll-up sees all; one store write each way; one delete call", async () => {
+    let createdCalls = 0, deletedCalls = 0, sizes: number[] = [];
+    const { r, org } = await run([acc(), many(200), count(200)], {}, {
+      onCreatedMany: async (rs) => { createdCalls++; sizes.push(rs.length); },
+      onDeletedMany: async (rs) => { deletedCalls++; sizes.push(rs.length); },
+    });
+    expect(r.status, r.summary).toBe("passed");
+    expect(org.log.filter((l) => l === "POST /composite/sobjects")).toHaveLength(1);
+    const names = [...org.records.values()].map((x) => x.f.LastName);
+    expect(names).toEqual([]); // all cleaned up
+    expect(org.log.filter((l) => l.startsWith("DELETE /composite/sobjects?"))).toHaveLength(1);
+    expect([createdCalls, deletedCalls, sizes]).toEqual([1, 1, [200, 200]]);
+    expect(r.steps.filter((s) => !s.ok).map((s) => s.name)).toEqual([]);
+    expect(r.steps.map((s) => s.name)).toContain("Create 200 Contact records (contacts) in one call");
+  });
+
+  it("{{n}} gives every record its own number", async () => {
+    const org = new Org();
+    const seen: string[] = [];
+    const send = org.send;
+    org.send = async (m, p, b) => { if (p === "/composite/sobjects") seen.push(...b.records.map((x: any) => x.LastName)); return send(m, p, b); };
+    const { r } = await run([acc(), many(3)], {}, {}, org);
+    expect(r.status, r.summary).toBe("passed");
+    expect(seen).toEqual(["Bulk 1 u123", "Bulk 2 u123", "Bulk 3 u123"]);
+  });
+
+  it("one record refused: failed with ITS reason, not the rolled-back noise; nothing is left", async () => {
+    const { r, org } = await run([acc(), contact("c1", { Primary__c: true }), many(5, { Primary__c: true }), count(6)], { object: "Contact" }, {});
+    expect(r.status).toBe("failed");
+    expect(r.summary).toContain("Only one primary contact per account.");
+    expect(r.summary).not.toContain("ALL_OR_NONE");
+    expect(org.records.size).toBe(0);
+  });
+
+  it("without the batch callbacks every record is still noted and cleaned up", async () => {
+    const { r, created, deleted, org } = await run([acc(), many(4), count(4)]);
+    expect(r.status, r.summary).toBe("passed");
+    expect(created).toHaveLength(5);
+    expect(deleted.map((x) => x.id).sort()).toEqual(created.map((x) => x.id).sort());
+    expect(org.records.size).toBe(0);
+  });
+
+  it("a record the batch delete could not remove is tried once more, then listed as left", async () => {
+    const org = new Org();
+    const send = org.send;
+    let stuck = "";
+    org.send = async (m, p, b) => { const a = await send(m, p, b); if (p === "/composite/sobjects" && !stuck) { stuck = a.body[0].id; org.stubborn.add(stuck); } return a; };
+    const { r } = await run([acc(), many(3), count(3)], {}, {}, org);
+    expect(r.status, r.summary).toBe("passed");
+    expect(org.log.filter((l) => l.startsWith("DELETE /composite/sobjects?"))).toHaveLength(2);
+    expect(r.summary).toContain("1 of the 4 records could not be deleted");
+  });
+
+  it("keep: the many records are kept in one write", async () => {
+    const kept: number[] = [];
+    const { r, org } = await run([acc(), many(3), count(3)], {}, { onKept: async () => { kept.push(1); }, onKeptMany: async (rs) => { kept.push(rs.length); } });
+    expect(r.status, r.summary).toBe("passed");
+    expect(kept).toEqual([3, 1]);
+    expect(org.records.size).toBe(4);
+  });
+
+  it("the format: a later step cannot be about them, {{n}} only belongs here, 2 to 200", () => {
+    const parse = (steps: ScenarioStep[]) => ApiTestDraft.safeParse({ kind: "scenario", title: "t", object: "Contact", source: "person", steps });
+    expect(parse([acc(), many(200)]).success).toBe(true);
+    expect(parse([acc(), many(201)]).success).toBe(false);
+    expect(parse([acc(), many(1)]).success).toBe(false);
+    expect(JSON.stringify(parse([acc(), many(), { do: "check", record: "contacts", expect: { Title: "x" } }]).error)).toContain("many records");
+    expect(JSON.stringify(parse([acc(), many(), contact("c1", { Title: "{{contacts}}" })]).error)).toContain("many records");
+    expect(JSON.stringify(parse([acc(), contact("c1", { Title: "No {{n}}" }), count(1)]).error)).toContain("{{n}}");
+    expect(JSON.stringify(parse([acc(), many(), many()]).error)).toContain("second time");
+  });
+
+  it("checkScenario judges the fields as one create, {{n}} at its largest", () => {
+    const f = (name: string, o: Partial<ApiField> = {}): ApiField => ({ name, label: name, type: "string", required: false, createable: true, updateable: true, nillable: true, ...o } as ApiField);
+    const fieldsOf = new Map([["Account", [f("Name", { required: true })]], ["Contact", [f("LastName", { required: true, length: 10 }), f("AccountId", { type: "reference", refTo: ["Account"] }), f("Title")]]]);
+    const d = (values: Record<string, any>) => ({ kind: "scenario", title: "t", object: "Contact", source: "person", steps: [acc(), { do: "createMany", as: "contacts", object: "Contact", count: 200, values }] }) as any;
+    expect(checkScenario(d({ LastName: "Bulk {{n}}", AccountId: "{{acc}}" }), fieldsOf)).toEqual([]);
+    expect(checkScenario(d({ AccountId: "{{acc}}" }), fieldsOf)).toEqual(["Step 2: LastName is required and has no value."]);
+    expect(checkScenario(d({ LastName: "Bulk {{n}}", Nope: 1 }), fieldsOf)).toEqual(["Step 2: Contact has no field called Nope."]);
+    expect(checkScenario(d({ LastName: "Bulkiest {{n}}" }), fieldsOf)).toEqual(["Step 2: LastName allows at most 10 characters."]);
+    expect(objectsOf(d({}))).toEqual(["Contact", "Account"]);
   });
 });

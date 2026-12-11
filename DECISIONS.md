@@ -2920,3 +2920,11 @@ annoyance. *A setting to turn it off* — the user asked for none.
 
 **Not verified yet.** Never run against a real Atlassian site; Atlassian was faked in `tests/jiraRefresh.test.ts`
 (renewal body, rotation, one shared renewal, refusal, outage, no token, disconnect, nothing in logs).
+
+**D-92 amendment (many records, 2026-12-11).** A scenario step `createMany` saves 2 to 200 records of one object in ONE
+sObject Collections call with `allOrNone`, as a data load does, so a trigger or flow sees them together; every record must be
+saved. `{{n}}` in a value is the record's number. Its records cannot be named by a later step (a step is about one record);
+a check on a parent (a roll-up, a count) is how a person states the expected result. Clean-up deletes them 200 to a call
+before the single records, and the store is written once per batch (`onCreatedMany`, `onDeletedMany`, `onKeptMany`):
+200 single writes would take minutes. Rejected: a model drafting bulk tests from Apex code (the code's own behaviour
+would become the expected result, the D-92 rule).

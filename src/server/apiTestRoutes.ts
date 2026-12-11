@@ -36,7 +36,7 @@ import { llmConfigForOrg } from "./orgLlmConfig.js";
 
 /** The engine's calls (src/apiTest/run.ts, describe.ts, draft.ts, salesforceOrgModel.ts), injectable for a test. */
 export interface ApiTestEngine {
-  runApiTest(test: ApiTest, o: { send: ApiSend; host: string; uid: string; onCreated: (r: RecordLeft) => Promise<void>; onDeleted: (r: RecordLeft) => Promise<void>; onKept?: (r: RecordLeft) => Promise<void>; me?: () => Promise<string> }): Promise<ApiTestResult>;
+  runApiTest(test: ApiTest, o: { send: ApiSend; host: string; uid: string; onCreated: (r: RecordLeft) => Promise<void>; onDeleted: (r: RecordLeft) => Promise<void>; onKept?: (r: RecordLeft) => Promise<void>; me?: () => Promise<string>; onCreatedMany?: (rs: RecordLeft[]) => Promise<void>; onDeletedMany?: (rs: RecordLeft[]) => Promise<void>; onKeptMany?: (rs: RecordLeft[]) => Promise<void> }): Promise<ApiTestResult>;
   deleteLeft(send: ApiSend, records: RecordLeft[], host: string): Promise<{ deleted: RecordLeft[]; left: RecordLeft[] }>;
   enoughCalls(send: ApiSend): Promise<string | null>;
   readFields(send: ApiSend, object: string, opts?: { lookups?: boolean }): Promise<{ fields: ApiField[]; error?: string }>;
@@ -382,7 +382,7 @@ export function registerApiTestRoutes(app: Express, deps: ApiTestRouteDeps = {})
       if (wanted && chosen.length !== new Set(wanted).size) throw new AccessError(404, "One of those tests is no longer in this project.");
       if (!chosen.length) throw new AccessError(400, "There are no API tests to run. Save a test first.");
 
-      const creates = chosen.reduce((n, t) => n + (t.kind === "scenario" ? t.steps.filter((x) => x.do === "create").length : 1), 0);
+      const creates = chosen.reduce((n, t) => n + (t.kind === "scenario" ? t.steps.reduce((m, x) => m + (x.do === "create" ? 1 : x.do === "createMany" ? x.count : 0), 0) : 1), 0);
       if (b.keep && doc.kept.length + creates > MAX_KEPT) throw new AccessError(400, `At most ${MAX_KEPT} records can be kept. Roll back the ones you no longer need first.`);
 
       // Decided atomically: nothing awaits between this check and the set.
@@ -470,6 +470,20 @@ export function registerApiTestRoutes(app: Express, deps: ApiTestRouteDeps = {})
         try { await store.update(orgId, projectId, (d) => { d.left = d.left.filter((x) => idOf(x) !== idOf(r)); }); }
         catch { /* it stays listed as left; the next run's clean-up finds it already gone */ }
       };
+      // createMany: 200 records are one store write each way, not 200.
+      const onCreatedMany = async (rs: RecordLeft[]): Promise<void> => {
+        await store.update(orgId, projectId, (d) => {
+          const have = new Set(d.left.map(idOf));
+          for (const r of rs) if (!have.has(idOf(r))) d.left.push({ object: r.object, id: r.id, host: r.host });
+        });
+        for (const r of rs) mine.set(idOf(r), r);
+      };
+      const onDeletedMany = async (rs: RecordLeft[]): Promise<void> => {
+        const gone = new Set(rs.map(idOf));
+        for (const r of rs) mine.delete(idOf(r));
+        try { await store.update(orgId, projectId, (d) => { d.left = d.left.filter((x) => !gone.has(idOf(x))); }); }
+        catch { /* they stay listed as left; the next run's clean-up finds them already gone */ }
+      };
 
       for (const test of tests) {
         const onKept = async (r: RecordLeft): Promise<void> => {
@@ -479,7 +493,15 @@ export function registerApiTestRoutes(app: Express, deps: ApiTestRouteDeps = {})
           });
           mine.delete(idOf(r));
         };
-        const result = scrubRunSecrets(run.id, await eng.runApiTest(test, { send: c.send, host: c.host, uid: newUid(), onCreated, onDeleted, me, ...(run.keep ? { onKept } : {}) }));
+        const onKeptMany = async (rs: RecordLeft[]): Promise<void> => {
+          const ids = new Set(rs.map(idOf));
+          await store.update(orgId, projectId, (d) => {
+            d.left = d.left.filter((x) => !ids.has(idOf(x)));
+            d.kept.unshift(...rs.map((r) => ({ object: r.object, id: r.id, host: r.host, title: test.title, at: now() })));
+          });
+          for (const r of rs) mine.delete(idOf(r));
+        };
+        const result = scrubRunSecrets(run.id, await eng.runApiTest(test, { send: c.send, host: c.host, uid: newUid(), onCreated, onDeleted, onCreatedMany, onDeletedMany, me, ...(run.keep ? { onKept, onKeptMany } : {}) }));
         run.results.push(result);
         run.left = [...mine.values()];
         await persist();

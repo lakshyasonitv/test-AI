@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import type { ApiField } from "../../../../../src/apiTest/schema";
+import { MAX_MANY, type ApiField } from "../../../../../src/apiTest/schema";
 import { errText } from "../helpers";
 import { CUSTOM_OBJECT, customObjectProblem, inputText, OBJECT_CHOICES, type Item } from "./logic";
 import { FieldRow, JsonBox, RefusalInputs } from "./fields";
@@ -7,11 +7,11 @@ import { scenarioIssues } from "./scenarioIssues";
 import {
   addStep, addStepField, addWhatItNeeds, APPROVAL_ACTION_LABEL, APPROVAL_STATE_LABEL, APPROVAL_STATES, dropBadStepJson, editStepJson, editStepRefusal, editStepValue,
   fillStepDetails, isLookup, lookupChoices, lookupMode, madeBefore, missingRequired, moveStep, needs, objectLabel, objectsMissing, objectsUsed, removeStep, removeStepField,
-  renameRecord, requestLine, scenarioOf, setApproval, setRefused, setStepRecord, stepJson, stepKey, stepObject, stepSentence, stepValues, STEP_KIND_LABEL,
+  renameRecord, requestLine, scenarioOf, setApproval, setCount, setRefused, setStepRecord, stepJson, stepKey, stepObject, stepSentence, stepValues, STEP_KIND_LABEL,
   type ApprovalAction, type ApprovalState, type OrgFields, type Step, type StepKind,
 } from "./scenarioLogic";
 
-const KINDS: StepKind[] = ["create", "update", "delete", "check", "approval"];
+const KINDS: StepKind[] = ["create", "createMany", "update", "delete", "check", "approval"];
 
 /** A lookup field: the earlier records whose object fits, the connected user for User, or a typed id. */
 function LookupInput({ id, label, value, choices, onSet }: { id: string; label: string; value: string | number | boolean | null | undefined; choices: { value: string; label: string }[]; onSet: (raw: string) => void }) {
@@ -44,6 +44,7 @@ export function ScenarioBody({ item, org, loadObject, showProblems, onChange }: 
   const uid = useId();
   const d = scenarioOf(item);
   const [openAt, setOpenAt] = useState(-1);
+  const [countMsg, setCountMsg] = useState<Record<number, string>>({});
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
   const [loading, setLoading] = useState<string[]>([]);
   const [kind, setKind] = useState<StepKind>("check");
@@ -83,7 +84,7 @@ export function ScenarioBody({ item, org, loadObject, showProblems, onChange }: 
     const r = addStep(item, at, kind, chosenObject);
     if (!r.ok) { setMsg({ text: r.message, error: true }); return; }
     setMsg(null); setOpenAt(r.index); onChange(r.item);
-    if (kind === "create") void ensure([chosenObject]);
+    if (kind === "create" || kind === "createMany") void ensure([chosenObject]);
   };
 
   const remove = (i: number) => {
@@ -111,7 +112,7 @@ export function ScenarioBody({ item, org, loadObject, showProblems, onChange }: 
     onChange(r.item);
   };
 
-  const recordSelect = (i: number, s: Exclude<Step, { do: "create" }>) => {
+  const recordSelect = (i: number, s: Exclude<Step, { do: "create" | "createMany" }>) => {
     const id = `${uid}-s${i}-rec`;
     const list = madeBefore(steps, i);
     return (
@@ -160,7 +161,7 @@ export function ScenarioBody({ item, org, loadObject, showProblems, onChange }: 
     );
   };
 
-  const outcome = (i: number, s: Exclude<Step, { do: "check" }>) => {
+  const outcome = (i: number, s: Exclude<Step, { do: "check" | "createMany" }>) => {
     const name = `${uid}-s${i}-out`;
     return (
       <fieldset className="rx-api-part rx-api-outcome">
@@ -176,19 +177,21 @@ export function ScenarioBody({ item, org, loadObject, showProblems, onChange }: 
     const o = stepObject(steps, i);
     const req = requestLine(steps, i);
     const fields = fieldsOf(o);
-    const samples = s.do === "create" ? org.samples[s.object] ?? {} : {};
+    const samples = s.do === "create" || s.do === "createMany" ? org.samples[s.object] ?? {} : {};
     const jsonBad = item.bad[stepKey(i, "json")];
     const asked = s.do === "check"
       ? `Salesforce is asked for the record (${req?.method} ${req?.path}) until it holds these values (you can edit them)`
-      : `This JSON goes to Salesforce: ${req?.method} ${req?.path} (you can edit it)`;
+      : s.do === "createMany"
+        ? `Each of the ${s.count} records is sent with these fields, in one call: ${req?.method} ${req?.path} (you can edit it). {{n}} becomes the record's number, 1 to ${s.count}.`
+        : `This JSON goes to Salesforce: ${req?.method} ${req?.path} (you can edit it)`;
     const need = s.do === "create" ? needs(steps, i, org) : [];
-    const lack = s.do === "create" ? missingRequired(s, fields).filter((l) => !need.some((n) => n.label === l)) : [];
-    const nameBad = s.do === "create" ? item.bad[stepKey(i, "name")] : undefined;
+    const lack = s.do === "create" || s.do === "createMany" ? missingRequired(s, fields).filter((l) => !need.some((n) => n.label === l)) : [];
+    const nameBad = s.do === "create" || s.do === "createMany" ? item.bad[stepKey(i, "name")] : undefined;
     return (
       <div className="rx-api-steppanel" id={`${uid}-panel-${i}`}>
-        {s.do === "create" && (
+        {(s.do === "create" || s.do === "createMany") && (
           <div className="rx-api-field">
-            <label htmlFor={`${uid}-s${i}-name`}>Name of this record (later steps use it)</label>
+            <label htmlFor={`${uid}-s${i}-name`}>{s.do === "createMany" ? "Name of these records (shown in the report)" : "Name of this record (later steps use it)"}</label>
             <input id={`${uid}-s${i}-name`} type="text" className="project-form-input" spellCheck={false} value={nameBad ? nameBad.raw : s.as}
               aria-invalid={nameBad ? true : undefined} aria-describedby={nameBad ? `${uid}-s${i}-name-err` : undefined}
               onChange={(e) => onChange(renameRecord(item, i, e.target.value))} />
@@ -196,11 +199,21 @@ export function ScenarioBody({ item, org, loadObject, showProblems, onChange }: 
             {nameBad && <p id={`${uid}-s${i}-name-err`} className="team-error rx-api-wide" role="alert">Error: {nameBad.error}</p>}
           </div>
         )}
-        {s.do !== "create" && recordSelect(i, s)}
+        {s.do === "createMany" && (
+          <div className="rx-api-field">
+            <label htmlFor={`${uid}-s${i}-count`}>How many records, in one call (2 to {MAX_MANY})</label>
+            <input id={`${uid}-s${i}-count`} type="number" min={2} max={MAX_MANY} className="project-form-input" defaultValue={s.count}
+              onChange={(e) => { const r = setCount(item, i, e.target.value); setCountMsg((m) => ({ ...m, [i]: typeof r === "string" ? r : "" })); if (typeof r !== "string") onChange(r); }} />
+            <span />
+            {countMsg[i] && <p className="team-error rx-api-wide" role="alert">Error: {countMsg[i]}</p>}
+          </div>
+        )}
+        {s.do !== "create" && s.do !== "createMany" && recordSelect(i, s)}
         {s.do === "create" && <div className="hrow-meta">A record of {objectLabel(s.object)} ({s.object}).</div>}
+        {s.do === "createMany" && <div className="hrow-meta">{s.count} records of {objectLabel(s.object)} ({s.object}), saved together as a data load saves them. Every one must be saved; all are deleted together afterwards.</div>}
         {s.do === "delete" && req && <div className="hrow-meta">{req.method} {req.path}</div>}
 
-        {(s.do === "create" || s.do === "update" || s.do === "check") && (
+        {(s.do === "create" || s.do === "createMany" || s.do === "update" || s.do === "check") && (
           <>
             {valueRows(i, s)}
             {!Object.keys(stepValues(s)).length && <div className="hrow-meta">{s.do === "check" ? "No expected value yet." : "No field yet."}</div>}
@@ -234,7 +247,7 @@ export function ScenarioBody({ item, org, loadObject, showProblems, onChange }: 
           </>
         )}
 
-        {s.do !== "check" && outcome(i, s)}
+        {s.do !== "check" && s.do !== "createMany" && outcome(i, s)}
       </div>
     );
   };
@@ -281,7 +294,7 @@ export function ScenarioBody({ item, org, loadObject, showProblems, onChange }: 
               {KINDS.map((k) => <option key={k} value={k}>{STEP_KIND_LABEL[k]}</option>)}
             </select>
           </div>
-          {kind === "create" && (
+          {(kind === "create" || kind === "createMany") && (
             <div className="rx-api-lab">
               <label htmlFor={`${uid}-obj`}>Which kind of record?</label>
               <select id={`${uid}-obj`} className="team-select" value={object === CUSTOM_OBJECT ? CUSTOM_OBJECT : chosenObject} onChange={(e) => setObject(e.target.value)}>
@@ -290,7 +303,7 @@ export function ScenarioBody({ item, org, loadObject, showProblems, onChange }: 
               </select>
             </div>
           )}
-          {kind === "create" && object === CUSTOM_OBJECT && (
+          {(kind === "create" || kind === "createMany") && object === CUSTOM_OBJECT && (
             <div className="rx-api-lab">
               <label htmlFor={`${uid}-custom`}>Custom object's API name</label>
               <input id={`${uid}-custom`} type="text" className="project-form-input" placeholder="Invoice__c" value={custom} onChange={(e) => setCustom(e.target.value)} aria-invalid={custom && customProblem ? true : undefined} />
@@ -303,9 +316,9 @@ export function ScenarioBody({ item, org, loadObject, showProblems, onChange }: 
               <option value="end">At the end</option>
             </select>
           </div>
-          <button type="button" className="dl-btn-inline" disabled={kind === "create" && object === CUSTOM_OBJECT && (!custom.trim() || !!customProblem)} onClick={add}>Add this step</button>
+          <button type="button" className="dl-btn-inline" disabled={(kind === "create" || kind === "createMany") && object === CUSTOM_OBJECT && (!custom.trim() || !!customProblem)} onClick={add}>Add this step</button>
         </div>
-        {kind === "create" && object === CUSTOM_OBJECT && custom && customProblem && <p className="team-error">{customProblem}</p>}
+        {(kind === "create" || kind === "createMany") && object === CUSTOM_OBJECT && custom && customProblem && <p className="team-error">{customProblem}</p>}
       </fieldset>
     </div>
   );

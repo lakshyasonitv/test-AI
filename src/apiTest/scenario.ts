@@ -59,7 +59,7 @@ export async function findMe(send: ApiSend, username?: string): Promise<string> 
   throw new Error("the connected user could not be found");
 }
 
-interface Made { name: string; object: string; id: string; rec: RecordLeft; gone: boolean; recalled: boolean }
+interface Made { name: string; object: string; id: string; rec: RecordLeft; gone: boolean; recalled: boolean; /** Made by createMany: kept and deleted together. */ many?: boolean }
 
 export function scenarioRunner(k: ScenarioKit): { run(): Promise<string>; cleanup(): Promise<string> } {
   const { test, deps, steps } = k;
@@ -105,7 +105,7 @@ export function scenarioRunner(k: ScenarioKit): { run(): Promise<string>; cleanu
   /** A step that was refused and was not meant to be. */
   const unexpected = (at: string, what: string, object: string, errs: Entry[]): never => {
     const auto = errs.some((e) => AUTOMATION.has(e.errorCode));
-    const words = k.refusedText(errs);
+    const words = k.refusedText(errs).replace(/\.+$/, ""); // the sentence adds its own full stop
     if (object !== test.object && !checked) {
       throw k.stop("error", `${at} could not set up what the test needs: Salesforce refused to ${what}: ${words}.${auto ? " A trigger or flow in the org stopped it." : ""} The test never got to what it is about, so this says nothing about it.`);
     }
@@ -158,6 +158,39 @@ export function scenarioRunner(k: ScenarioKit): { run(): Promise<string>; cleanu
       catch (e: any) { throw k.stop("error", `The ${s.object} ${s.as} was created but could not be noted for clean-up (${String(e?.message ?? "").slice(0, 120)}); it is being deleted.`); }
     }
     judge(at, `create the ${s.object} ${s.as}`, step, outcomeOf(ans.status), ans.status, errs, s.refusal, s.object);
+  }
+
+  /** All the records in ONE call (sObject Collections, all or none), as a data load saves them. Every one must be saved. */
+  async function createMany(at: string, s: Extract<ScenarioStep, { do: "createMany" }>): Promise<void> {
+    const records: Record<string, unknown>[] = [];
+    for (let n = 1; n <= s.count; n++) {
+      const numbered = Object.fromEntries(Object.entries(s.values).map(([f, v]) => [f, typeof v === "string" ? v.split("{{n}}").join(String(n)) : v]));
+      records.push({ attributes: { type: s.object }, ...(await resolve(numbered)).values });
+    }
+    const { ans, step, errs } = await k.call(`Create ${s.count} ${s.object} records (${s.as}) in one call`, "POST", "/composite/sobjects", { allOrNone: true, records }, { create: true });
+    // This resource answers 200 with one result per record, in the order sent; a refused record is success false.
+    const rows: any[] = ans.status === 200 && Array.isArray(ans.body) ? ans.body : [];
+    const saved = rows.filter((r) => r && r.success === true && typeof r.id === "string" && ID.test(r.id));
+    if (saved.length) {
+      const list: Made[] = saved.map((r, i) => ({ name: `${s.as}[${i + 1}]`, object: s.object, id: r.id, rec: { object: s.object, id: r.id, host: deps.host }, gone: false, recalled: false, many: true }));
+      made.push(...list);
+      try {
+        if (deps.onCreatedMany) await deps.onCreatedMany(list.map((m) => m.rec));
+        else for (const m of list) await deps.onCreated(m.rec);
+      } catch (e: any) { throw k.stop("error", `${list.length} ${s.object} records were created but could not be noted for clean-up (${String(e?.message ?? "").slice(0, 120)}); they are being deleted.`); }
+    }
+    if (ans.status === 200 && rows.length === s.count && saved.length === s.count) { step.ok = true; checked = true; return; }
+    if (ans.status !== 200 || !rows.length) {
+      if (ans.status >= 400 && ans.status < 500 && errs.length) return unexpected(at, `create the ${s.count} ${s.object} records`, s.object, errs);
+      throw k.stop("error", `${at}: Salesforce answered with an unexpected HTTP ${ans.status}.`);
+    }
+    // All or none: the record that broke it carries the real reason; the others only say they were rolled back.
+    const reasons: Entry[] = rows.flatMap((r, i) => (Array.isArray(r?.errors) ? r.errors : []).map((e: any) => ({
+      errorCode: String(e?.statusCode ?? e?.errorCode ?? "").slice(0, 80), message: `record ${i + 1}: ${String(e?.message ?? "").slice(0, 280)}`,
+      fields: Array.isArray(e?.fields) ? e.fields.map((f: unknown) => String(f).slice(0, 80)) : [],
+    }))).filter((e) => e.errorCode !== "ALL_OR_NONE_OPERATION_ROLLED_BACK");
+    if (reasons.length) step.errors = reasons.slice(0, 5);
+    return unexpected(at, `create the ${s.count} ${s.object} records`, s.object, reasons.length ? reasons : [{ errorCode: "", message: `${s.count - saved.length} of ${s.count} were not saved`, fields: [] }]);
   }
 
   async function update(at: string, s: { record: string; values: Record<string, FieldValue>; refusal?: Refusal }): Promise<void> {
@@ -260,9 +293,34 @@ export function scenarioRunner(k: ScenarioKit): { run(): Promise<string>; cleanu
       else if (s.do === "update") await update(at, s);
       else if (s.do === "delete") await remove(at, s);
       else if (s.do === "check") await check(at, s);
+      else if (s.do === "createMany") await createMany(at, s);
       else await approval(at, s);
     }
     return `All ${test.steps.length} steps of the scenario behaved as expected.`;
+  }
+
+  /** Up to 200 records in one call. Each one Salesforce confirms gone (deleted, or already not there) is marked so. */
+  async function deleteMany(list: Made[]): Promise<void> {
+    if (!list.length || list.some((m) => !ID.test(m.id))) return;
+    const path = `/composite/sobjects?allOrNone=false&ids=${list.map((m) => m.id).join(",")}`;
+    const step: ApiTestStep = { name: `Clean up: delete the ${list.length} ${list[0].object} records made together`, ok: false, request: { method: "DELETE", path } };
+    steps.push(step);
+    let ans: ApiAnswer;
+    try { ans = await k.net.send("DELETE", path); } catch { step.note = "Salesforce did not answer."; return; }
+    step.httpStatus = ans.status;
+    const rows: any[] = ans.status === 200 && Array.isArray(ans.body) ? ans.body : [];
+    const done: Made[] = [];
+    for (const m of list) {
+      const r = rows.find((x) => x && typeof x.id === "string" && sameId(x.id, m.id));
+      const notThere = r && Array.isArray(r.errors) && r.errors.some((e: any) => e?.statusCode === "ENTITY_IS_DELETED" || e?.statusCode === "INVALID_CROSS_REFERENCE_KEY");
+      if (r && (r.success === true || notThere)) { m.gone = true; done.push(m); }
+    }
+    step.ok = done.length === list.length;
+    step.note = `${done.length} of ${list.length} deleted.`;
+    try {
+      if (deps.onDeletedMany) await deps.onDeletedMany(done.map((m) => m.rec));
+      else for (const m of done) await deps.onDeleted(m.rec);
+    } catch { step.note += " The deletes could not all be noted."; }
   }
 
   /** Everything still there goes, newest first; what fails is tried again after the others. Returns a note, or "". */
@@ -273,8 +331,23 @@ export function scenarioRunner(k: ScenarioKit): { run(): Promise<string>; cleanu
     let kept = 0;
     const toDelete: Made[] = [];
     try {
+      // createMany's records: kept in one write, or deleted 200 to a call, before the single ones (they may point to them).
+      const bulk = todo.filter((m) => m.many);
+      if (bulk.length && deps.onKept) {
+        try {
+          if (deps.onKeptMany) await deps.onKeptMany(bulk.map((m) => m.rec));
+          else for (const m of bulk) await deps.onKept(m.rec);
+          for (const m of bulk) m.gone = true;
+          kept += bulk.length;
+          steps.push({ name: `Keep the ${bulk.length} ${bulk[0].object} records made together`, ok: true, note: "Left in the org because you chose to keep the records." });
+        } catch { /* deleted below */ }
+      }
+      for (let round = 0; round < 2; round++) {
+        const left = bulk.filter((m) => !m.gone);
+        for (let i = 0; i < left.length; i += 200) await deleteMany(left.slice(i, i + 200));
+      }
       if (deps.onKept) {
-        for (const m of todo) { // in the order they were made
+        for (const m of todo.filter((x) => !x.many)) { // in the order they were made
           try {
             await deps.onKept(m.rec);
             m.gone = true; kept++;
@@ -282,7 +355,7 @@ export function scenarioRunner(k: ScenarioKit): { run(): Promise<string>; cleanu
           } catch { toDelete.push(m); }
         }
         toDelete.reverse();
-      } else toDelete.push(...todo.reverse());
+      } else toDelete.push(...todo.filter((x) => !x.many).reverse());
 
       const tryDelete = async (m: Made): Promise<boolean> => {
         try {

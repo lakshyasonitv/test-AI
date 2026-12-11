@@ -156,7 +156,7 @@ export function checkDraft(draft: ApiTestDraft, fields: ApiField[]): string[] {
 /** Every object a draft creates, the one it is about first. */
 export function objectsOf(draft: ApiTestDraft): string[] {
   if (draft.kind !== "scenario") return [draft.object];
-  return [...new Set([draft.object, ...draft.steps.flatMap((s) => (s.do === "create" ? [s.object] : []))])];
+  return [...new Set([draft.object, ...draft.steps.flatMap((s) => (s.do === "create" || s.do === "createMany" ? [s.object] : []))])];
 }
 
 const REAL_ID = /^[A-Za-z0-9]{15}([A-Za-z0-9]{3})?$/;
@@ -171,8 +171,17 @@ export function checkScenario(draft: ApiTestDraft, fieldsOf: Map<string, ApiFiel
   const sent = new Map<string, Map<string, FieldValue>>();
   for (const [i, s] of draft.steps.entries()) {
     const at = `Step ${i + 1}`;
-    const object = s.do === "create" ? s.object : objectOf.get(s.record) ?? "";
+    const object = s.do === "create" || s.do === "createMany" ? s.object : objectOf.get(s.record) ?? "";
     const fields = fieldsOf.get(object);
+    if (s.do === "createMany") {
+      // Judged as one create, with {{n}} at its largest: what the last of the records will be sent.
+      const one = Object.fromEntries(Object.entries(s.values).map(([k, v]) => [k, typeof v === "string" ? v.split("{{n}}").join(String(s.count)) : v]));
+      const numeric = (f: string) => ["double", "int", "currency", "percent"].includes((fields ?? []).find((x) => x.name === f)?.type ?? "");
+      for (const [k, v] of Object.entries(one)) if (numeric(k) && typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v.trim())) one[k] = Number(v);
+      out.push(...checkScenario({ ...draft, steps: [{ do: "create", as: s.as, object: s.object, values: one }] }, fieldsOf)
+        .filter((p) => !/^Nothing is checked/.test(p)).map((p) => p.replace(/^Step 1/, at)));
+      continue;
+    }
     if (s.do === "create" || s.do === "update" || s.do === "check") {
       const byName = new Map((fields ?? []).map((f) => [f.name, f]));
       if (!fields) { out.push(`${at}: the fields of ${object || "that record"} could not be read.`); }

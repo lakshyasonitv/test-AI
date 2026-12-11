@@ -15,6 +15,11 @@ export interface RunDeps {
   onDeleted(r: RecordLeft): Promise<void>;
   /** Set: the person asked to keep the record. Called instead of deleting it; if it throws, the record is deleted after all. */
   onKept?(r: RecordLeft): Promise<void>;
+  /** Optional: the same three for many records at once (createMany), so 200 records are one store write, not 200.
+   *  Absent: the single-record ones are called for each. */
+  onCreatedMany?(rs: RecordLeft[]): Promise<void>;
+  onDeletedMany?(rs: RecordLeft[]): Promise<void>;
+  onKeptMany?(rs: RecordLeft[]): Promise<void>;
   /** A scenario that names {{me}}: the id of the user the org is connected as. Called at most once per test, and only when needed. */
   me?: () => Promise<string>;
   wait?(ms: number): Promise<void>;

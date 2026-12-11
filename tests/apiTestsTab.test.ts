@@ -8,7 +8,7 @@ import { scenarioProblem } from "../src/apiTest/schema";
 import {
   addStep, addStepField, addWhatItNeeds, blankScenario, editStepJson, editStepRefusal, editStepValue, fillStepDetails, firstFailed, insertStep, lookupChoices, lookupMode,
   mergeAnswer, moveStep, needs, NO_ORG, objectLabel, objectsMissing, removeStep, renameRecord, requestLine, scenarioSentences, setApproval, setRefused, splitCleanup,
-  stepsUsing, stepSentence, stepJson, type OrgFields, type Scenario, type Step,
+  stepsUsing, stepSentence, stepJson, type OrgFields, type Scenario, type Step, scenarioOf, madeBefore, setCount, STEP_KIND_LABEL,
 } from "../web/src/pages/projects/apiTests/scenarioLogic";
 import { scenarioIssues } from "../web/src/pages/projects/apiTests/scenarioIssues";
 import { kindLine } from "../web/src/pages/projects/apiTests/logic";
@@ -422,5 +422,26 @@ describe("a run's many steps", () => {
   it("finds the first failed step", () => {
     expect(firstFailed([n("a"), n("b", false), n("c", false)])).toBe(1);
     expect(firstFailed([n("a")])).toBe(-1);
+  });
+});
+
+describe("scenario editor: many records at once", () => {
+  it("adds, describes, counts and renames a many-records step; later steps cannot pick it", () => {
+    const start = item(blankScenario("Account"));
+    const r = addStep(start, 1, "createMany", "Contact");
+    if (!r.ok) throw new Error(r.message);
+    const d = scenarioOf(r.item)!;
+    const s = d.steps[1];
+    expect(s).toMatchObject({ do: "createMany", object: "Contact", count: 200, values: {} });
+    expect(stepSentence(d.steps, 1)).toBe("Create 200 Contact records (contacts) in one call; every one must be saved");
+    expect(requestLine(d.steps, 1)).toEqual({ method: "POST", path: "/composite/sobjects" });
+    expect(madeBefore(d.steps, 2).map((m) => m.name)).toEqual(["account"]);
+    expect(setCount(r.item, 1, "500")).toBe("Type a whole number from 2 to 200.");
+    const ten = setCount(r.item, 1, "10");
+    if (typeof ten === "string") throw new Error(ten);
+    expect(scenarioOf(ten)!.steps[1]).toMatchObject({ count: 10 });
+    const renamed = scenarioOf(renameRecord(ten, 1, "bulk"))!.steps[1];
+    expect(renamed).toMatchObject({ as: "bulk" });
+    expect(STEP_KIND_LABEL.createMany).toBe("Many records are created at once");
   });
 });
