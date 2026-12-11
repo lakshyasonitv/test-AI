@@ -262,3 +262,91 @@ Compared with what the scratch org `energy-energy-8402` really contains (read on
 [sf-approve]: https://developer.salesforce.com/docs/platform/api-rest/guide/resources-process-approvals.html
 [sf-coll]: https://developer.salesforce.com/docs/platform/api-rest/guide/resources-composite-sobjects-collections.html
 [sf-bulk]: https://developer.salesforce.com/docs/atlas.en-us.apexcode.meta/apexcode/apex_testing_best_practices.htm
+
+## 10. How to build the four missing kinds (researched 11 December 2026)
+
+Two Sonnet agents researched; every org fact below was then checked by read-only queries on `energy-energy-8402`.
+Salesforce's docs site refused direct reading, so the doc claims come from search excerpts of the official pages.
+Items marked *unconfirmed* must be tried once on the org before anything is built on them.
+
+### Roles and permissions: first
+
+**What it proves.** A user can do only what their access allows, and is refused the rest.
+
+**Expected result, from the org (new source `org-permission`).** `UserEntityAccess` gives a user's create, read, edit
+and delete on each object, and it answers for ANOTHER user, not only the connected one (checked). For "abc alex"
+(Standard Platform User + `Work_Statement_User_Access`):
+
+| Object | Create | Read | Edit | Delete |
+|---|---|---|---|---|
+| Work_Statement__c | yes | yes | yes | **no** |
+| Client_Manager__c | **no** | yes | **no** | **no** |
+| Consultant__c, Hiring__c, Position__c | **no** | **no** | **no** | **no** |
+| Account, Contact | yes | yes | yes | yes |
+
+Field access per user (`UserFieldAccess`) and record sharing per user (`UserRecordAccess`, at most 200 ids, only objects
+on the Sharing Settings page) work the same way ([UserRecordAccess][sf-ura]). Org-wide defaults: Account, Contact,
+Consultant, Client Manager and Work Statement are Read/Write inside the company; Hiring and Position follow their parent.
+
+**How it runs.** Each step can name the user it runs as. Every user needs their own connection, made by that user
+signing in once (there is no honest way to act as someone without their sign-in, and we will not build one). Today an
+API test has one connection per run (`connect()` in `src/server/apiTestRoutes.ts`); personas already have their own
+connections in browser runs (`FrontdoorSession.personas`), so the change is: several connections in one run, all of
+the same org (`sameTestOrg`), with clean-up always by the admin connection.
+
+**Pass or fail.** A refused call passes only when the access table says "no"; a refused field must also be checked by
+reading the record back, because the error code for a field the user cannot edit is *unconfirmed*
+(`INSUFFICIENT_ACCESS_OR_READONLY` or silently dropped).
+
+**Needs:** a connection signed in as abc alex (the user signs in; nobody types the password for them).
+
+### 200 records at once: second
+
+**What it proves.** A trigger or flow still works when 200 records are saved in one call, as data loads do.
+
+**How.** `POST /composite/sobjects` with up to 200 records and `allOrNone` ([collections][sf-coll]). HTTP 200 comes
+back even when records fail, so each item's `success` is judged. Clean-up: `DELETE /composite/sobjects?ids=...`
+(up to 200 ids; *unconfirmed*). One request counts as one API call (*unconfirmed*).
+
+**In this org.** `ContactTrigger` → `EmployerContactCountSync` and `EmployerPrimaryContactSync`. Read: both query once
+for all records, outside the loops, and update once, so they look bulk-safe. Test: 200 Contacts on one Account, then
+`Contact_Count__c` must be 200 (expected value from the person or from the count sent).
+
+**Needs:** a new step kind (`createMany`) and the collection call; no extra sign-in.
+
+### Duplicate rules: third
+
+**What it proves.** A duplicate is caught, and a save the rule allows still goes through.
+
+**In this org (checked).** Active: `Standard_Account_Duplicate_Rule` and `Standard_Contact_Duplicate_Rule`, both
+**Allow + Alert + Report**, not Block. Their matching rules are Salesforce's standard ones; their exact fields could
+not be read over the API (standard matching rules are not retrievable).
+
+**How.** Over the API, a save that matches an Alert rule is refused with `DUPLICATES_DETECTED` unless the call sends the
+header `Sforce-Duplicate-Rule-Header: allowSave=true` (*unconfirmed for an Allow rule; try once*)
+([header][sf-duphdr]). Test pair: the second Contact with the same name and email is refused without the header and saved
+with it. `ApiSend` cannot send extra headers today; that is one small change.
+
+**Needs:** one probe on the org (creates 2 Contacts, deleted after).
+
+### Upsert by external id: last
+
+**What it proves.** An integration that sends the same record twice updates it instead of making a copy.
+
+**How.** `PATCH /sobjects/X/ExtIdField/value`: 201 creates, 200 updates, 300 when several match ([upsert][sf-upsert]).
+
+**In this org.** No field is marked External ID on these objects. `Consultant__c.Email__c` is Unique but not an External
+ID. So this needs an admin to add an External ID field first (a change to the org), or it waits for an org that has one.
+
+### Order and size
+
+| Kind | Work | Blocked by |
+|---|---|---|
+| Roles and permissions | Largest: several connections per run, a new source, a new step field | A connection as abc alex |
+| 200 records | Small: one step kind, one call | Nothing |
+| Duplicate rules | Small: one header, one probe | One probe on the org |
+| Upsert | Small, once a field exists | An External ID field in the org |
+
+[sf-ura]: https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_userrecordaccess.htm
+[sf-duphdr]: https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api/headers_duplicaterules.htm
+[sf-upsert]: https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/dome_upsert.htm
