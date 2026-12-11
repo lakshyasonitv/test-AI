@@ -21,11 +21,12 @@ export function ApiTestsTab({ projectId, baseUrl, canAuthor }: { projectId: stri
   const [connectionId, setConnectionId] = useState("");
   const [note, setNote] = useState<{ msg: string; error: boolean } | null>(null);
   const [starting, setStarting] = useState(false);
+  const [runNote, setRunNote] = useState("");
   const [openId, setOpenId] = useState("");
   // Chosen before a run and remembered for this project in this browser. Deleting is the default.
   const keepKey = `tb-api-keep:${projectId}`;
   const [keep, setKeepState] = useState(() => localStorage.getItem(keepKey) === "1");
-  const setKeep = (on: boolean) => { setKeepState(on); if (on) localStorage.setItem(keepKey, "1"); else localStorage.removeItem(keepKey); };
+  const setKeep = (on: boolean) => { setRunNote(""); setKeepState(on); if (on) localStorage.setItem(keepKey, "1"); else localStorage.removeItem(keepKey); };
 
   const load = useCallback(async (): Promise<Loaded | null> => {
     try {
@@ -126,7 +127,7 @@ export function ApiTestsTab({ projectId, baseUrl, canAuthor }: { projectId: stri
 
   const run = async (ids?: string[]) => {
     if (starting || running || !connectionId) return;
-    setStarting(true); setNote(null);
+    setStarting(true); setNote(null); setRunNote("");
     try {
       const body: Record<string, unknown> = { connectionId };
       if (ids) body.testIds = ids;
@@ -134,7 +135,8 @@ export function ApiTestsTab({ projectId, baseUrl, canAuthor }: { projectId: stri
       const r = await api<{ run: ApiTestRun }>(`/api/projects/${pid}/api-tests/run`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
       setData((d) => (d && !("error" in d) ? { ...d, runs: [r.run, ...d.runs.filter((x) => x.id !== r.run.id)] } : d));
     } catch (e) {
-      setNote({ msg: e instanceof ApiError && e.status === 409 ? "A run is already going. Its results will appear here." : errText(e) || "That didn't work.", error: true });
+      // Shown next to the Run buttons: the page's own note is far above them, where nobody looks after pressing Run.
+      setRunNote(e instanceof ApiError && e.status === 409 ? "A run is already going. Its results will appear here." : errText(e) || "That didn't work.");
       await load();
     }
     setStarting(false);
@@ -199,6 +201,7 @@ export function ApiTestsTab({ projectId, baseUrl, canAuthor }: { projectId: stri
       {canAuthor && <NewTests projectId={projectId} connectionId={connectionId} orgHost={orgHost} keep={keep} onSaved={saved}
         savedTitles={(object) => data.tests.filter((t) => t.object === object).map((t) => t.title)} />}
       {canAuthor && <AfterRun keep={keep} onChange={setKeep} />}
+      {runNote && <p className="team-error" role="alert" ref={(el) => el?.scrollIntoView({ block: "center", behavior: "smooth" })}>{runNote}</p>}
       <SavedTests tests={data.tests} last={last} canAuthor={canAuthor} canRun={canAuthor && !!connectionId}
         running={running || starting} onRun={run} onDelete={remove} onEdit={(t) => setOpenId((o) => (o === t.id ? "" : t.id))}
         editing={open ? { id: open.id, panel: <EditTest key={open.id} projectId={projectId} connectionId={connectionId} test={open} running={running || starting} onDone={saved} /> } : null} />

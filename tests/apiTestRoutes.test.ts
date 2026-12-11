@@ -749,6 +749,17 @@ describe("scenarios", () => {
       await settle(quiet);
       expect(gets.filter((p) => p.includes("chatter"))).toEqual([]);
     });
+    it("the kept-records limit counts each record of a many-records step", async () => {
+      const r = sc();
+      const bulk = scenarioDraft({}, [
+        { do: "create", as: "acc", object: "Account", values: { Name: "A" } },
+        { do: "createMany", as: "accs", object: "Account", count: 200, values: { Name: "A {{n}}" } },
+      ]);
+      expect((await save(r, bulk)).status).toBe(201);
+      const res = await post(r, `${base()}/run`, { connectionId: "conn-1", keep: true });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain("up to 201 more records");
+    });
     it("the kept-records limit counts every create of the chosen scenarios", async () => {
       const r = sc();
       const many = scenarioDraft({}, [
@@ -759,7 +770,9 @@ describe("scenarios", () => {
       await createApiTestStore(r.mem.backend).update(ORG_A, PROJ_A, (d) => { for (let i = 0; i < 190; i++) d.kept.push({ object: "Lead", id: `00Q${String(i).padStart(12, "0")}`, host: HOST, title: "k", at: "x" }); });
       const res = await post(r, `${base()}/run`, { connectionId: "conn-1", keep: true });
       expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/At most 200 records can be kept/);
+      expect(res.body.error).toMatch(/at most 200 can be kept/);
+      expect(res.body.error).toContain("up to 12 more records (190 already kept)");
+      expect(res.body.error).toContain('Choose "Delete them" under After a run');
       expect((await post(r, `${base()}/run`, { connectionId: "conn-1" })).status).toBe(202);
       await settle(r);
     });

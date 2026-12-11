@@ -383,7 +383,11 @@ export function registerApiTestRoutes(app: Express, deps: ApiTestRouteDeps = {})
       if (!chosen.length) throw new AccessError(400, "There are no API tests to run. Save a test first.");
 
       const creates = chosen.reduce((n, t) => n + (t.kind === "scenario" ? t.steps.reduce((m, x) => m + (x.do === "create" ? 1 : x.do === "createMany" ? x.count : 0), 0) : 1), 0);
-      if (b.keep && doc.kept.length + creates > MAX_KEPT) throw new AccessError(400, `At most ${MAX_KEPT} records can be kept. Roll back the ones you no longer need first.`);
+      if (b.keep && doc.kept.length + creates > MAX_KEPT) {
+        throw new AccessError(400, `"Keep them in Salesforce" is on, and this run would keep up to ${creates} more record${creates === 1 ? "" : "s"}`
+          + `${doc.kept.length ? ` (${doc.kept.length} already kept)` : ""}; at most ${MAX_KEPT} can be kept. Nothing was run. `
+          + `Choose "Delete them" under After a run, run fewer tests, or roll back the kept records first.`);
+      }
 
       // Decided atomically: nothing awaits between this check and the set.
       key = `${s.orgId}|${s.projectId}`;
