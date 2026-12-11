@@ -30,6 +30,8 @@ export interface JiraSite {
   id: string;
   name: string;
   url: string;
+  /** True when this sign-in carries `write:jira-work` for the site ("Create Jira bug", D-94). */
+  canWrite?: boolean;
 }
 
 export interface JiraConnection {
@@ -37,6 +39,12 @@ export interface JiraConnection {
   /** Epoch ms after which the token is treated as gone. */
   expiresAt: number;
   sites: JiraSite[];
+  /**
+   * D-96: Atlassian's rotating refresh token (`offline_access`), kept in this process only, like the
+   * access token. Used to get a new access token when the hour is up; every use returns a new one and
+   * disables the old. Absent if Atlassian sent none — then the connection ends with the hour, as before.
+   */
+  refreshToken?: string;
 }
 
 const pending = new Map<string, { userId: string; createdAt: number }>();
@@ -80,10 +88,17 @@ export function getConnection(userId: string, now = Date.now()): JiraConnection 
   const c = connections.get(userId);
   if (!c) return null;
   if (now >= c.expiresAt) {
-    connections.delete(userId);
+    // D-96: an expired connection that can be renewed is kept for `renewableConnection`.
+    if (!c.refreshToken) connections.delete(userId);
     return null;
   }
   return c;
+}
+
+/** D-96: this user's connection whose hour is up but which carries a refresh token, or null. */
+export function renewableConnection(userId: string, now = Date.now()): JiraConnection | null {
+  const c = connections.get(userId);
+  return c && now >= c.expiresAt && c.refreshToken ? c : null;
 }
 
 export function dropConnection(userId: string): void {

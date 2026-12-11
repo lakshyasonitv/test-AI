@@ -361,6 +361,11 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "read org A's self-heal suggestion", method: "get", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal`, mounted: "GET /api/runs/:runId/cases/:caseId/heal-proposal" },
   { name: "approve org A's self-heal suggestion", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/approve`, body: {}, mounted: "POST /api/runs/:runId/cases/:caseId/heal-proposal/approve" },
   { name: "reject org A's self-heal suggestion", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/reject`, body: {}, mounted: "POST /api/runs/:runId/cases/:caseId/heal-proposal/reject" },
+  // D-94: the draft carries org A's steps, errors and screenshot; the create would file them in Jira.
+  { name: "read org A's case as a Jira bug draft", method: "get", path: `/api/runs/${RUN_A}/cases/case-0/jira-bug`, mounted: "GET /api/runs/:runId/cases/:caseId/jira-bug" },
+  { name: "file org A's case as a Jira bug", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/jira-bug`, body: { projectId: "10000", issueTypeId: "10004", fields: {} }, mounted: "POST /api/runs/:runId/cases/:caseId/jira-bug" },
+  // D-95: writes into org A's run folder.
+  { name: "note a Jira ticket on org A's run", method: "post", path: `/api/runs/${RUN_A}/jira-ticket`, body: { key: "SHOP-1" }, mounted: "POST /api/runs/:runId/jira-ticket" },
   { name: "replay org A's case", method: "post", path: "/api/replay", body: { caseIds: [CASE_A] }, mounted: "POST /api/replay" },
   // D-89: the site map and agent settings name a project; org B naming org A's project is refused (404), and every write is refused for the wrong org before it reads a row.
   { name: "read org A's site map entries", method: "get", path: `/api/projects/${PROJ_A1}/map/entries`, mounted: "GET /api/projects/:projectId/map/entries" },
@@ -464,6 +469,11 @@ const EXEMPT: Record<string, string> = {
   "POST /api/recordings/:id/persona/done": "as above; ends a persona's login in the caller's own in-memory recording (PERSONAS_ENABLED)",
   "POST /api/recordings/:id/save": "as above; the case is saved into the project the recording was started for, through saveCaseFromIr's assertProjectVisible",
   "DELETE /api/recordings/:id": "as above",
+  "GET /api/jira/bug/projects": "D-94: reads Jira with the caller's OWN token (req.user.id); names no stored resource, reads no row",
+  "GET /api/jira/bug/projects/:jiraProjectId/issuetypes": "D-94: as above — a Jira project id, checked by Jira against the caller's own Jira permissions",
+  "GET /api/jira/bug/projects/:jiraProjectId/issuetypes/:issueTypeId/fields": "D-94: as above",
+  "GET /api/jira/browse/projects": "D-95: reads Jira with the caller's OWN token (req.user.id); names no stored resource, reads no row",
+  "GET /api/jira/browse/projects/:projectKey/tickets": "D-95: as above — Jira shows only tickets the caller's own Jira account can see",
   "GET /api/cases/:caseId/steps/jobs/:jobId/events": "editing sessions are scoped by userId, not org — getJob 404s for anyone else",
   "GET /api/cases/:caseId/steps/jobs/:jobId/state": "as above",
   "POST /api/cases/:caseId/steps/jobs/:jobId/cancel": "as above",

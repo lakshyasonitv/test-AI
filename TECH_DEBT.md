@@ -6791,3 +6791,14 @@ choose the same fields on all 386 saved IRs compared.
 address that does not say so) still counts that form as the login. (2) With no password fill at all, the last
 email-like field still gets the real username. (3) The fix applies when a test is compiled: a test saved with the
 reference in a wrong box keeps it until it is edited.
+
+---
+
+### TD-223. "Create Jira bug" leaves some fields to Jira and keeps its record in runs/ — Low / Deliberate — **Open**
+
+D-94, version one. (1) Person fields (assignee, a user picker) and unusual field types cannot be filled from the
+form; a project that REQUIRES one cannot be filed from Testbench at all (the form says so). (2) The "already
+reported" record lives in `runs/<id>/cases/<case>/jira-bugs.json`, so it is lost wherever `runs/` is not on
+permanent storage (the Azure note of 2026-11-03), and a second issue can then be filed for the same case. (3) Never
+run against a real Atlassian site. Remediation when it bites: add `read:jira-user` and a user search for person
+fields; keep the record in the database; one live check on a real Jira project before clients use it.

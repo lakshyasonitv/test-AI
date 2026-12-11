@@ -199,6 +199,11 @@ const RUN_SCOPED_ROUTES: { name: string; method: "get" | "post" | "delete"; path
   { name: "GET  heal-proposal",         method: "get",    path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal` },
   { name: "POST heal-proposal/approve", method: "post",   path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/approve`, body: {} },
   { name: "POST heal-proposal/reject",  method: "post",   path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/reject`, body: {} },
+  // D-94: the bug draft is built from the run's artifacts, and the create files an issue from them.
+  { name: "GET  jira bug draft",        method: "get",    path: `/api/runs/${RUN_A}/cases/case-0/jira-bug` },
+  { name: "POST create jira bug",       method: "post",   path: `/api/runs/${RUN_A}/cases/case-0/jira-bug`, body: { projectId: "10000", issueTypeId: "10004", fields: {} } },
+  // D-95: notes which Jira ticket a run came from, in that run's folder.
+  { name: "POST note jira ticket",      method: "post",   path: `/api/runs/${RUN_A}/jira-ticket`, body: { key: "SHOP-1" } },
   { name: "GET  artifact",              method: "get",    path: `/runs/${RUN_A}/00-input.json` },
 ];
 
