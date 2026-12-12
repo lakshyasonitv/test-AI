@@ -281,7 +281,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       return {
         ...parts,
         locate: playbookRules(playbook, "Locate"), navigate: playbookRules(playbook, "Navigate"), act: playbookRules(playbook, "Act"),
-        observed: [...parts.observed, ...(roleless.length ? ["Clickable text with no role, probably dropdowns (open one with pick and its exact text): " + JSON.stringify(roleless)] : []), checks().length ? "Success checks that code will run when you say done: " + JSON.stringify(checks().map(describeCheck))
+        observed: [...parts.observed, ...(run.siteMap?.lines ?? []), ...(roleless.length ? ["Clickable text with no role, probably dropdowns (open one with pick and its exact text): " + JSON.stringify(roleless)] : []), checks().length ? "Success checks that code will run when you say done: " + JSON.stringify(checks().map(describeCheck))
           : "No success checks were given. When the goal is finished, choose done; code shows the person what changed."],
       };
     },

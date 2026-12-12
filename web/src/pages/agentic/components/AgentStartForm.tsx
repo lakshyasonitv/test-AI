@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../../../lib/api";
 import { canDelete, useMe } from "../../../lib/useMe";
-import { getTestSite, setTestSite, type ExploreOptions, type SuccessCheck, type TestSite } from "../../record/recorderApi";
+import { getSiteRoute, getSiteScreens, getTestSite, setTestSite, type ExploreOptions, type SiteScreens, type SuccessCheck, type TestSite } from "../../record/recorderApi";
+import { rankFrom } from "../../../../../src/agent/siteRank";
 import { CheckList, incomplete } from "./ChecksCard";
 
 export type Verification = "record" | "acceptance" | "round_trip";
@@ -52,7 +53,71 @@ interface Props {
   verification: Verification; setVerification: (v: Verification) => void;
   pdf: File | null; setPdf: (f: File | null) => void; salesforceEnabled: boolean;
   checks: SuccessCheck[]; setChecks: (c: SuccessCheck[]) => void;
+  siteMapOn?: boolean; siteMap?: { use: boolean; target: string }; setSiteMap?: (v: { use: boolean; target: string }) => void;
   seed?: "signed-in"; onStart: () => void; onExplore: (o: ExploreOptions) => void; onDemo?: () => void;
+}
+
+/** The site map line, the "Use the site map" box and the screen to test, for a goal run when the server has a map of this site. Nothing shows otherwise. */
+const DEFAULT_MAP = { use: true, target: "" };
+function SiteMapPick({ projectId, startUrl, goal, value, onChange }: { projectId: string; startUrl: string; goal: string; value: { use: boolean; target: string }; onChange: (v: { use: boolean; target: string }) => void }) {
+  const [data, setData] = useState<SiteScreens | null>(null);
+  const [route, setRoute] = useState("");
+  const picked = useRef(false);
+  // The latest value, so a late answer never writes an old tick or screen back.
+  const latest = useRef(value); latest.current = value;
+  const patch = (p: Partial<{ use: boolean; target: string }>) => onChange({ ...latest.current, ...p });
+  const origin = (() => { try { return new URL(/^https?:/i.test(startUrl.trim()) ? startUrl.trim() : "https://" + startUrl.trim()).origin; } catch { return ""; } })();
+  const goalRef = useRef(goal); goalRef.current = goal;
+  const suggest = (d: SiteScreens) => rankFrom(d.screens, goalRef.current)[0] ?? "";
+  // Another project or site: forget the hand pick and send nothing extra until the new list is in.
+  useEffect(() => {
+    picked.current = false; setData(null); onChange(DEFAULT_MAP);
+    if (!projectId || !origin) return;
+    let alive = true;
+    getSiteScreens(projectId, origin).then(d => {
+      if (!alive) return;
+      if (!d.enabled || !d.screens.length) { onChange(DEFAULT_MAP); return; }
+      setData(d); patch({ target: suggest(d) });
+    }).catch(() => { if (alive) onChange(DEFAULT_MAP); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, origin]);
+  // The suggestion follows the goal text until the person picks a screen (None included).
+  useEffect(() => {
+    if (!data || picked.current) return;
+    const t = setTimeout(() => { if (!picked.current) patch({ target: suggest(data) }); }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goal, data]);
+  const login = data?.login ?? null;
+  useEffect(() => {
+    setRoute("");
+    if (!login || !value.target || !value.use) return;
+    let alive = true;
+    const name = data?.screens.find(s => s.id === value.target)?.name ?? "";
+    getSiteRoute(projectId, login, value.target, origin).then(r => {
+      if (alive) setRoute("blocked" in r ? r.blocked : ["Start", ...r.steps, name].join(" → "));
+    }).catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, origin, login, value.target, value.use]);
+  if (!data) return null;
+  const date = data.updatedAt ? new Date(data.updatedAt).toLocaleDateString() : "";
+  return <div className="rx-ag-group">
+    <label className="rx-ag-check"><input type="checkbox" checked={value.use} onChange={e => patch({ use: e.target.checked })} /> Use the site map</label>
+    <p className="rx-ag-hint">Using the site map from {date} · {data.screens.length} screens ({data.login}). The agent treats it as a hint and trusts the live page.</p>
+    {value.use && <>
+      <label className="field" style={{ display: "block", marginTop: 8 }}>
+        <span className="field-label">Screen to test (optional)</span>
+        <select className="team-select" value={value.target} onChange={e => { picked.current = true; patch({ target: e.target.value }); }}>
+          <option value="">None</option>
+          {data.screens.map(s => <option key={s.id} value={s.id}>{s.name}{s.route ? " " + s.route : ""}</option>)}
+        </select>
+      </label>
+      {route && <p className="rx-ag-hint" role="status" style={{ marginTop: 6 }}>{route}</p>}
+      {!value.target && <p className="rx-ag-hint" style={{ marginTop: 6 }}>Not on the map? Run without it, or explore the site again to add it.</p>}
+    </>}
+  </div>;
 }
 
 export function AgentStartForm(p: Props) {
@@ -102,6 +167,7 @@ export function AgentStartForm(p: Props) {
           placeholder="Fill in the applicant form, attach a PDF, submit it and check the site confirms." />
         <p className="rx-ag-hint">Any goal on the site. When the agent finishes, you tick what proves it worked.</p>
       </div>
+      {form && p.siteMapOn && p.setSiteMap && p.siteMap && <SiteMapPick projectId={p.projectId} startUrl={p.startUrl} goal={p.goal} value={p.siteMap} onChange={p.setSiteMap} />}
       {form && <details className="rx-ag-group rx-ag-more">
         <summary>I know what success looks like</summary>
         <p className="rx-ag-hint">Add up to 4 checks. The agent looks for each one after it clicks or submits. A check that is not met is left out of the saved test.</p>

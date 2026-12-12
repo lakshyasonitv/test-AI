@@ -494,3 +494,13 @@ Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages
 - **Decision:** AGENT_RUNS_WITH_SIGN_IN (default off) allows explore/goal runs with AUTH_ENABLED=true; the loopback bind stays only for sign-in off; refused with RECORDER_ALLOW_PRIVATE_NETWORK. Repo record: DECISIONS.md D-92.
 - **Why:** the user wants to deploy to Azure (main auto-deploys); every recording route already checks user and org, so the loopback bind was only needed with sign-in off.
 - **Rejected:** dropping the auth condition from LIVE_PDF_TRIAL (silently turns agent runs on wherever both were set); keeping the loopback bind (Azure ingress could not reach the container).
+
+## 2026-12-11 — No live regression testing until all agentic sprints are done
+- **Decision (user):** finish sprints 3 -> 4 -> 8 -> 7 -> 9 first; no live runs or cassette re-record in between; one full testing round at the end. tsc + unit tests still run each change.
+- **Why:** the user wants the whole agentic sprint plan built before spending time and model cost on testing.
+- **Rejected:** a live check after every sprint (the earlier way of working). Risk accepted: live bugs surface later, all at once.
+
+## 2026-12-12 — Site map is a hint in goal runs; parked Sprint 4 merged behind flags
+- **Decision:** goal runs get the stored site model as prompt lines only (AGENT_SITE_MAP, off by default; repo record D-93); the parked sprint4/merge is folded in behind four off flags (AGENT_STRICT_ANSWER, AGENT_TURN_EFFORT, AGENT_NARROW_VIEW, AGENT_ACTION_CACHE).
+- **Why:** a stale map must never make a broken site pass; Sprint 4's last live measurement regressed and live testing is deferred to one final round, so each part must be switchable on its own.
+- **Rejected:** a "use site map" checkbox the person must remember (used by default instead, with a switch); feeding map facts into checks; merging Sprint 4 unflagged; leaving it parked.

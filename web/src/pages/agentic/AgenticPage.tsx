@@ -45,12 +45,15 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
   const saved = useRef(false);
   const [trialEnabled, setTrialEnabled] = useState(false);
   const [salesforceEnabled, setSalesforceEnabled] = useState(false);
+  const [siteMapOn, setSiteMapOn] = useState(false);
   const [salesforceTrial, setSalesforceTrial] = useState(false);
   const [goal, setGoal] = useState("");
   const [record, setRecord] = useState("");
   const [verification, setVerification] = useState<Verification>("record");
   const [pdf, setPdf] = useState<File | null>(null);
   const [checks, setChecks] = useState<SuccessCheck[]>([]);
+  // The site map hint for a goal run (AGENT_SITE_MAP): the form fills these only when the server has a map; the defaults send nothing extra.
+  const [siteMap, setSiteMap] = useState<{ use: boolean; target: string }>({ use: true, target: "" });
   const project = projects.find((x) => x.id === projectId) ?? null;
   const [restoring, setRestoring] = useState(() => readRunParam() !== null);
   const [gone, setGone] = useState("");
@@ -74,7 +77,7 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
     return () => { alive = false; removeEventListener("hashchange", onHash); };
   }, []);
 
-  useEffect(() => { void loadHealth().then(h => { setTrialEnabled(!!h.liveStoreTrial); setSalesforceEnabled(!!h.salesforcePdfTrial); }).catch(() => {}); }, []);
+  useEffect(() => { void loadHealth().then(h => { setTrialEnabled(!!h.liveStoreTrial); setSalesforceEnabled(!!h.salesforcePdfTrial); setSiteMapOn(!!h.agentSiteMap); }).catch(() => {}); }, []);
   useEffect(() => {
     api<{ projects?: Project[] }>("/api/projects").then((d) => setProjects(d.projects ?? [])).catch(() => {});
   }, []);
@@ -111,7 +114,7 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
   const start = async (demo = false, salesforce = false, explore?: ExploreOptions) => {
     setBusy(true); setError("");
     try {
-      const { recordingId } = await startRecording(projectId, startUrl, demo, explore ? { goal: "Explore the site", record: "", kind: "explore", explore } : salesforce ? (attachesToRecord(startUrl, goal) ? { goal, record, verification, kind: "auto" } : { goal, record: "", kind: "auto", ...(checks.length ? { checks } : {}) }) : undefined);
+      const { recordingId } = await startRecording(projectId, startUrl, demo, explore ? { goal: "Explore the site", record: "", kind: "explore", explore } : salesforce ? (attachesToRecord(startUrl, goal) ? { goal, record, verification, kind: "auto" } : { goal, record: "", kind: "auto", ...(checks.length ? { checks } : {}), ...(siteMap.use ? (siteMap.target ? { siteMapTarget: siteMap.target } : {}) : { siteMap: false }) }) : undefined);
       setSalesforceTrial(salesforce);
       setId(recordingId);
       writeRunParam(recordingId);
@@ -188,7 +191,7 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
         {salesforceEnabled || trialEnabled
           ? <AgentStartForm projectId={projectId} startUrl={startUrl} busy={busy} salesforceEnabled={salesforceEnabled}
               goal={goal} setGoal={setGoal} record={record} setRecord={setRecord} verification={verification} setVerification={setVerification}
-              pdf={pdf} setPdf={setPdf} checks={checks} setChecks={setChecks} onStart={() => void start(false, true)} seed={again === "signed-in" ? again : undefined} onExplore={(o) => void start(false, true, o)} onDemo={trialEnabled ? () => void start(true) : undefined} />
+              pdf={pdf} setPdf={setPdf} checks={checks} setChecks={setChecks} onStart={() => void start(false, true)} siteMapOn={siteMapOn} siteMap={siteMap} setSiteMap={setSiteMap} seed={again === "signed-in" ? again : undefined} onExplore={(o) => void start(false, true, o)} onDemo={trialEnabled ? () => void start(true) : undefined} />
           : <p className="rx-ag-hint" style={{ marginTop: 16 }}>Agentic testing is not turned on for this server.</p>}
         {gone && <p className="rx-ag-hint" role="status" style={{ marginTop: 12 }}>{gone}</p>}
         {error && <ErrorNote error={error} />}

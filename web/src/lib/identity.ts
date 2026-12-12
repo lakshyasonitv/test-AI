@@ -27,6 +27,8 @@ export interface Health {
   salesforceOAuth?: boolean;
   /** SITE_MAP_GRAPH_ENABLED: the site map is drawn as a connected picture, with the route list one click away. */
   siteMapGraph?: boolean;
+  /** AGENT_SITE_MAP: the goal form offers the site map hint. */
+  agentSiteMap?: boolean;
   /** REACT_UI_ONLY: "/" opens this app and the classic UI is only a back-up, so no page links into it. */
   reactUiOnly?: boolean;
 }
@@ -59,6 +61,7 @@ export function loadHealth(): Promise<Health> {
         salesforcePdfTrial: h?.salesforcePdfTrial === true,
         salesforceOAuth: h?.salesforceOAuth === true,
         siteMapGraph: h?.siteMapGraph === true,
+        agentSiteMap: h?.agentSiteMap === true,
         reactUiOnly: h?.reactUiOnly === true,
       }))
       .catch(() => ({ platformAdmins: false, defaults: { gateReview: false, selfHeal: false }, recorder: false }));

@@ -128,6 +128,8 @@ export async function startRecording(opts: {
   signInNotice?: string;
   /** Explore again: the stored site model this explore starts from, loaded by the route. */
   seed?: SiteSeed;
+  /** A goal run's site map hint, built by the route (siteMapHint.ts); the run copies it as is. */
+  siteMap?: NonNullable<PdfRun["siteMap"]>;
   /** The project's "Test site" setting, resolved by the route: orders and payments on this host (and its subdomains) are not real. */
   testSiteHost?: string;
 }): Promise<string> {
@@ -152,7 +154,7 @@ export async function startRecording(opts: {
     const id = randomBytes(16).toString("hex");
     const s: Session = {
       id, userId: opts.userId, orgId: opts.orgId, projectId: opts.projectId, startUrl: opts.url,
-      browser, context, page, pdfRun: opts.pdfTask ? {task:opts.pdfTask,turns:0,...(opts.seed ? {seed:opts.seed} : {})} : undefined, cdp: null, frame: null, frameSeq: 0,
+      browser, context, page, pdfRun: opts.pdfTask ? {task:opts.pdfTask,turns:0,...(opts.seed ? {seed:opts.seed} : {}),...(opts.siteMap ? {siteMap:opts.siteMap} : {})} : undefined, cdp: null, frame: null, frameSeq: 0,
       steps: [], checkMode: false, typing: null, pendingSelect: null, pendingUpload: null, uploadMode: false, notices: [],
       createdAt: Date.now(), lastActive: Date.now(), busy: Promise.resolve(), closed: false,
     };

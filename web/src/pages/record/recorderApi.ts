@@ -43,7 +43,7 @@ const base = (id: string) => `/api/recordings/${encodeURIComponent(id)}`;
 
 /** Explore options. The login is sent once for this run and kept in memory on the server; the browser never stores it. */
 export interface ExploreOptions { budget?: { minutes: number }; login?: { username: string; password: string }; seed?: LoginKey }
-export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']; kind?:"fill_form"|"upload_file"|"general"|"auto"|"explore"; checks?:SuccessCheck[]; explore?:ExploreOptions}) =>
+export const startRecording = (projectId: string, url: string, demo = false, pdfTask?: {goal:string; record:string; verification?:PdfTrialReport['verification']; kind?:"fill_form"|"upload_file"|"general"|"auto"|"explore"; checks?:SuccessCheck[]; explore?:ExploreOptions; siteMap?:boolean; siteMapTarget?:string}) =>
   acctJson<{ recordingId: string }>("/api/recordings", jsonBody("POST", { projectId, url, demo, pdfTask }));
 /** "Test site: orders and payments here are not real" (src/agent/purchaseGuard.ts). Read by anyone on the project; only an admin can change it. */
 export interface TestSite { enabled: boolean; host: string; enabledBy: string | null; enabledAt: string | null }
@@ -52,6 +52,12 @@ export const setTestSite = (projectId: string, enabled: boolean, host = "") => a
 /** The stored site model of a project (by project, not by run). `logins` lists the models that exist. */
 export const getSiteModel = (projectId: string, login?: LoginKey) =>
   acctJson<{ model: SiteModel | null; logins: LoginKey[] }>(`/api/projects/${encodeURIComponent(projectId)}/site-model${login ? `?login=${login}` : ""}`);
+/** The stored site map as a pick list for a goal run (AGENT_SITE_MAP). `enabled` is the server's flag; an empty `screens` means no map for this site. */
+export interface SiteScreens { enabled: boolean; revision: string | null; updatedAt: string | null; login: LoginKey | null; logins: LoginKey[]; screens: { id: string; name: string; route: string; reachable: boolean; heads: string[]; via: string[] }[] }
+export const getSiteScreens = (projectId: string, origin: string) =>
+  acctJson<SiteScreens>(`/api/projects/${encodeURIComponent(projectId)}/site-model/screens?origin=${encodeURIComponent(origin)}`);
+export const getSiteRoute = (projectId: string, login: LoginKey, screen: string, origin: string) =>
+  acctJson<{ steps: string[] } | { blocked: string }>(`/api/projects/${encodeURIComponent(projectId)}/site-model/route?login=${login}&screen=${encodeURIComponent(screen)}&origin=${encodeURIComponent(origin)}`);
 export const supplyPdf = (id: string, file: File) => acctJson<RecState>(
   `${base(id)}/pdf?name=${encodeURIComponent(file.name)}`,
   {method:"POST", headers:{"Content-Type":file.type === "application/pdf" ? "application/pdf" : "application/octet-stream"}, body:file},

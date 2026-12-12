@@ -42,6 +42,9 @@ export const pdfTask = z.object({
     /** Explore again: which stored site model the client wants. The server loads it; the model itself never comes from a body. */
     seed: z.enum(["visitor", "signed-in"]).optional(),
   }).optional(),
+  /** General runs only, both optional (AGENT_SITE_MAP): `false` opts out of the site map hint; `siteMapTarget` is a screen id from /site-model/screens. A stale or unknown target is dropped by the server, never an error. */
+  siteMap: z.boolean().optional(),
+  siteMapTarget: z.string().max(80).optional(),
 });
 /** The kinds that fill in forms and take any accepted file type (not a Salesforce PDF). */
 export const isFormKind = (kind: PdfTask["kind"]) => kind === "fill_form" || kind === "general";
@@ -75,6 +78,8 @@ export type PdfRun = {
   steps?: () => Step[];
   /** Explore again (server-only, never parsed from a body): the stored site model this run starts from. */
   seed?: SiteSeed;
+  /** A goal run's site map hint (server-only, never parsed from a body, like `seed`): prompt lines only, read once, by the general skill's observed list. Never a check, a verdict or a report field. */
+  siteMap?: { lines: string[]; revision: string; login: "visitor" | "signed-in" };
 };
 
 export type { TrialEvent };

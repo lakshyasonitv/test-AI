@@ -1,4 +1,17 @@
-# Open tasks
+﻿# Open tasks
+
+## Agentic sprints to finish (user plan 2026-12-11; no live testing until all are done)
+- [x] User answers on the site map (goal box; explore+approve; both; code picks login), 2026-12-11
+- [x] Sprint 4 Track A (site map hint, AGENT_SITE_MAP): Opus review fixed, committed 2026-12-12 on Lakshya/agentic
+- [ ] Sprint 4 Track B (sprint4/merge behind 4 off flags, worktree sprint4/flagged): running
+- [ ] Map: 'Test this screen' from SiteMapGraph (skipped in Track A); goal runs adding screens with approval (Sprint 8)
+- [ ] Sprint 3: code merged (6a1ab1b); cassette re-record moves to the final testing round
+- [ ] Sprint 4: the agent reads the site map in goal runs; New test uses the map by default and shows the route before the run
+- [ ] Sprint 8: good test cases by default (model test plan from the map, checked by code against the map); drop junk cases from stuck questions; no stock-dependent checks
+- [ ] Sprint 7: regression from agent tests
+- [ ] Sprint 9: self-healing with approval
+- [ ] Update the sprints.md board (stale since 2026-12-03)
+- [ ] Final full testing round (live runs, cassette re-record)
 
 ## New laptop setup (2026-12-08)
 - [x] Clone, bundle branches, npm ci, Playwright browsers (manual download), web:build, Claude config, Obsidian link
@@ -86,23 +99,23 @@
 - [x] Northwind expected-map check, 2026-12-05: the extra screen is s11 "Page not found" (/catalogue/arts/colour-theory), a real broken link on the fixture. expected-map.json is held-out ground truth and stays unchanged.
 - [x] Broken-link pages (HTTP 4xx/5xx) in explore: 0429009, live-checked on Northwind (s11 = 404, listed as broken), 2026-12-05
 - [x] Intake turn-1 'Next before filling': gone, both intake cassettes start with a fill plan, 2026-12-05
-- [x] Token tuning: dropped for now (Greenleaf 10 calls/23k, ~1.4¢ a run), 2026-12-05
-- [x] Double settlePage per explore turn: b458857 + be80592; Greenleaf 148 s (was 208–251 s), 2026-12-05
+- [x] Token tuning: dropped for now (Greenleaf 10 calls/23k, ~1.4Â¢ a run), 2026-12-05
+- [x] Double settlePage per explore turn: b458857 + be80592; Greenleaf 148 s (was 208â€“251 s), 2026-12-05
 - [x] Cassettes re-recorded on be80592 and committed (6401d8e, offline 81/81), 2026-12-05
 - [x] Malformed plan replies (479952b): Northwind back to 13/14, 13/16 live, 2026-12-05
 - [x] Harness research (Fable) done: reports/Agentic harness design and optimization.md, 2026-12-06
-- [ ] Factory harness-r4 (.factory/harness-r4 in wt-disc-s1): PRD approved, architecture approved after 2 rounds (2026-12-06). Build slices 1-7 in order (each developer + G1-G3) → slice 8 test phase (T0 build gate, T1 baseline at S3, T2 I6 go/no-go, T3 audit, T4 re-record, T5 after + compare) → G4/G5 → report. Slice 1 APPROVED at 344a396 (3 rounds), sprint1 fast-forwarded. Slices 2-7 + G4 preview running as workflow harness-r4-build (wf_21defb9d-da4).
-- [ ] Site model + nightly (user goal 2026-12-07): stored per-project site map → test cases + scripts → nightly runs with no typed credentials. Design agreed. Phases 1-3 are being built via lsfactory (14 slices, workflow wf_9ac7fc2a-a34, wt-case-lib on discovery/case-library, base 344a396). The nightly trigger (phase 4) is deferred and the SMS code field is dropped.
+- [ ] Factory harness-r4 (.factory/harness-r4 in wt-disc-s1): PRD approved, architecture approved after 2 rounds (2026-12-06). Build slices 1-7 in order (each developer + G1-G3) â†’ slice 8 test phase (T0 build gate, T1 baseline at S3, T2 I6 go/no-go, T3 audit, T4 re-record, T5 after + compare) â†’ G4/G5 â†’ report. Slice 1 APPROVED at 344a396 (3 rounds), sprint1 fast-forwarded. Slices 2-7 + G4 preview running as workflow harness-r4-build (wf_21defb9d-da4).
+- [ ] Site model + nightly (user goal 2026-12-07): stored per-project site map â†’ test cases + scripts â†’ nightly runs with no typed credentials. Design agreed. Phases 1-3 are being built via lsfactory (14 slices, workflow wf_9ac7fc2a-a34, wt-case-lib on discovery/case-library, base 344a396). The nightly trigger (phase 4) is deferred and the SMS code field is dropped.
 - [ ] Idea, not approved: an observed line telling the general skill's model when every success check became true after its own action (basket overshoot 2/5 recently)
 - [x] Bench refuses to save a recording from a run that never reached the model: worthRecording() in src/bench/run.ts (dfd6589), 2026-12-05
-- [x] Long-standing bench misses as general fixes: intake-reworded (stuck before attach), roleless (asks for the state picker), basket-dead (dead button judged inconclusive, should be failed) — fixed 2026-12-05 (9537c28, 0a1ad7f, e24070f, c4c7f81, 070f3e4); live 3x: each 3/3
+- [x] Long-standing bench misses as general fixes: intake-reworded (stuck before attach), roleless (asks for the state picker), basket-dead (dead button judged inconclusive, should be failed) â€” fixed 2026-12-05 (9537c28, 0a1ad7f, e24070f, c4c7f81, 070f3e4); live 3x: each 3/3
 - [ ] Resume Sprint 4 (sprint4/merge at 390adde)
 
 ## Agentic sprints (2026-12-02, see sprints.md)
-- [ ] NOW: purchase guard (never place a real order or payment; ask the person) — review, merge
-- [x] Sprint 3a via lsfactory: PRD → user yes → architect → slices → gates G1–G5 → merge → show
+- [ ] NOW: purchase guard (never place a real order or payment; ask the person) â€” review, merge
+- [x] Sprint 3a via lsfactory: PRD â†’ user yes â†’ architect â†’ slices â†’ gates G1â€“G5 â†’ merge â†’ show
 - [ ] Sprint 3 scorecard: rebase on the guard, re-record cassettes, merge, show
-- [ ] User to confirm whether a real ₹336 sabjimitra order was placed
+- [ ] User to confirm whether a real â‚¹336 sabjimitra order was placed
 - [ ] Push Sprint 2b after the user tests it
 - [ ] Known gap: show-password toggle that moves the box to a new parent with no name/id, clicked before typing
 - [ ] Decisions waiting: apply project_signin + project_map migrations (show SQL first); "blocked not failed" for all replays
@@ -151,8 +164,8 @@
 
 - [x] PR #16: main got `cleanup/production-ready`'s last commit (`647d41a`, D-75 docs added). Merged `6a57d1d`.
 - [x] Branch `archive` created at `6a57d1d`.
-- [x] ~~Tag `archive-2026-11-04`~~ — dropped (user, 2026-11-04): the `archive` branch is protected in GitHub instead.
-- [ ] USER: protect `archive` (Settings → Branches → classic rule `archive`, "Lock branch"). Confirm once done.
+- [x] ~~Tag `archive-2026-11-04`~~ â€” dropped (user, 2026-11-04): the `archive` branch is protected in GitHub instead.
+- [ ] USER: protect `archive` (Settings â†’ Branches â†’ classic rule `archive`, "Lock branch"). Confirm once done.
 - [x] PR #17 merged (`c41ccdf`): old documents off main; references read `archive:<path>`.
 - [x] Dead-code scan run; one dead chain (orgForRun + fetchRunOrgIds) removed with the user's OK (PR after #17).
 - [x] `cleanup/production-ready` retired (not deleted); main contains its latest commit (`647d41a`). Do not work on it.
@@ -165,12 +178,12 @@
 
 - [x] Committed + pushed `b190506` (2026-11-03, user approved). In main via PR #15.
 - [ ] Turn on in Azure after merge+deploy: `PRO_STORY_PROMPT=true` (needs `SPEC_INTAKE_ENABLED=true`).
-- [ ] One real Pro run with an empty prompt box; check 01-plan.json follows the story — ask first (costs AI).
+- [ ] One real Pro run with an empty prompt box; check 01-plan.json follows the story â€” ask first (costs AI).
 
 ## Pro on Salesforce (TD-183, branch `pro/salesforce-org-context`)
 
 - [x] main merged in, renumbered TD-183/TD-184/D-74; merged into main as PR #15 (2026-11-04).
-- [ ] One real Pro run on the org to confirm (costs one Azure case-generation call) — ask first.
+- [ ] One real Pro run on the org to confirm (costs one Azure case-generation call) â€” ask first.
 - [ ] Next, if wanted: Pro post-filters with spec.entities; backoff skips a 401/403 key; Azure
       distillation path; Pro rule-coverage check.
 - [ ] Azure: replace the invalid second key in the `gemini-keys` secret (user, config only).
@@ -185,7 +198,7 @@
 - [ ] TD-180 follow-ups: count discovery/primary/replay browsers in the same slots; a "run alone" marker for
       dependent cases; parallel replay (`replay.ts`).
 
-## Azure findings (2026-11-03 snapshot) — user to decide
+## Azure findings (2026-11-03 snapshot) â€” user to decide
 
 - [ ] Mount the `runs` volume at `/app/runs` (not mounted in any kept revision).
 - [ ] Why MAX_CONCURRENT_RUNS went 4 -> 1 on 2026-10-28 14:50 (activity log).
@@ -194,23 +207,23 @@
 
 ## Repo clean-up (2026-11-02, branch `cleanup/production-ready`)
 
-- [x] Commit (one per step) and push the branch — done (6 commits on `8bcc3e4`, verified 2026-11-03).
+- [x] Commit (one per step) and push the branch â€” done (6 commits on `8bcc3e4`, verified 2026-11-03).
 - [x] In main: its 6 commits via PR #12, its last commit (`647d41a`) via PR #16. Branch retired 2026-11-04.
 - [x] After merge: nothing to change on Azure (no setting was renamed; GEMINI_EMBED_MODEL was never read).
 - [ ] CLAUDE.md is 208 lines against its own "under 200" rule (216 before PR #17).
 
 ## Shared discovery per project (D-72) + the main merge
 
-- [x] Commit D-72, then push the branch — in main via PR #11 (2026-10-28).
-- [x] Turn on in Azure: `PROJECT_DISCOVERY_SHARING=true` — live (2026-11-03 snapshot).
-- [x] ~~Update `app.yaml`~~ — obsolete: `app.yaml` moved to the `archive` branch (2026-11-04); the live settings are
+- [x] Commit D-72, then push the branch â€” in main via PR #11 (2026-10-28).
+- [x] Turn on in Azure: `PROJECT_DISCOVERY_SHARING=true` â€” live (2026-11-03 snapshot).
+- [x] ~~Update `app.yaml`~~ â€” obsolete: `app.yaml` moved to the `archive` branch (2026-11-04); the live settings are
       read with `az containerapp show` (see journal 2026-11-03).
-- [ ] First real check: two runs of one project, same URL + login — the second should say "Used this
-      project's saved discovery". Costs AI money for the plan/case steps — ask first.
+- [ ] First real check: two runs of one project, same URL + login â€” the second should say "Used this
+      project's saved discovery". Costs AI money for the plan/case steps â€” ask first.
 
 ## Jira Phase 1 (D-71)
 
-- [x] Commit and push — in main via PR #11.
+- [x] Commit and push â€” in main via PR #11.
 - [ ] User's first real check: `JIRA_ENABLED=true`, restart, Connect Jira, fetch TBS-1. Free (no AI).
 - [ ] Before Azure: add `https://<host>/api/jira/callback` in the Atlassian console + `JIRA_REDIRECT_URL`;
       enable Distribution -> Sharing so other users can connect; TD-178 if more than one replica.
@@ -219,14 +232,14 @@
 ## Run insights on main (D-61)
 
 - [x] Open a pull request for `vaibhav/intelligent-edison-l6061z` into `main` (merged as PR #10).
-- [ ] One real run with `EXTENDED_LOGGING=true` to read a real `10-insights.json`. Costs Gemini — ask first.
+- [ ] One real run with `EXTENDED_LOGGING=true` to read a real `10-insights.json`. Costs Gemini â€” ask first.
 - [x] Before any merge of `vaibhav/determined-dijkstra-0t2ec9`: renumber its clashing D-/TD- records and
       take `main`'s `src/insights.ts` (it has the lazy builder and the `scrubRunSecrets` layer).
 
 ## Pro document intake (D-53)
 
 - [ ] **One real end-to-end check** with a real document and real Gemini. Everything so far used a
-      mocked model. Costs money — ask the user first.
+      mocked model. Costs money â€” ask the user first.
 - [ ] Confirm production `GET /api/health` shows `env.GEMINI_API_KEYS.set: true` before turning
       `SPEC_INTAKE_ENABLED` on: distillation is the first call pinned to Gemini under
       `LLM_PROVIDER=azure`.
@@ -239,10 +252,10 @@
 ## Salesforce org login hardening (D-64)
 
 - [ ] Commit and push (ask first), then a PR when the user asks.
-- [ ] First real-org run (ask first — costs money, holds the run slot): check TD-171 (does a fresh
+- [ ] First real-org run (ask first â€” costs money, holds the run slot): check TD-171 (does a fresh
       browser get the email-first screen?) on the generated test's first login screenshot.
-- [ ] TD-172 — fix the one-screen race in `loginOnPage` for every site (needs its own decision).
-- [ ] TD-173 — stop screenshotting login steps in generated tests (username visible). Done for
+- [ ] TD-172 â€” fix the one-screen race in `loginOnPage` for every site (needs its own decision).
+- [ ] TD-173 â€” stop screenshotting login steps in generated tests (username visible). Done for
       fixed-login Salesforce runs (D-65); every other run still does it.
 - [ ] If Developer Edition orgs should be testable, widen `classifyOrg` (refused today, by choice).
 - [ ] Pro follow-up still waiting on the user: the one-way comparison + quoted warnings brief (B3/B4, 12b).
@@ -250,56 +263,56 @@
 ## Fixed Salesforce login (D-65, plan B)
 
 - [ ] Commit and push (ask first). Then a PR for `83bf2bc` + D-65 when the user asks.
-- [ ] First real-org run with `SALESFORCE_FIXED_LOGIN=true` (ask first — costs money): the user's scratch
+- [ ] First real-org run with `SALESFORCE_FIXED_LOGIN=true` (ask first â€” costs money): the user's scratch
       org `ruby-data-2200-dev-ed.scratch.my.salesforce.com`, one "Create an Account" case and one
       "Log in with valid credentials" case. Check step 1 lands on Lightning, and TD-171.
-- [ ] TD-174 — a test that runs `salesforceOrgLogin.ts` and the spec helper on the same pages.
-- [ ] TD-175 — negative login cases on a two-screen login (plan C: why screen 2 was not captured).
-- [ ] TD-176 — allow `test.salesforce.com`, check the landed host after login.
+- [ ] TD-174 â€” a test that runs `salesforceOrgLogin.ts` and the spec helper on the same pages.
+- [ ] TD-175 â€” negative login cases on a two-screen login (plan C: why screen 2 was not captured).
+- [ ] TD-176 â€” allow `test.salesforce.com`, check the landed host after login.
 
 ## Pre-existing, found or re-confirmed this session
 
 - [ ] `tests/booleanEnvFlags.test.ts` fails: remove `DISCOVERY_LIVE_DOM` and `SALESFORCE_ENABLED`
       from its RESERVED list (both now have readers).
 - [ ] `tests/safeClickBrowser.test.ts` "still navigates a REAL href" fails.
-- [ ] TD-110 — intermittent tenancy pair-run failure.
-- [ ] Playwright browser version mismatch in the cloud container (see `03-progress.md`) — either pin
+- [ ] TD-110 â€” intermittent tenancy pair-run failure.
+- [ ] Playwright browser version mismatch in the cloud container (see `03-progress.md`) â€” either pin
       the image's browsers or document the symlink workaround in the setup script.
 - [ ] `CLAUDE.md` is 216 lines against its own "under 200" rule (AGENTS.md is now a pointer, 2026-11-02)
-      (`archive:docs/archive/FINDINGS_2026-09-28.md` §6.3).
+      (`archive:docs/archive/FINDINGS_2026-09-28.md` Â§6.3).
 
 ## Claude provider (D-66)
 
 - [ ] Commit and push (ask first).
-- [ ] One real call with the user's own key (ask first — costs money): set `LLM_PROVIDER=claude` and
+- [ ] One real call with the user's own key (ask first â€” costs money): set `LLM_PROVIDER=claude` and
       `ANTHROPIC_API_KEY` in `.env` on the laptop, run one small saucedemo run, check
       `08-llm-usage.json` says `claude`. If attempts time out, raise `LLM_TIMEOUT_MS`.
-- [ ] Later, only if asked: a UI switch for the provider (needs a new route — platform rule 1).
+- [ ] Later, only if asked: a UI switch for the provider (needs a new route â€” platform rule 1).
 
 ## Pinned ?login Salesforce login (D-67)
 
-- [x] Commit and push — `a700c1d`.
+- [x] Commit and push â€” `a700c1d`.
 - [ ] One real run with `SALESFORCE_FIXED_LOGIN=true` + `SALESFORCE_LOGIN_PARAM=true` on the scratch org
-      (ask first — costs money). Restart `npm run serve` first.
-- [x] `SALESFORCE_ALLOW_ALL_ORGS` (D-68) — committed `0da6005`.
-- [x] Production warning on the run screen + HTML report (Phase A) — `69dbe17`.
-- [x] Phase B: `[insight]` run logs + `10-insights.json` (D-69) — built, commit when the user says.
+      (ask first â€” costs money). Restart `npm run serve` first.
+- [x] `SALESFORCE_ALLOW_ALL_ORGS` (D-68) â€” committed `0da6005`.
+- [x] Production warning on the run screen + HTML report (Phase A) â€” `69dbe17`.
+- [x] Phase B: `[insight]` run logs + `10-insights.json` (D-69) â€” built, commit when the user says.
 - [ ] Insights not yet covered: pages discovery skipped (and why), timing inside discovery's crawl loop
-      — need hooks in hybridDiscovery.ts.
-- [ ] Turn EXTENDED_LOGGING on for one real run (ask first — costs money) and read 10-insights.json.
+      â€” need hooks in hybridDiscovery.ts.
+- [ ] Turn EXTENDED_LOGGING on for one real run (ask first â€” costs money) and read 10-insights.json.
 - [ ] Separate, found 2026-10-22: text asserts built from hidden labels ("Global Header") and glued
-      region text fail after a good login — proposed: ground text asserts against landmark names.
+      region text fail after a good login â€” proposed: ground text asserts against landmark names.
       Needs that run's 04-ir.json to confirm.
 
 ## Salesforce post-login (D-70)
 
 - [ ] Commit and push (ask first).
-- [ ] One real run on the scratch org (ask first — costs money): expect no false "blocked"; the search case
+- [ ] One real run on the scratch org (ask first â€” costs money): expect no false "blocked"; the search case
       compiles past "/"; the homepage case labelled "Only checked that login works".
 - [ ] TD-177: show the model the post-login page for a login-URL case (deferred, medium risk).
 - [ ] Later option: `?startURL=<path>` on the login (verified by hand to land on Accounts) to start a test on
       its own page.
-- Decided 2026-10-22 by the user: app only — no Setup pages, no portals (`my.site.com`).
+- Decided 2026-10-22 by the user: app only â€” no Setup pages, no portals (`my.site.com`).
 
 - [ ] Merge agent/s1-agent-loop, agent/s2-site-map, agent/s8-heal-diff, agent/record-ui into prototype/recorder-browser-worker; full suite alone; push (2026-12-01)
 - [ ] Multi-purpose agent slices S3, S4, S5, S6, S7, S8 rest (design: Desktop/new/reports/Multi-purpose agent design.md)

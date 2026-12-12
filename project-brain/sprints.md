@@ -228,6 +228,22 @@ on the same site needs fewer AI calls.
 
 **Done when:** exploring fileeater and the dev org produces a map and at least 5 sensible suggested tests each.
 
+### Sprint 8 plan (2026-12-12, after Sprint 4 lands; no live runs until the final testing round)
+
+Evidence (demoblaze run c83a1b67): the map already observed "Alert: Product added" (t13) and "Alert: Please fill out Name and Creditcard." (t17), but alerts are never cases (decision 2026-12-09: an alert's text is never on the page, so a page-text check can never pass). Delete in the cart was refused. So the 8 suggestions were only "click X, see heading".
+
+1. Deterministic fixes in src/explore/suggest.ts (no model; checked free with a before/after suggestion list over the 36 stored maps):
+   - a stuck question ("How do I get past Close?") never becomes a case: structural marker set where the frontier item is made, not a regex on `why`;
+   - screen names shared with siteHints (cart = "Cart", not "Products · Total"; wizard steps keep their own headings);
+   - field names: the "Total: 360 Name:" label bug (nearest label, not labels[0]);
+   - change cases that assert one data item of a list ("Laptops shows MacBook air") get an honest title or a structural check;
+   - the duplicate setup entry removed.
+2. New assertion "alert shown" (IR + generator + executor + replay + step text in BOTH stepText.ts and public/app.js): the spec listens for the browser alert around the action and checks its text. Unlocks: "empty order is refused", "add to cart confirms", from what the map already observed. Generator change is run for real on a synthetic HTML page in a headless browser (D-19), not on a live site.
+3. New case kinds from existing map evidence: setup then open the screen it changed ("Add to cart, then the cart shows a row"), refusal from an alert, journeys that end on an alert.
+4. Model test plan (flag EXPLORE_TEST_PLAN, default off; new POST route, tester role; never in suggest() or the GET route): one call reads the redacted map + the deterministic list, ranks and titles cases by purpose, proposes new cases ONLY as compositions of transition/state ids, and lists gaps in plain words ("Delete was refused: allow it on a test site to test removing items"). Code rebuilds every step from the ids; an expectation not observed in the map is marked unconfirmed and cannot be saved as passing until a first replay confirms it. Stored per map revision + model + prompt. Saving goes through the existing siteCases path.
+5. Explorer changes (flag-gated, unverifiable until the testing round): on a Test-site project, allow Delete/remove in the cart; record what a changed screen shows after a setup.
+6. Deferred to the testing round: the Sprint 8 done-when (fileeater + dev org, 5 sensible tests each) needs live runs. Goal runs adding screens to the map with approval: in this sprint only if time allows, else Sprint 9 prep.
+
 ---
 
 ## Sprint 9: Self-healing with approval

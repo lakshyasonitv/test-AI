@@ -5,6 +5,8 @@ import { buildRunReportHtml, loadRunReport, renderReportPdf } from "../stages/ht
 import { buildRunReportXlsx } from "../stages/xlsxReport.js";
 import { ensureRunLocal, uploadRunArtifactsSoon } from "../artifactStore.js";
 import { loadSiteModel, siteModelOn } from "./siteModelStore.js";
+import { modelsFor, siteMapFor, siteMapOn } from "./siteMapHint.js";
+import { pickLogin, routeTo, screensOf } from "../agent/siteHints.js";
 import { seedFrom, type SiteSeed } from "../explore/siteModel.js";
 import { SaveBody, saveSuggestions, staleCaseIds, suggestionsFor } from "./siteCases.js";
 import { fileURLToPath } from "node:url";
@@ -1038,6 +1040,8 @@ app.get("/api/health", (_req, res) => {
     // ADDITIVE, only with SITE_MAP_GRAPH_ENABLED: the React app then draws the site map as a connected picture (SiteMapGraph).
     // Off: the body is unchanged and the site map is the route list it always was.
     ...(process.env.SITE_MAP_GRAPH_ENABLED === "true" ? { siteMapGraph: true } : {}),
+    // ADDITIVE, only with AGENT_SITE_MAP: the goal form then offers the site map hint. Off: the body is unchanged and the form never asks.
+    ...(siteMapOn() ? { agentSiteMap: true } : {}),
     // ADDITIVE, only with REACT_UI_ONLY: the React app then drops its links into the classic UI.
     ...(reactUiOnly() ? { reactUiOnly: true } : {}),
   });
@@ -1675,6 +1679,49 @@ app.get("/api/projects/:projectId/site-model", requireRole("viewer"), async (req
     const logins = all.filter((_, i) => found[i]);
     const pick = want ?? logins[0];
     res.json({ model: pick ? found[all.indexOf(pick)] : null, logins });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// The screens of the stored model for the goal form (AGENT_SITE_MAP): a list to pick from (the page ranks the goal against it; no goal is sent). Read only.
+// `login` picks a model (visitor | signed-in), else the first that exists, visitor first; `origin` keeps only a model of that site.
+const loginParam = (v: unknown): "visitor" | "signed-in" | null | undefined => (v === undefined || v === "" ? null : v === "visitor" || v === "signed-in" ? v : undefined);
+app.get("/api/projects/:projectId/site-model/screens", requireRole("viewer"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    const want = loginParam(req.query.login);
+    if (want === undefined) return res.status(400).json({ error: "login must be visitor or signed-in" });
+    const origin = typeof req.query.origin === "string" && req.query.origin ? req.query.origin : undefined;
+    const empty = { enabled: siteMapOn(), revision: null, updatedAt: null, login: null, logins: [] as string[], screens: [] };
+    const models = await modelsFor(orgId, projectId, origin);
+    const logins = (["visitor", "signed-in"] as const).filter((l) => models[l]);
+    const pick = want && models[want] ? want : pickLogin({ hasTestLogin: false, logins });
+    const model = pick && models[pick];
+    if (!model) return res.json({ ...empty, logins });
+    res.json({ enabled: true, revision: model.revision, updatedAt: model.updatedAt, login: pick, logins,
+      // heads and via are what the page ranks the goal against; the goal text itself never comes here.
+      screens: screensOf(model).map(({ id, name, route, reachable, heads, via }) => ({ id, name, route, reachable, heads, via })) });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// The known way to one screen, as readable steps (never a value), or why there is none. Read only.
+app.get("/api/projects/:projectId/site-model/route", requireRole("viewer"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    const want = loginParam(req.query.login);
+    if (want === undefined) return res.status(400).json({ error: "login must be visitor or signed-in" });
+    const screen = typeof req.query.screen === "string" ? req.query.screen : "";
+    const models = await modelsFor(orgId, projectId, typeof req.query.origin === "string" && req.query.origin ? req.query.origin : undefined);
+    const pick = want && models[want] ? want : pickLogin({ hasTestLogin: false, logins: (["visitor", "signed-in"] as const).filter((l) => models[l]) });
+    const model = pick && models[pick];
+    res.json(model ? routeTo(model, screen) : { blocked: "There is no site map for this project." });
   } catch (err) {
     sendAccessError(res, err);
   }
@@ -2869,10 +2916,12 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
       // project is refused to every non-admin (canViewRun), its own tester included.
       if (!resume) recordRunStarted({ id: exploreRunId, organisation_id: req.organisationId!, project_id: projectId, started_by: userId, prompt: "Explore " + start, url: start, status: "incomplete", started_at: new Date().toISOString() });
     }
+    const siteMap = await siteMapFor({ orgId: req.organisationId!, projectId, startUrl: start, task: task?.data });
     const recordingId = await startRecording({
       userId, orgId: req.organisationId!, projectId, url: start, demo: demo && !task, pdfTask: task?.data,
       ...(task ? await testSiteHostFor(req.organisationId!, projectId, start) : {}),
       ...(signIn ? { signIn } : {}), ...(signInNotice ? { signInNotice } : {}), ...(seed ? { seed } : {}),
+      ...(siteMap ? { siteMap } : {}),
     });
     res.status(201).json({ recordingId });
   } catch (err) { sendAccessError(res, err); }
@@ -3471,6 +3520,8 @@ export const BOOLEAN_ENV_FLAGS = [
   "RECORDER_ALLOW_PRIVATE_NETWORK",
   // Agent runs with sign-in on (shared server). Off: they need AUTH_ENABLED off, as before.
   "AGENT_RUNS_WITH_SIGN_IN",
+  // Goal runs get a hint from the stored site map (screens, routes, the known way to a screen), prompt only. Off: no model is read for a run.
+  "AGENT_SITE_MAP",
   "LIVE_STORE_TRIAL",
   "LIVE_PDF_TRIAL",
   // The site map drawn as a connected picture in the React app (SiteMapGraph). Off: /api/health has no
