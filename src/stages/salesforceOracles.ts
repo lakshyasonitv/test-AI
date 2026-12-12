@@ -171,6 +171,34 @@ export function typedValues(ir: Pick<IR, "steps">, org: Org): Typed[] {
   return out;
 }
 
+/** The result of an unchecked case, as a row of 11-api-checks.json: never ok, and never a mismatch either. */
+const NOT_CHECKED: ApiCheck = { object: "", field: "form", expected: "", ok: false, notChecked: true, note: "not checked: form object unknown" };
+
+/**
+ * A form an agent saved (no navigate to /lightning/o/<Obj>/new, so typedValues found none). Its object
+ * is named by the run's own "sf-created" annotation, never guessed: values come back ONLY when that
+ * lists exactly one object with exactly one id AND the IR has exactly one click named "Save"; then the
+ * fills/selects between the last navigate and that Save, matched to that object's field labels.
+ * Anything else is a not-checked row (ok: false, notChecked: true): it is never ok:true, and it never
+ * fails a case (applyApiVerdicts skips it).
+ */
+export function agentFormValues(
+  ir: Pick<IR, "steps">, org: Org, created: Record<string, string[]>,
+): { typed: Typed } | { notChecked: ApiCheck } {
+  const objects = Object.entries(created ?? {}).filter(([, ids]) => Array.isArray(ids) && ids.length);
+  const saves = ir.steps.map((s, i) => [s, i] as const).filter(([s]) => s.action === "click" && /^save$/i.test((s.target?.name ?? "").trim()));
+  if (objects.length !== 1 || objects[0][1].length !== 1 || saves.length !== 1) return { notChecked: { ...NOT_CHECKED } };
+  const object = objects[0][0];
+  if (!org.objects.some((x) => x.api === object)) return { notChecked: { ...NOT_CHECKED, object } };
+  let from = 0;
+  for (let i = 0; i < saves[0][1]; i++) if (ir.steps[i].action === "navigate") from = i + 1;
+  // The Save's object is the open form: typedValues (never a second parser) then applies its own guards
+  // (a "was created/saved" check after the Save, Delete + "was deleted", the Mark-as-Complete filter).
+  const form = { id: "agent-form", action: "navigate", target: { url: `/lightning/o/${object}/new` } } as IR["steps"][number];
+  const typed = typedValues({ steps: [form, ...ir.steps.slice(from)] }, org);
+  return typed.length === 1 && typed[0].object === object ? { typed: typed[0] } : { notChecked: { ...NOT_CHECKED, object } };
+}
+
 /** Stored vs typed, as the type reads: digits for a phone, the number for numbers, else trimmed text. */
 export function sameValue(type: string, typed: string, stored: unknown): boolean {
   if (stored === null || stored === undefined) return typed.trim() === "";
@@ -188,7 +216,8 @@ export function sameValue(type: string, typed: string, stored: unknown): boolean
   return typed.trim().toLowerCase() === s.trim().toLowerCase();
 }
 
-export interface ApiCheck { object: string; id?: string; field: string; expected: string; actual?: string; ok: boolean; note?: string }
+/** `notChecked`: no verdict was possible (ok is false, but it is not a mismatch); see agentFormValues. */
+export interface ApiCheck { object: string; id?: string; field: string; expected: string; actual?: string; ok: boolean; note?: string; notChecked?: boolean }
 
 /**
  * Compare each typed record with the org. `created` = the record ids the spec saw this case create,

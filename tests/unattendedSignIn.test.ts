@@ -208,6 +208,17 @@ describe("AC28: Run unattended on a suite", () => {
     expect(res.body.caseCount).toBe(2);
     await summaryOf(res.body.runId);
   });
+
+  it("{ suiteId, caseIds } runs exactly the chosen 2 of 3 cases, in suite order", async () => {
+    db.suite_cases.push({ suite_id: SUITE, test_case_id: C_INPUT_A, position: 2 });
+    process.env.TEST_USERNAME = ENV_USER; process.env.TEST_PASSWORD = ENV_PASS;
+    // Sent out of suite order and with the middle case left out.
+    const res = await post("/api/replay/unattended", { suiteId: SUITE, caseIds: [C_INPUT_A, C_LOGIN_A] });
+    expect(res.status).toBe(202);
+    expect(res.body.caseCount).toBe(2);
+    const s = await summaryOf(res.body.runId);
+    expect(s.cases.map((c: any) => c.title)).toEqual(["Sign in A", "Apply coupon"]);
+  });
 });
 
 describe("AC29: login order sealed -> env -> none, never asked", () => {

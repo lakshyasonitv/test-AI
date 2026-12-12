@@ -16,10 +16,11 @@ import { enterWithRunLocale } from "./browserLaunch.js";
 import { enterWithTargetApp, type TargetApp } from "./runTarget.js";
 import { orgWarning } from "./stages/salesforceOrgLogin.js";
 import { enterWithFrontdoor, currentFrontdoor, type FrontdoorSession } from "./stages/salesforceFrontdoor.js";
-import { cleanupByTypedName, cleanupEnabled, cleanupRecords, cleanupSeeded, replayMade, runRecords, runStartedAt, screenFlowMade } from "./stages/salesforceCleanup.js";
+import { cleanupEnabled, runStartedAt } from "./stages/salesforceCleanup.js";
 import { takeReplayCodes } from "./stages/replayCodes.js";
 import { publishRequestedEvents, seedEnabled, seedExistingRecords, withoutPublishSteps, type Published } from "./stages/salesforceSeed.js";
-import { apiChecks, apiChecksEnabled, approvalChecks, calculatedChecks, caseRunFacts, toastCreated, withFlowNote, flowRecordChecks, leadConvertChecks, flowSetChecks, runCases, typedValues, type ApiCheck } from "./stages/salesforceOracles.js";
+import { apiChecksEnabled, withFlowNote } from "./stages/salesforceOracles.js";
+import { applyApiVerdicts, checkRunCases, cleanRun } from "./stages/salesforcePostRun.js";
 import { enterWithRunId } from "./runContext.js";
 import { extendedLoggingEnabled } from "./logging.js";
 import {
@@ -845,66 +846,21 @@ export async function runPipeline(
     // the API and compared with what its form typed. Before cleanup, which deletes those records.
     const sfOrg = appModel.salesforceOrg;
     if (apiChecksEnabled() && fd?.apiGet && sfOrg) {
-      const checks: { case: string; checks: ApiCheck[] }[] = [];
-      for (const c of runCases(runDir)) {
-        const facts = caseRunFacts(c.results);
-        const typed = [...typedValues(c.ir, sfOrg), ...calculatedChecks(c.ir, sfOrg, facts?.shown), ...flowSetChecks(c.ir, sfOrg)];
-        if (!facts) continue;
-        if (facts.toasts.length) facts.created = await toastCreated(fd.apiGet, sfOrg, facts.toasts, facts.created);
-        const all = [
-          ...(typed.length ? await apiChecks(fd.apiGet, typed, facts.created, facts.ctx) : []),
-          // What a flow made on the record (and must not have made on this branch).
-          ...await flowRecordChecks(fd.apiGet, c.ir, sfOrg, facts.created, facts.ctx.now),
-          // Phase C: where the approval the case drove stands in the org.
-          ...await approvalChecks(fd.apiGet, c.ir, sfOrg.approvals, facts.created),
-          ...await leadConvertChecks(fd.apiGet, c.ir, facts.created),
-        ];
-        if (all.length) checks.push({ case: path.basename(c.caseDir), checks: all });
-      }
+      const checks = await checkRunCases(runDir, fd.apiGet, sfOrg);
       save("11-api-checks.json", checks);
-      const all = checks.flatMap((c) => c.checks);
+      const all = checks.flatMap((c) => c.checks).filter((x) => !x.notChecked);
       console.log(`[api-checks] ${runId}: ${all.filter((x) => x.ok).length}/${all.length} field values match the org`);
-      // A case the org contradicts did not pass, whatever the screen showed (run
-      // 2026-11-12T09-57-37-571Z-94237239 "passed" with its Lead not converted). Its status and the totals
-      // follow; the first mismatch is its error.
+      // A case the org contradicts did not pass, whatever the screen showed: its status and the totals follow.
       const s = suite as { cases?: any[]; [k: string]: any } | undefined;
-      let changed = false;
-      for (const c of checks) {
-        const bad = c.checks.find((x) => !x.ok);
-        const row = s?.cases?.find((x: any) => x?.caseId === c.case);
-        if (!bad || !row || row.status !== "passed") continue;
-        row.status = "failed";
-        row.error = `API check: ${bad.object} ${bad.field} expected "${bad.expected}", the org has "${bad.actual ?? bad.note ?? "nothing"}"`;
-        row.failedStepTitle = "API check";
-        changed = true;
-      }
-      if (s && changed) {
-        s.passed = (s.cases ?? []).filter((x: any) => x?.status === "passed").length;
-        s.failed = (s.cases ?? []).filter((x: any) => x?.status === "failed").length;
-        writeFileSync(summaryPath, JSON.stringify(s, null, 2));
-        if (s.passed === 0) finalResult = { ...finalResult, passed: false };
-      }
+      if (s && applyApiVerdicts(s, checks, summaryPath) && s.passed === 0) finalResult = { ...finalResult, passed: false };
     }
     if (cleanupEnabled() && fd?.apiGet && fd.apiDelete && since) {
-      const cleanup = await cleanupRecords({ apiGet: fd.apiGet, apiDelete: fd.apiDelete },
-        // Seeded parents first, so the reverse order deletes them after what the test made under them.
-        [...seededRecords.filter((r) => r.id).map((r) => ({ object: r.object, id: r.id! })), ...runRecords(runDir)], since);
-      // What a published event's flow made (owned by the Automated Process user), by its run-unique name.
-      const seeded = await cleanupSeeded({ apiGet: fd.apiGet, apiDelete: fd.apiDelete }, published.flatMap((p) => p.creates ?? []), since);
-      cleanup.deleted.push(...seeded.deleted);
-      cleanup.failed.push(...seeded.failed);
-      // What a screen flow made, by the value the case typed with the run's unique code.
-      const flowMade = runCases(runDir).flatMap((c) => {
-        const facts = caseRunFacts(c.results);
-        return facts ? screenFlowMade(c.ir.steps, appModel.salesforceOrg?.flows, facts.ctx) : [];
+      const cleanup = await cleanRun({ apiGet: fd.apiGet, apiDelete: fd.apiDelete }, runDir, since, {
+        seeded: seededRecords.filter((r) => r.id).map((r) => ({ object: r.object, id: r.id! })),
+        published: published.flatMap((p) => p.creates ?? []),
+        org: appModel.salesforceOrg,
+        replayCodes: takeReplayCodes(runId),
       });
-      // What the grounding replays saved, by the exact codes they used (run 2026-11-13T16-00-53-324Z-9f8e022d
-      // left two Contacts, and its own Save then met the duplicate rule).
-      const codes = takeReplayCodes(runId);
-      for (const c of runCases(runDir)) flowMade.push(...replayMade(c.ir.steps, codes, appModel.salesforceOrg));
-      const byFlow = await cleanupByTypedName({ apiGet: fd.apiGet, apiDelete: fd.apiDelete }, flowMade, since);
-      cleanup.deleted.push(...byFlow.deleted);
-      cleanup.failed.push(...byFlow.failed);
       save("10-cleanup.json", cleanup);
       console.log(`[cleanup] ${runId}: deleted ${cleanup.deleted.length}, left ${cleanup.skipped.length}, failed ${cleanup.failed.length}`
         + (cleanup.reason ? ` (${cleanup.reason})` : ""));

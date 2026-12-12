@@ -42,7 +42,7 @@ const MAX_INLINE_BYTES = 12 * 1024 * 1024;
 /** Key screenshots per test, beyond the one where it failed. */
 const MAX_KEY_SHOTS = 6;
 
-export interface ApiCheckRow { object: string; field: string; expected: string; actual?: string; ok: boolean; note?: string }
+export interface ApiCheckRow { object: string; field: string; expected: string; actual?: string; ok: boolean; note?: string; notChecked?: boolean }
 
 export interface ReportCase {
   caseId: string;
@@ -361,7 +361,7 @@ function caseDetail(c: ReportCase, f: ReturnType<typeof caseFacts>, budget: { le
   const o = f.outcome;
   let box = "";
   if (o === "passed") {
-    const nothing = !f.checks.length && !f.api.length;
+    const nothing = !f.checks.length && !f.api.some((a) => !a.notChecked);
     box = `<div class="box passed"><p><b>Passed.</b> ${nothing
       ? "Every step ran, but this test made no check of the result, so the pass proves only that the steps could be done."
       : "Every check listed below held."}</p>${onlyChecksLogin(c.ir)
@@ -381,8 +381,10 @@ function caseDetail(c: ReportCase, f: ReturnType<typeof caseFacts>, budget: { le
   const checksHtml = f.checks.length ? `<p class="label">Checked on screen</p><ul class="checks">${f.checks.map((x) =>
     `<li class="${x.state}"><span class="m">${MARK[x.state as keyof typeof MARK]}</span>${esc(x.sentence)}${
       x.state === "not-reached" ? ` <span class="note">(not reached)</span>` : x.state === "failed" ? ` <span class="note">(failed)</span>` : ""}</li>`).join("")}</ul>` : "";
-  const apiHtml = f.api.length ? `<p class="label">Confirmed in Salesforce</p><ul class="checks">${f.api.map((a) =>
-    `<li class="${a.ok ? "held" : "failed"}"><span class="m">${a.ok ? MARK.held : MARK.failed}</span>${esc(objectLabel(a.object))} &middot; ${esc(a.field)}: expected "${esc(a.expected)}"${
+  const apiHtml = f.api.length ? `<p class="label">Confirmed in Salesforce</p><ul class="checks">${f.api.map((a) => a.notChecked
+    // A "not checked" row (salesforceOracles agentFormValues) is no mismatch: the form's object was unknown.
+    ? `<li class="not-reached"><span class="m">${MARK["not-reached"]}</span>${esc(a.object ? objectLabel(a.object) : "form object unknown")} &middot; not checked <span class="note">(${esc(a.note ?? "")})</span></li>`
+    : `<li class="${a.ok ? "held" : "failed"}"><span class="m">${a.ok ? MARK.held : MARK.failed}</span>${esc(objectLabel(a.object))} &middot; ${esc(a.field)}: expected "${esc(a.expected)}"${
       a.actual !== undefined ? `, Salesforce has "${esc(a.actual)}"` : ""}${a.note ? ` <span class="note">(${esc(a.note)})</span>` : ""}</li>`).join("")}</ul>` : "";
 
   // Key screenshots: after each check, where it failed (or the step before, when the failing step took
@@ -410,7 +412,7 @@ function caseDetail(c: ReportCase, f: ReturnType<typeof caseFacts>, budget: { le
     ${box}
     ${c.expected ? `<p class="label">What this test set out to show</p><div>${esc(real(c.expected, f.ctx))}</div>` : ""}
     ${checksHtml}${apiHtml}
-    ${!f.checks.length && !f.api.length && o !== "passed" ? `<p class="label">Checks</p><p class="note">No check was reached.</p>` : ""}
+    ${!f.checks.length && !f.api.some((a) => !a.notChecked) && o !== "passed" ? `<p class="label">Checks</p><p class="note">No check was reached.</p>` : ""}
     ${c.whyItMatters ? `<p class="label">Why it matters</p><div class="note">${esc(c.whyItMatters)}</div>` : ""}
     ${shotsHtml}
   </section>`;

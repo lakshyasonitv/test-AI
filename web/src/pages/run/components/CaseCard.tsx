@@ -3,6 +3,7 @@ import { Busy, Icon, STATUS_ICON } from "./Icon";
 import { authFetch } from "../model";
 import { CASE_BADGE, NARRATIVE_LEAD_IN, STATUS_LABEL, runTokensOf } from "../text";
 import { SaveCasePanel } from "./SaveCasePanel";
+import { caseAttention } from "../../../lib/runAttention";
 
 import { CaseErrorBlock } from "./CaseErrorBlock";
 import { CaseNarrative } from "./CaseNarrative";
@@ -66,6 +67,7 @@ export function CaseCard({ c, index, runId, suite, canSave, onZoom, cardRef }: {
   const onHeaderKey = (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
   const zoom = () => onZoom(screenshotUrl, `screenshot for case ${index + 1}`);
   const caseFromSuite = suite.cases.find((x) => x.caseId === c.caseId);
+  const attention = caseAttention(caseFromSuite ?? c);
   const tokens = details ? runTokensOf(details.results, details.ir?.meta?.title) : null;
 
   return (
@@ -92,7 +94,11 @@ export function CaseCard({ c, index, runId, suite, canSave, onZoom, cardRef }: {
         <span className="case-expand-icon"><Icon name="chevron-down" size={14} /></span>
       </div>
       <div className="case-card-body">
-        {c.blockedBy && <p className="blocked-note">Couldn't finish: {c.blockedBy}.{screenshotUrl ? " The screenshot below is where it stopped." : ""}</p>}
+        {attention.needsAttention > 0
+          ? <p className="blocked-note">Blocked, needs attention: {attention.reasons[0] ?? "sign-in or input needed"}.{screenshotUrl ? " The screenshot below is where it stopped." : ""}</p>
+          : c.blockedBy && <p className="blocked-note">Couldn't finish: {c.blockedBy}.{screenshotUrl ? " The screenshot below is where it stopped." : ""}</p>}
+        {attention.dataChecked && <p className="case-expected">Data checked in Salesforce {attention.dataChecked.ok}/{attention.dataChecked.total}</p>}
+        {!!attention.removed && <p className="case-expected">Removed {attention.removed} test record{attention.removed === 1 ? "" : "s"}</p>}
         <CaseErrorBlock c={c} screenshotUrl={screenshotUrl} />
         {details && <StepTrail c={caseFromSuite} ir={details.ir} status={status} raw={details.raw} tokens={tokens} strict={details.strict} />}
         {details && NARRATIVE_LEAD_IN[status] && caseFromSuite && <CaseNarrative c={caseFromSuite} ir={details.ir} status={status} tokens={tokens} />}

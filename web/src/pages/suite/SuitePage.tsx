@@ -119,7 +119,7 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
     try {
       const { runId } = await api<{ runId: string }>(unattended ? "/api/replay/unattended" : "/api/replay", {
         method: "POST", headers: JSON_HEADERS,
-        body: JSON.stringify(unattended ? { suiteId: (selection as { suiteId?: string }).suiteId } : { ...selection, label, ...(Object.keys(secretInputs).length ? { secretInputs } : {}) }),
+        body: JSON.stringify(unattended ? selection : { ...selection, label, ...(Object.keys(secretInputs).length ? { secretInputs } : {}) }),
       });
       say("Replaying — this costs nothing, the steps are already saved.");
       location.hash = "#/run/" + runId;
@@ -185,7 +185,9 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
             <NeededSecretInputs projectId={suite.projectId} names={needed} values={inputValues} onChange={setInputValues} />
             <button type="button" className="dl-btn-inline" disabled={cases.length === 0}
               title="Signs in with the project's saved login and never asks"
-              onClick={() => { if (cases.length) void startReplay({ suiteId }, "", true); }}>▸ Run unattended</button>
+              onClick={() => { if (cases.length) void startReplay(selectedIds.length ? { suiteId, caseIds: selectedIds } : { suiteId }, "", true); }}>
+              ▸ {selectedIds.length ? `Run ${selectedIds.length} selected unattended` : "Run unattended"}
+            </button>
             <button type="button" className="dl-btn-inline" disabled={selectedIds.length === 0}
               onClick={() => startReplay({ suiteId, caseIds: selectedIds },
                 `Replayed ${selectedIds.length} case${selectedIds.length === 1 ? "" : "s"} from "${suite.name}"`)}>
