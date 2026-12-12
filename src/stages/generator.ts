@@ -60,7 +60,8 @@ function emitAssert(step: Step): string {
   // the user has no reason to doubt. Fail loudly instead of lying quietly.
   if (step.assertion === "url_contains" || step.assertion === "text_contains" ||
       step.assertion === "text_equals" || step.assertion === "title_contains" ||
-      step.assertion === "title_equals" || step.assertion === "opens_url_contains" || step.assertion === "count_equals") {
+      step.assertion === "title_equals" || step.assertion === "opens_url_contains" || step.assertion === "count_equals" ||
+      step.assertion === "alert_contains") {
     if (!comparisonValue(step).trim()) {
       throw new VacuousAssertionError(
         `Step ${step.id}: "${step.assertion}" has no comparison value, which would assert ` +
@@ -195,6 +196,11 @@ function emitAssert(step: Step): string {
 
     case "title_equals":
       return `  await expect(page).toHaveTitle(${q(comparisonValue(step))}, { timeout: ${ASSERT_TIMEOUT_MS} });`;
+
+    // Page-level: the alert the nearest earlier non-assert step raised. The listener was armed BEFORE
+    // that step (generateSpec: alertArmIndexes), so the alert is caught however fast it fires.
+    case "alert_contains":
+      return `  await expectAlert(page, ${valueCode(comparisonValue(step))}, ${ASSERT_TIMEOUT_MS});`;
 
     // Clicks the link and reads the addresses it opens: in a new tab (a custom link's "new window") or
     // this page. Every page request is kept, redirects included, so the link's own address counts even
@@ -641,6 +647,81 @@ function armActionSettle(page, graceMs = 350, loadTimeoutMs = 10000) {
       context.off("page", onPage);
     }
   };
+}
+`;
+
+// -----------------------------------------------------------------------------
+// Alert watch — the `alert_contains` assertion
+// -----------------------------------------------------------------------------
+
+/**
+ * The rule: an `assert` step with assertion "alert_contains" checks the native `window.alert` the
+ * nearest EARLIER non-assert step raised. Only that step is watched: generateSpec emits
+ * `armAlertWatch(page)` at the top of it, and only when an alert_contains follows it, so a spec with
+ * no such assertion has no dialog listener at all and is byte-for-byte what it was.
+ *
+ * WHY A LISTENER ARMED BEFORE THE ACTION, NOT A WAIT AFTER IT: an alert fired inside a click handler
+ * is gone by the time the click returns. Playwright dismisses a dialog nobody listens for, and gives
+ * no way to ask afterwards what it said. Registering afterwards would miss every fast alert.
+ *
+ * THE LISTENER MUST ANSWER THE DIALOG. Once ANY "dialog" listener exists, Playwright stops
+ * auto-dismissing, and an unanswered alert freezes the page for good (the click would hang). The
+ * handler therefore answers every dialog with the same result as Playwright's own default, which
+ * dismisses every dialog except beforeunload (accepted); dismissing and accepting an alert are
+ * equivalent, so an alert is accepted here. A confirm or prompt is dismissed. It records what it saw.
+ * It is a `page.on`, not a `once`: a second dialog in the same action must not be left unanswered.
+ *
+ * WHAT IS AND IS NOT GUARANTEED about a stale alert (one raised by an EARLIER step):
+ *  - Guaranteed: each arm removes the page's previous watch, so a check reads only dialogs seen since
+ *    its own arm. An earlier alert that fired BEFORE the arm is never found by a later check.
+ *  - Mitigated, not guaranteed: an earlier step's alert can fire LATE (after a fetch, a timer), and
+ *    would then land in the next step's watch. So armAlertWatch first lets the previous step finish:
+ *    it waits for network idle (bounded, a timeout is ignored) and then a quiet window of
+ *    ALERT_QUIET_MS during which no listener exists, so Playwright's default dismisses any late
+ *    dialog unrecorded. Only then does it arm.
+ *  - Known limit: an alert that fires later than the idle wait plus the quiet window after the earlier
+ *    step's own settle (a bare setTimeout of more than about a second) can still be taken for the
+ *    watched step's. tests/alertAssertion.e2e.test.ts pins the exact boundary.
+ *  - The watched step is the nearest earlier step that can raise a dialog: `wait` and `assert`
+ *    steps are skipped (a wait between a click and the check must not take the arm).
+ *
+ * ONLY window.alert COUNTS. A confirm() or prompt() is a different thing for the user (it asks a
+ * question), so it fails the check with a message that names the type instead of passing or timing out blind.
+ *
+ * Deliberately no `page.evaluate`, no inner named functions (TD-40's `__name` trap).
+ */
+const ALERT_QUIET_MS = 500;
+const ALERT_WATCH_HELPER = `
+const alertWatches = new WeakMap();
+async function armAlertWatch(page) {
+  const previous = alertWatches.get(page);
+  if (previous) page.off("dialog", previous.onDialog);
+  // Let the previous step finish first (see the helper's comment): no listener is registered here, so a
+  // late dialog from that step is dismissed by Playwright's default and never recorded.
+  await page.waitForLoadState("network" + "idle", { timeout: 2000 }).catch(() => {});
+  await page.waitForTimeout(${ALERT_QUIET_MS});
+  const watch = { seen: [], onDialog: undefined };
+  watch.onDialog = async (dialog) => {
+    watch.seen.push({ type: dialog.type(), message: dialog.message() });
+    if (dialog.type() === "alert" || dialog.type() === "beforeunload") await dialog.accept().catch(() => {});
+    else await dialog.dismiss().catch(() => {});
+  };
+  page.on("dialog", watch.onDialog);
+  alertWatches.set(page, watch);
+}
+async function expectAlert(page, expected, timeoutMs) {
+  const watch = alertWatches.get(page);
+  if (!watch) throw new Error("Expected an alert saying \\"" + expected + "\\", but no earlier step was watching for one.");
+  const squash = (s) => String(s).replace(/\\s+/g, " ").trim();
+  const wanted = squash(expected);
+  const matches = () => watch.seen.some((d) => d.type === "alert" && squash(d.message).includes(wanted));
+  const deadline = Date.now() + timeoutMs;
+  while (!matches() && Date.now() < deadline) await page.waitForTimeout(50);
+  if (matches()) return;
+  const alerts = watch.seen.filter((d) => d.type === "alert");
+  if (alerts.length) throw new Error("Expected an alert saying \\"" + expected + "\\", but the alert said \\"" + alerts.map((d) => d.message).join("\\" / \\"") + "\\".");
+  if (watch.seen.length) throw new Error("Expected an alert (window.alert) saying \\"" + expected + "\\", but the page showed a " + watch.seen[0].type + " dialog (\\"" + watch.seen[0].message + "\\") instead. Only window.alert counts.");
+  throw new Error("Expected an alert saying \\"" + expected + "\\", but the page showed no alert within " + timeoutMs + "ms.");
 }
 `;
 
@@ -1480,6 +1561,7 @@ function stepLabel(step: Step, index: number, baseUrl: string): string {
       if (assertion === "title_equals") return `Assert page title is${val}`;
       if (assertion === "opens_url_contains") return `Assert${name} opens an address containing${val}`;
       if (assertion === "count_equals") return `Assert${name} count is${val}`;
+      if (assertion === "alert_contains") return `Assert an alert says${val}`;
       return `Assert${name} is ${assertion}`;
     }
     default: return `Step ${index + 1}: ${step.action}`;
@@ -1625,6 +1707,12 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
   // A text check after a click on a record's "Details" tab first scrolls its lower sections into
   // being: Lightning draws them only when scrolled to (run 2026-10-26T07-53-42-185Z-83b50b3b).
   const detailsAt = ir.steps.findIndex((s) => s.action === "click" && s.target?.role === "tab" && s.target.name === "Details");
+  // alert_contains (ALERT_WATCH_HELPER): the nearest earlier non-assert step of each check is the one watched.
+  const alertArmIndexes = new Set<number>();
+  ir.steps.forEach((s, j) => {
+    if (s.action !== "assert" || s.assertion !== "alert_contains") return;
+    for (let p = j - 1; p >= 0; p--) if (ir.steps[p].action !== "assert" && ir.steps[p].action !== "wait") { alertArmIndexes.add(p); break; }
+  });
   const orgConnection = ir.steps.some((s) => s.action === "navigate" && isFrontdoorRef(s.target?.url ?? ""));
   const body = ir.steps
     .map((step, i) => {
@@ -1658,7 +1746,7 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
       const action = step.action === "click"
         ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
         : emitted;
-      const code = dismiss + reveal + action + saveThrough;
+      const code = (alertArmIndexes.has(i) ? "await armAlertWatch(page);\n" : "") + dismiss + reveal + action + saveThrough;
       const indented = code.split("\n").map((l) => "    " + l).join("\n");
       return `    await test.step(${q(label)}, async () => {\n${indented}\n      await shot(page, ${q(`${shotDir}/step-${i + 1}.png`)}${step.action === "assert" ? ", true" : ""});\n    });`;
     })
@@ -1701,6 +1789,7 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
     // a spec that calls an undefined function. Always-on cannot fail that way.
     SHOT_HELPER,
     body.includes("armActionSettle(page)") ? ACTION_SETTLE_HELPER : "",
+    body.includes("armAlertWatch(page)") || body.includes("await expectAlert(") ? ALERT_WATCH_HELPER : "",
     needsLocate ? LOCATE_HELPER : "",
     needsScope ? SCOPE_HELPER : "",
     needsField ? FIELD_HELPER : "",

@@ -440,6 +440,7 @@ Routes (`src/server/index.ts`, all new, all 404 when the flag is off): `GET /api
 | `projects.ts` | Projects, their membership, and full CRUD. `deleteProject` is admin-only and **refuses with 409 while the project still holds runs** rather than orphaning them — that refusal, not the absence of the operation, is the safeguard |
 | `library.ts` | The test-case library: cases, versions, suites, suite membership, and every access check on them. D-87: a project's sign-in binding (`project_signin`, one row per project, kind `salesforce-connection`): `getProjectSignIn` (project visible), `setProjectSignIn` / `clearProjectSignIn` (admin; the connection must be listed for the caller's organisation and is never refreshed there), and `boundProjectSignIn` (no access check, for a route that already proved the project visible). A missing table or any read error is "no binding", logged once |
 | `siteHints.ts` (+ `src/server/siteMapHint.ts`) | D-93, `AGENT_SITE_MAP` (default off): PURE hint from the stored site model for a goal run. `screensOf` (active screens, id = content key, name = heading, or the inbound control's name when the heading looks like a table header), `routeTo` (readable click path made from `pathTo`, never a value; a committing move gives a "changes data" note), `rankScreens` (top 3 by word overlap, a suggestion), `hintLines` (one "known screens" line capped at 30 screens / 3000 chars, plus "Known way to ..." for a target; reads no input, setup, sign-in, field or step value; optional secret redaction), `pickLogin`. `siteMapFor` (server) picks the model (the visitor model; signed-in only if a run signs in with a test login, which a general run does not; only a model of the start URL's origin); `siteRank.ts` is the import-free goal ranking the form also uses; `/api/health` gains `agentSiteMap` and `startRecording` carries the lines as `PdfRun.siteMap`; `general.ts` appends them to its observed list and reads them nowhere else (a test pins one mention). New read-only routes `GET .../site-model/screens` and `.../site-model/route`; the goal form shows a "Use the site map" box and a "Screen to test" pick (`siteMap:false` opts out, `siteMapTarget` names a screen). Hints, never evidence |
+| `src/explore/screenName.ts` | D-96: the ONE screen name, used by `siteHints.ts`, `suggest.ts` and `siteCases.ts` (saved `feature`). A screen with 2+ short single-word heads is named after its inbound click, unless that click is generic (its name leads to 2+ screens in the map, or a fallback word list) or committed data (`t.commits`); otherwise its heads, at most 2 and 60 chars. `screenNames(map)` widens a name another screen shares to the full heading, so names stay unique per map |
 | `mapRoutes.ts` | D-89: `registerMapRoutes(app, deps?)` registers `GET /api/projects/:projectId/map/entries`, `PATCH`/`DELETE .../map/entries/:entryId`, `GET .../map/facts`, `POST .../map/facts/:factId/approve` and `/reject`, `GET`/`PUT /api/projects/:projectId/agent-settings`. Viewers read; testers edit, delete, approve (any tester; approver and time recorded); `PUT agent-settings` is admin-only. Project resolved through `assertProjectVisible`. Mounted by `index.ts` (`registerMapRoutes(app)`). `agentEnabled` is enforced in `POST /api/recordings`: an agent trial (PDF or demo) on a project with it off is refused 403; `heal/map/cleanup` flags are still unread. A non-uuid entry/fact id is a 404 |
 | `signup.ts` | Sign-up through Supabase's Admin API rather than the client SDK — the free tier's confirmation mailer hangs, and a 504 on sign-up is indistinguishable from a broken server. `SIGNUP_ENABLED` defaults **on**, so turn it off before exposing the server |
 | `regroundJobs.ts` | A re-ground is a job, not a blocking request: `POST -> 202 {id}` + SSE + polling + cancel. The same protocol runs use, because a 90-second PATCH can report neither progress nor be stopped |
@@ -545,7 +546,8 @@ IR
     value?: string
     assertion?: "visible" | "hidden" | "text_equals" | "text_contains" |
                 "url_contains" | "title_contains" | "title_equals" |
-                "enabled" | "disabled"
+                "enabled" | "disabled" | "opens_url_contains" | "count_equals" |
+                "alert_contains"   // D-95: code-only, never from the model
     preAction?: { action: "hover" | "click", target: Target }
 
   meta.truncationKind?   WHICH grounding rejection truncated this IR ("navigate-url", ...), as a
@@ -563,6 +565,12 @@ check the *page* and take **no target** — `normalizeIR` strips one if the mode
 exists specifically so "verify the page title is X" has a correct compilation target
 (`expect(page).toHaveTitle(...)`) instead of degrading into a body-text search for a string that
 only lives in `<title>` — see `TECH_DEBT.md` TD-06.
+
+**`alert_contains` (D-95).** Also targetless: it checks that a native `window.alert` raised by the
+nearest earlier step that is neither an assert nor a wait says `value`. Only a spec that uses it
+gets the dialog watch (`ALERT_WATCH_HELPER`, `armAlertWatch`, `expectAlert` in `generator.ts`); every
+other spec is byte-identical. The model cannot emit it (`codeOnlyAssertionIds` in `ir.ts` rejects
+it and retries), and a heal that loses one is refused (`heal.ts`).
 
 ### Case Selection (the gate's contract)
 

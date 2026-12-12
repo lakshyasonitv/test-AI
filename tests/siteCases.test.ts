@@ -158,7 +158,7 @@ describe("saving picks", () => {
     expect(key).toBe(suggestionKey(model, suggestionsFor(model).find((s) => s.id === "reach:s2")!));
     await save(model, { picks: [{ key, inputs: {} }] });
     const { meta } = savedIr();
-    expect(meta.feature).toBe("Explored: Orders");
+    expect(meta.feature).toBe("Explored: Your orders");
     expect(meta.source.screen).toBe(model.map.entries.find((e) => e.id === "s2")!.contentKey);
     expect(meta.source.key).toBe(key);
     await save(model, { picks: [{ key, inputs: {} }] });

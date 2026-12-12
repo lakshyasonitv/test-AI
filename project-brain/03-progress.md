@@ -1,5 +1,9 @@
 ﻿# Progress - where we are
 
+*Update 2026-12-12 (Session 3, overnight, user asleep; user approved commit AND push on Lakshya/agentic for this run): Sprint 8 items 1-2 committed + pushed (honest suggestions, alert_contains, D-95/D-96, TD-219/TD-220). Next: land Track B as one commit, fix TD-219 before item 3, then items 3-5, Sprint 7, Sprint 9. Start here: journal/2026-12-12.md, last lines.*
+
+*Update 2026-12-12 (Session 2): pushed cf75b9e (Track A). Sprint 8 items 1-2 and Track B fixes being built by three Sonnet builders; items 3-5 after Track B lands. Start here: journal/2026-12-12.md Session 2.*
+
 *Update 2026-12-12 (later): lsfactory plugin registered in ~/.claude/settings.json (loads after restart). Track A fix round verified (tsc clean, 26/26 site-map tests); waiting on the Opus review of Track B and the test-file audit; then commit both on Lakshya/agentic only. Start here: journal/2026-12-12.md, "Next time start here".*
 
 *Update 2026-12-12 (Session 1): Sprint 4 started. Track A (site map hint in goal runs, AGENT_SITE_MAP, D-93) built and uncommitted; Track B (parked Sprint 4 merged behind four off flags, worktree branch sprint4/flagged) running. Start here: journal/2026-12-12.md.*

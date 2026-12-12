@@ -3,10 +3,12 @@
 ## Agentic sprints to finish (user plan 2026-12-11; no live testing until all are done)
 - [x] User answers on the site map (goal box; explore+approve; both; code picks login), 2026-12-11
 - [x] Sprint 4 Track A (site map hint, AGENT_SITE_MAP): Opus review fixed, committed 2026-12-12 on Lakshya/agentic
-- [ ] Sprint 4 Track B (sprint4/merge behind 4 off flags, worktree sprint4/flagged): running
+- [ ] Sprint 4 Track B (sprint4/merge behind 4 off flags, worktree sprint4/flagged): Opus review done (flag-off verified; ACTION_CACHE livelock + resubmit, sticky strict fallback, bench strict judge); fixes running
 - [ ] Map: 'Test this screen' from SiteMapGraph (skipped in Track A); goal runs adding screens with approval (Sprint 8)
 - [ ] Sprint 3: code merged (6a1ab1b); cassette re-record moves to the final testing round
 - [ ] Sprint 4: the agent reads the site map in goal runs; New test uses the map by default and shows the route before the run
+- [x] Sprint 8 items 1-2 (honest suggestions, alert_contains), two Opus reviews, committed 2026-12-12
+- [ ] TD-219: alert watch's network wait is a no-op after load; fix before Sprint 8 item 3 builds alert cases
 - [ ] Sprint 8: good test cases by default (model test plan from the map, checked by code against the map); drop junk cases from stuck questions; no stock-dependent checks
 - [ ] Sprint 7: regression from agent tests
 - [ ] Sprint 9: self-healing with approval

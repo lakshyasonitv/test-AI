@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ExploreMap } from "../../../../../src/explore/map";
 import type { LoginKey } from "../../../../../src/explore/siteModel";
+import { screenNames } from "../../../../../src/explore/screenName";
 import { suggest } from "../../../../../src/explore/suggest";
 import { api, type Suite } from "../../../lib/api";
 import { jsonBody } from "../../../lib/session";
@@ -27,22 +28,25 @@ function RunCases({ map, onPick }: { map: ExploreMap; onPick: (entryId: string) 
   const creds = login.username && login.password ? { username: login.username, password: login.password } : undefined;
   const start = (go: () => Promise<ExploreCaseRun>) => { setErr(""); go().then(setRes, (e) => setErr(String(e?.message ?? e))); };
   // A case with a need that has no value yet is not run: it is listed apart.
-  const missing = (s: (typeof all)[number]) => s.needs.some((n) => !inputs[n.name]?.trim());
+  // What is typed belongs to ONE case (two cases that both ask for "expected result text" need different values).
+  const val = (s: Sg, name: string) => inputs[`${s.id}:${name}`]?.trim() ?? "";
+  const missing = (s: (typeof all)[number]) => s.needs.some((n) => !val(s, n.name));
   const ready = all.filter((s) => picked.has(s.id) && !missing(s));
   const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (!n.delete(id)) n.add(id); return n; });
-  const label = (id: string) => map.entries.find((e) => e.id === id)?.label ?? id;
+  const names = screenNames(map);
+  const label = (id: string) => names.get(id)?.name ?? map.entries.find((e) => e.id === id)?.label ?? id;
   return <section className="rx-ag-cases" aria-label="Suggested cases">
     <div className="rx-ag-cases-bar">
       <h2 className="rx-ag-cases-h">Suggested cases ({all.length})</h2>
       {all.length > 0 && <span className="rx-ag-hint">{GROUPS.map(([k, t]) => [t, all.filter((x) => x.kind === k).length] as const).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`).join(" · ")}</span>}
       {all.length > 0 && <button type="button" className="dl-btn-inline" onClick={() => setPicked(picked.size === all.length ? new Set() : new Set(all.map((s) => s.id)))}>{picked.size === all.length ? "Clear selection" : "Select all"}</button>}
       <span className="rx-ag-gspace" />
-      <button type="button" className="run-btn rx-ag-cta" disabled={!ready.length} onClick={() => start(() => runExploreCases(map.runId, { ids: ready.map((s) => s.id), inputs, creds }))}>Run selected ({ready.length})</button>
-      <button type="button" className="dl-btn-inline" onClick={() => start(() => replayExploreCases(map.runId, { creds, secret: inputs[all.filter((s) => picked.has(s.id)).flatMap((s) => s.needs).find((n) => n.secret && inputs[n.name])?.name ?? ""] }))}>Replay saved cases (no AI)</button>
+      <button type="button" className="run-btn rx-ag-cta" disabled={!ready.length} onClick={() => start(() => runExploreCases(map.runId, { ids: ready.map((s) => s.id), inputs: {}, caseInputs: Object.fromEntries(ready.map((s) => [s.id, Object.fromEntries(s.needs.map((n) => [n.name, val(s, n.name)]))])), creds }))}>Run selected ({ready.length})</button>
+      <button type="button" className="dl-btn-inline" onClick={() => start(() => replayExploreCases(map.runId, { creds, secret: all.filter((s) => picked.has(s.id)).flatMap((s) => s.needs.filter((n) => n.secret).map((n) => val(s, n.name))).find(Boolean) ?? "" }))}>Replay saved cases (no AI)</button>
     </div>
     {err && <p role="alert" className="rx-ag-unmet">{err}</p>}
     {res?.runId && <p role="status">Started: <a href={`#/run/${res.runId}`}>open the run for steps, verdicts, screenshots and video</a></p>}
-    {(() => { const waiting = all.filter((s) => picked.has(s.id) && missing(s)).map((s) => ({ id: s.id, needs: s.needs.filter((n) => !inputs[n.name]?.trim()).map((n) => n.name) })); const list = [...waiting, ...(res?.blocked ?? [])];
+    {(() => { const waiting = all.filter((s) => picked.has(s.id) && missing(s)).map((s) => ({ id: s.id, needs: s.needs.filter((n) => !val(s, n.name)).map((n) => n.name) })); const list = [...waiting, ...(res?.blocked ?? [])];
       return list.length > 0 && <div className="rx-ag-warn"><b>Needs input, not run</b><ul className="rx-ag-list">{list.map((b) => <li key={b.id}><b>{all.find((s) => s.id === b.id)?.title ?? b.id}</b> <span className="rx-ag-hint">needs {b.needs.join(", ")}</span></li>)}</ul></div>; })()}
     {!all.length && <p className="rx-ag-hint">Suggestions appear once the map has forms, validation or a flow.</p>}
     {GROUPS.map(([kind, title]) => { const list = all.filter((s) => s.kind === kind); return list.length > 0 && <div key={kind} className="rx-ag-case-group">
@@ -58,7 +62,7 @@ function RunCases({ map, onPick }: { map: ExploreMap; onPick: (entryId: string) 
           <ol className="rx-ag-steps-list">{s.path && <li>Open {s.path}</li>}{s.steps.map((st, i) => <li key={i}>{stepLine(st)}</li>)}</ol></details>}
         <span className="rx-ag-case-ev">Evidence: {s.evidence.entries.map((id) => <button key={id} type="button" className="rx-ag-entry" onClick={() => onPick(id)}>{label(id)}</button>)}</span>
         {s.needs.map((n) => <label key={n.name} className="rx-ag-hint">{n.name} ({n.why}){" "}
-          <input className="project-form-input" type={n.secret ? "password" : "text"} value={inputs[n.name] ?? ""} onChange={(e) => setInputs({ ...inputs, [n.name]: e.target.value })} /></label>)}
+          <input className="project-form-input" type={n.secret ? "password" : "text"} value={inputs[`${s.id}:${n.name}`] ?? ""} onChange={(e) => setInputs({ ...inputs, [`${s.id}:${n.name}`]: e.target.value })} /></label>)}
       </li>)}</ul>
     </div>; })}
     <details className="rx-ag-more">
@@ -93,7 +97,8 @@ function SaveCases({ map, save }: { map: ExploreMap; save: SaveTarget }) {
     void loadSuites();
   }, [projectId, login]);
   const toggle = (key: string) => setPicked((s) => { const n = new Set(s); if (!n.delete(key)) n.add(key); return n; });
-  const label = (id: string) => map.entries.find((e) => e.id === id)?.label ?? id;
+  const names = screenNames(map);
+  const label = (id: string) => names.get(id)?.name ?? map.entries.find((e) => e.id === id)?.label ?? id;
   const title = (key: string) => all?.find((s) => s.key === key)?.title ?? key;
   const go = () => {
     setErr(""); setRes(null);

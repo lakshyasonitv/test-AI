@@ -309,6 +309,8 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "read org A's project suggestions", method: "get", path: `/api/projects/${PROJ_A1}/site-model/suggestions?login=visitor`, mounted: "GET /api/projects/:projectId/site-model/suggestions" },
   { name: "save cases into org A's project", method: "post", path: `/api/projects/${PROJ_A1}/site-model/cases`, body: { login: "visitor", picks: [], suite: null }, mounted: "POST /api/projects/:projectId/site-model/cases" },
   { name: "read which of org A's cases are stale", method: "get", path: `/api/projects/${PROJ_A1}/site-model/stale-cases`, mounted: "GET /api/projects/:projectId/site-model/stale-cases" },
+  { name: "read org A's site-map screens", method: "get", path: `/api/projects/${PROJ_A1}/site-model/screens?login=visitor`, mounted: "GET /api/projects/:projectId/site-model/screens" },
+  { name: "read a route in org A's site map", method: "get", path: `/api/projects/${PROJ_A1}/site-model/route?login=visitor&screen=x`, mounted: "GET /api/projects/:projectId/site-model/route" },
   { name: "read org A's project test-secret status", method: "get", path: `/api/projects/${PROJ_A1}/test-secrets`, mounted: "GET /api/projects/:projectId/test-secrets" },
   { name: "save a test login into org A's project", method: "put", path: `/api/projects/${PROJ_A1}/test-secrets/login`, body: { username: "u", password: "p" }, mounted: "PUT /api/projects/:projectId/test-secrets/login" },
   { name: "remove org A's project test login", method: "delete", path: `/api/projects/${PROJ_A1}/test-secrets/login`, mounted: "DELETE /api/projects/:projectId/test-secrets/login" },

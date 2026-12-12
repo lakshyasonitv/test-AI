@@ -1894,6 +1894,7 @@ function formatIrStep(step) {
       if (assertion === "visible") return `Check that ${targetDesc} appears on the page`;
       if (assertion === "hidden") return `Check that ${targetDesc} is not shown`;
       if (assertion === "count_equals") return `Check that there ${step.value === "1" ? "is" : "are"} ${step.value || "0"} of ${targetDesc} on the page`;
+      if (assertion === "alert_contains") return `Check an alert says "${step.value || ""}"`;
       if (assertion === "url_contains") return `Check the page address contains "${step.value || target?.url || ""}"`;
       // A record field's value (Target.field): read inside that field on the record page, not anywhere.
       if (target?.field && (assertion === "text_contains" || assertion === "text_equals")) return `Check that the "${target.field}" field shows "${step.value || ""}"`;
@@ -1939,6 +1940,7 @@ function describeScreenshot(steps) {
   if (assertion === "hidden") return `The page after confirming ${targetDesc} was not shown.`;
   if (assertion === "count_equals") return `The page showing the expected number of ${targetDesc}.`;
   if (assertion === "url_contains") return "The page at the address the test expected to land on.";
+  if (assertion === "alert_contains") return "The page after the browser showed the alert the test expected.";
   if (assertion === "text_contains" || assertion === "text_equals") return "The page showing the text the test was checking for.";
   return "The page in its final, confirmed state.";
 }

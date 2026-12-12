@@ -121,6 +121,8 @@ export function formatIrStep(step: Step | null | undefined): string {
       if (assertion === "hidden") return `Check that ${targetDesc} is not shown`;
       if (assertion === "url_contains") return `Check the page address contains "${step.value || target?.url || ""}"`;
       if (assertion === "opens_url_contains") return `Check that ${targetDesc} opens an address containing "${step.value || ""}"`;
+      // Page-level: the alert the step before this one raised (generator.ts, ALERT_WATCH_HELPER).
+      if (assertion === "alert_contains") return `Check an alert says "${step.value || ""}"`;
       if (assertion === "count_equals") return `Check that there ${step.value === "1" ? "is" : "are"} ${step.value || "0"} of ${targetDesc} on the page`;
       // A record field's value (Target.field): read inside that field on the record page, not anywhere.
       if (target?.field && (assertion === "text_contains" || assertion === "text_equals")) return `Check that the "${target.field}" field shows "${step.value || ""}"`;      if (assertion === "text_contains") return `Check that the text "${step.value || ""}" is displayed`;
@@ -253,6 +255,12 @@ export function parseIrStep(text: string, base?: Step, idHint?: string): ParseRe
     const value = m[1];
     const changed = !base || base.assertion !== "url_contains" || (base.value || base.target?.url || "") !== value;
     return { ok: true, step: { ...(base ?? { id, action: "assert" }), id, action: "assert", assertion: "url_contains", value, target: undefined }, changed, targetChanged: false };
+  }
+  if ((m = /^Check an alert says\s+"([\s\S]*)"$/i.exec(raw))) {
+    // Page-level like the address check: no target. Reading it onto the base keeps every other field.
+    const value = m[1];
+    const changed = !base || base.assertion !== "alert_contains" || (base.value ?? "") !== value;
+    return { ok: true, step: { ...(base ?? { id, action: "assert" }), id, action: "assert", assertion: "alert_contains", value, target: undefined }, changed, targetChanged: false };
   }
   if ((m = /^Check that the text\s+"([\s\S]*)"\s+is displayed$/i.exec(raw))) {
     const value = m[1];

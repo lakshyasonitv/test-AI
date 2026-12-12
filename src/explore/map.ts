@@ -102,6 +102,8 @@ export interface FrontierItem {
   choices?: string[];
   via: Step[];
   status: ItemStatus; why?: string; unlock?: string; into?: string;
+  /** Set by askAboutStuck: this blocked item is a question about a stuck control, not a branch that needs an input. Older maps lack it; `isStuckAsk` then compares `unlock` with the question the item's own fields give. */
+  stuck?: true;
   code: boolean;
   tries: number; turns: number;
 }
@@ -151,7 +153,7 @@ function jaccard(a: Set<string>, b: Set<string>): number {
 const fieldNames = (fs: FieldFact[]) => fs.map((f) => f.name);
 const sameHeads = (a: string[], b: string[]) => a.join("|") === b.join("|");
 /** A digit run (norm writes digits as %23) in the last path segment: the address of a record, not of a named screen. (A hex id holds digits too, so it is covered.) */
-const ID_SEG = /%23/;
+export const ID_SEG = /%23/;
 const lastSeg = (r: string) => segs(r).at(-1) ?? "";
 
 export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entry: MapEntry; isNew: boolean; transition?: Transition } {
@@ -355,6 +357,9 @@ export function pathTo(map: ExploreMap, entryId: string): { short: { url: string
 export const stuckQuestion = (i: Pick<FrontierItem, "control" | "fields" | "key">) =>
   `How do I get past "${(i.control?.name ?? i.fields?.join(", ") ?? i.key).slice(0, 80)}"? (a hint, or "skip")`;
 
+/** A blocked item that is only the question a stuck control became (structural marker, else the question recomputed from the item's own fields; never a regex on `why`). */
+export const isStuckAsk = (i: FrontierItem) => i.stuck === true || (!!i.unlock && i.unlock === stuckQuestion(i));
+
 /**
  * When a walk ends, every stuck item waits for the person instead of being dropped: it becomes blocked on a question (the coverage
  * panel shows it with a box and "Resume exploring"). Returns how many now wait.
@@ -365,6 +370,7 @@ export function askAboutStuck(map: ExploreMap): number {
     if (i.status !== "stuck") continue;
     const q = stuckQuestion(i);
     i.status = "blocked";
+    i.stuck = true;
     i.unlock = q;
     i.why = `stuck: ${i.why ?? ""}`.slice(0, 200);
     if (!map.inputs.some((x) => x.name === q)) map.inputs.push({ name: q, secret: false, supplied: false });
@@ -388,7 +394,7 @@ export function skipAnswered(map: ExploreMap, inputs: Record<string, string>): R
 
 export function reopen(map: ExploreMap, supplied: string[]): number {
   let n = 0;
-  for (const i of map.frontier) if (i.status === "blocked" && i.unlock && supplied.includes(i.unlock)) { i.status = "open"; i.why = undefined; n++; }
+  for (const i of map.frontier) if (i.status === "blocked" && i.unlock && supplied.includes(i.unlock)) { i.status = "open"; i.why = undefined; delete i.stuck; n++; }
   return n;
 }
 

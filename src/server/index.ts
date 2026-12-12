@@ -3169,12 +3169,12 @@ app.post("/api/replay/unattended", requireRole("tester"), (req, res) => startRep
 const exploreCases = (replay: boolean): express.RequestHandler => async (req, res) => {
   const exploreRunId = req.params.runId;
   if (!RUN_ID.test(exploreRunId) || !(await canAccessRun(req, exploreRunId))) return res.sendStatus(403);
-  const { ids, inputs, creds, secret } = req.body ?? {};
+  const { ids, inputs, creds, secret, caseInputs } = req.body ?? {};
   try {
     const userId = req.user?.id ?? LOCAL_USER_ID;
     const projectId = (await fetchRunScopes([exploreRunId]))?.get(exploreRunId)?.projectId ?? undefined;
     const out = await runExploreCases({
-      exploreRunId, replay, secret: typeof secret === "string" ? secret : undefined, ids: Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : [], inputs: inputs && typeof inputs === "object" ? inputs : {},
+      exploreRunId, replay, secret: typeof secret === "string" ? secret : undefined, ids: Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : [], inputs: inputs && typeof inputs === "object" ? inputs : {}, caseInputs: caseInputs && typeof caseInputs === "object" ? caseInputs : undefined,
       creds: creds?.username && creds?.password ? { username: String(creds.username), password: String(creds.password), secret: true } : undefined,
       ...(projectId ? await testSiteHostFor(req.organisationId!, projectId, JSON.parse(readFileSync(path.join(RUNS_DIR, exploreRunId, "explore", "map.json"), "utf8")).startUrl) : {}),
       onEvent: (event) => {

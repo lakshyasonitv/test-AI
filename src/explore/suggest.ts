@@ -2,7 +2,8 @@
 import type { Step } from "../schema/ir.js";
 import { SECRET_INPUT_REF } from "../stages/credentials.js";
 import { formatIrStep } from "../stages/stepText.js";
-import type { ExploreMap, FrontierItem, MapEntry, ScreenState, Transition } from "./map.js";
+import { ID_SEG, isStuckAsk, type ExploreMap, type FrontierItem, type MapEntry, type ScreenState, type Transition } from "./map.js";
+import { screenNames } from "./screenName.js";
 
 export interface Suggestion {
   id: string;
@@ -79,6 +80,8 @@ export function suggest(map: ExploreMap): Suggestion[] {
   };
   /** Steps it takes to get from the start to a screen. */
   const stepsTo = (id: string): number => { const t = trans(entry(id)?.from ?? ""); return t && t.from !== id ? stepsTo(t.from) + t.steps.length : 0; };
+  /** A link's path with id-like segments (digits, the map's normalised "%23") as one, so /product/1 and /product/2 are the same page template. */
+  const templateOf = (href: string) => { try { return new URL(href).pathname.split("/").map((x) => (ID_SEG.test(x) || /^\d+$/.test(x) ? "%23" : x)).join("/"); } catch { return href; } };
   const pathOf = (route: string) => { try { const u = new URL(route); return u.pathname + u.search; } catch { return route; } };
   /**
    * The check that the target screen is showing: its first heading that the screen we came from does not also show. Steps of one URL
@@ -130,6 +133,9 @@ export function suggest(map: ExploreMap): Suggestion[] {
   };
   /** The move's own steps: from the click that started it (steps stay cumulative so the move replays from landing on the screen). */
   const ownSteps = (t: Transition) => t.steps.slice(t.own?.steps ?? 0);
+  /** A screen's name in every title: the one siteHints uses (screenName.ts), not the entry's own `label` ("Products · Total" for a cart). */
+  const names0 = screenNames(map);
+  const label = (e: MapEntry): string => names0.get(e.id)?.name ?? e.label;
   const needsText = [{ name: "expected result text", why: "no outcome was observed for this case", secret: false }];
   const names = (e: MapEntry) => [...e.controls.map((c) => c.name), ...e.fields.map((f) => f.name), ...e.heads].map(norm);
 
@@ -167,7 +173,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
     const from = entry(t?.from ?? "");
     if (!t || !from || from.id === e.id || t.commits) continue;
     const expect = arrived(e, from);
-    add({ id: `reach:${e.id}`, kind: "normal", title: `Open ${e.label} from ${from.label}`, entries: [t.from, e.id], transitions: [t.id], path: t.from, ...via(t), expect, needs: expect ? [] : needsText,
+    add({ id: `reach:${e.id}`, kind: "normal", title: `Open ${label(e)} from ${label(from)}`, entries: [t.from, e.id], transitions: [t.id], path: t.from, ...via(t), expect, needs: expect ? [] : needsText,
       group: { key: `reach|${pathOf(e.route)}`, cost: stepsTo(t.from) + t.steps.length } }, "reach");
   }
 
@@ -175,7 +181,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
     const t = trans(e.from ?? "");
     if (t?.commits) {
       const expect = arrived(e, entry(t.from)!);
-      add({ id: `flow:${e.id}`, kind: "normal", title: `Complete the flow to ${e.label}`, entries: [t.from, e.id], transitions: [t.id], path: t.from, ...via(t), expect, needs: expect ? [] : needsText, needsSetup: true });
+      add({ id: `flow:${e.id}`, kind: "normal", title: `Complete the flow to ${label(e)}`, entries: [t.from, e.id], transitions: [t.id], path: t.from, ...via(t), expect, needs: expect ? [] : needsText, needsSetup: true });
     }
     const coupon = e.fields.filter((f) => COUPON.test(f.name));
     let changes = 0;
@@ -204,12 +210,19 @@ export function suggest(map: ExploreMap): Suggestion[] {
         const seen = fresh && opened !== "dialog" && opened !== "menu" ? changeExpect(e, fresh) : null;
         if (fresh && seen) {
           changes++;
-          add({ id: `change:${s.id}`, kind: "normal", title: `${what || "The page"} shows ${fresh}`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id, ...move, expect: seen, needs: [],
-            group: tk ? { key: `change|${tk}|${norm(fresh)}`, cost: stepsTo(e.id) + move.steps.length } : undefined }, "change");
+          // Two or more added links that go to the SAME page (one detail template: products, rows) are a list of data items. Which ones are
+          // there depends on stock and on the data, so no one of them is asserted: the case keeps the move, names what it does, and the
+          // person supplies the check. Links to different pages (a sub-menu opening) are navigation, not data, and keep the item check.
+          const linkOf = (n: string) => { const c = e.controls.find((x) => x.role === "link" && norm(x.name) === norm(n)); return c?.href && !c.inPage && !c.anchor ? templateOf(c.href) : ""; };
+          const mine = linkOf(fresh);
+          const list = !!mine && s.added.filter((n) => linkOf(n) === mine).length >= 2;
+          add({ id: `change:${s.id}`, kind: "normal", title: list ? `${what || "The page"} changes the list` : `${what || "The page"} shows ${fresh}`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id, ...move,
+            expect: list ? null : seen, needs: list ? needsText : [],
+            group: tk ? { key: `change|${tk}|${list ? "list" : norm(fresh)}`, cost: stepsTo(e.id) + move.steps.length } : undefined }, "change");
         }
       }
       if (s.kind === "validation" && !cf && s.errors.length) {
-        add({ id: `required:${s.id}`, kind: "validation", title: `Submit ${e.label} with problems`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id,
+        add({ id: `required:${s.id}`, kind: "validation", title: `Submit ${label(e)} with problems`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id,
           ...via(by), expect: { type: "text_visible", text: s.errors[0] }, needs: [] });
       }
       if (s.kind === "reveal") {
@@ -217,7 +230,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
         // Without a transition or recorded steps (a map saved before steps were recorded) there is no case to offer: a "needs" entry
         // would be satisfied by anything typed into it, and the case would then run without the action and fail for a reason that
         // has nothing to do with the site.
-        if (f && (by || mine)) add({ id: `reveal:${s.id}`, kind: "normal", title: `${f.name} appears on ${e.label}`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id,
+        if (f && (by || mine)) add({ id: `reveal:${s.id}`, kind: "normal", title: `${f.name} appears on ${label(e)}`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id,
           ...(by ? via(by) : { steps: mine!.map(shown), recorded: mine! }), expect: { type: "element_visible", role: f.role, name: f.name }, needs: [] });
       }
     }
@@ -247,7 +260,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
     if (!from || !to || t.inferred || t.commits || (!own.some((x) => x.action === "fill") && !ownSupplied) || !t.steps.length) continue;
     if (t.toState && t.toState === t.fromState) continue; // the pop-up stayed as it was: nothing observable
     const expect = toState ? stateExpect(from, toState) : to.id !== from.id && !to.status ? head(to, from) : null;
-    const outcome = toState?.added[0] ?? toState?.errors[0] ?? (to.id !== from.id ? to.label : "");
+    const outcome = toState?.added[0] ?? toState?.errors[0] ?? (to.id !== from.id ? label(to) : "");
     // Two different forms reaching the same screen are two cases: the outcome is keyed with the form (its item, else its field set).
     const form = t.item || [...own.filter((x) => x.action === "fill" || x.action === "select" || x.action === "check").map((x) => x.target?.name ?? ""), ...supplied.map((x) => x.name)].sort().join("|");
     const key = `${form}#${toState?.id ?? (to.id !== from.id ? to.id : "")}`;
@@ -286,7 +299,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
     const kept = body.filter((x, i) => (field(x) ? lastOf.get(`${x.action}|${keyOf(x)}`) === i : !(lastClick && x.action === "click" && keyOf(x) === keyOf(lastClick))));
     const clean = [...head0, ...kept, ...(lastClick ? [lastClick] : [])];
     const shownClean = clean.map(shown);
-    const where = (from.states.find((s) => s.id === t.fromState && s.kind === "dialog")?.added[0]) ?? from.label;
+    const where = (from.states.find((s) => s.id === t.fromState && s.kind === "dialog")?.added[0]) ?? label(from);
     const needs = secrets.map((s) => ({ name: s.name, why: "filled from a supplied input during the exploration; the saved test asks for it again", secret: isSecret(s) }));
     submits.push({ t, from, to, toState, clean, expect, outcome, needs });
     add({ id: `submit:${t.id}`, kind: "normal", title: `${where}: ${trigger(t) || "Submit"} shows ${outcome}`, entries: to.id === from.id ? [from.id] : [from.id, to.id], transitions: [t.id], states: toState ? [toState.id] : [], path: from.id,
@@ -321,13 +334,13 @@ export function suggest(map: ExploreMap): Suggestion[] {
   const cands: Cand[] = [];
   /** The chain's steps with an arrival check after each hop; null when a hop has no durable steps or lost an input. */
   const walk = (chain: Transition[], withSetup: boolean) => {
-    const steps: Step[] = [], labels: string[] = [root!.label];
+    const steps: Step[] = [], labels: string[] = [label(root!)];
     let n = 0, last: Suggestion["expect"] = null;
     const setupAt = withSetup && setupFor ? entry(setupFor.at) : undefined;
     if (setupFor && withSetup) {
       steps.push(...setupFor.steps);
       const got = setupAt && setupAt.id !== root!.id ? arrived(setupAt, root!) : null;
-      if (setupAt && setupAt.id !== root!.id && !chain.some((t) => t.to === setupAt.id)) labels.push(setupAt.label); // a screen the way passes anyway is named once
+      if (setupAt && setupAt.id !== root!.id && !chain.some((t) => t.to === setupAt.id)) labels.push(label(setupAt)); // a screen the way passes anyway is named once
       if (got) { steps.push(assertOf(got, `j-a${n++}`)); last = got; }
       steps.push({ id: `j-n${n++}`, action: "navigate", target: { url: map.startUrl } });
     }
@@ -337,7 +350,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
       if (!mine.length || t.inferred || SUPPLIED_LINE(t)) return null;
       steps.push(...mine);
       const to = entry(t.to), from = entry(t.from);
-      labels.push(to?.label ?? t.to);
+      labels.push(to ? label(to) : t.to);
       const got = to && from ? arrived(to, from) : null;
       if (got) { steps.push(assertOf(got, `j-a${n++}`)); last = got; }
     }
@@ -366,7 +379,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
       const got = arrived(e, entry(t.from)!);
       if (!got) continue;
       const last = got;
-      cands.push({ id: `journey:${t.id}`, outcome: true, seq: [...chain.map((x) => x.to), e.id], labels: [...w.labels, e.label],
+      cands.push({ id: `journey:${t.id}`, outcome: true, seq: [...chain.map((x) => x.to), e.id], labels: [...w.labels, label(e)],
         recorded: [...w.steps, ...hopSteps(t), assertOf(got, "j-end")], expect: last,
         entries: [root.id, ...(setupFor && entry(setupFor.at) ? [setupFor.at] : []), ...chain.map((x) => x.to), e.id], transitions: [...chain.map((x) => x.id), t.id], states: [], path: t.from, needs: [] });
     }
@@ -393,10 +406,11 @@ export function suggest(map: ExploreMap): Suggestion[] {
     add({ id: c.id, kind: "normal", title: `Journey: ${c.labels.join(" → ")}`, entries: c.entries, transitions: c.transitions, states: c.states, path: c.path, steps: display, recorded: c.recorded, journey: true, expect: c.expect, needs: c.needs }, "journeys");
   }
 
-  for (const i of map.frontier.filter((x): x is FrontierItem => x.status === "blocked" && !!x.unlock)) {
+  for (const i of map.frontier.filter((x): x is FrontierItem => x.status === "blocked" && !!x.unlock && !isStuckAsk(x))) {
     const target = entry(i.into ?? "");
-    const label = i.label ?? i.control?.name ?? i.fields?.join(", ") ?? i.key;
-    add({ id: `blocked:${i.id}`, kind: "normal", title: `${label} on ${entry(i.entry)?.label ?? i.entry}`, entries: [i.entry, ...(target ? [target.id] : [])], path: i.entry,
+    const what = i.label ?? i.control?.name ?? i.fields?.join(", ") ?? i.key;
+    const on = entry(i.entry);
+    add({ id: `blocked:${i.id}`, kind: "normal", title: `${what} on ${on ? label(on) : i.entry}`, entries: [i.entry, ...(target ? [target.id] : [])], path: i.entry,
       steps: [...(i.choices ?? []).map((c) => ({ check: c })), { fill: { field: i.unlock!, value: { input: i.unlock! } } }], expect: head(target, entry(i.entry)), needs: [{ name: i.unlock!, why: i.why ?? "needed to get past this step", secret: /card|cvv|password|otp/i.test(i.unlock!) }, ...(head(target, entry(i.entry)) ? [] : needsText)] });
   }
   return [...buckets.journeys, ...collapse(buckets.reach), ...collapse(buckets.dialog), ...collapse(buckets.change), ...buckets.submit, ...buckets.rest];

@@ -2,6 +2,7 @@
 import crypto from "node:crypto";
 import { z } from "zod";
 import { caseIr, signInRange } from "../explore/cases.js";
+import { screenNames } from "../explore/screenName.js";
 import type { LoginKey, SiteModel } from "../explore/siteModel.js";
 import { suggest, type Suggestion } from "../explore/suggest.js";
 import { getServiceClient } from "../db.js";
@@ -26,9 +27,12 @@ async function projectInOrg(client: NonNullable<ReturnType<typeof getServiceClie
 }
 
 /** "<prefix>:<12 hex>" from content keys only, so it survives renumbering and new revisions. */
-export function suggestionKey(model: SiteModel, s: Suggestion): string {
+export function suggestionKey(model: SiteModel, s: Suggestion, merged = false): string {
   const [prefix, ...rest] = s.id.split(":");
-  const entries = s.evidence.entries.map((id) => model.map.entries.find((e) => e.id === id));
+  // The case's OWN screens, not the evidence: a case that stands for a group (the same move on several screens) gains evidence whenever
+  // another screen joins its group, which would change its key and save it twice. `merged` is the old, evidence-based key, kept only to
+  // find a case saved under it (saveSuggestions); a case that was never merged has the same key both ways.
+  const entries = (merged || !s.screens ? s.evidence.entries : s.screens).map((id) => model.map.entries.find((e) => e.id === id));
   const state = entries.flatMap((e) => e?.states ?? []).find((x) => x.id === s.evidence.states[0]);
   const extra = state ? [state.kind, ...state.added, "|", ...state.errors]
     : prefix === "blocked" ? [model.map.frontier.find((i) => `blocked:${i.id}` === s.id)?.unlock ?? ""]
@@ -57,8 +61,9 @@ export async function saveSuggestions(
   }
   const day = (deps.now ?? (() => new Date().toISOString()))().slice(0, 10);
   const all = suggestionsFor(model);
+  const names = screenNames(model.map);
   const refused: Refused[] = [];
-  const ready: { key: string; s: Suggestion; ir: ReturnType<typeof caseIr>; runId: string; screens: string }[] = [];
+  const ready: { legacy: string; key: string; s: Suggestion; ir: ReturnType<typeof caseIr>; runId: string; screens: string }[] = [];
   for (const pick of body.picks) {
     const s = all.find((x) => x.key === pick.key);
     if (!s) { refused.push({ key: pick.key, reason: "no longer in the site map" }); continue; }
@@ -69,11 +74,11 @@ export async function saveSuggestions(
       // The screen the case ends on: its label and staleness mark follow that screen, not the one it starts from.
       const screen = [...s.evidence.entries].reverse().map((id) => model.map.entries.find((e) => e.id === id)).find(Boolean) ?? model.map.entries.find((e) => e.id === s.path);
       const secret = s.needs.find((n) => n.secret)?.name;
-      const ir = { ...built, meta: { ...built.meta, feature: `Explored: ${screen?.label ?? s.path}`,
+      const ir = { ...built, meta: { ...built.meta, feature: `Explored: ${(screen && names.get(screen.id)?.name) ?? screen?.label ?? s.path}`,
         sourcePrompt: `Explored on ${new URL(model.map.startUrl).host} on ${day}: ${s.title}`,
         source: { kind: "explore" as const, key: s.key, screen: screen?.contentKey ?? "", revision: model.revision, login: model.login, ...(signInRange(built) ? { signIn: signInRange(built) } : {}), ...(secret ? { secretInput: secret } : {}) } } };
-      const labels = s.evidence.entries.map((id) => model.map.entries.find((e) => e.id === id)?.label ?? id).join(", ");
-      ready.push({ key: s.key, s, ir, runId: model.screens[screen?.contentKey ?? ""]?.lastRun ?? "", screens: labels });
+      const labels = s.evidence.entries.map((id) => names.get(id)?.name ?? model.map.entries.find((e) => e.id === id)?.label ?? id).join(", ");
+      ready.push({ legacy: suggestionKey(model, s, true), key: s.key, s, ir, runId: model.screens[screen?.contentKey ?? ""]?.lastRun ?? "", screens: labels });
     } catch (err) { refused.push({ key: pick.key, reason: (err as Error).message }); }
   }
   const saved: Saved[] = [];
@@ -84,8 +89,9 @@ export async function saveSuggestions(
   const suiteId = !body.suite ? undefined : "id" in body.suite ? body.suite.id : (await createSuite(userId, orgId, role, projectId, body.suite.newName)).id;
   for (const r of ready) {
     try {
-      const { data } = await client.from("test_cases").select("id").eq("project_id", projectId).eq("ir->meta->source->>key", r.key).limit(1);
-      const found = (data as { id: string }[] | null)?.[0];
+      const find = async (key: string) => ((await client.from("test_cases").select("id").eq("project_id", projectId).eq("ir->meta->source->>key", key).limit(1)).data as { id: string }[] | null)?.[0];
+      // A case saved before the key stopped following merged evidence is found under the old key and re-saved under the new one.
+      const found = (await find(r.key)) ?? (r.legacy !== r.key ? await find(r.legacy) : undefined);
       if (found) {
         const row = await updateCase(userId, orgId, role, found.id, { ir: r.ir, changeNote: `Explored again: ${r.s.title} (revision ${model.revision})` });
         if (suiteId) await addCaseToSuite(userId, orgId, role, suiteId, found.id);

@@ -87,6 +87,11 @@ export const Step = z.object({
     "opens_url_contains",
     // The number of VISIBLE elements with this role and exact name equals `value` (an agent run's count check).
     "count_equals",
+    // The step BEFORE this one (the nearest non-assert step) made the browser show a native
+    // window.alert whose message contains `value`. Page-level (no target): an alert's text is never
+    // on the page, so a page-text check could not express it. Set by code only (the model may not
+    // emit it: ir.ts rejects it); the generator arms the listener before that earlier action.
+    "alert_contains",
   ]).optional(),
   preAction: z.object({
     action: z.enum(["hover", "click"]),

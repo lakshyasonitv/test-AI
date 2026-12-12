@@ -11,6 +11,9 @@ import { pathTo, type ExploreMap } from "./map.js";
 import { INPUT_PLACEHOLDER, lastSetup, suggest, type Suggestion } from "./suggest.js";
 
 /** Inputs a suggestion still needs. A blank value counts as missing. */
+/** A case's inputs: the shared ones by need name, overridden by what the person typed for this case alone (`caseInputs[caseId]`). */
+export const inputsOf = (inputs: Record<string, string>, caseInputs: Record<string, Record<string, string>> | undefined, id: string): Record<string, string> =>
+  ({ ...inputs, ...(caseInputs?.[id] ?? {}) });
 export const unmetNeeds = (s: Suggestion, inputs: Record<string, string>): string[] =>
   s.needs.filter((n) => !inputs[n.name]?.trim()).map((n) => n.name);
 
@@ -140,7 +143,7 @@ export function signInRange(ir: IR): { from: number; to: number } | undefined {
 }
 
 export async function runExploreCases(o: {
-  exploreRunId: string; ids: string[]; inputs: Record<string, string>; creds?: Credentials; testSiteHost?: string;
+  exploreRunId: string; ids: string[]; inputs: Record<string, string>; /** Optional, per case id: the value typed for that case, over `inputs`. */ caseInputs?: Record<string, Record<string, string>>; creds?: Credentials; testSiteHost?: string;
   replay: boolean; /** replay only: the secret input value, asked again */ secret?: string; baseUrl?: string; onEvent?: (e: StageEvent) => void;
 }) {
   const dir = path.join("runs", o.exploreRunId, "explore");
@@ -152,13 +155,14 @@ export async function runExploreCases(o: {
   else {
     const map = JSON.parse(readFileSync(path.join(dir, "map.json"), "utf8")) as ExploreMap;
     for (const s of suggest(map).filter((x) => o.ids.includes(x.id))) {
-      const needs = unmetNeeds(s, o.inputs);
+      const inputs = inputsOf(o.inputs, o.caseInputs, s.id);
+      const needs = unmetNeeds(s, inputs);
       if (!needs.length) {
         try {
-          const mine = s.needs.filter((n) => n.secret).map((n) => o.inputs[n.name]);
+          const mine = s.needs.filter((n) => n.secret).map((n) => inputs[n.name]);
           if (mine.length > 1) throw new Error(`one secret input per run: this case asks for ${mine.length} secret inputs (${s.needs.filter((n) => n.secret).map((n) => n.name).join(", ")})`);
           if (mine.length && secret && mine[0] !== secret) throw new Error("one secret input per run");
-          cases.push({ id: s.id, title: s.title, ir: caseIr(map, s, o.inputs, o.baseUrl) });
+          cases.push({ id: s.id, title: s.title, ir: caseIr(map, s, inputs, o.baseUrl) });
           secret = mine[0] ?? secret;
           continue;
         } catch (err: any) { needs.push(err.message); }

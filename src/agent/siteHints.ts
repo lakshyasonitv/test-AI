@@ -6,7 +6,8 @@
  * (`secrets` is optional and the start route has none): the guarantee is that no value is read, the explore map is
  * redacted when saved, and the run's prompt goes through loop.ts's own redaction.
  */
-import { pathTo, type MapEntry, type Transition } from "../explore/map.js";
+import { pathTo, type MapEntry } from "../explore/map.js";
+import { inboundClicks, pathOf, screenNames, tidy } from "../explore/screenName.js";
 import type { LoginKey, SiteModel } from "../explore/siteModel.js";
 import type { Step } from "../schema/ir.js";
 import { redactSecrets } from "./secrets.js";
@@ -15,24 +16,13 @@ import { rankFrom } from "./siteRank.js";
 export interface HintScreen { id: string; name: string; route: string; controls: string[]; reachable: boolean; heading: string; heads: string[]; via: string[] }
 export type Route = { steps: string[] } | { blocked: string };
 
-const MAX_SCREENS = 30, MAX_CHARS = 3000, MAX_CONTROLS = 8, LINE_CONTROLS = 3, NAME = 60, MAX_STEPS = 8;
-const tidy = (s: string | undefined, n = NAME) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
-const pathOf = (url: string) => { try { return new URL(url).pathname || "/"; } catch { return ""; } };
+const MAX_SCREENS = 30, MAX_CHARS = 3000, MAX_CONTROLS = 8, LINE_CONTROLS = 3, MAX_STEPS = 8;
 const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
 
 /** The login a goal run uses: signed-in only when the run will sign in with a test login and that model exists; else visitor; else none. */
 export function pickLogin(o: { hasTestLogin: boolean; logins: readonly LoginKey[] }): LoginKey | null {
   if (o.hasTestLogin && o.logins.includes("signed-in")) return "signed-in";
   return o.logins.includes("visitor") ? "visitor" : null; // a run only signs in with a test login, so a signed-in model alone is not used
-}
-
-/** Column labels of a table ("Products · Total"): several short single words that are not real headings. A wizard's "Checkout · Payment" is a title and keeps its words. */
-const columnLike = (e: MapEntry) => e.heads.length >= 2 && e.headSource !== "heading" && e.heads.every((h) => /^\S{1,14}$/.test(h.trim()));
-/** The name of the control a move clicked last: its own part of the steps, the last click with a name. */
-function clickedBy(t: Transition): string {
-  const own = t.steps.slice(t.own?.steps ?? 0);
-  for (let i = own.length - 1; i >= 0; i--) if (own[i].action === "click" && own[i].target?.name) return tidy(own[i].target!.name);
-  return "";
 }
 
 function entryOfScreen(model: SiteModel, id: string): MapEntry | undefined {
@@ -42,12 +32,11 @@ function entryOfScreen(model: SiteModel, id: string): MapEntry | undefined {
 /** The model's active screens. `id` is the content key (the same screen in the visitor and signed-in models). */
 export function screensOf(model: SiteModel): HintScreen[] {
   const out: HintScreen[] = [];
+  const names = screenNames(model.map);
   for (const e of model.map.entries) {
     if (!e.contentKey || model.screens[e.contentKey]?.state !== "active") continue;
-    const via = uniq(model.map.transitions.filter((t) => t.to === e.id && t.from !== e.id).map(clickedBy));
-    const heads = e.heads.map((h) => tidy(h)).filter(Boolean);
-    const heading = heads.join(" · ");
-    const name = columnLike(e) && via.length ? via[0] : heading || tidy(e.label) || tidy(pathOf(e.route));
+    const via = inboundClicks(model.map.transitions, e);
+    const { name, heading, heads } = names.get(e.id)!;
     out.push({
       id: e.contentKey, name, heading, heads, via, route: tidy(pathOf(e.route), 80),
       controls: uniq(e.controls.filter((c) => c.region === "main" || c.region === "dialog").map((c) => tidy(c.name))).slice(0, MAX_CONTROLS),

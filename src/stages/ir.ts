@@ -50,6 +50,16 @@ const ASSERTION_KEYS = [
  *  pair joins it). See TECH_DEBT.md TD-06. */
 const PAGE_LEVEL_ASSERTIONS = new Set(["url_contains", "title_contains", "title_equals"]);
 
+/** Assertions only CODE may put in an IR, never the model. `alert_contains` checks a native alert the
+ *  explorer actually observed (map evidence); a model that wrote one would be guessing at an alert
+ *  nobody saw, and a check no page text can confirm. The IR prompt does not offer it, and the compile
+ *  path below refuses it if the model emits it anyway (an instruction is a preference, this is the
+ *  constraint: CLAUDE.md's central rule). Ids of the model's steps that carry one. */
+const CODE_ONLY_ASSERTIONS = new Set(["alert_contains"]);
+export function codeOnlyAssertionIds(ir: IR): string[] {
+  return ir.steps.filter(s => s.action === "assert" && s.assertion && CODE_ONLY_ASSERTIONS.has(s.assertion)).map(s => s.id);
+}
+
 // Common ARIA roles the model might legitimately target. Anything outside this set
 // (seen in practice: role: "text" for a plain message div) is almost always the model
 // inventing a role for content it never actually observed in the AppModel — most often
@@ -1793,7 +1803,7 @@ export class NothingGroundedError extends Error {
 }
 
 const NEEDS_VALUE_ASSERTIONS = new Set([
-  "url_contains", "text_contains", "text_equals", "title_contains", "title_equals", "opens_url_contains",
+  "url_contains", "text_contains", "text_equals", "title_contains", "title_equals", "opens_url_contains", "alert_contains",
 ]);
 /** Ids of assert steps that compare against nothing (no value; for url_contains, no target.url either). */
 export function valuelessAssertionIds(ir: IR): string[] {
@@ -1805,7 +1815,7 @@ export function valuelessAssertionIds(ir: IR): string[] {
 
 export function vacuousAssertion(ir: IR, appModel?: AppModel): { stepIds: string[]; message: string } | null {
   const NEEDS_VALUE = new Set([
-    "url_contains", "text_contains", "text_equals", "title_contains", "title_equals", "opens_url_contains",
+    "url_contains", "text_contains", "text_equals", "title_contains", "title_equals", "opens_url_contains", "alert_contains",
   ]);
   const offending = ir.steps.filter(s =>
     s.action === "assert" && s.assertion && NEEDS_VALUE.has(s.assertion) &&
@@ -3040,6 +3050,13 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
     }
     if (!parsed.success) {
       reject("schema", `The JSON did not match the required schema: ${parsed.error.message}`);
+      continue;
+    }
+    // Code-only assertions are refused here, before grounding can treat the step as ordinary.
+    const codeOnly = codeOnlyAssertionIds(parsed.data);
+    if (codeOnly.length) {
+      reject("assertion", `Step(s) ${codeOnly.join(", ")} use an assertion that is not available to you ("alert_contains"). ` +
+        `Check what the page itself shows: visible, text_contains, url_contains, title_contains.`);
       continue;
     }
 

@@ -88,6 +88,9 @@ export function formatIrStep(step: any): string {
       if (assertion === "visible") return `Check that ${targetDesc} appears on the page`;
       if (assertion === "hidden") return `Check that ${targetDesc} is not shown`;
       if (assertion === "url_contains") return `Check the page address contains "${step.value || target?.url || ""}"`;
+      if (assertion === "alert_contains") return `Check an alert says "${step.value || ""}"`;
+      if (assertion === "opens_url_contains") return `Check that ${targetDesc} opens an address containing "${step.value || ""}"`;
+      if (assertion === "count_equals") return `Check that there ${step.value === "1" ? "is" : "are"} ${step.value || "0"} of ${targetDesc} on the page`;
       if (target?.field && (assertion === "text_contains" || assertion === "text_equals")) return `Check that the "${target.field}" field shows "${step.value || ""}"`;
       if (assertion === "text_contains") return `Check that the text "${step.value || ""}" is displayed`;
       if (assertion === "text_equals") return `Check that the text "${step.value || ""}" is displayed`;
@@ -143,6 +146,8 @@ export function describeScreenshot(steps: any[] | undefined): string {
   if (assertion === "visible") return `The page showing ${targetDesc}, confirming it appeared as expected.`;
   if (assertion === "hidden") return `The page after confirming ${targetDesc} was not shown.`;
   if (assertion === "url_contains") return "The page at the address the test expected to land on.";
+  if (assertion === "alert_contains") return "The page after the browser showed the alert the test expected.";
+  if (assertion === "count_equals") return `The page showing the expected number of ${targetDesc}.`;
   if (assertion === "text_contains" || assertion === "text_equals") return "The page showing the text the test was checking for.";
   return "The page in its final, confirmed state.";
 }

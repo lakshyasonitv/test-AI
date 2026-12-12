@@ -51,6 +51,8 @@ const SYNTHETIC: Step[] = [
   { id: "y14", action: "assert", assertion: "text_equals", target: { field: "Zq Heat" }, value: "Zq Hot" },
   // Back to a record the test created (salesforceFrontdoor.recordRef): edited like any "Go to".
   { id: "y15", action: "navigate", target: { url: "${record:Zq_Parent__c:1}" } },
+  // A native alert the step before raised (alert_contains, page-level: no target).
+  { id: "y16", action: "assert", assertion: "alert_contains", value: "Product added" },
 ];
 
 const CORPUS: Step[] = [...ALL_STEPS, ...SYNTHETIC];
