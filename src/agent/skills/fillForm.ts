@@ -1,12 +1,14 @@
 import path from "node:path";
 import type { ElementHandle, JSHandle, Locator, Page } from "playwright";
+import type { AgentAction } from "../actions.js";
 import { actionTimeout, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
-import { isUniqueVisible, submitRefusal } from "../guards.js";
+import { isInteractable, isUniqueVisible, submitRefusal } from "../guards.js";
 import { playbookRules, skillFor } from "../skills.js";
 import type { PdfTrialReport } from "../../schema/pdfTrialReport.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 import { formFieldValue } from "../../stages/testData.js";
 import { rememberSecret } from "../secrets.js";
+import { actionCache } from "../../llm/agentFlags.js";
 import { newRunTokenContext, resolveRunTokens, type RunTokenContext } from "../../text.js";
 
 /**
@@ -216,6 +218,12 @@ export type FormRunState = {
   /** The submitted form (or button) and the URL at submit time: a confirmation needs the form gone or the URL changed. */
   submitForm?: JSHandle;
   submitUrl?: string;
+  /** AGENT_ACTION_CACHE. A same-origin non-GET request was answered 2xx/3xx after fields were filled (any button, fetch or form): the page may have taken the data. */
+  posted?: boolean;
+  /** AGENT_ACTION_CACHE. The submit count at each screen's last code refill: one refill per screen per submit. */
+  refilledAt?: Record<string, number>;
+  /** AGENT_ACTION_CACHE. Per screen key, the fields filled there (never a value): the run's memory, gone with the run. */
+  screens?: Record<string, { role: string; name: string; purpose: string; kind: string }[]>;
 };
 export const keyOf = (role: string, name: string) => role + "|" + name;
 export const newFormState = (): FormRunState => ({
@@ -286,14 +294,25 @@ const submitFacts = (el: HTMLButtonElement) => {
   };
 };
 
+const watchedPosts = new WeakSet<Page>();
 export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): SkillHandler<FileInput[]> {
   const origin = new URL(startUrl).origin;
+  // Only the action cache reads `posted` (its refill gate): with the flag off no listener is added (rule 7: flag off = today's path).
+  if (actionCache() && !watchedPosts.has(page)) {
+    watchedPosts.add(page);
+    page.on("response", r => {
+      const f = run.form;
+      if (!f?.filled.length || r.request().method() === "GET" || r.status() >= 400) return;
+      try { if (new URL(r.url()).origin === origin) f.posted = true; } catch { /* not a URL */ }
+    });
+  }
   const form = () => run.form ??= newFormState();
   let stage: PdfTrialReport["stage"] = "locate_record_or_upload";
   /** What the model needs to hear after each field action, so it does not plan again. */
   /** Nothing left to do for this field: filled, refused, or a radio whose group already has its tick. */
   const done = (p: FormPlanned) => { const f = form(); const ticked = (o: FormPlanned) => f.filled.includes(keyOf(o.role, o.name)) && !f.skipped.includes(o.name);
     return ticked(p) || f.skipped.includes(p.name) || (p.kind === "radio" && !!p.group && f.plan.some(o => o.kind === "radio" && o.group === p.group && ticked(o))); };
+  const liveField = (r: { role: string; name: string }) => page.getByRole(r.role as "textbox", { name: r.name, exact: true });
   const next = () => {
     const todo = form().plan.filter(p => !done(p)).map(p => p.name);
     return todo.length ? "Still to fill: " + todo.join(", ") + ". Use fill, select or check for the next one."
@@ -377,6 +396,48 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
       if (f.replayName && f.uploadedName && body.includes(f.uploadedName)) await ctx.emit({ kind: "verified", text: f.replayName });
       ctx.state.actions.push("Verified the confirmation.");
       ctx.finish("passed", "unverified", "application", result.observed);
+      return true;
+    },
+
+    async codeFill() {
+      const f = form();
+      for (const p of f.plan) {
+        if (done(p)) continue;
+        const action = p.kind === "select" ? "select" : p.kind !== "other" && typeable.has(p.kind) ? "fill" : undefined;
+        if (!action) continue;
+        if (p.facts.secret || !await isUniqueVisible(liveField(p))) continue;
+        return { action, role: p.role, name: p.name } as Extract<AgentAction, { role: string }>;
+      }
+      return undefined;
+    },
+
+    async reuse(ctx) {
+      const f = form();
+      const mem = ctx.screen ? f.screens?.[ctx.screen] : undefined;
+      if (!mem || f.refilledAt?.[ctx.screen!] === f.submits) return false;
+      // After a submit, or any accepted write, only a field the page itself marks aria-invalid is refilled: a form that resets on success
+      // (with or without a banner) must never be filled and sent a second time. Page alerts are not read: a success banner is one too.
+      if (f.submits || f.posted) {
+        let flagged = false;
+        for (const r of mem) { const live = liveField(r); if (await live.count() === 1 && await live.getAttribute("aria-invalid").catch(() => null) === "true") { flagged = true; break; } }
+        if (!flagged) return false;
+      }
+      // Cheap, every turn: which remembered fields are filled by this run but empty on the page now.
+      const empty: string[] = [];
+      for (const r of mem) {
+        const key = keyOf(r.role, r.name);
+        const live = liveField(r);
+        if (f.filled.includes(key) && await live.count() === 1 && await live.evaluate(new Function("el", "return el.value === ''") as (el: Element) => boolean).catch(() => false)) empty.push(key);
+      }
+      if (!empty.length) return false;
+      for (const r of mem) {
+        const live = liveField(r);
+        const info = await isUniqueVisible(live) && await isInteractable(live, page) ? await live.evaluate(describeField) : undefined;
+        if (!info || info.type !== r.kind || info.locked || info.secret) { delete f.screens![ctx.screen!]; return false; }
+      }
+      f.filled = f.filled.filter(k => !empty.includes(k));
+      (f.refilledAt ??= {})[ctx.screen!] = f.submits;
+      f.posted = false;
       return true;
     },
 
@@ -512,6 +573,10 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           await ctx.emit({ kind: "check", role: control.role, name: control.name });
         }
         if (!f.filled.includes(key)) f.filled.push(key);
+        if (ctx.screen) {
+          const seen = (f.screens ??= {})[ctx.screen] ??= [];
+          if (!seen.some(r => keyOf(r.role, r.name) === key)) seen.push({ role: control.role, name: control.name, purpose: planned.purpose, kind: planned.kind });
+        }
         state.actions.push((control.action === "fill" ? "Filled " : control.action === "select" ? "Chose an option in " : "Ticked ") + control.name + ".");
         ctx.feedback = next();
         return "continue";

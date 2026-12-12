@@ -6,7 +6,7 @@
  * Passed is a FALSE PASS: the worst result there is. A question nobody scripted, a missing recording,
  * out-of-date recorded answers ("stale"), or any other outcome is wrong but is not a false pass.
  */
-import { agentAction } from "../agent/actions.js";
+import { agentAction, fromReply } from "../agent/actions.js";
 
 export type Expected = "passed" | "failed" | "waiting";
 export type Outcome = Expected | "inconclusive" | "asked_unscripted" | "no_recording" | "stale" | "error";
@@ -58,7 +58,10 @@ export function errorClass(expected: Expected, e: Ending): ErrorClass | undefine
  * `refs` is explore, whose replies name a `ref` that is rewritten before the loop
  * parses them, so only the action name is checked. Loop-only refusals (plan first, empty plan) are not seen here.
  */
-export function judgeReply(reply: unknown, tools: readonly string[], refs: boolean): { valid: boolean; kind: string } {
+export function judgeReply(rawReply: unknown, tools: readonly string[], refs: boolean): { valid: boolean; kind: string } {
+  // A strict reply is {"a": {...}} with null for each unused key: judged as the loop reads it (fromReply). A plain reply is judged as it came.
+  const keys = rawReply && typeof rawReply === "object" ? Object.keys(rawReply) : [];
+  const reply = keys.length === 1 && keys[0] === "a" ? fromReply(rawReply) : rawReply;
   const tried = (reply as { action?: unknown } | null)?.action;
   const kind = typeof tried === "string" && (tried === "ask" || tools.includes(tried)) ? tried : "invalid";
   return { valid: kind !== "invalid" && (refs || agentAction.safeParse(reply).success), kind };

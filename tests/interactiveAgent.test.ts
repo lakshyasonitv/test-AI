@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { withFlags } from "./sprint4Flags.js";
 
 vi.mock("../src/kb/projectMap.js", async (original) => ({ ...(await original<object>()), proposeFact: vi.fn(async () => null) }));
 
@@ -282,5 +283,44 @@ describe("a stuck run asks before it gives up", () => {
       expect(await until(s, ["inconclusive"])).toBe("inconclusive");
       expect(s.trial!.report!.observed).toContain("Nobody answered");
     } finally { await closeRecording(s); restore("STUCK_WAIT_MINUTES", saved.stuck); }
+  }, 120_000);
+});
+
+describe("a stuck run with AGENT_ACTION_CACHE on (Sprint 4)", () => {
+  withFlags("AGENT_ACTION_CACHE");
+  // Plan only the optional box (code fills every planned text field), then keep clicking Next on a form whose required boxes are empty.
+  const stuck = async () => {
+    const s = await start();
+    expect(await runFrom(s, async (p) => progressOf(p).planned.length ? { action: "click", role: "button", name: "Next" }
+      : { action: "plan", fields: [{ role: "textbox", name: "Notes", purpose: "free text" }], expect: "Your form was received" })).toBe("needs_input");
+    return s;
+  };
+
+  it("needs input with what the page shows, and ends inconclusive only when the person says stop", async () => {
+    const s = await stuck();
+    try {
+      expect(s.trial!.question).toEqual({
+        kind: "stuck", options: ["Take control", "Stop the run"],
+        text: "I'm stuck. The page shows: Enter your full name; Enter a valid email. What should I do?",
+      });
+      await answerTrial(s, STOP_RUN);
+      expect(await until(s, ["inconclusive"])).toBe("inconclusive");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("lets the person take control, fix the form, and hand back to a pass", async () => {
+    const s = await stuck();
+    try {
+      await pauseTrial(s);
+      expect(s.trial!.status).toBe("paused");
+      await personClicks(s, "#n");
+      await handleInput(s, [{ type: "text", text: "Pat Lee" }]);
+      const prompts: string[] = [];
+      // The earlier plan held only Notes: plan the two required boxes first (code fills them), then submit.
+      const inner = flow(prompts);
+      await resumePdfTrial(s, async (p) => progressOf(p).planned.includes("Full name") ? inner(p) : (prompts.push(p), { action: "plan", fields, expect: "Your form was received" }));
+      expect(await until(s, ["passed", "failed", "inconclusive"]), s.trial!.report?.observed).toBe("passed");
+      expect(prompts[0]).toContain("A person took control");
+    } finally { await closeRecording(s); }
   }, 120_000);
 });

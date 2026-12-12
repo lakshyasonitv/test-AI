@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeRecording, getRecording, resumePdfTrial, startRecording } from "../src/server/recorderSessions.js";
 import { ClickRepeats, NoProgress, targetKey } from "../src/agent/guards.js";
 import type { SuccessCheck } from "../src/agent/checks.js";
+import { withFlags } from "./sprint4Flags.js";
 
 /**
  * Sprint 3a slice 2: the guards stop a run that wanders (a carousel, a timer, a dialog in the way, a dead button),
@@ -45,8 +46,10 @@ const TICK = `<h1>Basket</h1><div aria-live="polite" id="t">0</div><article><but
 const CAPS = `<h1>Basket</h1><section><div>NEAR${"n".repeat(400)}</div><div aria-disabled="true">Wrapper words</div><button type="button" disabled>${"X".repeat(300)}</button><article><button type="button">+</button></article></section>`;
 const ECHO = `<h1>Basket</h1><input type="password" value="${secret}" style="display:none"><p role="alert">Card ${secret} was declined</p><article><button type="button">+</button></article>`;
 const MODAL = `<h1>Shop</h1><div role="dialog" aria-modal="true"><h2>Cart</h2><ul>${Array.from({ length: 700 }, (_, i) => `<li>Item number ${i} with a long descriptive name</li>`).join("")}</ul><button type="button">Close</button></div>`;
+// Sprint 4 (AGENT_NARROW_VIEW): the narrow view drops long prose, so a dialog that must stay long is made of controls.
+const MODAL_BUTTONS = `<h1>Shop</h1><div role="dialog" aria-modal="true"><h2>Cart</h2><ul>${Array.from({ length: 700 }, (_, i) => `<li><button type="button">Item number ${i} with a long descriptive name</button></li>`).join("")}</ul><button type="button">Close</button></div>`;
 const PAGES: Record<string, string> = {
-  "/caps": CAPS, "/cut": CUT, "/tick": TICK, "/echo": ECHO, "/modal": MODAL,
+  "/modal-buttons": MODAL_BUTTONS, "/caps": CAPS, "/cut": CUT, "/tick": TICK, "/echo": ECHO, "/modal": MODAL,
   "/wander": WANDER(true), "/twin": WANDER(false), "/stepper": STEPPER, "/dead": DEAD, "/cart": CART, "/flow": FLOW, "/big": BIG, "/form": FORM,
 };
 let server: Server;
@@ -284,5 +287,28 @@ describe("a long page", () => {
   it("says the page continues when the snapshot was cut", async () => {
     const { s, prompts } = await run("/big", "general", () => ({ action: "stop" }));
     try { expect(prompts[0]).toContain("(page continues; scroll to see more)"); } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("with AGENT_NARROW_VIEW on (Sprint 4)", () => {
+  withFlags("AGENT_NARROW_VIEW");
+  it("a secret across the 16,000-character cut: the evidence keeps today's cut and redaction, the model's view drops the paragraphs", async () => {
+    const { s, prompts } = await run("/cut", "general", () => ({ action: "stop" }));
+    try {
+      expect(s.trial!.screens[0]).toContain("(page continues; scroll to see more)");
+      expect(s.trial!.screens[0]).toContain("[hidden]");
+      expect(s.trial!.screens[0]).not.toContain(LONGSECRET.slice(0, 10));
+      for (const p of prompts) expect(p).not.toContain(LONGSECRET.slice(0, 10));
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("a huge dialog is shown alone, cut to 8000 characters, and says so", async () => {
+    const { s, prompts } = await run("/modal-buttons", "general", () => ({ action: "stop" }));
+    try {
+      const inside = prompts[0].split("A dialog is open; close it to reach the page\n")[1];
+      expect(prompts[0]).not.toContain("page behind the dialog");
+      expect(inside.length).toBeLessThanOrEqual(8100);
+      expect(inside).toContain("(dialog continues)");
+    } finally { await closeRecording(s); }
   }, 120_000);
 });

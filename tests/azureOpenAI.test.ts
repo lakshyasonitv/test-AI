@@ -11,7 +11,9 @@ vi.mock("../src/llm/backoff.js", async (orig) => {
 });
 
 import { isRateLimitError } from "../src/llm/backoff.js";
-import { azureOpenAI } from "../src/llm/azureOpenAI.js";
+import { azureOpenAI, resetStrictFallback } from "../src/llm/azureOpenAI.js";
+import { flagsKey } from "../src/llm/agentFlags.js";
+import { actionJsonSchema, actionKinds, actionSchemas, agentAction, fromReply } from "../src/agent/actions.js";
 
 /**
  * Request-shape and error-contract tests for the Azure OpenAI provider — no real network, no real
@@ -34,6 +36,7 @@ import { azureOpenAI } from "../src/llm/azureOpenAI.js";
 let fetchMock: ReturnType<typeof vi.fn<any>>;
 
 beforeEach(() => {
+  resetStrictFallback();
   process.env.AZURE_OPENAI_ENDPOINT = "https://my-resource.openai.azure.com";
   process.env.AZURE_OPENAI_API_KEY = "azure-key-abc";
   process.env.AZURE_OPENAI_DEPLOYMENT = "gpt-deploy-1";
@@ -316,5 +319,97 @@ describe("azureOpenAI — bad provider fields", () => {
     const res = await azureOpenAI("hi", { deployment: "gpt-deploy-1", stage: "x" });
     expect(res.usage.cachedTokens).toBeUndefined();
     expect(res.model).toBeUndefined();
+  });
+});
+
+describe("azureOpenAI — strict answer and effort (AC7, AC8, AC12)", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  const schema = actionJsonSchema(["click", "ask"]);
+  const strictOpts = { deployment: "d", json: true, reasoningEffort: "low", jsonSchema: schema, effort: "minimal", stage: "t" };
+  const bodyOf = (i: number) => JSON.parse(fetchMock.mock.calls[i][1].body);
+  const flagsFor = (env: Record<string, string>) => {
+    const was = { s: process.env.AGENT_STRICT_ANSWER, e: process.env.AGENT_TURN_EFFORT };
+    Object.assign(process.env, env);
+    try { return flagsKey(); } finally { for (const [k, v] of [["AGENT_STRICT_ANSWER", was.s], ["AGENT_TURN_EFFORT", was.e]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+  };
+  const reject = (text: string, status = 400) => new Response(text, { status });
+  const ok = () => new Response(JSON.stringify({ choices: [{ message: { content: "{}" } }], usage: {} }), { status: 200 });
+
+  it("sends the schema, strict, and the effort", async () => {
+    await azureOpenAI("p", strictOpts);
+    expect(bodyOf(0).response_format).toEqual({ type: "json_schema", json_schema: { name: "agent_action", strict: true, schema: schema.schema } });
+    expect(bodyOf(0).reasoning_effort).toBe("minimal");
+  });
+
+  it("has today's exact body with no schema and no effort", async () => {
+    await azureOpenAI("p", { deployment: "d", json: true, reasoningEffort: "low", stage: "t" });
+    expect(bodyOf(0)).toEqual({ model: "d", messages: expect.any(Array), response_format: { type: "json_object" }, reasoning_effort: "low" });
+  });
+
+  it("a 400 naming json_schema drops the schema only: the effort stays, and the result says what was dropped", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(reject("json_schema is not supported")).mockImplementation(async () => ok());
+    const res = await azureOpenAI("p", strictOpts);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(bodyOf(1).response_format).toEqual({ type: "json_object" });
+    expect(bodyOf(1).reasoning_effort).toBe("minimal");
+    expect(res.strictFallback).toEqual([expect.stringMatching(/^schema:agent_action:[0-9a-f]{8}$/)]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(flagsFor({ AGENT_STRICT_ANSWER: "1", AGENT_TURN_EFFORT: "1" })).toBe("agent-flags:strict-refused,effort=medium/low");
+    const next = await azureOpenAI("p", strictOpts);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(bodyOf(2).response_format).toEqual({ type: "json_object" });
+    expect(bodyOf(2).reasoning_effort).toBe("minimal");
+    expect(next.strictFallback).toEqual([expect.stringMatching(/^schema:agent_action:[0-9a-f]{8}$/)]);
+    // another skill's schema (same name, other content) is still sent strict
+    await azureOpenAI("p", { ...strictOpts, jsonSchema: actionJsonSchema(["click", "fill", "ask"]) });
+    expect(bodyOf(3).response_format).toMatchObject({ type: "json_schema", json_schema: { name: "agent_action" } });
+  });
+
+  it("a 400 naming reasoning_effort drops the effort only: the schema stays", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(reject("Unsupported value: reasoning_effort 'minimal'")).mockImplementation(async () => ok());
+    const res = await azureOpenAI("p", strictOpts);
+    expect(bodyOf(1).response_format).toMatchObject({ type: "json_schema" });
+    expect(bodyOf(1).reasoning_effort).toBe("low");
+    expect(res.strictFallback).toEqual(["effort:minimal"]);
+    await azureOpenAI("p", strictOpts);
+    expect(bodyOf(2).response_format).toMatchObject({ type: "json_schema" });
+    expect(bodyOf(2).reasoning_effort).toBe("low");
+    expect(flagsFor({ AGENT_STRICT_ANSWER: "1", AGENT_TURN_EFFORT: "1" })).toBe("agent-flags:strict,effort-refused");
+    resetStrictFallback();
+    expect(flagsFor({ AGENT_STRICT_ANSWER: "1", AGENT_TURN_EFFORT: "1" })).toBe("agent-flags:strict,effort=medium/low");
+  });
+
+  it("does not retry another 400, and keeps a content_filter error class", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(reject("bad request about something else"));
+    await expect(azureOpenAI("p", strictOpts)).rejects.toThrow(/Azure OpenAI 400/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockResolvedValueOnce(reject('{"error":{"code":"content_filter","message":"json_schema blocked"}}'));
+    await expect(azureOpenAI("p", strictOpts)).rejects.toMatchObject({ contentFilter: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a reply the strict shape fills with nulls like the plain one", () => {
+    expect(agentAction.parse(fromReply({ a: { action: "click", role: "button", name: "Next", nth: null } })))
+      .toEqual(agentAction.parse({ action: "click", role: "button", name: "Next" }));
+    expect(agentAction.parse(fromReply({ a: { action: "plan", fields: [{ role: "textbox", name: "A", purpose: "x", nth: null }], steps: null, expect: null } })))
+      .toEqual(agentAction.parse({ action: "plan", fields: [{ role: "textbox", name: "A", purpose: "x" }] }));
+    expect(fromReply(null)).toBeNull();
+    expect(fromReply({ action: "done" })).toEqual({ action: "done" });
+  });
+
+  it("lists exactly the kinds and keys of the zod union", () => {
+    const anyOf = (actionJsonSchema(actionKinds).schema as any).properties.a.anyOf as any[];
+    expect(new Set(anyOf.flatMap(v => v.properties.action.enum))).toEqual(new Set(actionKinds));
+    for (const s of actionSchemas) {
+      const mine = anyOf.filter(v => v.properties.action.enum.includes(s.shape.action.value));
+      expect(new Set(mine.flatMap(v => Object.keys(v.properties)))).toEqual(new Set(Object.keys(s.shape)));
+    }
+    const plan = anyOf.flatMap(v => v.properties.fields ? [v.properties.fields.items] : []);
+    expect(new Set(plan.flatMap(v => Object.keys(v.properties)))).toEqual(new Set(["role", "name", "purpose", "nth"]));
   });
 });

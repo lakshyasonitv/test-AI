@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import type { Task } from "./tasks.js";
 import { pages } from "./pages.js";
 import { judgeReply, type CallLog } from "./score.js";
+import type { TurnOptions } from "../agent/loop.js";
+import { flagsKey } from "../llm/agentFlags.js";
 
 /**
  * Recorded model answers, one file per task, committed so CI can replay them for free.
@@ -42,6 +44,9 @@ export function agentFiles(root = repoRoot): string[] {
 export function agentFingerprint(root = repoRoot): string {
   const h = createHash("sha256");
   for (const f of agentFiles(root)) h.update(f + "\n" + readFileSync(path.join(root, f), "utf8").replace(/\r\n/g, "\n") + "\n--\n");
+  // The Sprint 4 flags change what the model is shown and asked: a recording made under other flags is stale. Nothing is added with every flag off.
+  const flags = flagsKey(false);
+  if (flags) h.update(flags + "\n");
   return h.digest("hex").slice(0, 16);
 }
 
@@ -86,7 +91,7 @@ export function take(state: ChooserState, rec: Recorded, tools: readonly string[
 export function replayer(cassette: Cassette | null, tools: readonly string[] = [], refs = false) {
   // ponytail: tools default to none so a caller that only wants the answers (older tests) needs no skill lookup; the log then marks non-ask replies invalid.
   const state: ChooserState = { calls: 0, tokens: 0, missing: false, pastEnd: false, threw: false, models: new Set(), log: [] };
-  const choose = async (_prompt: string): Promise<unknown> => {
+  const choose = async (_prompt: string, _turn?: TurnOptions): Promise<unknown> => {
     const next = cassette?.calls[state.calls];
     if (!next) { if (cassette) state.pastEnd = true; else state.missing = true; throw new Error("no recording"); }
     return take(state, next, tools, refs);

@@ -6,7 +6,8 @@ import { notSignInKey, runAgentTask, settlePage,type Choose, type TrialEvent } f
 import { attemptPlans, coverageSentence, exploreSkill, exploreTask, itemCap, type ExploreEnv } from "../agent/skills/explore.js";
 import { skillFor } from "../agent/skills.js";
 import { redactDeep, rememberSecret, secretValuesOf } from "../agent/secrets.js";
-import { fieldRoles } from "../agent/actions.js";
+import { fieldRoles, fromReply } from "../agent/actions.js";
+import { strictAnswer } from "../llm/agentFlags.js";
 import { cacheModelDimension } from "../llm/client.js";
 import { countPasswordBoxes, hasLoginGate, loginOnPage, verifySession } from "../stages/hybridDiscovery.js";
 import { PASSWORD_REF, USERNAME_REF } from "../stages/recorder.js";
@@ -114,7 +115,7 @@ const PASSIVE = new Set(["find", "inspect", "skip", "done", "need", "ask"]);
 function wrap(page: Page, env: Engine, inner: Choose): Choose {
   const map = env.map;
   const repeat = new RepeatGuard();
-  return async (prompt) => {
+  return async (prompt, turn) => {
     const n = ++env.turnNo;
     const item = env.active;
     // The screen this turn's action leaves: whether it is a login gate decides if a password-only page after it is a second step.
@@ -133,7 +134,9 @@ function wrap(page: Page, env: Engine, inner: Choose): Choose {
     } else {
       if (item) { item.tries++; item.turns++; }
       map.used.calls++;
-      raw = await inner(prompt);
+      raw = await inner(prompt, turn);
+      // A strict reply is {"a": {...}}: opened before rewrite reads it (only when the flag is on; flag off, the reply is untouched).
+      if (strictAnswer()) raw = fromReply(raw);
     }
     let action = rewrite(raw, env.refs, env);
     // NoProgress is off in explore: code notices the same action on an unchanged page. A second time is told it changed nothing, a third ends the item.

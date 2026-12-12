@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeRecording, getRecording, resumePdfTrial, startRecording } from "../src/server/recorderSessions.js";
 import type { SuccessCheck } from "../src/agent/checks.js";
+import { withFlags } from "./sprint4Flags.js";
 
 /** G1 extras for slice 2: a long form is not re-planned, and field errors keep the old stuck wording. */
 const LONG = `<h1>Long application</h1><form novalidate>${Array.from({ length: 10 }, (_, i) => `<label for="f${i}">Field ${i}</label><input id="f${i}">`).join("")}<button type="submit">Send</button></form>`;
@@ -52,6 +53,29 @@ describe("G1 extras", () => {
       expect(s.trial!.question!.text).toMatch(/^I'm stuck\. The page shows: Email is required\./);
       expect(s.trial!.stuckReason).toMatch(/^The form shows: Email is required\./);
       expect(s.trial!.stuckReason).toContain("Clicking + changed nothing twice");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("G1 extras with AGENT_ACTION_CACHE on (Sprint 4)", () => {
+  withFlags("AGENT_ACTION_CACHE");
+  it("ten fields: code fills the plan, the model fills only what Progress still lacks, and nothing re-plans", async () => {
+    const fields = Array.from({ length: 10 }, (_, i) => ({ role: "textbox", name: "Field " + i, purpose: "text" }));
+    const prompts: string[] = [];
+    const id = await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: base + "/long", pdfTask: { goal: "Do it", record: "", kind: "fill_form" } });
+    const s = getRecording(id, "u1", "o1");
+    await resumePdfTrial(s, async (prompt) => {
+      prompts.push(prompt);
+      await new Promise((r) => setTimeout(r, 50));
+      const filled: string[] = JSON.parse(/^Progress: (.*)$/m.exec(prompt)![1]).filled ?? [];
+      const left = fields.find((f) => !filled.includes(f.name));
+      return prompts.length === 1 ? { action: "plan", fields } : left ? { action: "fill", role: "textbox", name: left.name } : { action: "stop" };
+    });
+    for (let i = 0; i < 1200 && s.trial!.status === "running"; i++) await new Promise((r) => setTimeout(r, 100));
+    try {
+      expect(prompts.some((p) => p.includes("You have visited"))).toBe(false);
+      expect(s.trial!.question?.kind).not.toBe("stuck");
+      expect(s.trial!.actions.filter((a) => a.startsWith("Filled")).length).toBeGreaterThanOrEqual(8);
     } finally { await closeRecording(s); }
   }, 120_000);
 });

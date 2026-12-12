@@ -7,6 +7,10 @@ vi.mock("../src/llm/gemini.js", () => ({
   })),
 }));
 
+vi.mock("../src/llm/claude.js", () => ({
+  claude: vi.fn(async () => ({ content: "claude responded", usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } })),
+}));
+
 vi.mock("../src/llm/azureOpenAI.js", () => ({
   azureOpenAI: vi.fn(async () => ({
     content: "azure responded",
@@ -18,6 +22,7 @@ import { llm, providerFor, cacheModelDimension } from "../src/llm/client.js";
 import { llmCacheDimension } from "../src/llm/llmContext.js";
 import { gemini } from "../src/llm/gemini.js";
 import { azureOpenAI } from "../src/llm/azureOpenAI.js";
+import { claude } from "../src/llm/claude.js";
 
 /**
  * Structural tests for the provider-selection and caching layer: role resolves to a provider,
@@ -263,5 +268,21 @@ describe("llm() — delegation to the right provider", () => {
     ]);
     expect(gemini).toHaveBeenCalledTimes(1);
     expect(azureOpenAI).toHaveBeenCalledTimes(1);
+  });
+});
+describe("llm() strict options", () => {
+  it("never passes jsonSchema or effort to gemini or claude", async () => {
+    const extra = { jsonSchema: { name: "n", schema: {} }, effort: "minimal" };
+    await llm("p", { role: "main", json: true, ...extra });
+    expect(vi.mocked(gemini).mock.calls[0][1]).not.toHaveProperty("jsonSchema");
+    expect(vi.mocked(gemini).mock.calls[0][1]).not.toHaveProperty("effort");
+    process.env.LLM_PROVIDER = "claude";
+    await llm("p", { role: "main", json: true, ...extra });
+    const sent = vi.mocked(claude).mock.calls[0][1];
+    expect(sent).not.toHaveProperty("jsonSchema");
+    expect(sent.effort).not.toBe("minimal");
+    process.env.LLM_PROVIDER = "azure";
+    await llm("p", { role: "main", json: true, ...extra });
+    expect(vi.mocked(azureOpenAI).mock.calls[0][1]).toMatchObject(extra);
   });
 });

@@ -25,7 +25,7 @@ main.addEventListener('click', event => {
 export function trialState() {
   return { status: "running", screens: [] as string[], actions: [] as string[],
     pending: [] as { title: string; screen: string; control: string }[], firstActionMs: null as number | null, tokens: 0, detail: "", report: undefined as PdfTrialReport | undefined,
-    modelTurns: [] as {prompt: string; response?: unknown}[],
+    modelTurns: [] as {prompt: string; response?: unknown; strictFallback?: string[]}[],
     // Why the path this run took cannot be saved as a replayable test yet (empty = it can).
     replayGaps: [] as string[],
     // A question for the person (status "needs_input"): the agent's own, or "I'm stuck" (kind "stuck").

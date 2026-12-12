@@ -248,6 +248,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
 
   return {
     ...base,
+    codeFill: undefined, // AGENT_ACTION_CACHE is for form runs only
+    reuse: undefined,
     async guardClick(ctx, target) { return await base.guardClick!(ctx, target) || dropdownsLeft(); },
     keepOpen,
     offSite,

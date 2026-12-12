@@ -1,7 +1,7 @@
 import type { Page } from "playwright";
 import { z } from "zod";
 import { llm } from "../llm/client.js";
-import { runAgentTask, settlePage, type TrialEvent } from "../agent/loop.js";
+import { runAgentTask, settlePage, type Choose, type TrialEvent, type TurnOptions } from "../agent/loop.js";
 import { describeCheck, evaluateCheck, proposalPrompt, readProposal, successChecks, type ResultCandidate, type Shot, type SuccessCheck } from "../agent/checks.js";
 import { generalSkill, generalTask } from "../agent/skills/general.js";
 import { newRunTokenContext } from "../text.js";
@@ -13,6 +13,22 @@ import { runExplore } from "../explore/run.js";
 import type { SiteSeed } from "../explore/siteModel.js";
 
 export const maxPdfBytes = 10 * 1024 * 1024;
+/** The agent turn's model call, shared by the product and the scorecard. A reply that is not JSON is null. */
+export async function liveTurn(prompt: string, turn: TurnOptions = {}): Promise<{ reply: unknown; content: string; tokens: number }> {
+  const r = await llm(prompt, { role: "main", stage: "live-pdf", json: true, ...(turn.schema ? { jsonSchema: turn.schema } : {}), ...(turn.effort ? { effort: turn.effort } : {}) });
+  if (r.strictFallback?.length) turn.onFallback?.(r.strictFallback);
+  let reply: unknown = null;
+  try { reply = JSON.parse(r.content); } catch { /* an unparseable reply is an invalid reply */ }
+  return { reply, content: r.content, tokens: r.usage.totalTokens };
+}
+
+/** runPdfTrial's default chooser: liveTurn, adding its tokens to the trial. */
+export const productChooser = (state: TrialState): Choose => async (prompt, turn) => {
+  const t = await liveTurn(prompt, turn);
+  state.tokens += t.tokens;
+  return t.reply;
+};
+
 export const isPdf = (bytes: Buffer) => bytes.subarray(0, 5).toString() === "%PDF-";
 export const pdfTask = z.object({
   goal: z.string().trim().min(1).max(600),
@@ -94,11 +110,7 @@ export async function runPdfTrial(
   startUrl: string,
   state: TrialState,
   run: PdfRun,
-  choose = async (prompt: string): Promise<unknown> => {
-    const response = await llm(prompt, { role: "main", stage: "live-pdf", json: true });
-    state.tokens += response.usage.totalTokens;
-    try { return JSON.parse(response.content); } catch { return null; }
-  },
+  choose: Choose = productChooser(state),
   onEvent: (event: TrialEvent) => void | Promise<void> = () => {},
 ) {
   if (run.task.kind === "explore") { await runExplore(page, startUrl, state, run, choose, onEvent); return; }

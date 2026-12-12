@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { answerTrial, closeRecording, getRecording, resumePdfTrial, startRecording, supplyTrialPdf } from "../server/recorderSessions.js";
 import { llm, cacheModelDimension } from "../llm/client.js";
+import type { Choose, TurnOptions } from "../agent/loop.js";
 import { agentFingerprint, isStale, loadCassette, replayer, saveCassette, take, type ChooserState, type Recorded } from "./cassette.js";
 import { serveFixtures } from "./pages.js";
 import { skillFor } from "../agent/skills.js";
@@ -44,14 +45,14 @@ const short = (s: string, n = 160) => s.replace(/\s+/g, " ").trim().slice(0, n);
 
 function git(args: string): string { try { return execSync("git " + args, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return ""; } }
 
-type Chooser = { choose: (prompt: string) => Promise<unknown>; state: ChooserState };
+type Chooser = { choose: Choose; state: ChooserState };
 
 /** The real model, counted, and (when recording) written down. Same call the product's default chooser makes. */
 export function liveChooser(tools: readonly string[], refs: boolean, record?: Recorded[]): Chooser {
   const state: ChooserState = { calls: 0, tokens: 0, missing: false, pastEnd: false, threw: false, models: new Set(), log: [] };
-  const choose = async (prompt: string): Promise<unknown> => {
+  const choose = async (prompt: string, turn?: TurnOptions): Promise<unknown> => {
     const began = Date.now();
-    const r = await llm(prompt, { role: "main", stage: "live-pdf", json: true }).catch((e: unknown) => { state.threw = true; throw e; });
+    const r = await llm(prompt, { role: "main", stage: "live-pdf", json: true, ...(turn?.schema ? { jsonSchema: turn.schema } : {}), ...(turn?.effort ? { effort: turn.effort } : {}) }).catch((e: unknown) => { state.threw = true; throw e; });
     if (r.model) state.models.add(r.model);
     const rec: Recorded = { content: r.content, tokens: r.usage.totalTokens, in: r.usage.promptTokens, out: r.usage.completionTokens, cacheRead: r.usage.cachedTokens, ms: Date.now() - began, finish: r.finishReason };
     record?.push(rec);

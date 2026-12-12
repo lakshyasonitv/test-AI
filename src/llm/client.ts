@@ -44,6 +44,10 @@ export type LlmOpts = Omit<GeminiOpts, "model"> & {
    * asks for a top-level array must pass `jsonEnvelope`.
    */
   jsonEnvelope?: string;
+  /** Azure only: the strict response schema. Stripped for Gemini and Claude. */
+  jsonSchema?: { name: string; schema: Record<string, unknown> };
+  /** Azure only: overrides the configured reasoning effort for this call. Stripped for Gemini and Claude. */
+  effort?: string;
 };
 
 /**
@@ -58,6 +62,8 @@ export type LlmResult = GeminiResult & {
   refusal?: string | null;
   /** The model that really answered, when the provider says (Azure `data.model`). */
   model?: string;
+  /** Azure: strict parts of this call the service refused ("schema:<name>", "effort"); the answer is a plain one. */
+  strictFallback?: string[];
   usage: GeminiResult["usage"] & { cachedTokens?: number };
 };
 
@@ -137,7 +143,7 @@ export async function llm(prompt: string, opts: LlmOpts): Promise<LlmResult> {
   if (providerFor(role) === "claude") {
     // temperature and jsonEnvelope are deliberately NOT forwarded: current Claude models reject
     // sampling parameters, and Claude can return a bare JSON array (see claude.ts).
-    const { temperature: _t, jsonEnvelope: _j, ...claudeRest } = rest;
+    const { temperature: _t, jsonEnvelope: _j, jsonSchema: _s, effort: _e, ...claudeRest } = rest;
     const result = await claude(prompt, {
       ...claudeRest, model: resolvedClaudeModel(role), effort: resolvedClaudeEffort(role),
     });
@@ -160,7 +166,7 @@ export async function llm(prompt: string, opts: LlmOpts): Promise<LlmResult> {
   //
   // jsonEnvelope is deliberately NOT forwarded — Gemini can return a bare JSON array, so the
   // prompt's array instruction stays verbatim and unwrapArray recovers it as-is (see D-31).
-  const { jsonEnvelope: _jsonEnvelope, ...geminiRest } = rest;
+  const { jsonEnvelope: _jsonEnvelope, jsonSchema: _jsonSchema, effort: _effort, ...geminiRest } = rest;
   const result = await gemini(prompt, { ...geminiRest, model: role === "lite" ? resolvedModelLite() : resolvedModel() });
   logLlmCall(role, result.usage);
   return result;

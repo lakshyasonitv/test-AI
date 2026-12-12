@@ -1,7 +1,8 @@
 import { chromium } from "playwright";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { trialState } from "../src/stages/liveStoreTrial.js";
 import { uploadRejection } from "../src/stages/nativePdfForm.js";
+import { withFlags } from "./sprint4Flags.js";
 import { runPdfTrial, type PdfRun, type TrialEvent } from "../src/stages/salesforcePdfTrial.js";
 
 const origin = "https://pdf-trial.invalid";
@@ -41,7 +42,8 @@ const recordPage = '<h1>' + record + '</h1><div style="height:2000px"></div><h2>
   "</script>",
 ].join("\n");
 
-it("finds a new record layout, pauses for a PDF, and verifies its extensionless title after reload", async () => {
+// One body for both modes. `latch` is the Sprint 4 variant: with AGENT_NARROW_VIEW on the model sees only the form it is filling, so the record heading is remembered once seen.
+const findsANewRecordLayout = async (latch: boolean) => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
@@ -56,10 +58,12 @@ it("finds a new record layout, pauses for a PDF, and verifies its extensionless 
     let invalidSent = false;
     let feedbackSeen = false;
     let cancelProposed = false;
+    let onRecord = false;
     const choose = async (prompt: string) => {
       feedbackSeen ||= prompt.includes("Result of the last proposed action:");
       const snapshot = prompt.split("Current accessibility tree:\n").at(-1) ?? "";
-      if (!snapshot.includes('heading "' + record + '"')) return { action: "click", role: "link", name: record };
+      if (latch) { if (snapshot.includes('heading "' + record + '"')) onRecord = true; if (!onRecord) return { action: "click", role: "link", name: record }; }
+      else if (!snapshot.includes('heading "' + record + '"')) return { action: "click", role: "link", name: record };
       if (run.uploadedName && snapshot.includes('button "Done"')) {
         expect(snapshot).not.toContain('button "Done" [disabled]');
         if (!cancelProposed) {
@@ -121,7 +125,12 @@ it("finds a new record layout, pauses for a PDF, and verifies its extensionless 
   } finally {
     await browser.close();
   }
-}, 120000);
+};
+it("finds a new record layout, pauses for a PDF, and verifies its extensionless title after reload", () => findsANewRecordLayout(false), 120000);
+describe("with AGENT_NARROW_VIEW on (Sprint 4)", () => {
+  withFlags("AGENT_NARROW_VIEW");
+  it("finds a new record layout, pauses for a PDF, and verifies its extensionless title after reload", () => findsANewRecordLayout(true), 120000);
+});
 
 it("reports a native form's upload, its submit and the confirmation it accepted, for the saved check", async () => {
   const browser = await chromium.launch();

@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { KeyPool } from "./keyPool.js";
 import { callWithPool, boundErrorBody, retryAfterFromBody } from "./backoff.js";
 import { recordAmbient } from "./llmBudget.js";
+import { clearStrictFallbacks, noteStrictFallback, strictFallbacks } from "./agentFlags.js";
 
 /**
  * The second LLM provider: an Azure OpenAI `chat/completions` call.
@@ -65,6 +67,10 @@ export interface AzureOpenAIOpts {
   /** Optional cap on output tokens, mapped to `max_completion_tokens` (NEVER `max_tokens` — the
    *  two count differently on the gpt-5 family). No call site sets it today; see GeminiOpts. */
   maxOutputTokens?: number;
+  /** The strict response schema (`json_schema`, strict). Sent with `effort`, until Azure rejects either (see strictFallbacks). */
+  jsonSchema?: { name: string; schema: Record<string, unknown> };
+  /** Reasoning effort for this call, instead of `reasoningEffort`. Same fallback as `jsonSchema`. */
+  effort?: string;
   /** Short label for the ambient budget's per-stage breakdown — same convention as gemini.ts. */
   stage?: string;
 }
@@ -89,6 +95,8 @@ export interface AzureOpenAIResult {
   refusal?: string | null;
   /** The model that really answered (`data.model`), as opposed to the deployment name. */
   model?: string;
+  /** Strict parts of this call Azure refused earlier or just now ("schema:<name>", "effort"): the answer is a plain one. Absent when none. */
+  strictFallback?: string[];
 }
 
 // Built on first use, not at import — the KeyPool constructor throws on a missing key, and module
@@ -111,6 +119,10 @@ function errorReason(text: string): string {
     return boundErrorBody(text);
   }
 }
+
+// What Azure has refused, per reason: "schema:<name>" for one strict schema, "effort" for the per-turn effort. A refused reason is
+// not sent again by later calls in this process; the other reason, and other schemas, still are. strictFallbacks() names them for the run.
+export const resetStrictFallback = clearStrictFallbacks;
 
 export async function azureOpenAI(prompt: string, opts: AzureOpenAIOpts = {}): Promise<AzureOpenAIResult> {
   const stage = opts.stage ?? "unknown";
@@ -152,90 +164,118 @@ export async function azureOpenAI(prompt: string, opts: AzureOpenAIOpts = {}): P
     : prompt;
   messages.push({ role: "user", content: userContent });
 
-  const body: any = { model: deployment, messages };
-  if (opts.json) body.response_format = { type: "json_object" };
-  // NEVER temperature: the gpt-5 family rejects the parameter outright, and dropping it is safe
-  // for both deployments (each model's own default sampling applies). temperature may still reach
-  // this object from a shared call site (ir.ts sets 0.2) — it is deliberately never mapped into
-  // the body here, on any path.
-  if (opts.reasoningEffort !== undefined) body.reasoning_effort = opts.reasoningEffort;
-  // max_completion_tokens, never max_tokens: the count is inclusive of reasoning tokens on the
-  // gpt-5 family, where max_tokens is not a supported alias.
-  if (opts.maxOutputTokens !== undefined) body.max_completion_tokens = opts.maxOutputTokens;
-
-  try {
-    const result = await callWithPool(getPool(), async (apiKey, signal) => {
-      const res = await fetch(`${endpoint}/openai/v1/chat/completions`, {
-        method: "POST",
-        signal,
-        headers: { "content-type": "application/json", "api-key": apiKey },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        const text = await res.text();
-        console.error("[azureOpenAI] error body:", boundErrorBody(text));
-        // A refusal, not a rate limit: Azure reports it as a 400 carrying `code: content_filter`
-        // (in the body) or the words in the message. No e.status / e.retryAfter is set, so
-        // backoff.ts's rateLimited() sees no 429/503 and throws this straight through with zero
-        // retries — a content_filter refusal is exactly the same blocked prompt re-billed.
-        //
-        // Classification above always reads the FULL `text` (a code sitting past the bound must
-        // still be found); only what travels inside `.message` is bounded, at construction, so
-        // ir.ts:1656/1665/1670 and backoff.ts inherit the bound without each re-cutting it.
-        const code = (() => { try { return (JSON.parse(text) as any)?.error?.code; } catch { return undefined; } })();
-        if (code === "content_filter" || text.includes("content_filter")) {
-          const e: any = new Error(`Azure OpenAI content_filter: ${errorReason(text)}`);
-          e.contentFilter = true;
+  // Keyed on the schema's content, not only its name: every skill's schema is named "agent_action" but they differ.
+  const schemaKey = opts.jsonSchema ? "schema:" + opts.jsonSchema.name + ":" + createHash("sha256").update(JSON.stringify(opts.jsonSchema.schema)).digest("hex").slice(0, 8) : "";
+  const effortKey = "effort:" + (opts.effort ?? "");
+  const send = async (useSchema: boolean, useEffort: boolean) => {
+    const strict = useSchema || useEffort;
+    const body: any = { model: deployment, messages };
+    if (opts.json) body.response_format = useSchema && opts.jsonSchema ? { type: "json_schema", json_schema: { name: opts.jsonSchema.name, strict: true, schema: opts.jsonSchema.schema } } : { type: "json_object" };
+    // NEVER temperature: the gpt-5 family rejects the parameter outright, and dropping it is safe
+    // for both deployments (each model's own default sampling applies). temperature may still reach
+    // this object from a shared call site (ir.ts sets 0.2) — it is deliberately never mapped into
+    // the body here, on any path.
+    const effort = useEffort ? opts.effort ?? opts.reasoningEffort : opts.reasoningEffort;
+    if (effort !== undefined) body.reasoning_effort = effort;
+    // max_completion_tokens, never max_tokens: the count is inclusive of reasoning tokens on the
+    // gpt-5 family, where max_tokens is not a supported alias.
+    if (opts.maxOutputTokens !== undefined) body.max_completion_tokens = opts.maxOutputTokens;
+    try {
+      const result = await callWithPool(getPool(), async (apiKey, signal) => {
+        const res = await fetch(`${endpoint}/openai/v1/chat/completions`, {
+          method: "POST",
+          signal,
+          headers: { "content-type": "application/json", "api-key": apiKey },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          console.error("[azureOpenAI] error body:", boundErrorBody(text));
+          // A refusal, not a rate limit: Azure reports it as a 400 carrying `code: content_filter`
+          // (in the body) or the words in the message. No e.status / e.retryAfter is set, so
+          // backoff.ts's rateLimited() sees no 429/503 and throws this straight through with zero
+          // retries — a content_filter refusal is exactly the same blocked prompt re-billed.
+          //
+          // Classification above always reads the FULL `text` (a code sitting past the bound must
+          // still be found); only what travels inside `.message` is bounded, at construction, so
+          // ir.ts:1656/1665/1670 and backoff.ts inherit the bound without each re-cutting it.
+          const code = (() => { try { return (JSON.parse(text) as any)?.error?.code; } catch { return undefined; } })();
+          if (code === "content_filter" || text.includes("content_filter")) {
+            const e: any = new Error(`Azure OpenAI content_filter: ${errorReason(text)}`);
+            e.contentFilter = true;
+            throw e;
+          }
+          const e: any = new Error(`Azure OpenAI ${res.status}: ${boundErrorBody(text)}`);
+          e.status = res.status;
+          e.retryAfter = res.headers.get("retry-after") ?? retryAfterFromBody(text);
+          // A strict body the service refuses (format or effort): azureOpenAI sends today's body once, see below.
+          if (strict && res.status === 400) {
+            const refused = [useSchema && opts.jsonSchema && /response_format|json_schema/.test(text) && schemaKey, useEffort && opts.effort !== undefined && /reasoning_effort/.test(text) && effortKey].filter(Boolean) as string[];
+            if (refused.length) e.strictRejected = refused;
+          }
+          if (res.status === 429) {
+            console.warn("[azureOpenAI] quota exceeded — will retry after backoff (status 429)");
+          }
           throw e;
         }
-        const e: any = new Error(`Azure OpenAI ${res.status}: ${boundErrorBody(text)}`);
-        e.status = res.status;
-        e.retryAfter = res.headers.get("retry-after") ?? retryAfterFromBody(text);
-        if (res.status === 429) {
-          console.warn("[azureOpenAI] quota exceeded — will retry after backoff (status 429)");
+        const data = await res.json();
+        const choice = data.choices?.[0] ?? {};
+        const content = (choice.message?.content ?? "") as string;
+        const finishReason = choice.finish_reason as string | undefined;
+        const refusal = (choice.message?.refusal ?? null) as string | null;
+        const u = data.usage ?? {};
+        // totalTokens read directly (not prompt+completion summed), mirroring gemini.ts — Azure's
+        // own total can include reasoning tokens the split doesn't otherwise surface.
+        const usage: AzureOpenAIUsage = {
+          promptTokens: u.prompt_tokens ?? 0,
+          completionTokens: u.completion_tokens ?? 0,
+          totalTokens: u.total_tokens ?? 0,
+        };
+        // Reasoning tokens ride in usage.completion_tokens_details.reasoning_tokens when the model
+        // reasons (gpt-5 family); gpt-4.1-mini does not send the field at all. Captured so
+        // 08-llm-usage.json can show "X reasoning" per stage instead of silently folding them into
+        // completion totals nobody can decompose.
+        const reasoningTokens = u.completion_tokens_details?.reasoning_tokens;
+        if (reasoningTokens !== undefined) usage.reasoningTokens = reasoningTokens;
+        const cachedTokens = u.prompt_tokens_details?.cached_tokens;
+        if (Number.isFinite(cachedTokens)) usage.cachedTokens = cachedTokens; // a bad provider field must never reach summary()
+        // A refusal is announced OUT OF BAND of the finish reason (finish_reason can be "stop"
+        // even when the model refused), so check it first.  Both throws are plain Errors with
+        // NO `.status`: backoff.ts's `rateLimited()` returns null for them (429/503 only), so
+        // the retry loop throws them through unchanged — a truncated or refused answer is the
+        // same clipped prompt re-billed, exactly like the content_filter 400 above.
+        if (refusal) {
+          throw new Error(`Azure OpenAI refusal: ${refusal}`);
         }
-        throw e;
-      }
-      const data = await res.json();
-      const choice = data.choices?.[0] ?? {};
-      const content = (choice.message?.content ?? "") as string;
-      const finishReason = choice.finish_reason as string | undefined;
-      const refusal = (choice.message?.refusal ?? null) as string | null;
-      const u = data.usage ?? {};
-      // totalTokens read directly (not prompt+completion summed), mirroring gemini.ts — Azure's
-      // own total can include reasoning tokens the split doesn't otherwise surface.
-      const usage: AzureOpenAIUsage = {
-        promptTokens: u.prompt_tokens ?? 0,
-        completionTokens: u.completion_tokens ?? 0,
-        totalTokens: u.total_tokens ?? 0,
-      };
-      // Reasoning tokens ride in usage.completion_tokens_details.reasoning_tokens when the model
-      // reasons (gpt-5 family); gpt-4.1-mini does not send the field at all. Captured so
-      // 08-llm-usage.json can show "X reasoning" per stage instead of silently folding them into
-      // completion totals nobody can decompose.
-      const reasoningTokens = u.completion_tokens_details?.reasoning_tokens;
-      if (reasoningTokens !== undefined) usage.reasoningTokens = reasoningTokens;
-      const cachedTokens = u.prompt_tokens_details?.cached_tokens;
-      if (Number.isFinite(cachedTokens)) usage.cachedTokens = cachedTokens; // a bad provider field must never reach summary()
-      // A refusal is announced OUT OF BAND of the finish reason (finish_reason can be "stop"
-      // even when the model refused), so check it first.  Both throws are plain Errors with
-      // NO `.status`: backoff.ts's `rateLimited()` returns null for them (429/503 only), so
-      // the retry loop throws them through unchanged — a truncated or refused answer is the
-      // same clipped prompt re-billed, exactly like the content_filter 400 above.
-      if (refusal) {
-        throw new Error(`Azure OpenAI refusal: ${refusal}`);
-      }
-      if (finishReason === "length") {
-        throw new Error(`Azure OpenAI truncated: ${content.slice(0, 300)}`);
-      }
-      return { content, usage, finishReason, refusal, model: typeof data.model === "string" ? data.model : undefined };
-    });
-    recordAmbient(stage, result.usage, "azure");
-    return result;
-  } catch (err) {
-    // Counted even on failure — a rejected call already spent the request, exactly as gemini.ts's
-    // own catch path does.
-    recordAmbient(stage, undefined, "azure");
-    throw err;
+        if (finishReason === "length") {
+          throw new Error(`Azure OpenAI truncated: ${content.slice(0, 300)}`);
+        }
+        return { content, usage, finishReason, refusal, model: typeof data.model === "string" ? data.model : undefined };
+      });
+      recordAmbient(stage, result.usage, "azure");
+      return result;
+    } catch (err) {
+      // Counted even on failure — a rejected call already spent the request, exactly as gemini.ts's
+      // own catch path does.
+      recordAmbient(stage, undefined, "azure");
+      throw err;
+    }
+  };
+
+  const held = () => strictFallbacks();
+  // Each pass sends what is not yet refused; a 400 that names a strict part refuses just that part and sends again, at most twice.
+  for (let pass = 0; ; pass++) {
+    const useSchema = !!opts.jsonSchema && !held().includes(schemaKey);
+    const useEffort = opts.effort !== undefined && !held().includes(effortKey);
+    try {
+      const result = await send(useSchema, useEffort);
+      const dropped = [opts.jsonSchema && !useSchema && schemaKey, opts.effort !== undefined && !useEffort && effortKey].filter(Boolean) as string[];
+      return dropped.length ? { ...result, strictFallback: dropped } : result;
+    } catch (err: any) {
+      const refused = err?.strictRejected as string[] | undefined;
+      if (!refused?.length || pass >= 2) throw err;
+      for (const r of refused) noteStrictFallback(r);
+      console.warn("[azureOpenAI] " + refused.join(" and ") + " rejected by the service; not sent again in this process");
+    }
   }
 }

@@ -16,6 +16,7 @@ import { formFieldValue } from "../src/stages/testData.js";
 import { formShows, NoProgress, submitRefusal } from "../src/agent/guards.js";
 import { acceptsFile, chooseOption, supportedFileType, uniqueFormName } from "../src/agent/skills/fillForm.js";
 import { resolveRunTokens } from "../src/text.js";
+import { withFlags } from "./sprint4Flags.js";
 
 /**
  * The fill-form skill, run for real (DECISIONS.md D-19): a real Chromium on a synthetic two-step
@@ -357,6 +358,35 @@ describe("a form filled and submitted by the agent", () => {
       await resumePdfTrial(s, scripted());
       for (let i = 0; i < 400 && s.trial!.status === "running"; i++) await new Promise((r) => setTimeout(r, 100));
       expect(s.trial!.status, s.trial!.report?.observed).toBe("passed");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("a form filled by the agent with AGENT_ACTION_CACHE on (Sprint 4)", () => {
+  withFlags("AGENT_ACTION_CACHE");
+  it("passes on the site's own confirmation; code fills the planned text fields, the model never types a value", async () => {
+    const s = await run(scripted());
+    try {
+      const trial = s.trial!;
+      expect(trial.status, trial.report?.observed + " " + trial.actions.join(" | ")).toBe("passed");
+      expect(trial.report!.observed).toContain("Your form was received");
+      expect(trial.actions[0]).toMatch(/^Planned 4 fields/);
+      expect((await finalSteps(s)).filter((x) => x.action === "fill").map((x) => x.value)).toEqual([
+        expect.stringMatching(/^[A-Z][a-z]+ [A-Z][a-z]+$/), "qa+{{uid}}@example.com", "+1{{phone}}", "Automated test submission {{uid}}.",
+      ]);
+    } finally { await closeRecording(s); }
+  }, 240_000);
+
+  it("stops as inconclusive when the agent plans only the optional box, then only clicks Next, naming what the form shows", async () => {
+    // Code fills every planned text field, so this plan names only the optional one: the required three stay empty for the click to show.
+    const s = await run(async (prompt) => progressOf(prompt).planned.length ? { action: "click", role: "button", name: "Next" } : { action: "plan", fields: [fields[3]], expect: "Your form was received" });
+    try {
+      expect(s.trial!.status).toBe("needs_input");
+      expect(s.trial!.question!.text).toContain("Enter your full name; Enter a valid email; Enter a phone number with 7 to 15 digits");
+      await answerTrial(s, STOP_RUN);
+      for (let i = 0; i < 100 && s.trial!.status === "running"; i++) await new Promise((r) => setTimeout(r, 100));
+      expect(s.trial!.status).toBe("inconclusive");
+      expect(s.trial!.report!.observed).toContain("The form shows: Enter your full name. Enter a valid email. Enter a phone number with 7 to 15 digits.");
     } finally { await closeRecording(s); }
   }, 120_000);
 });

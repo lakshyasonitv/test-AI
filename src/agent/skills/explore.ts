@@ -446,6 +446,9 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
   };
   return {
     ...base,
+    // AGENT_ACTION_CACHE is for form runs: explore skips fields on purpose and keeps its own wrap bookkeeping, so it never code-fills or refills.
+    codeFill: undefined,
+    reuse: undefined,
     async keepOpen(_ctx, target) {
       return await target.evaluate((el: Element) => el.matches('button,[role=button],input[type=submit],input[type=button]')) ? untriedHold() : "";
     },

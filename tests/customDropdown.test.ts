@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { withFlags } from "./sprint4Flags.js";
 
 const llmCalls = vi.hoisted(() => ({ n: 0 }));
 vi.mock("../src/llm/client.js", async (original) => ({
@@ -180,6 +181,23 @@ describe("a dropdown with no ARIA roles", () => {
     try {
       expect(s.trial!.status).not.toBe("passed");
       expect(s.trial!.modelTurns.some((m) => m.prompt.includes('No visible dropdown shows "Select Planet"'))).toBe(true);
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
+
+describe("a dropdown with no ARIA roles, with AGENT_NARROW_VIEW on (Sprint 4)", () => {
+  withFlags("AGENT_NARROW_VIEW");
+  it("after a pick, names the roleless dropdowns still to choose and never the chosen option (live qp9)", async () => {
+    const s = await run(base + "/?twin=open", steps);
+    try {
+      const t = s.trial!;
+      // The change block follows this line, and it may name the option that went away: read the result line alone.
+      const after = (t.modelTurns[1].prompt.split("Result of the last proposed action:")[1] ?? "").split("\n")[0];
+      expect(after).toContain("still need a choice");
+      expect(after).toContain("Select City");
+      expect(after).not.toContain("NCR");
+      expect(t.stuckReason).toBeFalsy();
+      expect(t.status, t.report?.observed + " | " + t.actions.join("|")).toBe("passed");
     } finally { await closeRecording(s); }
   }, 120_000);
 });

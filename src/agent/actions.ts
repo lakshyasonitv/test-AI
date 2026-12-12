@@ -93,6 +93,60 @@ export const actionHelp: Record<ActionKind, string> = {
 /** Kinds the loop resolves to one element on the page (role + exact name) before acting. */
 export const targetKinds: ReadonlySet<ActionKind> = new Set<ActionKind>(["click", "search", "upload", "fill", "select", "check", "uncheck", "submit"]);
 
+type Schema = Record<string, unknown>;
+type Shape = Record<string, any>;
+const nullable = (s: Schema): Schema => ({ ...s, type: [s.type, "null"] });
+
+/** One zod field as strict JSON schema; `optional` when the key may be left out (ZodOptional, ZodCatch). */
+function fieldSchema(t: any): { schema: Schema; optional: boolean } {
+  let optional = false;
+  while (["ZodOptional", "ZodCatch", "ZodDefault", "ZodEffects"].includes(t._def.typeName)) {
+    optional ||= t._def.typeName !== "ZodDefault" && t._def.typeName !== "ZodEffects";
+    t = t._def.typeName === "ZodEffects" ? t._def.schema : t._def.innerType;
+  }
+  const name = t._def.typeName;
+  if (name === "ZodObject") return { schema: strictObject(t.shape), optional };
+  if (name === "ZodNumber") return { schema: { type: t._def.checks.some((c: any) => c.kind === "int") ? "integer" : "number" }, optional };
+  if (name === "ZodBoolean") return { schema: { type: "boolean" }, optional };
+  if (name === "ZodArray") {
+    const item = t._def.type;
+    return { schema: { type: "array", items: item._def.typeName === "ZodObject" ? strictObject(item.shape) : fieldSchema(item).schema }, optional };
+  }
+  return { schema: { type: "string" }, optional };
+}
+
+/** A shape as one strict object: every key required, optional keys nullable (fromReply removes the nulls). */
+function strictObject(shape: Shape): Schema & { properties: Record<string, Schema> } {
+  const list = Object.entries(shape).map(([k, v]) => { const f = fieldSchema(v); return [k, f.optional ? nullable(f.schema) : f.schema] as const; });
+  return { type: "object", properties: Object.fromEntries(list), required: list.map(([k]) => k), additionalProperties: false };
+}
+
+/** AC7. Root {"a": {anyOf: variants}} (OpenAI strict needs an object root). Only type, enum, properties,
+ *  required, additionalProperties:false, items, anyOf and nullable types: zod keeps every length and range rule. */
+export function actionJsonSchema(kinds: readonly string[]): { name: "agent_action"; schema: Schema } {
+  const grouped = new Map<string, { kinds: string[]; props: Record<string, Schema> }>();
+  for (const s of actionSchemas.filter(s => kinds.includes(s.shape.action.value))) {
+    const { action: _a, ...props } = strictObject(s.shape).properties;
+    const g = grouped.get(JSON.stringify(props)) ?? { kinds: [] as string[], props };
+    g.kinds.push(s.shape.action.value);
+    grouped.set(JSON.stringify(props), g);
+  }
+  const anyOf = [...grouped.values()].map(g => {
+    const properties = { action: { type: "string", enum: g.kinds }, ...g.props };
+    return { type: "object", properties, required: Object.keys(properties), additionalProperties: false };
+  });
+  return { name: "agent_action", schema: { type: "object", properties: { a: { anyOf } }, required: ["a"], additionalProperties: false } };
+}
+
+/** The reply as the loop parses it: {"a": X} with exactly that one key becomes X, then null-valued keys are removed
+ *  at any depth. A json_object reply, a cassette, or a scripted reply with no wrapper passes through unchanged. */
+export function fromReply(raw: unknown): unknown {
+  const strip = (v: unknown): unknown => Array.isArray(v) ? v.map(strip)
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, strip(x)])) : v;
+  const keys = raw && typeof raw === "object" ? Object.keys(raw) : [];
+  return strip(keys.length === 1 && keys[0] === "a" ? (raw as { a: unknown }).a : raw);
+}
+
 export const isActionKind = (value: string): value is ActionKind => (actionKinds as string[]).includes(value);
 
 /** "a, b, or c" for the kinds a skill allows, in the loop's own order. */
