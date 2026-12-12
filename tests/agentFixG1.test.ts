@@ -45,7 +45,7 @@ describe("strict schema, every kind with all optional keys null", () => {
   it("a plan's goal step over 60 characters is cut, not refused; a malformed steps list is dropped (TD-223 F8)", () => {
     const long = "Open the cart and check that every product we added is listed with its price and the total is right";
     const r = agentAction.parse({ action: "plan", fields: [], steps: [long, "Pay"] }) as { steps?: string[] };
-    expect(r.steps).toEqual([long.slice(0, 60), "Pay"]);
+    expect(r.steps).toEqual(["Open the cart and check that every product we added is…", "Pay"]);
     expect((agentAction.parse({ action: "plan", fields: [], steps: ["", " a "] }) as { steps?: string[] }).steps).toEqual(["a"]);
     expect((agentAction.parse({ action: "plan", fields: [], steps: Array.from({ length: 12 }, (_, i) => "s" + i) }) as { steps?: string[] }).steps).toHaveLength(8);
     expect((agentAction.parse({ action: "plan", fields: [], steps: "nope" }) as { steps?: string[] }).steps).toBeUndefined();

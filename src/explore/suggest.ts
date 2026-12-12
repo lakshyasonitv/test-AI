@@ -2,7 +2,7 @@
 import type { Step } from "../schema/ir.js";
 import { SECRET_INPUT_REF } from "../stages/credentials.js";
 import { formatIrStep } from "../stages/stepText.js";
-import { ID_SEG, isStuckAsk, type ExploreMap, type FrontierItem, type MapEntry, type ScreenState, type Transition } from "./map.js";
+import { ID_SEG, canonicalNeeds, isStuckAsk, type ExploreMap, type FrontierItem, type MapEntry, type ScreenState, type Transition } from "./map.js";
 import { screenNames } from "./screenName.js";
 
 export interface Suggestion {
@@ -482,7 +482,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
     }
   }
 
-  for (const i of map.frontier.filter((x): x is FrontierItem => x.status === "blocked" && !!x.unlock && !isStuckAsk(x))) {
+  for (const i of canonicalNeeds(map).items.filter((x): x is FrontierItem => x.status === "blocked" && !!x.unlock && !isStuckAsk(x))) {
     const target = entry(i.into ?? "");
     const what = i.label ?? i.control?.name ?? i.fields?.join(", ") ?? i.key;
     const on = entry(i.entry);

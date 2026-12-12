@@ -19,6 +19,12 @@ const control = {
 export const fieldRoles = ["textbox", "combobox", "searchbox", "spinbutton", "checkbox", "radio"] as const;
 const field = { role: z.enum(fieldRoles), name: z.string().min(1).max(250), nth: z.number().int().min(1).max(30).optional() };
 
+const clipStep = (s: string): string => {
+  if (s.length <= 60) return s;
+  const cut = s.slice(0, 59), space = cut.lastIndexOf(" ");
+  return (space >= 20 ? cut.slice(0, space) : cut).trimEnd() + "…";
+};
+
 export const actionSchemas = [
   // The model only says WHICH field gets WHICH purpose; code makes every value (src/agent/skills/fillForm.ts).
   z.object({
@@ -27,7 +33,8 @@ export const actionSchemas = [
     fields: z.array(z.object({ ...field, purpose: z.string().trim().max(120).default("") })).max(30).default([]),
     /** Goal steps, named once in the first plan; code ticks them, no verdict reads them. */
     // A long step is cut to 60, and a malformed list is dropped: one wordy goal step is not worth a refused reply and a spent model call (TD-223 F8).
-    steps: z.array(z.string()).transform((xs) => xs.map((x) => x.trim().slice(0, 60)).filter(Boolean).slice(0, 8)).optional().catch(undefined),
+    // The cut falls on a word boundary with an ellipsis (TD-223 F13), still 60 at most.
+    steps: z.array(z.string()).transform((xs) => xs.map((x) => clipStep(x.trim())).filter(Boolean).slice(0, 8)).optional().catch(undefined),
     // Only the older form task reads it; a reply that sends anything but text here is not worth refusing.
     expect: z.string().trim().max(300).catch(""),
     /** Explore skill only: a secret box or code-less value the plan cannot make (a card number). Code resolves the name to a field on screen; other skills ignore it. A malformed one is dropped, not refused. */

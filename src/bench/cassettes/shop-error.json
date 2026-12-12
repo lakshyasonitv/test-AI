@@ -1,57 +1,108 @@
 {
  "task": "shop-error",
  "hash": "4f56dde1ead53dc7",
- "agent": "46765c190fe6453b",
+ "agent": "91b972615712691c",
  "model": "azure:main",
- "recordedAt": "2026-12-05T17:58:39.524Z",
+ "recordedAt": "2026-12-12T17:17:33.051Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
-   "tokens": 1363
+   "tokens": 1363,
+   "in": 1079,
+   "out": 284,
+   "cacheRead": 1024,
+   "ms": 6835,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
-   "tokens": 1257
+   "tokens": 1257,
+   "in": 1105,
+   "out": 152,
+   "cacheRead": 1024,
+   "ms": 2575,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
-   "tokens": 1149
+   "tokens": 1149,
+   "in": 1063,
+   "out": 86,
+   "cacheRead": 1024,
+   "ms": 2647,
+   "finish": "stop"
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"login\",\"add to cart\",\"checkout\",\"complete\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"buyer first name\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"buyer last name\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"billing or shipping postal code\"}]}",
-   "tokens": 1496
+   "content": "{\"action\":\"plan\",\"steps\":[\"Log in\",\"Add backpack to cart\",\"Checkout - Your information\",\"Complete order\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"given name for shipping and billing\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"family name for shipping and billing\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"postal code for shipping and billing\"}]}",
+   "tokens": 1381,
+   "in": 1098,
+   "out": 283,
+   "cacheRead": 1024,
+   "ms": 3630,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
-   "tokens": 1245
+   "tokens": 1245,
+   "in": 1158,
+   "out": 87,
+   "cacheRead": 1152,
+   "ms": 2143,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Last name\"}",
-   "tokens": 1182
+   "tokens": 1246,
+   "in": 1159,
+   "out": 87,
+   "cacheRead": 1152,
+   "ms": 2050,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
-   "tokens": 1189
+   "tokens": 1253,
+   "in": 1166,
+   "out": 87,
+   "cacheRead": 1024,
+   "ms": 2344,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
-   "tokens": 1269
+   "tokens": 1205,
+   "in": 1183,
+   "out": 22,
+   "cacheRead": 1152,
+   "ms": 2293,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",
-   "tokens": 1204
+   "tokens": 1204,
+   "in": 1118,
+   "out": 86,
+   "cacheRead": 1024,
+   "ms": 2952,
+   "finish": "stop"
   },
   {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Finish\"}",
-   "tokens": 1367
-  },
-  {
-   "content": "{\"action\":\"ask\",\"question\":\"Payment failed. Choose next step: retry the payment (click Finish), change payment method (navigate to payment form), or stop testing?\",\"options\":[\"Retry payment\",\"Change payment method\",\"Stop\"]}",
-   "tokens": 1493
+   "content": "{\"action\":\"ask\",\"question\":\"Payment could not be processed. How should I proceed?\",\"options\":[\"Retry payment (click \\\"Finish\\\")\",\"Edit payment information\",\"Return to cart\",\"Stop\"]}",
+   "tokens": 1458,
+   "in": 1153,
+   "out": 305,
+   "cacheRead": 1024,
+   "ms": 3645,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1376
+   "tokens": 1287,
+   "in": 1209,
+   "out": 78,
+   "cacheRead": 0,
+   "ms": 1791,
+   "finish": "stop"
   }
  ]
 }

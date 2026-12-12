@@ -11,7 +11,7 @@ export interface RecState {
   title: string;
   viewport: { width: number; height: number };
   frameSeq: number;
-  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"|"confirm"|"purchase"; text:string; options:string[]; candidates?:{id:string; kind:"url"|"heading"|"text"; label:string}[]; evidence?:string[]}; proposedChecks?:SuccessCheck[]; approvedChecks?:SuccessCheck[]; checkResults?:{check:string; met:boolean; evidence:string}[]; confirmedText?:string; pauseRequested?:boolean; testSiteHost?:string; memoryNote?:string; answers?:{question:string; answer:string; ticked?:string[]}[]; goalSteps?:{name:string; done:boolean}[]; explore?:ExploreSummary};
+  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"|"confirm"|"purchase"; text:string; options:string[]; candidates?:{id:string; kind:"url"|"heading"|"element"|"text"; label:string}[]; evidence?:string[]}; proposedChecks?:SuccessCheck[]; approvedChecks?:SuccessCheck[]; checkResults?:{check:string; met:boolean; evidence:string}[]; confirmedText?:string; pauseRequested?:boolean; testSiteHost?:string; memoryNote?:string; answers?:{question:string; answer:string; ticked?:string[]}[]; goalSteps?:{name:string; done:boolean}[]; explore?:ExploreSummary};
   checkMode: boolean;
   uploadMode: boolean;
   steps: { id: string; text: string }[];

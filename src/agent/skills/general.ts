@@ -184,7 +184,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     const repeats = async (c: ResultCandidate) => c.kind !== "url" && await echoed(page, c.check.type === "element_visible" ? { type: "text_visible", text: c.check.name } : c.check, f.tokens);
     const offer = { ...made, candidates: (await Promise.all(made.candidates.map(async c => await repeats(c) ? undefined : c))).filter(c => !!c) };
     if (!offer.candidates.some(c => c.kind !== "text")) {
-      return typed ? fail(ctx, results, "Not met: " + unmet) : inconclusive("The page moved on, but showed no new heading or address that code can check.");
+      return typed ? fail(ctx, results, "Not met: " + unmet) : inconclusive("The page moved on, but showed no new heading, address or named element that code can check.");
     }
     run.confirm = { question: "The site now shows the items below. Tick the ones that prove the goal worked.", ...offer, from: ctx.state.answers.length };
     ctx.state.checkResults = results;
@@ -211,12 +211,13 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     const bad = ticked.findIndex((x, i) => !read[i].met || heldIn(x.check, t.act!, tokens) || heldIn(x.check, t.first, tokens));
     if (bad >= 0 || !ticked.some(x => x.kind !== "text")) {
       ctx.state.checkResults = results;
-      const why = bad < 0 ? "needs a heading or an address" : read[bad].met ? "was already there before the agent's action" : "no longer holds";
+      const why = bad < 0 ? "needs a heading, an address or a named element" : read[bad].met ? "was already there before the agent's action" : "no longer holds";
       return ctx.finish("inconclusive", "unverified", "runner", "You ticked " + (bad >= 0 ? ticked[bad].label : "only text") + ", but it " + why + ", so it cannot prove the goal. The page may have changed after the offer.");
     }
     const labels = ticked.map(x => x.label).join("; ");
     ctx.state.confirmedText = ticked.map(x => "value" in x.check ? x.check.value : "name" in x.check ? x.check.name : "text" in x.check ? x.check.text : "").join("; ");
     ctx.state.approvedChecks = [...ctx.state.approvedChecks, ...ticked.map(x => x.check)];
+    run.ticked = ticked.map(x => x.check);
     const unmet = unmetText(results);
     await pass(ctx, results, ticked.map(x => x.check), "You confirmed this result: " + labels + "." + (unmet ? " Checks that did not hold: " + unmet : ""), [...results, ...read]);
   };
@@ -383,7 +384,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
 
     report(verdict, saved, source, observed) {
       const report = base.report(verdict, saved, source, observed);
-      return { ...report, expected: checks().map(describeCheck).join("; ") || report.expected };
+      // fillForm's default says "the form was submitted", which a goal with no submit never did (TD-223 F2).
+      return { ...report, expected: [...checks(), ...(run.ticked ?? [])].map(describeCheck).join("; ") || form().expect || "The goal's result is showing on the page." };
     },
   };
 }

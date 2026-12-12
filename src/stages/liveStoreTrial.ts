@@ -29,7 +29,7 @@ export function trialState() {
     // Why the path this run took cannot be saved as a replayable test yet (empty = it can).
     replayGaps: [] as string[],
     // A question for the person (status "needs_input"): the agent's own, or "I'm stuck" (kind "stuck").
-    question: undefined as { kind: "ask" | "stuck" | "confirm" | "purchase"; text: string; options: string[]; candidates?: { id: string; kind: "url" | "heading" | "text"; label: string }[]; evidence?: string[] } | undefined,
+    question: undefined as { kind: "ask" | "stuck" | "confirm" | "purchase"; text: string; options: string[]; candidates?: { id: string; kind: "url" | "heading" | "element" | "text"; label: string }[]; evidence?: string[] } | undefined,
     // The person pressed Take control: the loop stops between actions and sets status "paused".
     pauseRequested: false,
     // The person handed control back: the next prompt says so, once.

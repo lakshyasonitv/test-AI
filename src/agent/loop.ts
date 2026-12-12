@@ -70,6 +70,10 @@ export type AgentTask = {
 
 export const actionTimeout = 6000;
 
+/** The stuck note's goal-step line. A step is only ticked by a click that reached a new screen, so once any action was taken it may already be done: say nothing (the note lists the last actions). */
+export const stuckStepLine = (step: { name: string } | undefined, actions: number): string | undefined =>
+  step && actions === 0 ? 'The next goal step is "' + step.name + '".' : undefined;
+
 /** A locator count that survives a navigation: the page destroys the execution context under it, so wait for the new document and ask once more; 0 when it still fails. */
 export async function safeCount(page: Page, locator: Pick<Locator, "count">): Promise<number> {
   try { return await locator.count(); } catch {
@@ -747,8 +751,10 @@ export async function runAgentTask(
       const text = shown ? ["I'm stuck. The page shows: " + shown + "."] : ["I'm stuck.", err.message];
       text.push(...await nearBlockers());
       if (!shown && state.actions.length) text.push("Last actions: " + state.actions.slice(-3).join("; ") + ".");
+      // A goal step is only ticked by a click that reached a new screen, so a typed field leaves its step open: name the last action, never a step that may be done (TD-223 F13).
       const step = nextStep();
-      if (step) text.push('The next goal step is "' + step.name + '".');
+      const stepLine = stuckStepLine(step, state.actions.length);
+      if (stepLine) text.push(stepLine);
       // Page text is in this: capped, and never a secret the page echoed back.
       const secrets = secretValuesOf(page);
       state.question = { kind: "stuck", text: redactSecrets(text.join(" "), secrets).slice(0, 560) + " What should I do?", options: ["Take control", "Stop the run"] };

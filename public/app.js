@@ -1038,7 +1038,9 @@ function setPhaseFromStage(stage, status, data) {
       }
       const summary = interrupted
         ? "Skipped — the run aborted before reaching this step"
-        : "Nothing failed, so there was nothing to explain";
+        : (data && data.replay === true && data.passed === false)
+          ? "Skipped — saved-test replays are not diagnosed; open the failing case below."
+          : "Nothing failed, so there was nothing to explain";
       applyPhaseUI(p.key, interrupted ? "failed" : "completed", summary);
     });
     return;

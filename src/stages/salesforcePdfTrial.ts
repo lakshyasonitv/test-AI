@@ -85,6 +85,8 @@ export type PdfRun = {
   checks?: readonly SuccessCheck[];
   /** A general run that offered result candidates and waits for the person's ticks. */
   confirm?: { question: string; candidates: ResultCandidate[]; evidence: string[]; from: number };
+  /** The proofs the person ticked on that offer: the report's "expected" names them (TD-223 F2). */
+  ticked?: readonly SuccessCheck[];
   /** A general run's proof so far: per check, whether the agent's own click or submit made it true (general.ts). */
   track?: { prev: boolean[]; proof: boolean[]; count: number; body: string; url: string; signals: string[]; aria: string; errs: string[]; first: Shot; navigated?: boolean; submittedAt?: number; status?: { submit: number; code: number };
     /** The screen before the agent's last own click or submit, and the name of that control. */

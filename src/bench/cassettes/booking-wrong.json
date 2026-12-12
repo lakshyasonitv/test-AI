@@ -1,33 +1,72 @@
 {
  "task": "booking-wrong",
  "hash": "0becb35027348bab",
- "agent": "46765c190fe6453b",
+ "agent": "91b972615712691c",
  "model": "azure:main",
- "recordedAt": "2026-12-05T17:53:30.438Z",
+ "recordedAt": "2026-12-12T17:10:42.394Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Pick start date\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"country of stay (choose Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
-   "tokens": 1737
+   "content": "{\"action\":\"plan\",\"steps\":[\"choose country\",\"choose plan\",\"click Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country (choose Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan option\"}]}",
+   "tokens": 1798,
+   "in": 1094,
+   "out": 704,
+   "cacheRead": 1024,
+   "ms": 8080,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
-   "tokens": 1226
+   "tokens": 1226,
+   "in": 1139,
+   "out": 87,
+   "cacheRead": 1024,
+   "ms": 2467,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan option\"}]}",
+   "tokens": 1636,
+   "in": 1131,
+   "out": 505,
+   "cacheRead": 1024,
+   "ms": 4470,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 1217
+   "tokens": 1423,
+   "in": 1145,
+   "out": 278,
+   "cacheRead": 0,
+   "ms": 3364,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1301
+   "tokens": 1237,
+   "in": 1151,
+   "out": 86,
+   "cacheRead": 1024,
+   "ms": 2124,
+   "finish": "stop"
   },
   {
-   "content": "{\"action\":\"ask\",\"question\":\"The booking shows Country: Chile (should be Canada). How do you want to proceed?\",\"options\":[\"Edit booking to Canada\",\"Start a new booking\",\"Stop\"]}",
-   "tokens": 1388
+   "content": "{\"action\":\"ask\",\"question\":\"The saved booking shows Country: Chile but goal requires Canada. There are no visible form inputs. What should I do next?\",\"options\":[\"Reopen booking form to change Country\",\"Start a new booking for Canada\",\"Finish (mark goal done)\"]}",
+   "tokens": 1469,
+   "in": 1082,
+   "out": 387,
+   "cacheRead": 1024,
+   "ms": 3651,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1167
+   "tokens": 1304,
+   "in": 1162,
+   "out": 142,
+   "cacheRead": 0,
+   "ms": 9150,
+   "finish": "stop"
   }
  ]
 }

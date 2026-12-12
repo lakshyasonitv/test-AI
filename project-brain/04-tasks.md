@@ -17,10 +17,10 @@
 - [ ] Delete kept branches (sprint4/flagged, sprint4/merge, sprint4/slice1-3, worktree-agent-afdfa7adaefb3ba15), scratch worktrees head-wt/today-wt, scripts/tmp (user's go)
 - [ ] Update the sprints.md board (stale since 2026-12-03)
 - [ ] Final full testing round (live runs, cassette re-record) — started 2026-12-12: goal run, explore, AI plan, heal tested live; findings TD-223
-- [ ] TD-223 fix batch (F15, F7, F6, F5, F4, F8, F9 + tenancy rows): reviewed, applied, confirmed live 2026-12-12; uncommitted, commit on the user's OK
+- [x] TD-223 fix batch (F15, F7, F6, F5, F4, F8, F9 + tenancy rows): committed 6f24d27, pushed 2026-12-12
 - [ ] Salesforce replay test (REPLAY_SALESFORCE_CHECKS): user must reconnect an org (stored connections sealed with other machines' keys)
 - [ ] User decision: F11 (goal run cannot click a script 'Save' button outside a form) and F12 (goal's literal value ignored)
-- [ ] TD-223 still open: F1 proof list lacks cart row text, F2 report 'expected' wording, F10 junk stuck-question cases in merged maps, F13 plan steps never tick, F14 'Nothing failed' on failed replay
+- [ ] TD-223 still open: F1 proof list lacks cart row text, F2 report 'expected' wording, F10 junk stuck-question cases in merged maps, F13 plan steps never tick, F14 'Nothing failed' on failed replay — fixed, reviewed, confirmed live 2026-12-12 (uncommitted)
 
 ## New laptop setup (2026-12-08)
 - [x] Clone, bundle branches, npm ci, Playwright browsers (manual download), web:build, Claude config, Obsidian link
@@ -45,7 +45,7 @@
 - [x] Independent Opus review of the explore fixes, 2026-12-09
 - [x] Rework per review with src/agent edits (sign-in recheck in loop.ts, plan need, item-start reload, dialog fields separate, alerts not cases), 2026-12-09, uncommitted
 - [ ] Live re-score explore-greenleaf (13/13) and explore-northwind after the rework
-- [ ] Re-record the 27 bench cassettes once (npm run bench -- --live --record, ~170-200 model calls); ask the user first
+- [x] Re-record the 27 bench cassettes once (npm run bench -- --live --record, ~170-200 model calls); user approved 2026-12-12, run after the TD-223 fix round lands. Must run with agent flags off (AGENT_STRICT_ANSWER, AGENT_TURN_EFFORT, AGENT_NARROW_VIEW, AGENT_ACTION_CACHE, EXPLORE_TEST_SITE_REMOVE = false on the command line): the fingerprint includes them and .env has them on. Done 2026-12-12 (#2, 91b972615712691c, bench.test 37/37).
 - [ ] demoblaze: fresh run, user answers the Credit card question within 10 min of the run ending; confirm Purchase + thank-you recorded (6c8b5d7e reached the single card question; the answer hit a reaped session)
 - [x] demoblaze checkout reached with a user-typed card (run d7a3c9bc), 2026-12-09
 - [x] Run-screen layout rework (2026-12-09): two columns live browser+steps | live map, cases below, details folded (tabs version rejected by the user); final screenshots at 800/1440 still to show

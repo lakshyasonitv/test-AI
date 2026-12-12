@@ -39,7 +39,7 @@ export function QuestionCard({ id, question, act }: { id: string; question: Ques
         <button type="button" className="run-btn rx-ag-cta" disabled={!canConfirm || sending} aria-describedby="rxConfirmWhy" onClick={() => sendTicks("Confirm", ticked)}>Confirm</button>
         <button type="button" className="dl-btn-inline" disabled={sending} onClick={() => sendTicks("None of these", [])}>None of these</button>
       </div>
-      <p id="rxConfirmWhy" className="rx-ag-hint">{canConfirm ? "" : "Tick a heading or an address to confirm. Text alone cannot prove it."}</p>
+      <p id="rxConfirmWhy" className="rx-ag-hint">{canConfirm ? "" : "Tick a heading, an address or a named element to confirm. Text alone cannot prove it."}</p>
     </>}
     {!offer && <div className="rx-ag-btns">
       {stuck && <>

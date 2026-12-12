@@ -180,7 +180,7 @@ export function checkEvents(c: SuccessCheck, matched?: string): CheckEvent[] {
 
 /** One saved reading of the page. `aria` is the whole body's ariaSnapshot (not cut), `errs` is errorTexts(page). */
 export type Shot = { url: string; body: string; aria: string; errs: string[] };
-export type ResultCandidate = { id: string; kind: "url" | "heading" | "text"; label: string; check: SuccessCheck };
+export type ResultCandidate = { id: string; kind: "url" | "heading" | "element" | "text"; label: string; check: SuccessCheck };
 export type CheckOffer = { question: string; candidates: ResultCandidate[]; evidence: string[] };
 
 /**
@@ -217,6 +217,42 @@ const nameAt = /"((?:[^"\\]|\\.)*)"/;
 const ariaLines = (aria: string) => aria.split("\n").map(l => ({ indent: l.length - l.trimStart().length, text: l.trim().replace(/^- /, "") }));
 const roleLine = (text: string, role: string) => text.startsWith(role + " ") ? text.match(nameAt)?.[1] : undefined;
 const headings = (aria: string) => ariaLines(aria).map(l => roleLine(l.text, "heading")).filter((n): n is string => !!n);
+/**
+ * Names of table body cells that are not a control. A cell holding a button is a control; so is one holding a link whose name repeats
+ * across the page ("Delete" on every row) or that goes nowhere ("#", empty, "javascript:"). A product name linked to its own page stays.
+ */
+const cellNames = (aria: string) => {
+  const lines = ariaLines(aria);
+  const seen = new Map<string, number>();
+  for (const l of lines) { const k = roleLine(l.text, "link"); if (k) seen.set(k, (seen.get(k) ?? 0) + 1); }
+  // Playwright reports a thead's th as plain "cell": in a table with two or more rowgroups, the first one is the head. Structure only.
+  const head = new Set<number>();
+  lines.forEach((t, i) => {
+    if (!/^table[ :]/.test(t.text + " ")) return;
+    let end = i + 1;
+    while (end < lines.length && lines[end].indent > t.indent) end++;
+    const groups = [];
+    for (let k = i + 1; k < end; k++) if (/^rowgroup[ :]/.test(lines[k].text + " ") && (!groups.length || lines[k].indent === lines[groups[0]].indent)) groups.push(k);
+    if (groups.length < 2) return;
+    let stop = groups[0] + 1;
+    while (stop < end && lines[stop].indent > lines[groups[0]].indent) stop++;
+    for (let k = groups[0]; k < stop; k++) head.add(k);
+  });
+  return lines.flatMap((l, i) => {
+    const n = head.has(i) ? undefined : roleLine(l.text, "cell");
+    if (!n) return [];
+    const inside: { indent: number; text: string }[] = [];
+    for (const next of lines.slice(i + 1)) { if (next.indent <= l.indent) break; inside.push(next); }
+    const control = inside.some((c, k) => {
+      if (/^button /.test(c.text)) return true;
+      const link = roleLine(c.text, "link");
+      if (!link) return false;
+      const href = inside.slice(k + 1).find(x => x.indent > c.indent && x.text.startsWith("/url:"))?.text.slice(5).trim().replace(/^"|"$/g, "") ?? "";
+      return (seen.get(link) ?? 0) > 1 || /^(#.*|javascript:.*)?$/.test(href);
+    });
+    return control ? [] : [n];
+  });
+};
 const count = (aria: string, clicked: string) => ariaLines(aria).filter(l => /^(button|link|tab|menuitem|option) /.test(l.text) && l.text.match(nameAt)?.[1] === clicked).length;
 const place = (url: string) => { try { const u = new URL(url); return { path: u.pathname, search: u.search, hash: u.hash }; } catch { return { path: url, search: "", hash: "" }; } };
 
@@ -245,8 +281,9 @@ const newLines = (now: string, ...old: string[]) => bodyLines(now).filter(l => !
 
 /**
  * Pure. What the person can tick as proof, built only from what is new in `now` against both `before` and `first`. A candidate that
- * holds a digit (after this run's code becomes {{uid}}) is never offered, so order numbers and prices cannot become saved checks; id-like
- * words go to `evidence`. Addresses and headings come first, at most 4 in all.
+ * holds a digit (after this run's code becomes {{uid}}) is not offered, so order numbers and prices cannot become saved checks; the one
+ * exception is a table cell, whose name may hold a short digit run (a product "s6") but no word with three digits. id-like words go to
+ * `evidence`. Addresses and headings come first, then new table cells, at most 4 in all.
  */
 export function resultCandidates(before: Shot, now: Shot, first: Shot, uid: string): { candidates: ResultCandidate[]; evidence: string[] } {
   const tokens: RunTokenContext = { uid, phone: "" };
@@ -259,12 +296,24 @@ export function resultCandidates(before: Shot, now: Shot, first: Shot, uid: stri
   const known = new Set([...headings(before.aria), ...headings(first.aria)]);
   const fresh = headings(now.aria).filter(h => !known.has(h) && h.length <= 100);
   for (const h of fresh) found.push({ kind: "heading", label: 'Heading "' + keep(h) + '"', check: { type: "element_visible", role: "heading", name: keep(h) } });
+  // A new table body cell (role cell, never a column header): the row the action added, e.g. the product in a cart. Offered before plain text.
+  // A digit is allowed in its name ("Samsung galaxy s6") unless a word holds three or more (an id such as "SM1042", whatever earlier screens showed).
+  // Filtered first, then capped at two. A cell proves that such a row exists, not that this action added it.
+  const knownCells = new Set([...cellNames(before.aria), ...cellNames(first.aria)]);
+  const carried = new Set<string>();
+  const idWord = (w: string) => w.replace(/\D/g, "").length >= 3;
+  for (const n of cellNames(now.aria).filter(n => !knownCells.has(n) && /[A-Za-z]/.test(n) && n.length <= 100 && !n.split(/\s+/).some(idWord)).slice(0, 2)) {
+    const label = 'Table cell "' + keep(n) + '"';
+    if (digits(n)) carried.add(label);
+    // Kind "element", not "text": a named element is structural proof, so ticking it alone passes the "heading, address or named element" gates (UI, route, resolveConfirm).
+    found.push({ kind: "element", label, check: { type: "element_visible", role: "cell", name: keep(n) } });
+  }
   const evidence: string[] = [];
   const lines = newLines(now.body, before.body, first.body);
   for (const l of lines) for (const w of l.match(idLike) ?? []) if (/[A-Za-z]/.test(w) && !w.includes(uid) && w.replace(/\D/g, "").length >= 3 && !evidence.includes('"' + w + '" shown')) evidence.push('"' + w + '" shown');
   for (const l of lines.filter(l => !fresh.includes(l)).slice(0, 3)) found.push({ kind: "text", label: 'Text "' + keep(l) + '"', check: { type: "text_visible", text: keep(l) } });
   const candidates = found
-    .filter(c => !digits(JSON.stringify(c.check).split("{{uid}}").join("")))
+    .filter(c => carried.has(c.label) || !digits(JSON.stringify(c.check).split("{{uid}}").join("")))
     .filter(c => !heldIn(c.check, before, tokens) && !heldIn(c.check, first, tokens))
     .slice(0, 4).map((c, i) => ({ ...c, id: "c" + (i + 1) }));
   return { candidates, evidence: evidence.slice(0, 4) };

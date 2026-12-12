@@ -1,29 +1,72 @@
 {
  "task": "booking-missing",
  "hash": "9707f6673bdc2314",
- "agent": "46765c190fe6453b",
+ "agent": "91b972615712691c",
  "model": "azure:main",
- "recordedAt": "2026-12-05T17:52:44.767Z",
+ "recordedAt": "2026-12-12T17:09:41.173Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"choose country\",\"select plan\",\"submit booking\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"country for the booking (choose Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan for the booking\"}]}",
-   "tokens": 1738
+   "content": "{\"action\":\"plan\",\"steps\":[\"choose country\",\"choose plan\",\"submit\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"country of stay (select Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan option\"}]}",
+   "tokens": 1414,
+   "in": 1094,
+   "out": 320,
+   "cacheRead": 0,
+   "ms": 8991,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
-   "tokens": 1226
+   "tokens": 1226,
+   "in": 1139,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 5264,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 1345
+   "tokens": 1217,
+   "in": 1131,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 1796,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1173,
+   "in": 1151,
+   "out": 22,
+   "cacheRead": 0,
+   "ms": 1889,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Select plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
+   "tokens": 1582,
+   "in": 1140,
+   "out": 442,
+   "cacheRead": 0,
+   "ms": 7618,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1365
+   "tokens": 1310,
+   "in": 1160,
+   "out": 150,
+   "cacheRead": 1024,
+   "ms": 3576,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1174
+   "tokens": 1177,
+   "in": 1163,
+   "out": 14,
+   "cacheRead": 0,
+   "ms": 4189,
+   "finish": "stop"
   }
  ]
 }

@@ -1,29 +1,54 @@
 {
  "task": "delivery-nopin",
  "hash": "8baa79f5c232db80",
- "agent": "46765c190fe6453b",
+ "agent": "91b972615712691c",
  "model": "azure:main",
- "recordedAt": "2026-12-05T18:02:36.883Z",
+ "recordedAt": "2026-12-12T17:22:26.950Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Enter PIN code\",\"Save address\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"PIN code\",\"purpose\":\"postal code for delivery address\"}]}",
-   "tokens": 1319
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill PIN\",\"save\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"PIN code\",\"purpose\":\"recipient postal code\"}]}",
+   "tokens": 1315,
+   "in": 1018,
+   "out": 297,
+   "cacheRead": 0,
+   "ms": 6340,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"PIN code\"}",
-   "tokens": 1147
+   "tokens": 1147,
+   "in": 1060,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 2200,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"PIN code\"}",
-   "tokens": 1239
+   "tokens": 1239,
+   "in": 1088,
+   "out": 151,
+   "cacheRead": 0,
+   "ms": 3850,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Save address\"}",
-   "tokens": 1216
+   "tokens": 1216,
+   "in": 1129,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 3698,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Save address\"}",
-   "tokens": 1290
+   "tokens": 1290,
+   "in": 1139,
+   "out": 151,
+   "cacheRead": 1024,
+   "ms": 3506,
+   "finish": "stop"
   }
  ]
 }

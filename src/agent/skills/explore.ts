@@ -7,7 +7,7 @@ import { controlIdentity } from "../identity.js";
 import { screenNames } from "../../explore/screenName.js";
 import { holdSubmit, isTestSiteUrl, purchaseGuard } from "../purchaseGuard.js";
 import { addedAfterSetup, ownRemoveVerdict, removeFactsOf, removeNameOk, removeOwnOn, rowCount } from "../ownRemove.js";
-import { coverage, isDialogForm, nextItem, observe, pathTo, stateAt, type ControlFact, type ExploreMap, type FieldFact, type FrontierItem, type MapEntry, type StopReason, type Transition } from "../../explore/map.js";
+import { coverage, isDialogForm, needNorm, nextItem, observe, pathTo, stateAt, type ControlFact, type ExploreMap, type FieldFact, type FrontierItem, type MapEntry, type StopReason, type Transition } from "../../explore/map.js";
 import { rememberSecret } from "../secrets.js";
 import { annotate, dialogTypesOf, findText, maskedShot, readFacts, settleWrites, type Facts, type Ref } from "../../explore/page.js";
 import { runStepLive } from "../../stages/liveExtend.js";
@@ -240,7 +240,7 @@ export function observedFor(prev: Pick<Facts, "controls"> | undefined, f: Pick<F
  * (less a trailing "(ref ...)"). The same name is what a plan's need and a standalone need record, so one field is one blocked item.
  */
 export function resolveNeed(input: string, fields: readonly FieldFact[]): string {
-  const norm = (s: string) => s.toLowerCase().replace(/\(\s*refs?\b[^)]*\)/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const norm = needNorm;
   const want = norm(input);
   const exact = fields.find((f) => norm(f.name) === want);
   if (exact) return exact.name;

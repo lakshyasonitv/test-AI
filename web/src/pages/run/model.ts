@@ -152,8 +152,12 @@ function setPhaseFromStage(m: RunModel, stage: string, status: string, data: any
       const s = computePhaseStatus(m, p.key);
       if (s === "completed" || s === "failed") continue;
       if (s === "started") { applyPhase(m, p.key, "failed", "Interrupted — pipeline ended before this step finished"); continue; }
+      // A replay never diagnoses (no model call), so a failed one must not claim "nothing failed".
+      const replayFailed = !interrupted && data?.replay === true && data?.passed === false;
       applyPhase(m, p.key, interrupted ? "failed" : "completed",
-        interrupted ? "Skipped — the run aborted before reaching this step" : "Nothing failed, so there was nothing to explain");
+        interrupted ? "Skipped — the run aborted before reaching this step"
+          : replayFailed ? "Skipped — saved-test replays are not diagnosed; open the failing case below."
+          : "Nothing failed, so there was nothing to explain");
     }
     return;
   }

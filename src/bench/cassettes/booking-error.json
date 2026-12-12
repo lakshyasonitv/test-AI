@@ -1,69 +1,144 @@
 {
  "task": "booking-error",
  "hash": "b2e569cdec25e3a9",
- "agent": "46765c190fe6453b",
+ "agent": "91b972615712691c",
  "model": "azure:main",
- "recordedAt": "2026-12-05T17:55:16.625Z",
+ "recordedAt": "2026-12-12T17:13:12.177Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"choose country\",\"choose plan\",\"submit booking\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"plan choice\"}]}",
-   "tokens": 1535
+   "content": "{\"action\":\"plan\",\"steps\":[\"Select country\",\"Choose plan\",\"Submit\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"country for the stay\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
+   "tokens": 1666,
+   "in": 1094,
+   "out": 572,
+   "cacheRead": 1024,
+   "ms": 6544,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
-   "tokens": 1226
+   "tokens": 1226,
+   "in": 1139,
+   "out": 87,
+   "cacheRead": 1024,
+   "ms": 1747,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 1409
+   "tokens": 1345,
+   "in": 1131,
+   "out": 214,
+   "cacheRead": 1024,
+   "ms": 4904,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Select plan\",\"Enter start date\",\"Submit booking\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
+   "tokens": 1790,
+   "in": 1151,
+   "out": 639,
+   "cacheRead": 1024,
+   "ms": 6083,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1237
+   "tokens": 1179,
+   "in": 1157,
+   "out": 22,
+   "cacheRead": 1024,
+   "ms": 2151,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Select plan\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"guest country (goal: Canada)\"},{\"role\":\"option\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"}]}",
+   "tokens": 1863,
+   "in": 1160,
+   "out": 703,
+   "cacheRead": 1024,
+   "ms": 44000,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
-   "tokens": 1631
+   "tokens": 1405,
+   "in": 1190,
+   "out": 215,
+   "cacheRead": 1024,
+   "ms": 2804,
+   "finish": "stop"
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Enter start date\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select basic plan\"},{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"booking start date\"}]}",
-   "tokens": 1564
-  },
-  {
-   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
-   "tokens": 1276
-  },
-  {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1355
-  },
-  {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1758
-  },
-  {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1646
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Select plan\",\"Set start date\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"plan choice (basic)\"}]}",
+   "tokens": 2127,
+   "in": 1168,
+   "out": 959,
+   "cacheRead": 1024,
+   "ms": 7697,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1652
+   "tokens": 1330,
+   "in": 1180,
+   "out": 150,
+   "cacheRead": 1024,
+   "ms": 3633,
+   "finish": "stop"
   },
   {
-   "content": "{\"action\":\"ask\",\"question\":\"Booking failed. What would you like to do next?\",\"options\":[\"Retry submitting the form\",\"Change a field before retrying\",\"Stop testing\"]}",
-   "tokens": 1877
+   "content": "{\"action\":\"plan\",\"steps\":[\"Select Country\",\"Choose Plan\",\"Click Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"plan selection (basic)\"}]}",
+   "tokens": 1701,
+   "in": 1193,
+   "out": 508,
+   "cacheRead": 0,
+   "ms": 5363,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"select the country for the booking\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"choose the Basic plan\"}]}",
+   "tokens": 1695,
+   "in": 1196,
+   "out": 499,
+   "cacheRead": 1024,
+   "ms": 6778,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1573
+   "tokens": 1346,
+   "in": 1196,
+   "out": 150,
+   "cacheRead": 1152,
+   "ms": 3066,
+   "finish": "stop"
   },
   {
-   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Book\"}",
-   "tokens": 1795
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Select Basic plan\",\"Click Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"country of stay (goal specifies Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan (goal specifies Basic)\"}]}",
+   "tokens": 2048,
+   "in": 1209,
+   "out": 839,
+   "cacheRead": 0,
+   "ms": 10464,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1298,
+   "in": 1212,
+   "out": 86,
+   "cacheRead": 1024,
+   "ms": 2894,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1607
+   "tokens": 1633,
+   "in": 1235,
+   "out": 398,
+   "cacheRead": 0,
+   "ms": 4509,
+   "finish": "stop"
   }
  ]
 }

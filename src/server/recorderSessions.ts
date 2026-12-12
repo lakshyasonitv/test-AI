@@ -1093,10 +1093,10 @@ export function answerTrial(s: Session, answer: string, remember = false, choose
       // Only "Stop the run" or Take control (pauseTrial) answer this: the agent never goes on to place the order itself.
       throw new AccessError(400, 'Choose "Take control" to do it yourself, or "Stop the run".');
     }
-    // Ticks on an offer of result candidates: only shown ids, and a tick needs a heading or an address. No tick means none.
+    // Ticks on an offer of result candidates: only shown ids, and a tick needs a heading, an address or a named element. No tick means none.
     const picked = q.kind === "confirm" && q.candidates ? [...new Set(ticked ?? [])] : undefined;
     if (picked?.some(id => !q.candidates!.some(c => c.id === id))) throw new AccessError(400, "Tick only the items shown.");
-    if (picked?.length && !picked.some(id => q.candidates!.find(c => c.id === id)!.kind !== "text")) throw new AccessError(400, "Tick at least one heading or address.");
+    if (picked?.length && !picked.some(id => q.candidates!.find(c => c.id === id)!.kind !== "text")) throw new AccessError(400, "Tick at least one heading, address or named element.");
     if (q.kind === "purchase") {
       t.stopRun = PURCHASE_STOP_REASON;
     } else if (q.kind === "stuck" && text === STOP_RUN) {

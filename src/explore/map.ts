@@ -374,6 +374,40 @@ export const stuckQuestion = (i: Pick<FrontierItem, "control" | "fields" | "key"
 /** A blocked item that is only the question a stuck control became (structural marker, else the question recomputed from the item's own fields; never a regex on `why`). */
 export const isStuckAsk = (i: FrontierItem) => i.stuck === true || (!!i.unlock && i.unlock === stuckQuestion(i));
 
+/** A field name as compared for a need: case, punctuation and a trailing "(ref eN)" ignored ("Credit card (ref e4)", "Credit card:", "Card number *"). */
+export const needNorm = (s: string) => s.toLowerCase().replace(/\(\s*refs?\b[^)]*\)/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * Need items (key "B|...", blocked, not a stuck question) with their name made canonical (TD-223 F10): a need whose normalised name
+ * matches a field or control recorded anywhere in the map (any entry, a state's added control, any item's fields) takes the recorded
+ * name, so "Credit card (ref e4)" and "Credit card" become the one "Credit card:". Needs that match nothing are kept as they are
+ * (a field of a later wizard step is not recorded yet). Items that are then identical (same screen, name and choices) collapse to
+ * the first; `same` maps each dropped id to the kept one. The map itself is not changed.
+ */
+export function canonicalNeeds(map: Pick<ExploreMap, "entries" | "frontier">): { items: FrontierItem[]; same: Map<string, string> } {
+  const names: string[] = [];
+  for (const e of map.entries) names.push(...e.fields.map((f) => f.name));
+  for (const i of map.frontier) names.push(...(i.fields ?? []));
+  for (const e of map.entries) names.push(...e.controls.map((c) => c.name), ...e.states.flatMap((s) => s.added));
+  for (const i of map.frontier) if (i.control) names.push(i.control.name);
+  const recorded = new Map<string, string>();
+  for (const n of names) { const k = needNorm(n); if (k && !recorded.has(k)) recorded.set(k, n); }
+  const items: FrontierItem[] = [], same = new Map<string, string>(), seen = new Map<string, string>();
+  for (const i of map.frontier) {
+    if (i.status !== "blocked" || !i.key.startsWith("B|") || !i.unlock || isStuckAsk(i)) { items.push(i); continue; }
+    const to = recorded.get(needNorm(i.unlock));
+    const item = to && to !== i.unlock
+      ? { ...i, unlock: to, key: `B|${i.entry}|need|${to}`, ...(i.label ? { label: i.label.split(i.unlock).join(to) } : {}) }
+      : i;
+    const id = [item.entry, item.unlock, (item.choices ?? []).join(",")].join("|");
+    const kept = seen.get(id);
+    if (kept) { same.set(i.id, kept); continue; }
+    seen.set(id, i.id);
+    items.push(item);
+  }
+  return { items, same };
+}
+
 /**
  * When a walk ends, every stuck item waits for the person instead of being dropped: it becomes blocked on a question (the coverage
  * panel shows it with a box and "Resume exploring"). Returns how many now wait.

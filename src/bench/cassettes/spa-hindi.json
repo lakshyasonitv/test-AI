@@ -1,29 +1,54 @@
 {
  "task": "spa-hindi",
  "hash": "ab643179659151c1",
- "agent": "46765c190fe6453b",
+ "agent": "91b972615712691c",
  "model": "azure:main",
- "recordedAt": "2026-12-05T18:00:26.944Z",
+ "recordedAt": "2026-12-12T17:19:50.323Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Go to cart\"}",
-   "tokens": 1104
+   "tokens": 1104,
+   "in": 1016,
+   "out": 88,
+   "cacheRead": 0,
+   "ms": 3471,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
-   "tokens": 1106
+   "tokens": 1106,
+   "in": 1020,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 2128,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Confirm\"}",
-   "tokens": 1109
+   "tokens": 1109,
+   "in": 1023,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 1569,
+   "finish": "stop"
   },
   {
-   "content": "{\"action\":\"ask\",\"question\":\"The page says to enter a 6‑digit PIN but no PIN input is visible. How should I proceed?\",\"options\":[\"Click Confirm anyway\",\"Wait — show the PIN field\",\"Cancel the purchase\"]}",
-   "tokens": 1628
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Confirm\"}",
+   "tokens": 1272,
+   "in": 1058,
+   "out": 214,
+   "cacheRead": 0,
+   "ms": 2854,
+   "finish": "stop"
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1281
+   "tokens": 1248,
+   "in": 1106,
+   "out": 142,
+   "cacheRead": 0,
+   "ms": 2363,
+   "finish": "stop"
   }
  ]
 }

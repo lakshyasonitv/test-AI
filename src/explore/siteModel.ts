@@ -1,7 +1,7 @@
 /** PURE site model: one explore map per project and login, kept across runs. Content keys sit next to ids; merging never renumbers or deletes. No disk, no network, no browser. */
 import crypto from "node:crypto";
 import { labelOverlap } from "../stages/screens.js";
-import type { ExploreMap, FrontierItem, MapEntry, StopReason, Transition } from "./map.js";
+import { canonicalNeeds, type ExploreMap, type FrontierItem, type MapEntry, type StopReason, type Transition } from "./map.js";
 
 export type LoginKey = "visitor" | "signed-in";
 export interface Seen { id: string; firstSeen: string; lastSeen: string; seenCount: number; state: "active" | "stale"; lastRun: string }
@@ -108,7 +108,8 @@ export function mergeRun(model: SiteModel | null, run: ExploreMap, ctx: { orgId:
 
   // Frontier: entry id segments of the key, `entry` and `into` go through the entry map; active is stored as open.
   const imap = new Map<string, string>();
-  for (const r of run.frontier) {
+  const canon = canonicalNeeds(run);
+  for (const r of canon.items) {
     const entry = emap.get(r.entry);
     if (!entry) continue;
     const parts = r.key.split("|");
@@ -121,6 +122,8 @@ export function mergeRun(model: SiteModel | null, run: ExploreMap, ctx: { orgId:
     if (old) { imap.set(r.id, old.id); if (r.status !== "open") map.frontier[map.frontier.indexOf(old)] = { ...item, id: old.id }; }
     else { item.id = "i" + (map.frontier.length + 1); map.frontier.push(item); imap.set(r.id, item.id); }
   }
+  // A need collapsed into an identical one: moves that named it follow the kept item.
+  for (const [dropped, kept] of canon.same) if (imap.has(kept)) imap.set(dropped, imap.get(kept)!);
 
   // Transitions: match by move key; a move is seen when this run made it.
   const keyOfModel = new Map(map.entries.map((e) => [e.id, e.contentKey!]));
