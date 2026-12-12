@@ -1,4 +1,4 @@
-﻿---
+---
 project: testbench-agentic
 type: sprint-plan
 finish_line: Director-ready agent demo on the live Azure site
@@ -214,6 +214,13 @@ shows as "blocked, needs attention".
 
 ---
 
+### Sprint 7 plan (2026-12-12 overnight, Opus planner; offline proof only, live check in the final round)
+
+Exists: replays make no model calls; POST /api/replay/unattended takes suiteId+caseIds; an expired/missing connection makes cases blocked+needsAttention; replays log created Salesforce records (SF_RECORDS_HELPER). Missing: replays never run the data checks or cleanup (only orchestrator.ts:839-911 does); agent-saved tests have no form object for typedValues; no selection-unattended UI; nothing shows needsAttention.
+S7-1 shared after-run module src/stages/salesforcePostRun.ts (lifted from orchestrator, same behaviour) + cautious agentFormValues fallback ("not checked" unless exactly one created object and one Save). S7-2 replays check and clean (flag REPLAY_SALESFORCE_CHECKS, default off; deletes also need project cleanup_enabled), stand-in org on 127.0.0.1 with a fake REST API, 6 agent-shaped IRs run twice green with 0 model calls. S7-3 "Run N selected unattended" (SuitePage). S7-4 show blocked/needs attention, data checked N/N, records removed (CaseCard, History). S7-5 route-level proof.
+Defaults taken (user to confirm): saved data = typed values + deleted; prove offline with hand-built IRs (goal runs cannot sign in to Salesforce until Sprint 5); new flag REPLAY_SALESFORCE_CHECKS; org model read live per replay.
+---
+
 ## Sprint 8: Discover the site
 
 **Visible outcome:** "Explore this site" on a project walks the main screens, fills the **Site map**
@@ -259,6 +266,13 @@ new version is saved.
 
 **Done when:** the rename demo works, and a heal that would change a check is refused.
 
+---
+
+### Sprint 9 plan (2026-12-12 overnight, Opus planner)
+
+Exists: healDiffAllowed / healStepDiffLines (src/agent/healDiff.ts, pure, unused in production); updateCase with expectedVersion 409; ProposalView diff. Missing: heal job for saved tests, picking a fully renamed control, approve/reject on the case page, any persistent action cache.
+S9-1 src/stages/savedTestHeal.ts, flag SAVED_TEST_HEAL (default off): refuse checks/visits/first step/upload/no target; deterministic name tiers; healed IR must pass healDiffAllowed and the purchase guard; re-run with no model; writes heal-proposal.json. S9-2 src/agent/healPick.ts: one model call picks an index from a code-made candidate list; code validates. S9-3 src/server/healRoutes.ts (Garvit's route paths from origin/feat/qa-all-features, new module): POST heal (202), GET proposal, approve (version must match, healDiffAllowed again, updateCase), reject. S9-4 HealReview on the case page, "Passed (healed, needs review)" chip.
+Defaults taken (user to confirm): new module, Garvit's paths and heal-proposal.json name (tell Garvit); heal starts from a button, never in unattended runs; replay case stays failed + optional healReview; "update the action cache" = the new case version (no persistent cache exists); healed target saved as role+name only.
 ---
 
 ## Sprint 10: Live and demo
