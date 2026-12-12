@@ -9,6 +9,7 @@ import { modelsFor, siteMapFor, siteMapOn } from "./siteMapHint.js";
 import { pickLogin, routeTo, screensOf } from "../agent/siteHints.js";
 import { seedFrom, type SiteSeed } from "../explore/siteModel.js";
 import { SaveBody, saveSuggestions, staleCaseIds, suggestionsFor } from "./siteCases.js";
+import { planTests, TestPlanError } from "../explore/testPlan.js";
 import { fileURLToPath } from "node:url";
 import { runPipeline, makeRunId } from "../orchestrator.js";
 import { record, subscribe, getEvents } from "./runRegistry.js";
@@ -1042,6 +1043,8 @@ app.get("/api/health", (_req, res) => {
     ...(process.env.SITE_MAP_GRAPH_ENABLED === "true" ? { siteMapGraph: true } : {}),
     // ADDITIVE, only with AGENT_SITE_MAP: the goal form then offers the site map hint. Off: the body is unchanged and the form never asks.
     ...(siteMapOn() ? { agentSiteMap: true } : {}),
+    // ADDITIVE, only with EXPLORE_TEST_PLAN (D-97): the Site map tab then offers "Plan tests with AI". Off: the body is unchanged.
+    ...(testPlanOn() ? { exploreTestPlan: true } : {}),
     // ADDITIVE, only with REACT_UI_ONLY: the React app then drops its links into the classic UI.
     ...(reactUiOnly() ? { reactUiOnly: true } : {}),
   });
@@ -1754,12 +1757,45 @@ app.get("/api/projects/:projectId/site-model/stale-cases", requireRole("viewer")
   }
 });
 
+/** EXPLORE_TEST_PLAN (D-97): the model test plan. Off: its route answers 404 and no model is called. */
+const testPlanOn = (): boolean => process.env.EXPLORE_TEST_PLAN === "true";
+const TestPlanBody = z.object({ login: z.enum(["visitor", "signed-in"]).optional(), origin: z.string().max(300).optional() });
+// One model call over the redacted site map and the deterministic list: a ranked plan, new cases as move ids, and gaps. It saves nothing: the person picks, and saving is the route below.
+app.post("/api/projects/:projectId/site-model/test-plan", requireRole("tester"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    // The project is checked first, so another organisation's project is refused for being another one whatever the flag says.
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    if (!testPlanOn()) return res.status(404).json({ error: "The model test plan is not enabled on this server (EXPLORE_TEST_PLAN is off)." });
+    const parsed = TestPlanBody.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: `invalid request: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}` });
+    const { login: want, origin } = parsed.data;
+    const logins = want ? [want] : (["visitor", "signed-in"] as const);
+    let model = null;
+    for (const l of logins) {
+      const m = await loadSiteModel(orgId, projectId, l);
+      if (m && (!origin || m.map.scope.origin === origin)) { model = m; break; }
+    }
+    if (!model) return res.status(404).json({ error: "there is no site map for this project yet" });
+    // Bill the organisation's own model settings, and key the cache by them (as a replay does).
+    const orgConfig = await llmConfigForOrg(orgId);
+    if (orgConfig) enterWithLlmConfig(orgConfig);
+    res.json(await planTests(model, suggestionsFor(model), projectId));
+  } catch (err) {
+    if (err instanceof TestPlanError) return res.status(err.status).json({ error: err.message });
+    sendAccessError(res, err);
+  }
+});
+
 app.post("/api/projects/:projectId/site-model/cases", requireRole("tester"), async (req, res) => {
   try {
     const userId = req.user?.id ?? LOCAL_USER_ID;
     const parsed = SaveBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: `invalid request: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}` });
-    res.json(await saveSuggestions(userId, req.organisationId!, req.organisationRole!, req.params.projectId, parsed.data));
+    // With EXPLORE_TEST_PLAN off a pick's `compose` and `fromPlan` are ignored, exactly as before they existed (a plan: key is then "no longer in the site map").
+    const body = testPlanOn() ? parsed.data : { ...parsed.data, picks: parsed.data.picks.map(({ key, inputs }) => ({ key, inputs })) };
+    res.json(await saveSuggestions(userId, req.organisationId!, req.organisationRole!, req.params.projectId, body));
   } catch (err) {
     sendAccessError(res, err);
   }
@@ -3170,6 +3206,10 @@ const exploreCases = (replay: boolean): express.RequestHandler => async (req, re
   const exploreRunId = req.params.runId;
   if (!RUN_ID.test(exploreRunId) || !(await canAccessRun(req, exploreRunId))) return res.sendStatus(403);
   const { ids, inputs, creds, secret, caseInputs } = req.body ?? {};
+  // A value that is not a string would throw inside unmetNeeds outside the per-case try: a 400 here, not a 500 (TD-220).
+  const badInputs = (inputs && typeof inputs === "object" && !z.record(z.string().max(500)).safeParse(inputs).success)
+    || (caseInputs && typeof caseInputs === "object" && !z.record(z.record(z.string().max(500))).safeParse(caseInputs).success);
+  if (badInputs) return res.status(400).json({ error: "inputs and caseInputs must hold text values of at most 500 characters" });
   try {
     const userId = req.user?.id ?? LOCAL_USER_ID;
     const projectId = (await fetchRunScopes([exploreRunId]))?.get(exploreRunId)?.projectId ?? undefined;
@@ -3527,6 +3567,10 @@ export const BOOLEAN_ENV_FLAGS = [
   // The site map drawn as a connected picture in the React app (SiteMapGraph). Off: /api/health has no
   // `siteMapGraph` field and the site map is the route list.
   "SITE_MAP_GRAPH_ENABLED",
+  // D-97: the model test plan on a project's Site map tab (POST .../site-model/test-plan). Off: that route answers 404, no model is called and /api/health has no `exploreTestPlan` field.
+  "EXPLORE_TEST_PLAN",
+  // Sprint 9: heal a saved test whose control was renamed (src/stages/savedTestHeal.ts). Off: no heal runs and nothing is written.
+  "SAVED_TEST_HEAL",
   // "/" opens the React app (/app/); the classic UI stays, unlinked, at /classic/. Off: "/" is the classic UI.
   "REACT_UI_ONLY",
 ] as const;

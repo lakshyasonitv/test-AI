@@ -676,11 +676,13 @@ function armActionSettle(page, graceMs = 350, loadTimeoutMs = 10000) {
  *    its own arm. An earlier alert that fired BEFORE the arm is never found by a later check.
  *  - Mitigated, not guaranteed: an earlier step's alert can fire LATE (after a fetch, a timer), and
  *    would then land in the next step's watch. So armAlertWatch first lets the previous step finish:
- *    it waits for network idle (bounded, a timeout is ignored) and then a quiet window of
- *    ALERT_QUIET_MS during which no listener exists, so Playwright's default dismisses any late
- *    dialog unrecorded. Only then does it arm.
- *  - Known limit: an alert that fires later than the idle wait plus the quiet window after the earlier
- *    step's own settle (a bare setTimeout of more than about a second) can still be taken for the
+ *    it waits until none of the page's fetch/XHR requests is in flight (tracked from page creation;
+ *    ones open over ALERT_REQUEST_LONG_MS are ignored; capped at ALERT_IDLE_CAP_MS) and then a quiet
+ *    window of ALERT_QUIET_MS during which no listener exists, so Playwright's default dismisses any
+ *    late dialog unrecorded. Only then does it arm. Not `networkidle`: Playwright fires that once per
+ *    document, so it returns at once after page load (TD-219).
+ *  - Known limit: an alert that fires later than the request wait plus the quiet window after the earlier
+ *    step's own settle (a bare setTimeout of more than about half a second) can still be taken for the
  *    watched step's. tests/alertAssertion.e2e.test.ts pins the exact boundary.
  *  - The watched step is the nearest earlier step that can raise a dialog: `wait` and `assert`
  *    steps are skipped (a wait between a click and the check must not take the arm).
@@ -691,14 +693,47 @@ function armActionSettle(page, graceMs = 350, loadTimeoutMs = 10000) {
  * Deliberately no `page.evaluate`, no inner named functions (TD-40's `__name` trap).
  */
 const ALERT_QUIET_MS = 500;
+// Mirrors networkSettle.ts: a request open longer than this is a background stream, not page content.
+const ALERT_REQUEST_LONG_MS = 3000;
+const ALERT_IDLE_CAP_MS = 3000;
 const ALERT_WATCH_HELPER = `
 const alertWatches = new WeakMap();
+const alertRequests = new WeakMap();
+// Counts the page's fetch/XHR requests from the moment the page exists (test.beforeEach below), so the
+// previous step's own request is already in the table when the next step arms. Playwright fires
+// "networkidle" once per document, so it cannot say whether a request started by a click has finished (TD-219).
+function trackAlertRequests(page) {
+  if (alertRequests.has(page)) return;
+  const open = new Map();
+  alertRequests.set(page, open);
+  const streams = ["/cometd", "/streaming", "long-poll", "longpoll", "/eventsource", "/sse", "/socket"];
+  page.on("request", (r) => {
+    const type = r.resourceType();
+    if (type !== "fetch" && type !== "xhr") return;
+    const url = r.url().toLowerCase();
+    if (streams.some((s) => url.includes(s))) return;
+    open.set(r, Date.now());
+  });
+  page.on("requestfinished", (r) => { open.delete(r); });
+  page.on("requestfailed", (r) => { open.delete(r); });
+}
+test.beforeEach(async ({ page }) => { trackAlertRequests(page); });
 async function armAlertWatch(page) {
   const previous = alertWatches.get(page);
   if (previous) page.off("dialog", previous.onDialog);
   // Let the previous step finish first (see the helper's comment): no listener is registered here, so a
-  // late dialog from that step is dismissed by Playwright's default and never recorded.
-  await page.waitForLoadState("network" + "idle", { timeout: 2000 }).catch(() => {});
+  // late dialog from that step is dismissed by Playwright's default and never recorded. First every request
+  // that is not a long-lived stream finishes (capped), then the quiet window.
+  trackAlertRequests(page);
+  const open = alertRequests.get(page);
+  const idleDeadline = Date.now() + ${ALERT_IDLE_CAP_MS};
+  while (Date.now() < idleDeadline) {
+    const now = Date.now();
+    let inFlight = 0;
+    for (const startedAt of open.values()) if (now - startedAt < ${ALERT_REQUEST_LONG_MS}) inFlight++;
+    if (inFlight === 0) break;
+    await page.waitForTimeout(100);
+  }
   await page.waitForTimeout(${ALERT_QUIET_MS});
   const watch = { seen: [], onDialog: undefined };
   watch.onDialog = async (dialog) => {

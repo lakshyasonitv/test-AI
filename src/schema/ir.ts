@@ -165,6 +165,8 @@ export const IR = z.object({
       secretInput: z.string().max(120).optional(),
       /** 1-based IR step numbers of the sign-in block (navigate .. the check that the password field is gone). */
       signIn: z.object({ from: z.number().int().min(1), to: z.number().int().min(1) }).optional(),
+      /** From the model test plan (D-97): an expectation the map did not observe right after the last move. Cleared by nobody: the library shows it until a replay has passed. */
+      unconfirmed: z.literal(true).optional(),
     }).optional(),
   }),
   steps: z.array(Step).min(1),

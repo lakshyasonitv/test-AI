@@ -84,6 +84,8 @@ export interface Transition {
   turns: number[];
   commits: boolean;
   signIn?: boolean; inferred?: boolean;
+  /** The texts of the native alerts (window.alert only) this move raised. Absent on a map saved before it was recorded: suggest then reads the "Alert: " lines of `observed`. [] = known none (a confirm or prompt was shown, which is not an alert). */
+  alerts?: string[];
   /** Where this move's own part starts in `steps` / `actions` (both stay cumulative from the item's start, so the move replays from its `from` screen). Absent = 0. */
   own?: { steps: number; actions: number };
   /** The state (id of a ScreenState) of the `from` screen that was open at the click (dialog, menu or tab), and the state the move produced when it stayed on the same screen. */

@@ -367,6 +367,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       env.mark.moved = { ...movedAt(env.steps().length, ctx.state.actions.length, f), own };
       res.transition.stepText = steps.map(formatIrStep);
       res.transition.observed = observedFor(env.prev, f);
+      // Structured, so suggest never has to parse the prose line. Only window.alert: a confirm or prompt is a question, not a message a check can read.
+      if (f.alerts?.length) t.alerts = dialogTypesOf(page).every((k) => k === "alert") ? [...f.alerts] : [];
       env.changed = res.transition.observed;
     } else env.changed = alertLines(f); // no transition: the alert still reaches the model's next prompt
     // Items first shown by a state (a menu, a tab, a dialog) need the action that showed them; behind an open dialog only the dialog's own items do.

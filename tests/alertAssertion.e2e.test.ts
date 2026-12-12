@@ -28,6 +28,8 @@ const PAGES: Record<string, string> = {
   "/confirm": `<button onclick="confirm('Product added')">Add to cart</button>`,
   // h) the alert follows a slow fetch started by the earlier step; i) a bare timer of 600ms, well inside the quiet window. KNOWN LIMIT: a bare timer later than network idle + the 500ms quiet window (about 1s after the earlier step's settle) can still land in the next step's watch and pass
   "/xhr": `<button onclick="fetch('/slow').then(() => alert('Product added'))">Add</button><button onclick="document.title='x'">Other</button>`,
+  // TD-219: the alert follows a 2.5 s fetch, longer than the old quiet window; Playwright's networkidle had already fired
+  "/xhr25": `<button onclick="fetch('/slow25').then(() => alert('Product added'))">Add</button><button onclick="document.title='x'">Other</button>`,
   "/timer": `<button onclick="setTimeout(() => alert('Product added'), 600)">Add</button><button onclick="document.title='x'">Other</button>`,
   // two alerts in one click: the second must not be left unanswered (the page would freeze)
   "/two": `<button onclick="alert('first'); alert('Product added')">Add to cart</button>`,
@@ -45,6 +47,7 @@ beforeAll(async () => {
   ({ generateSpec } = await import("../src/stages/generator.js"));
   ({ runSpec } = await import("../src/stages/executor.js") as any);
   server = http.createServer((req, res) => {
+    if (req.url === "/slow25") { setTimeout(() => { res.writeHead(200); res.end("ok"); }, 2500); return; }
     if (req.url === "/slow") { setTimeout(() => { res.writeHead(200); res.end("ok"); }, 1200); return; }
     const body = PAGES[req.url ?? ""];
     res.writeHead(body ? 200 : 404, { "content-type": "text/html" });
@@ -123,6 +126,12 @@ describe("alert_contains, run for real", () => {
 
   it("h) a LATE alert from an earlier step (after a fetch) does not satisfy a later check", async () => {
     const r = await run("h", [go("/xhr"), clickAdd("s2", "Add"), clickAdd("s3", "Other"), alertCheck("s4", "Product added")]);
+    expect(r.passed).toBe(false);
+    expect(r.text).toContain("showed no alert");
+  }, 90_000);
+
+  it("j) a LATE alert after a 2.5s fetch from an earlier step does not satisfy a later check (TD-219)", async () => {
+    const r = await run("j", [go("/xhr25"), clickAdd("s2", "Add"), clickAdd("s3", "Other"), alertCheck("s4", "Product added")]);
     expect(r.passed).toBe(false);
     expect(r.text).toContain("showed no alert");
   }, 90_000);

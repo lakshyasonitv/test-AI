@@ -20,13 +20,26 @@ export interface Suggestion {
    * `expect` is its last assert, for display.
    */
   journey?: true;
-  expect: { type: "text_visible"; text: string } | { type: "element_visible"; role: string; name: string } | { type: "url_contains"; value: string } | { type: "title_contains"; value: string } | null;
+  expect: { type: "text_visible"; text: string } | { type: "element_visible"; role: string; name: string } | { type: "url_contains"; value: string } | { type: "title_contains"; value: string } | { type: "alert_contains"; text: string } | null;
   /** The screens this case itself is about (not the other screens that showed the same move, which `evidence` also lists). caseIr reads sign-in and setup from these. */
   screens?: string[];
   /** A submit or flow: caseIr gives it the map's most recent valid setup (the same one a journey uses). */
   needsSetup?: true;
   needs: { name: string; why: string; secret: boolean }[];
 }
+
+/**
+ * The native alerts a move raised: the structured record, else the "Alert: " lines the explorer wrote into `observed` (a map saved before
+ * `alerts` existed; those lines also hold confirm and prompt texts, so no case is built from them: see `known`). A text the run redacted
+ * is never a check, nor is one with run-specific content (a run of 4+ digits: an order number, a time), which would fail on the next run.
+ */
+export const alertsOf = (t?: Transition): string[] => {
+  const all = t ? t.alerts ?? t.observed.filter((o) => o.startsWith("Alert: ")).map((o) => o.slice(7)) : [];
+  return [...new Set(all.map((a) => a.trim()).filter((a) => a && !a.includes("[hidden]") && !/\d{4,}/.test(a)))];
+};
+
+/** The first alert of a move whose record says it was a window.alert. A stored map cannot tell an alert from a confirm or prompt (isSetupMove does not look at the dialog type either), so every alert case takes only the structured record. */
+const known = (t?: Transition): string | undefined => (t?.alerts ? alertsOf(t)[0] : undefined);
 
 const COUPON = /coupon|promo|voucher|discount code|gift card/i;
 const MAX_CHANGES_PER_ENTRY = 3;
@@ -53,7 +66,7 @@ export function suppliedOf(t: Transition, ownOnly = false): { name: string; at?:
 }
 
 export function suggest(map: ExploreMap): Suggestion[] {
-  const buckets = { journeys: [] as Suggestion[], reach: [] as Suggestion[], dialog: [] as Suggestion[], change: [] as Suggestion[], submit: [] as Suggestion[], rest: [] as Suggestion[] };
+  const buckets = { journeys: [] as Suggestion[], reach: [] as Suggestion[], dialog: [] as Suggestion[], change: [] as Suggestion[], submit: [] as Suggestion[], alert: [] as Suggestion[], after: [] as Suggestion[], rest: [] as Suggestion[] };
   const entry = (id: string) => map.entries.find((e) => e.id === id);
   const trans = (id: string) => map.transitions.find((t) => t.id === id);
   /** A case that repeats on every screen of a site frame (a sidebar toggle) is one case: `group` is what it does, `cost` how far it is from the start. */
@@ -328,9 +341,10 @@ export function suggest(map: ExploreMap): Suggestion[] {
     x.type === "element_visible" ? { id, action: "assert", assertion: "visible", target: { role: x.role, name: x.name } }
     : x.type === "url_contains" ? { id, action: "assert", assertion: "url_contains", value: x.value }
     : x.type === "title_contains" ? { id, action: "assert", assertion: "title_contains", value: x.value }
+    : x.type === "alert_contains" ? { id, action: "assert", assertion: "alert_contains", value: x.text }
     : { id, action: "assert", assertion: "text_contains", value: x.text };
   const setupFor = lastSetup(map); // the same rule caseIr applies to a submit or flow
-  type Cand = { id: string; outcome: boolean; seq: string[]; labels: string[]; recorded: Step[]; expect: Suggestion["expect"]; entries: string[]; transitions: string[]; states: string[]; path: string; needs: Suggestion["needs"] };
+  type Cand = { id: string; outcome: boolean; seq: string[]; labels: string[]; recorded: Step[]; expect: Suggestion["expect"]; entries: string[]; transitions: string[]; states: string[]; path: string; needs: Suggestion["needs"]; alert?: string };
   const cands: Cand[] = [];
   /** The chain's steps with an arrival check after each hop; null when a hop has no durable steps or lost an input. */
   const walk = (chain: Transition[], withSetup: boolean) => {
@@ -366,7 +380,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
       const dialog = u.from.states.find((x) => x.id === u.t.fromState && x.kind === "dialog")?.added[0];
       const labels = [...w.labels, ...(dialog && dialog !== w.labels.at(-1) ? [dialog] : []), u.outcome];
       cands.push({ id: `journey:${u.t.id}`, outcome: true, seq: [...chain.map((t) => t.to), `${u.t.id}>${u.toState?.id ?? u.to.id}`], labels, recorded: [...w.steps, ...u.clean, assertOf(u.expect, "j-end")], expect: u.expect,
-        entries: [root.id, ...(setupFor && entry(setupFor.at) ? [setupFor.at] : []), ...chain.map((t) => t.to), ...(u.to.id === u.from.id ? [] : [u.to.id])], transitions: [...chain.map((t) => t.id), u.t.id], states: u.toState ? [u.toState.id] : [], path: u.from.id, needs: u.needs });
+        entries: [root.id, ...(setupFor && entry(setupFor.at) ? [setupFor.at] : []), ...chain.map((t) => t.to), ...(u.to.id === u.from.id ? [] : [u.to.id])], transitions: [...chain.map((t) => t.id), u.t.id], states: u.toState ? [u.toState.id] : [], path: u.from.id, needs: u.needs, alert: known(u.t) });
     }
     for (const e of map.entries.filter((x) => !x.status)) {
       const t = trans(e.from ?? "");
@@ -381,7 +395,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
       const last = got;
       cands.push({ id: `journey:${t.id}`, outcome: true, seq: [...chain.map((x) => x.to), e.id], labels: [...w.labels, label(e)],
         recorded: [...w.steps, ...hopSteps(t), assertOf(got, "j-end")], expect: last,
-        entries: [root.id, ...(setupFor && entry(setupFor.at) ? [setupFor.at] : []), ...chain.map((x) => x.to), e.id], transitions: [...chain.map((x) => x.id), t.id], states: [], path: t.from, needs: [] });
+        entries: [root.id, ...(setupFor && entry(setupFor.at) ? [setupFor.at] : []), ...chain.map((x) => x.to), e.id], transitions: [...chain.map((x) => x.id), t.id], states: [], path: t.from, needs: [], alert: known(t) });
     }
     const hasChild = (id: string) => map.entries.some((x) => x.id !== id && trans(x.from ?? "")?.from === id);
     for (const e of map.entries.filter((x) => !x.status && x.depth >= 2 && x.from && !hasChild(x.id))) {
@@ -392,7 +406,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
       const w = walk(chain, false);
       if (!w?.last) continue;
       cands.push({ id: `journey:${t.id}`, outcome: false, seq: chain.map((x) => x.to), labels: w.labels, recorded: w.steps, expect: w.last,
-        entries: [root.id, ...chain.map((x) => x.to)], transitions: chain.map((x) => x.id), states: [], path: t.from, needs: [] });
+        entries: [root.id, ...chain.map((x) => x.to)], transitions: chain.map((x) => x.id), states: [], path: t.from, needs: [], alert: known(chain.at(-1)) });
     }
   }
   // Outcomes first, then the longest; a journey whose screens are the start of a kept one is dropped; six at most.
@@ -402,8 +416,62 @@ export function suggest(map: ExploreMap): Suggestion[] {
     if (kept.length < 6 && !kept.some((k) => k.id === c.id || startsWith(c.seq, k.seq))) kept.push(c);
   }
   for (const c of kept) {
-    const display = c.recorded.filter((x) => x.action !== "navigate" && x.action !== "assert").map(shown);
-    add({ id: c.id, kind: "normal", title: `Journey: ${c.labels.join(" → ")}`, entries: c.entries, transitions: c.transitions, states: c.states, path: c.path, steps: display, recorded: c.recorded, journey: true, expect: c.expect, needs: c.needs }, "journeys");
+    // A journey whose last move raised a native alert ends with that alert's check (it follows the last non-assert step, the move itself).
+    const recorded = c.alert ? [...c.recorded, assertOf({ type: "alert_contains", text: c.alert }, "j-alert")] : c.recorded;
+    const display = recorded.filter((x) => x.action !== "navigate" && x.action !== "assert").map(shown);
+    add({ id: c.id, kind: "normal", title: `Journey: ${c.labels.join(" → ")}`, entries: c.entries, transitions: c.transitions, states: c.states, path: c.path, steps: display, recorded, journey: true, expect: c.alert ? { type: "alert_contains", text: c.alert } : c.expect, needs: c.needs }, "journeys");
+  }
+
+  // alert cases: a move that raised a native alert. What the alert MEANS is decided from structure, never from its words: a move that is the
+  // map's recorded setup (it grew the header count) changed data, so it "confirms"; a form's submit that filled nothing did not, so it is
+  // "refused"; anything else says only that the alert is shown.
+  const stepKey = (x: Step) => [x.action, x.target?.role ?? "", x.target?.name ?? "", x.target?.css ?? "", x.target?.testId ?? ""].join("|");
+  const tailIs = (all: Step[], tail: Step[]) => tail.length > 0 && tail.length <= all.length && tail.every((x, i) => stepKey(x) === stepKey(all[all.length - tail.length + i]));
+  /** The recorded setup this move is: the same screen, and the setup's steps end with the move's own steps. */
+  const isSetupMove = (t: Transition) => map.setup.some((x) => x.at === t.from && tailIs(x.steps, t.steps));
+  const seenAlert = new Set<string>();
+  for (const t of map.transitions) {
+    const a = known(t);
+    const from = entry(t.from);
+    if (!a || !from || t.inferred || t.signIn || t.commits || !t.steps.length || suppliedOf(t).length) continue;
+    const own = ownSteps(t);
+    if (!own.length || !t.steps.every((x) => REPEATABLE.has(x.action)) || t.steps.some((x) => x.value === SECRET_INPUT_REF)) continue;
+    const key = `${t.from}|${trigKey(own.at(-1), trigger(t))}|${a}`;
+    if (seenAlert.has(key)) continue;
+    seenAlert.add(key);
+    // The way to the pop-up the move started in: the move that opened it (the cumulative steps may hold an earlier open, close, open).
+    const opened = t.fromState ? trans(from.states.find((s) => s.id === t.fromState)?.by ?? "") : undefined;
+    // Any fill, select, check or type anywhere in the move's steps (an earlier move of the same form included) means the form was not sent empty: the case
+    // replays the steps as observed and is never "refused".
+    const filled = t.steps.some((x) => ["fill", "select", "check", "type"].includes(x.action)); // the explorer's FILLS
+    const recorded = !filled && opened && opened.from === t.from && !opened.fromState && opened.steps.length ? [...opened.steps, ...own] : t.steps;
+    const kind = isSetupMove(t) ? "confirms" : map.frontier.find((i) => i.id === t.item)?.kind === "form" && !filled ? "refused" : "shows";
+    const what = trigger(t) || "The page";
+    add({ id: `alert:${t.id}`, kind: kind === "refused" ? "validation" : "normal", title: kind === "refused" ? `${what} is refused: ${a}` : kind === "confirms" ? `${what} confirms: ${a}` : `${what} shows the alert: ${a}`,
+      entries: [t.from], transitions: opened ? [opened.id, t.id] : [t.id], states: [], path: t.from, steps: recorded.map(shown), recorded, expect: { type: "alert_contains", text: a }, needs: [] }, "alert");
+  }
+
+  // setup then open the changed screen: a control that first showed on a screen AFTER the map recorded the setup (the order the moves were
+  // recorded in), in the main part of the page. The case does the setup, walks to that screen and checks the control.
+  if (root && setupFor) {
+    const at = map.transitions.findIndex((t) => t.from === setupFor.at && tailIs(setupFor.steps, t.steps));
+    const what = setupFor.steps.at(-1) && named(setupFor.steps.at(-1)!);
+    for (const e of map.entries.filter((x) => !x.status && x.id !== setupFor.at && x.from)) {
+      const chain = chainTo(e.id);
+      if (at < 0 || !what || !chainOk(chain) || !chain.length) continue;
+      for (const s of e.states.filter((x) => x.kind === "change")) {
+        const later = map.transitions.findIndex((t) => t.id === s.by);
+        // The move that recorded the state must not itself have added controls (a category click that lists items): then the change is not the setup's.
+        const fresh = later > at && !map.transitions[later].observed.some((o) => o.startsWith("+ ")) ? s.added.find((n) => e.controls.some((c) => c.role && c.region === "main" && norm(c.name) === norm(n)) && !e.heads.map(norm).includes(norm(n)) && !e.fields.some((f) => norm(f.name) === norm(n))) : undefined;
+        const expect = fresh ? changeExpect(e, fresh) : null;
+        const w = fresh && expect?.type === "element_visible" ? walk(chain, true) : null;
+        if (!fresh || !expect || !w) continue;
+        const recorded = [...w.steps, assertOf(expect, "j-end")];
+        add({ id: `after:${s.id}`, kind: "normal", title: `${what}, then ${label(e)} shows ${fresh}`, entries: [root.id, setupFor.at, ...chain.map((t) => t.to)], transitions: [...chain.map((t) => t.id), s.by], states: [s.id], path: e.id,
+          steps: recorded.filter((x) => x.action !== "navigate" && x.action !== "assert").map(shown), recorded, journey: true, expect, needs: [] }, "after");
+        break;
+      }
+    }
   }
 
   for (const i of map.frontier.filter((x): x is FrontierItem => x.status === "blocked" && !!x.unlock && !isStuckAsk(x))) {
@@ -413,5 +481,5 @@ export function suggest(map: ExploreMap): Suggestion[] {
     add({ id: `blocked:${i.id}`, kind: "normal", title: `${what} on ${on ? label(on) : i.entry}`, entries: [i.entry, ...(target ? [target.id] : [])], path: i.entry,
       steps: [...(i.choices ?? []).map((c) => ({ check: c })), { fill: { field: i.unlock!, value: { input: i.unlock! } } }], expect: head(target, entry(i.entry)), needs: [{ name: i.unlock!, why: i.why ?? "needed to get past this step", secret: /card|cvv|password|otp/i.test(i.unlock!) }, ...(head(target, entry(i.entry)) ? [] : needsText)] });
   }
-  return [...buckets.journeys, ...collapse(buckets.reach), ...collapse(buckets.dialog), ...collapse(buckets.change), ...buckets.submit, ...buckets.rest];
+  return [...buckets.journeys, ...collapse(buckets.reach), ...collapse(buckets.dialog), ...collapse(buckets.change), ...buckets.submit, ...buckets.alert, ...buckets.after, ...buckets.rest];
 }

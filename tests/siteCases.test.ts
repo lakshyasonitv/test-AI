@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   model: null as unknown,
   reads: [] as string[],
   from: [] as string[],
+  /** When set, `suggest` reports the coupon case as one that also stands for screen s1 (a grouped case): its OLD (evidence-based) key then differs from its key. */
+  group: false,
 }));
 
 const field = (r: Row, col: string) => (col === "ir->meta->source->>key" ? r.ir?.meta?.source?.key : r[col]);
@@ -52,6 +54,10 @@ vi.mock("../src/artifactStore.js", async (orig) => ({
   artifactStoreEnabled: () => true,
   getStoredJson: async (key: string) => { h.reads.push(key); return h.model; },
 }));
+vi.mock("../src/explore/suggest.js", async (orig) => {
+  const a = await orig<typeof import("../src/explore/suggest.js")>();
+  return { ...a, suggest: (map: Parameters<typeof a.suggest>[0]) => a.suggest(map).map((s) => (h.group && s.id === "coupon-invalid:s3:Coupon code" ? { ...s, screens: s.screens ?? s.evidence.entries, evidence: { ...s.evidence, entries: [...s.evidence.entries, "s1"] } } : s)) };
+});
 vi.mock("../src/llm/client.js", async (orig) => ({ ...(await orig<any>()), llm: vi.fn(async () => { throw new Error("no model calls"); }) }));
 
 const { app } = await import("../src/server/index.js");
@@ -88,7 +94,7 @@ const save = (model: SiteModel, body: Partial<Parameters<typeof saveSuggestions>
   saveSuggestions("u1", ORG, ROLE, PROJ, { login: "visitor", picks: [], suite: null, ...body }, { load: async () => model, now });
 const rows = (t: string) => h.db[t] ?? [];
 
-beforeEach(() => { h.db = {}; h.log = []; h.model = null; h.reads = []; h.from = []; launch.mockClear(); vi.mocked(llm).mockClear(); });
+beforeEach(() => { h.group = false; h.db = {}; h.log = []; h.model = null; h.reads = []; h.from = []; launch.mockClear(); vi.mocked(llm).mockClear(); });
 
 const INVALID = "coupon-invalid:s3:Coupon code", VALID = "coupon-valid:s3:Coupon code";
 const DISCOUNT = { "expected discount text": "10% off" };
@@ -188,6 +194,20 @@ describe("saving picks", () => {
     expect(rows("test_case_versions").map((v) => v.version)).toEqual([1, 2]);
     expect(rows("test_case_versions")[1].change_note).toBe("Explored again: Invalid Coupon code (revision rev-2)");
     expect(savedIr().meta.source.revision).toBe("rev-2");
+  });
+
+  it("TD-220: a case saved under the old (evidence-based) key is found, updated in place, and its key rewritten", async () => {
+    h.group = true;
+    const model = modelOf();
+    const s = suggestionsFor(model).find((x) => x.id === INVALID)!;
+    const oldKey = suggestionKey(model, s, true);
+    expect(oldKey).not.toBe(s.key);
+    h.db.test_cases = [{ id: "test_cases-old", project_id: PROJ, title: s.title, current_version: 1, ir: { meta: { source: { kind: "explore", key: oldKey } } } }];
+    const out = await save(model, { picks: [{ key: s.key, inputs: {} }] });
+    expect(rows("test_cases")).toHaveLength(1);
+    expect(out.refused).toEqual([]);
+    expect(out.saved).toEqual([expect.objectContaining({ key: s.key, caseId: "test_cases-old", created: false })]);
+    expect(rows("test_cases")[0].ir.meta.source.key).toBe(s.key);
   });
 
   it("AC18: newName creates the suite and files the case; null files nothing; a suite of another project saves nothing", async () => {

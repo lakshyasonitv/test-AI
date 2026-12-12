@@ -185,4 +185,23 @@ describe("a saved case's key follows its own screens, not the evidence it gained
     expect(suggestionKey(out.model, grouped, true)).not.toBe(suggestionKey(out.model, s));
     expect(suggestionKey(out.model, s, true)).toBe(suggestionKey(out.model, s));
   });
+
+  it("two alert cases on one screen keep two keys (alert text and the click that raised it)", async () => {
+    const { suggestionKey } = await import("../src/server/siteCases.js");
+    const m = base();
+    m.entries = [ent("s1", "/", ["Shop"])];
+    const out = mergeRun(null, m, { orgId: "o", projectId: "p", at: "2026-12-01T00:00:00Z" });
+    if (!("model" in out)) throw new Error(out.skipped);
+    const one = { id: "alert:t1", title: "Add confirms: Product added", evidence: { entries: ["s1"], states: [] }, screens: ["s1"],
+      steps: [{ click: "Add" }], recorded: [click("a", "Add", "button")], expect: { type: "alert_contains", text: "Product added" }, needs: [] } as unknown as Parameters<typeof suggestionKey>[1];
+    const two = { ...one, id: "alert:t2", steps: [{ click: "Buy" }], recorded: [click("b", "Buy", "button")], expect: { type: "alert_contains", text: "Fill in your name" } } as typeof one;
+    expect(suggestionKey(out.model, one)).not.toBe(suggestionKey(out.model, two));
+    // The same alert text from a link and a button of one name, or from two key presses, is two cases.
+    const link = { ...one, id: "alert:t3", recorded: [click("c", "Add", "link")] } as typeof one;
+    expect(suggestionKey(out.model, link)).not.toBe(suggestionKey(out.model, one));
+    const enter = { ...one, id: "alert:t4", recorded: [{ id: "d", action: "press", value: "Enter" } as Step] } as typeof one;
+    const esc = { ...one, id: "alert:t5", recorded: [{ id: "e", action: "press", value: "Escape" } as Step] } as typeof one;
+    expect(suggestionKey(out.model, enter)).not.toBe(suggestionKey(out.model, esc));
+    expect(suggestionKey(out.model, { ...one, title: "Renamed screen title" } as typeof one)).toBe(suggestionKey(out.model, one));
+  });
 });

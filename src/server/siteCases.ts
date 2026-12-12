@@ -5,6 +5,7 @@ import { caseIr, signInRange } from "../explore/cases.js";
 import { screenNames } from "../explore/screenName.js";
 import type { LoginKey, SiteModel } from "../explore/siteModel.js";
 import { suggest, type Suggestion } from "../explore/suggest.js";
+import { composeCase } from "../explore/testPlan.js";
 import { getServiceClient } from "../db.js";
 import { AccessError, type Role } from "./authz.js";
 import { addCaseToSuite, createSuite, listSuites, saveCaseFromIr, updateCase } from "./library.js";
@@ -13,7 +14,8 @@ import { loadSiteModel } from "./siteModelStore.js";
 
 export const SaveBody = z.object({
   login: z.enum(["visitor", "signed-in"]),
-  picks: z.array(z.object({ key: z.string().max(80), inputs: z.record(z.string().max(500)) })).max(100),
+  // `compose` (move/state ids) and `fromPlan` are optional: only a pick from the model test plan (D-97) carries them. The server rebuilds a composed case from the ids and refuses a key that does not match.
+  picks: z.array(z.object({ key: z.string().max(80), inputs: z.record(z.string().max(500)), compose: z.array(z.string().max(40)).min(1).max(13).optional(), fromPlan: z.boolean().optional() })).max(100),
   suite: z.union([z.object({ id: z.string() }), z.object({ newName: z.string().max(120) }), z.null()]),
 });
 export type SaveBody = z.infer<typeof SaveBody>;
@@ -27,6 +29,12 @@ async function projectInOrg(client: NonNullable<ReturnType<typeof getServiceClie
 }
 
 /** "<prefix>:<12 hex>" from content keys only, so it survives renumbering and new revisions. */
+/** The step that raised an alert case, as action + role + name (+ key for a press): a link and a button of the same name are two cases, and a screen's own name is not in it. */
+function triggerKey(s: Suggestion): string {
+  const x = [...(s.recorded ?? [])].reverse().find((y) => y.action !== "assert");
+  return x ? [x.action, x.target?.role ?? "", x.target?.name ?? "", x.action === "press" ? x.value ?? "" : ""].join("|") : "";
+}
+
 export function suggestionKey(model: SiteModel, s: Suggestion, merged = false): string {
   const [prefix, ...rest] = s.id.split(":");
   // The case's OWN screens, not the evidence: a case that stands for a group (the same move on several screens) gains evidence whenever
@@ -36,7 +44,10 @@ export function suggestionKey(model: SiteModel, s: Suggestion, merged = false): 
   const state = entries.flatMap((e) => e?.states ?? []).find((x) => x.id === s.evidence.states[0]);
   const extra = state ? [state.kind, ...state.added, "|", ...state.errors]
     : prefix === "blocked" ? [model.map.frontier.find((i) => `blocked:${i.id}` === s.id)?.unlock ?? ""]
-    : prefix.startsWith("coupon") ? [rest.slice(1).join(":")] : [];
+    : prefix.startsWith("coupon") ? [rest.slice(1).join(":")]
+    // An alert case has no state: the alert text and the click that raised it tell two alert cases on one screen apart
+    // (the title would change whenever a screen name does).
+    : prefix === "alert" ? [s.expect?.type === "alert_contains" ? s.expect.text : "", triggerKey(s)] : [];
   const hash = crypto.createHash("sha1").update([prefix, ...entries.map((e) => e?.contentKey ?? ""), ...extra].join("\u0000")).digest("hex");
   return `${prefix}:${hash.slice(0, 12)}`;
 }
@@ -63,9 +74,20 @@ export async function saveSuggestions(
   const all = suggestionsFor(model);
   const names = screenNames(model.map);
   const refused: Refused[] = [];
-  const ready: { legacy: string; key: string; s: Suggestion; ir: ReturnType<typeof caseIr>; runId: string; screens: string }[] = [];
+  const ready: { legacy: string; key: string; s: Suggestion; ir: ReturnType<typeof caseIr>; runId: string; screens: string; unconfirmed: boolean }[] = [];
   for (const pick of body.picks) {
-    const s = all.find((x) => x.key === pick.key);
+    let unconfirmed = false;
+    let s: (Suggestion & { key: string }) | undefined;
+    if (pick.compose) {
+      // A case the model composed from ids: rebuilt here by code, never taken from the request. Its key must be the one the ids give.
+      const made = composeCase(model, pick.compose);
+      if ("refused" in made) { refused.push({ key: pick.key, reason: made.refused }); continue; }
+      if (made.key !== pick.key) { refused.push({ key: pick.key, reason: "those moves no longer give this case" }); continue; }
+      s = made; unconfirmed = made.unconfirmed;
+    } else {
+      s = all.find((x) => x.key === pick.key);
+      if (s && pick.fromPlan && s.expect === null) unconfirmed = true;
+    }
     if (!s) { refused.push({ key: pick.key, reason: "no longer in the site map" }); continue; }
     try {
       // Secret values are never taken from the request: they are only a placeholder so caseIr writes its ${env:...} reference.
@@ -76,9 +98,9 @@ export async function saveSuggestions(
       const secret = s.needs.find((n) => n.secret)?.name;
       const ir = { ...built, meta: { ...built.meta, feature: `Explored: ${(screen && names.get(screen.id)?.name) ?? screen?.label ?? s.path}`,
         sourcePrompt: `Explored on ${new URL(model.map.startUrl).host} on ${day}: ${s.title}`,
-        source: { kind: "explore" as const, key: s.key, screen: screen?.contentKey ?? "", revision: model.revision, login: model.login, ...(signInRange(built) ? { signIn: signInRange(built) } : {}), ...(secret ? { secretInput: secret } : {}) } } };
+        source: { kind: "explore" as const, key: s.key, screen: screen?.contentKey ?? "", revision: model.revision, login: model.login, ...(signInRange(built) ? { signIn: signInRange(built) } : {}), ...(secret ? { secretInput: secret } : {}), ...(unconfirmed ? { unconfirmed: true as const } : {}) } } };
       const labels = s.evidence.entries.map((id) => names.get(id)?.name ?? model.map.entries.find((e) => e.id === id)?.label ?? id).join(", ");
-      ready.push({ legacy: suggestionKey(model, s, true), key: s.key, s, ir, runId: model.screens[screen?.contentKey ?? ""]?.lastRun ?? "", screens: labels });
+      ready.push({ legacy: pick.compose ? s.key : suggestionKey(model, s, true), key: s.key, s, ir, runId: model.screens[screen?.contentKey ?? ""]?.lastRun ?? "", screens: labels, unconfirmed });
     } catch (err) { refused.push({ key: pick.key, reason: (err as Error).message }); }
   }
   const saved: Saved[] = [];
@@ -94,6 +116,8 @@ export async function saveSuggestions(
       const found = (await find(r.key)) ?? (r.legacy !== r.key ? await find(r.legacy) : undefined);
       if (found) {
         const row = await updateCase(userId, orgId, role, found.id, { ir: r.ir, changeNote: `Explored again: ${r.s.title} (revision ${model.revision})` });
+        // An unconfirmed version has never run: the row must not keep the "passed" of the version before it (D-97).
+        if (r.unconfirmed) await client.from("test_cases").update({ last_run_status: null, last_run_at: null }).eq("id", found.id);
         if (suiteId) await addCaseToSuite(userId, orgId, role, suiteId, found.id);
         saved.push({ key: r.key, caseId: row.id, version: row.currentVersion, created: false });
       } else {

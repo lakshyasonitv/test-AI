@@ -29,6 +29,8 @@ export interface Health {
   siteMapGraph?: boolean;
   /** AGENT_SITE_MAP: the goal form offers the site map hint. */
   agentSiteMap?: boolean;
+  /** EXPLORE_TEST_PLAN: the Site map tab offers "Plan tests with AI" (D-97). */
+  exploreTestPlan?: boolean;
   /** REACT_UI_ONLY: "/" opens this app and the classic UI is only a back-up, so no page links into it. */
   reactUiOnly?: boolean;
 }
@@ -62,6 +64,7 @@ export function loadHealth(): Promise<Health> {
         salesforceOAuth: h?.salesforceOAuth === true,
         siteMapGraph: h?.siteMapGraph === true,
         agentSiteMap: h?.agentSiteMap === true,
+        exploreTestPlan: h?.exploreTestPlan === true,
         reactUiOnly: h?.reactUiOnly === true,
       }))
       .catch(() => ({ platformAdmins: false, defaults: { gateReview: false, selfHeal: false }, recorder: false }));

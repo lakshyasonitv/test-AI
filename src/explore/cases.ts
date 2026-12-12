@@ -45,7 +45,7 @@ function asAction(st: Step, rebase: (u: string) => string, inputs: Record<string
       if (st.assertion === "visible" && st.target) return { kind: "assert_visible", target: st.target };
       if (st.assertion === "url_contains" && st.value) return { kind: "assert_url", value: st.value };
       if (st.assertion === "text_contains" && st.value) return { kind: "assert_text", text: st.value };
-      if (st.assertion === "title_contains" && st.value) return st;
+      if ((st.assertion === "title_contains" || st.assertion === "alert_contains") && st.value) return st;
       throw new Error(`a recorded ${st.assertion} check cannot be replayed`);
     default: throw new Error(`a recorded ${st.action} step cannot be replayed`);
   }
@@ -100,6 +100,7 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
   const text = s.expect?.type === "text_visible" ? s.expect.text : inputs[s.needs.find((n) => /^(expected|message)/.test(n.name))?.name ?? ""];
   const end: Action = s.expect?.type === "title_contains" ? { id: "end", action: "assert", assertion: "title_contains", value: s.expect.value }
     : s.expect?.type === "element_visible" ? { kind: "assert_visible", target: { role: s.expect.role, name: s.expect.name } }
+    : s.expect?.type === "alert_contains" ? { id: "end", action: "assert", assertion: "alert_contains", value: s.expect.text }
     : s.expect?.type === "url_contains" ? { kind: "assert_url", value: s.expect.value } : { kind: "assert_text", text };
   const loginActions: Action[] = login ? [{ kind: "navigate", url: rebase(login.loginUrl) }, ...login.steps.map((x) => asAction(x, rebase))] : [];
   /**
