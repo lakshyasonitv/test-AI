@@ -29,6 +29,6 @@ export const PLAN_EFFORT = "medium", ROUTINE_EFFORT = "low";
  */
 export function flagsKey(effective = true): string {
   const lost = effective ? strictFallbacks() : []; // the cassette stamp passes false: it names what is configured, not what Azure refused at run time
-  const set = [strictAnswer() && (lost.some(r => r.startsWith("schema:")) ? "strict-refused" : "strict"), turnEffort() && (lost.some(r => r.startsWith("effort:")) ? "effort-refused" : "effort=" + PLAN_EFFORT + "/" + ROUTINE_EFFORT), narrowView() && "narrow", actionCache() && "cache"].filter(Boolean);
+  const set = [strictAnswer() && (lost.some(r => r.startsWith("schema:")) ? "strict-refused" : "strict"), turnEffort() && (lost.some(r => r.startsWith("effort:")) ? "effort-refused" : "effort=" + PLAN_EFFORT + "/" + ROUTINE_EFFORT), narrowView() && "narrow", actionCache() && "cache", process.env.EXPLORE_TEST_SITE_REMOVE === "true" && "remove-own"].filter(Boolean);
   return set.length ? "agent-flags:" + set.join(",") : "";
 }

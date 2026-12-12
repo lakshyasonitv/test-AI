@@ -162,6 +162,8 @@ export interface SkillHandler<Observed = unknown> {
   guardClick?(ctx: Ctx, target: Locator): Promise<string>;
   /** A plain click on a control that would dismiss what the site just showed (a dialog's Close): the refusal for the model, or "" to let it go ahead. */
   keepOpen?(ctx: Ctx, target: Locator): Promise<string>;
+  /** Explore, EXPLORE_TEST_SITE_REMOVE: a refused click on a remove/delete button that the handler can prove is the run's own added row (ownRemove.ts). True lets it go down the click path. */
+  allowOwnRemove?(ctx: Ctx, target: Locator, control: { role: string; name: string }): Promise<boolean>;
   /** The page is on another site and shows no sign-in wall: finish the run (true) when its checks are unmet, else leave it to the person. */
   offSite?(ctx: Ctx): Promise<boolean>;
   /** Waits the skill needs before the snapshot; "waiting" pauses the run for a person. */
@@ -443,7 +445,9 @@ export async function runAgentTask(
       // goes down the submit path whatever the model called it, any other button down the click path; a refusal never names a tool that
       // would refuse the same control (guards.ts controlPath).
       if (handler.explores && (control.action === "click" || control.action === "submit")) {
-        const path = controlPath(control.role, control.name, await target.evaluate(submitsForm));
+        let path = controlPath(control.role, control.name, await target.evaluate(submitsForm));
+        // EXPLORE_TEST_SITE_REMOVE: the handler may let one row's own remove button through (ownRemove.ts); no handler hook (or the flag off): refused as before.
+        if (path === "refuse" && control.action === "click" && await handler.allowOwnRemove?.(ctx, target, control)) path = "click";
         if (path === "refuse") { ctx.note(clickRefusal(control.name, task.scope)); return "continue"; }
         if (path !== control.action) control = { ...control, action: path } as typeof control;
       }

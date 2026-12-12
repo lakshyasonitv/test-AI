@@ -3,7 +3,8 @@ import { actionTimeout, settlePage, type AgentSkill, type AgentTask, type Ctx, t
 import { fieldValue, fillFormHandler, keyOf, newFormState } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
 import { clickRefused, controlPath, submitNameRefused, targetKey } from "../guards.js";
-import { holdSubmit, purchaseGuard } from "../purchaseGuard.js";
+import { holdSubmit, isTestSiteUrl, purchaseGuard } from "../purchaseGuard.js";
+import { addedAfterSetup, ownRemoveVerdict, removeFactsOf, removeNameOk, removeOwnOn, rowCount } from "../ownRemove.js";
 import { coverage, isDialogForm, nextItem, observe, pathTo, stateAt, type ControlFact, type ExploreMap, type FieldFact, type FrontierItem, type MapEntry, type StopReason, type Transition } from "../../explore/map.js";
 import { rememberSecret } from "../secrets.js";
 import { annotate, dialogTypesOf, findText, maskedShot, readFacts, settleWrites, type Facts, type Ref } from "../../explore/page.js";
@@ -183,6 +184,12 @@ export interface ExploreEnv {
   committed: boolean;
   /** A non-GET request went to the same site (any subdomain) since the last turn. */
   wrote: boolean;
+  /** EXPLORE_TEST_SITE_REMOVE only (a seeded map's setups are not counted): the index in map.transitions of the first setup move THIS run made;
+   * the distinct setup moves it made (by their last step); the rows each screen showed before that move; and the removes already allowed per screen. */
+  ownSetupAt?: number;
+  setupKeys?: Set<string>;
+  rowsBefore?: Map<string, number>;
+  removed?: Map<string, number>;
   prev?: Facts;
   /** The screen as the form item last left it: held in memory, written to shots/ only when a state is recorded after it. */
   before?: Buffer;
@@ -309,7 +316,11 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       }
       if (i.status !== "open" || !i.control) continue;
       // A button that submits a form keeps the old name rule (code never clicks one on its own); any other follows the shared verdict.
-      if (i.control.submits ? clickRefused(i.control.role, i.control.name) : controlPath(i.control.role, i.control.name, false) === "refuse") { i.status = "refused"; i.why = "name suggests it changes data"; continue; }
+      if (i.control.submits ? clickRefused(i.control.role, i.control.name) : controlPath(i.control.role, i.control.name, false) === "refuse") {
+        // EXPLORE_TEST_SITE_REMOVE: a remove button on a screen first recorded after this run's own setup move stays open; the click itself is judged against the live row (allowOwnRemove).
+        const own = removeOwnOn() && !i.control.submits && isTestSiteUrl(f.url, env.testHost) && removeNameOk(i.control.name) && addedAfterSetup(map, i.entry, i.control.name, env.ownSetupAt);
+        if (!own) { i.status = "refused"; i.why = "name suggests it changes data"; continue; }
+      }
       const hit = await purchaseGuard(f.url, null, i.control.name, false, env.testHost, i.control.href);
       if (hit) { i.status = "blocked"; i.unlock = `Turn on Test site for ${new URL(f.url).host} (orders here are real)`; i.why = "would place a real order"; }
     }
@@ -344,6 +355,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     });
     const entry = res.entry;
     if (res.isNew) entry.requiresSignIn = env.signedIn;
+    // EXPLORE_TEST_SITE_REMOVE: the rows a screen shows before any setup move of this run (the baseline its own rows are judged against).
+    if (removeOwnOn() && env.ownSetupAt === undefined) (env.rowsBefore ??= new Map()).set(entry.id, await rowCount(page));
     const grew = map.entries.reduce((n, e) => n + e.states.length + e.controls.length, 0) > statesBefore;
     // Every state this action added gets the screen before it (a form item's last look) and the screen after it.
     const fresh = acted && !res.isNew ? entry.states.filter((s) => !knownStates.has(s.id)) : [];
@@ -394,6 +407,11 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (known && isSetupMove({ same, steps: [...env.pre.steps, ...emitted], wrote: env.wrote, dialogTypes: dialogTypesOf(page), countsBefore: env.mark.counts, countsAfter: f.counts, committed: env.committed })) {
           const p = pathTo(map, entry.id);
           if (!("blockedBy" in p)) map.setup.push({ steps: [...p.full, ...steps], at: entry.id });
+          if (removeOwnOn()) {
+            env.ownSetupAt ??= res.transition ? map.transitions.indexOf(res.transition) : map.transitions.length - 1;
+            const last = steps.at(-1);
+            (env.setupKeys ??= new Set()).add([last?.action, last?.target?.role, last?.target?.name, last?.target?.css, last?.target?.testId].join("|"));
+          }
         }
       }
     }
@@ -451,6 +469,15 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     // AGENT_ACTION_CACHE is for form runs: explore skips fields on purpose and keeps its own wrap bookkeeping, so it never code-fills or refills.
     codeFill: undefined,
     reuse: undefined,
+    async allowOwnRemove(_ctx, target, control) {
+      if (!removeOwnOn() || env.ownSetupAt === undefined || !removeNameOk(control.name)) return false;
+      const facts = await removeFactsOf(target);
+      const at = map.current ?? "";
+      const ok = !!facts && ownRemoveVerdict({ on: true, testSite: isTestSiteUrl(page.url(), env.testHost), name: control.name, facts, added: addedAfterSetup(map, at, control.name, env.ownSetupAt),
+        baseline: env.rowsBefore?.get(at), spent: env.removed?.get(at) ?? 0, setups: env.setupKeys?.size ?? 0 });
+      if (ok) (env.removed ??= new Map()).set(at, (env.removed.get(at) ?? 0) + 1);
+      return ok;
+    },
     async keepOpen(_ctx, target) {
       return await target.evaluate((el: Element) => el.matches('button,[role=button],input[type=submit],input[type=button]')) ? untriedHold() : "";
     },

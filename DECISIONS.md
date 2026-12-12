@@ -2842,3 +2842,16 @@ A case whose spec the generator refuses for a vacuous assertion (`VacuousAsserti
 **Rejected.** Letting the model write step text (it would be a model-authored change with no check: rule 6); saving the plan automatically (the person picks); a new "plan" table (the cache plus the existing save path are enough); trusting an expectation the model names (an expectation is only ever one the map observed); giving the model the typed values so it could "fill sensibly" (never a value).
 
 **Not done.** The `unconfirmed` mark is not cleared by a passing replay (a passing replay shows in the library status; the IR flag stays until the case is saved again). Gaps are the model's notes and are shown as notes, not checked. A composition cannot include a form-sending move, so "fill the coupon, then see the total" still comes only from the deterministic list. Needs a live check with a real model on a real map in the testing round.
+
+
+## D-98. The test-site switch also allows the explorer to remove its own cart rows (EXPLORE_TEST_SITE_REMOVE)
+
+**Decision.** Behind `EXPLORE_TEST_SITE_REMOVE` (default off), on a page inside the host saved on the project's Test site switch, the explorer may press the Remove/Delete button of ONE list row that its own setup move put there. Everything the click guards refuse today stays refused unless every structural check holds (`src/agent/ownRemove.ts`): (1) the name starts with remove or delete and names nothing page-wide ("all", "account", "selected", "cart"...), is not a purchase phrase and carries no currency amount; (2) the control is in a row element (list item, table row, article, listitem/row role) and does not submit a form; (3) the screen was recorded BEFORE the run's first setup move, with zero rows then, and a later move recorded a "change" state that added this control (a screen first found after the setup proves nothing: address books and team lists are found later); (4) rows are counted by structure, never by a control's name: rows now plus the removes already allowed on that screen must not exceed the DISTINCT setup moves the run made (adding one item twice is one row). The remove is then an ordinary recorded move.
+
+**Why code, not the model.** Remove buttons are `code: true` explore items, so code clicks them without asking the model: the hook `allowOwnRemove` is the only gate.
+
+**Consent.** The switch is a server-wide opt-in by env flag. It is NOT a separate per-project consent for deletes (rejected for now: there is no consent UI). Native `confirm` dialogs are accepted without being read (`explore/page.ts` dialog handler), so a site's "Are you sure?" is no second gate.
+
+**Rejected.** Counting removable rows by name (misses title, aria-labelledby, shadow DOM); trusting a screen first reached after the setup; one pooled setup budget for any header-count-growing move.
+
+**Not done.** The budget is still pooled across distinct setup moves on any screen (a wishlist add widens it by one); a form-submit remove button stays refused. See TD-222.

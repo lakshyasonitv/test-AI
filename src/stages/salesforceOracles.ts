@@ -80,6 +80,8 @@ export interface Typed {
 const COMPARED = /^(string|textarea|picklist|multipicklist|double|currency|percent|int|long|email|phone|url)$/i;
 /** What a typed value is read back for: the compared types, and a date-time (read with SOQL FORMAT(), in the
  *  user's own locale and time zone, so "11/15/2026 10:30 AM" as typed). */
+/** A step value that is an env reference (a credential), resolved only inside the spec. */
+const SECRET_REF = /\$\{env:/;
 const TYPED = /^(string|textarea|picklist|multipicklist|double|currency|percent|int|long|email|phone|url|datetime)$/i;
 
 /** What each saved create form typed, in order; n = the how-many-th record of that object this case made. */
@@ -123,7 +125,7 @@ export function typedValues(ir: Pick<IR, "steps">, org: Org): Typed[] {
       }
       // "Edit", or an inline field's pencil "Edit Status" (run 2026-11-13T18-24-42-379Z-c78076e2).
       if (s.action === "click" && /^edit\b/i.test((s.target?.name ?? "").trim()) && out.length) editing = { of: out[out.length - 1], values: [] };
-      else if (editing && (s.action === "fill" || s.action === "select") && s.value !== undefined) {
+      else if (editing && (s.action === "fill" || s.action === "select") && s.value !== undefined && !SECRET_REF.test(s.value)) {
         const f = fieldOf(editing.of.object, s);
         if (f) editing.values = editing.values.filter((v) => v.api !== f.api).concat({ label: f.label, api: f.api, type: f.type, value: s.value });
       } else if (editing && s.action === "click" && /^save$/i.test(s.target?.name ?? "")) {
@@ -139,6 +141,8 @@ export function typedValues(ir: Pick<IR, "steps">, org: Org): Typed[] {
       continue;
     }
     if ((s.action === "fill" || s.action === "select") && s.value !== undefined) {
+      // A ${env:...} value is a secret the spec resolves at run time: never compared, so never written beside the org's value.
+      if (SECRET_REF.test(s.value)) continue;
       const o = org.objects.find((x) => x.api === form);
       const name = (s.target?.name ?? s.target?.label ?? "").trim().toLowerCase();
       const f = o?.fields.find((x) => x.label.toLowerCase() === name || `${o.label} ${x.label}`.toLowerCase() === name);

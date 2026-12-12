@@ -229,7 +229,7 @@ function RunView({ runId }: { runId: string }) {
 
       {suite && (
         <SuiteResults suite={suite} runId={runId} prompt={m.prompt} usageLine={<UsageLine m={m} />}
-          canSave={canSaveCase} onZoom={(src, label) => setZoom({ src, label })} />
+          canSave={canSaveCase} isReplay={m.isReplay} onZoom={(src, label) => setZoom({ src, label })} />
       )}
 
       {credOpen && (

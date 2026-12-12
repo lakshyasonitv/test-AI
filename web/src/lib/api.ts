@@ -101,3 +101,15 @@ export async function finalShotForRun(run: CaseRun): Promise<string> {
 /** A link into the classic UI, for anything not built in React yet. */
 // /classic/ (not "/"): with REACT_UI_ONLY, "/" sends the browser back to this app.
 export const classic = (hash: string): string => `/classic/${hash.startsWith("#") ? hash : "#" + hash}`;
+
+// ------------------------------------------------------------------ heal a saved test (S9-4, SAVED_TEST_HEAL)
+
+const healUrl = (runId: string, caseId: string) => `/api/runs/${encodeURIComponent(runId)}/cases/${encodeURIComponent(caseId)}/heal-proposal`;
+export const startHeal = (runId: string, caseId: string) => api<{ status: string }>(healUrl(runId, caseId), { method: "POST" });
+/** 404 means no suggestion yet, or the feature is off: callers treat both as "show nothing". */
+export const getHeal = (runId: string, caseId: string) => api<import("./healReview").HealState>(healUrl(runId, caseId));
+const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export const approveHeal = (runId: string, caseId: string, expectedVersion: number, proposalAt: string) =>
+  api<{ approved: boolean; case?: { currentVersion?: number }; decision?: unknown }>(`${healUrl(runId, caseId)}/approve`, json({ expectedVersion, proposalAt }));
+export const rejectHeal = (runId: string, caseId: string) =>
+  api<{ rejected: boolean }>(`${healUrl(runId, caseId)}/reject`, json({}));

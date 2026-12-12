@@ -4,6 +4,8 @@ import { authFetch } from "../model";
 import { CASE_BADGE, NARRATIVE_LEAD_IN, STATUS_LABEL, runTokensOf } from "../text";
 import { SaveCasePanel } from "./SaveCasePanel";
 import { caseAttention } from "../../../lib/runAttention";
+import { healChip } from "../../../lib/healReview";
+import { HealReview, useHeal } from "./HealReview";
 
 import { CaseErrorBlock } from "./CaseErrorBlock";
 import { CaseNarrative } from "./CaseNarrative";
@@ -12,8 +14,8 @@ import { StepTrail } from "./StepTrail";
 import { SuiteSummary } from "../types";
 import { Details } from "../types";
 
-export function CaseCard({ c, index, runId, suite, canSave, onZoom, cardRef }: {
-  c: any; index: number; runId: string; suite: SuiteSummary; canSave: boolean;
+export function CaseCard({ c, index, runId, suite, canSave, isReplay, onZoom, cardRef }: {
+  c: any; index: number; runId: string; suite: SuiteSummary; canSave: boolean; isReplay?: boolean;
   onZoom: (src: string, label: string) => void; cardRef?: Ref<HTMLDivElement>;
 }) {
   const autoExpand = c.status === "failed" || c.status === "blocked";
@@ -23,6 +25,8 @@ export function CaseCard({ c, index, runId, suite, canSave, onZoom, cardRef }: {
   const [shotOk, setShotOk] = useState(true);
   const [videoOk, setVideoOk] = useState(true);
   const requested = useRef(false);
+  const healable = !!isReplay && c.status === "failed";
+  const heal = useHeal(runId, c.caseId, healable);
 
   const status: string = c.status;
   const statusBadge = CASE_BADGE[status] ?? "badge-pending";
@@ -91,6 +95,7 @@ export function CaseCard({ c, index, runId, suite, canSave, onZoom, cardRef }: {
             <Icon name="zap" size={10} /> Healed deterministically
           </span>
         )}
+        {healChip(heal.state) && <span className="case-badge case-badge-healed">Passed (healed, needs review)</span>}
         <span className="case-expand-icon"><Icon name="chevron-down" size={14} /></span>
       </div>
       <div className="case-card-body">
@@ -100,6 +105,7 @@ export function CaseCard({ c, index, runId, suite, canSave, onZoom, cardRef }: {
         {attention.dataChecked && <p className="case-expected">Data checked in Salesforce {attention.dataChecked.ok}/{attention.dataChecked.total}</p>}
         {!!attention.removed && <p className="case-expected">Removed {attention.removed} test record{attention.removed === 1 ? "" : "s"}</p>}
         <CaseErrorBlock c={c} screenshotUrl={screenshotUrl} />
+        {healable && !heal.off && <HealReview runId={runId} caseId={c.caseId} canTry={canSave} heal={heal} />}
         {details && <StepTrail c={caseFromSuite} ir={details.ir} status={status} raw={details.raw} tokens={tokens} strict={details.strict} />}
         {details && NARRATIVE_LEAD_IN[status] && caseFromSuite && <CaseNarrative c={caseFromSuite} ir={details.ir} status={status} tokens={tokens} />}
         {details && status === "failed" && details.diagnosis && <DiagnosisBlock diagnosis={details.diagnosis} />}

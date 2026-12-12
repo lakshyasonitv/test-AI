@@ -2,7 +2,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { generateSpec } from "./generator.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, detectFormSignInBlocked, detectSignInBlocked, type BlockedInfo } from "./executor.js";
-import { SIGN_IN_BLOCKED, signsInThroughConnection } from "./salesforceFrontdoor.js";
+import { SIGN_IN_BLOCKED, currentFrontdoor, signsInThroughConnection } from "./salesforceFrontdoor.js";
+import { replayPostRun, replaySalesforceChecksEnabled } from "./salesforcePostRun.js";
+import { apiChecksEnabled } from "./salesforceOracles.js";
+import { cleanupEnabled } from "./salesforceCleanup.js";
 import { REPLAY_BLOCKED_REASON, replayPurchaseStep } from "../agent/purchaseGuard.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { regroundEditedIr } from "./caseEdit.js";
@@ -183,10 +186,13 @@ export async function runReplay(
     secretInputs?: Record<string, string>;
     /** Why a case cannot run (no saved login, no input value, another project): it ends `blocked` + needs attention before any browser. Decided by the caller. */
     blockedFor?: (c: ReplayCase, index: number) => string | undefined;
+    /** REPLAY_SALESFORCE_CHECKS: false = the checks run but nothing is deleted (a project's cleanup setting is off). Absent = allowed. */
+    cleanupAllowed?: boolean;
   },
   onEvent: OnEvent = () => { },
 ): Promise<ReplayOutcome> {
-  const { runId, cases, label, creds, suiteId, signInBlocked, testSiteHost, videoOnPass, secretInput, secretInputs, blockedFor } = opts;
+  const startedAt = new Date();
+  const { runId, cases, label, creds, suiteId, signInBlocked, testSiteHost, videoOnPass, secretInput, secretInputs, blockedFor, cleanupAllowed } = opts;
   const runDir = path.join("runs", runId);
   mkdirSync(runDir, { recursive: true });
 
@@ -376,6 +382,15 @@ export async function runReplay(
     }
 
     const summary = buildSuiteSummary(results, runDir);
+    // REPLAY_SALESFORCE_CHECKS (off): read back what the saved cases created in the org, and delete it (no model).
+    // Before the summary is saved, so a case the org contradicts is failed in it and in the outcome.
+    if (replaySalesforceChecksEnabled() && (apiChecksEnabled() || cleanupEnabled())) {
+      // `since` is when this replay began (the runId is minted before any queue or credential wait).
+      const flipped = await replayPostRun(currentFrontdoor(), runDir, startedAt, summary,
+        { apiChecks: apiChecksEnabled(), cleanup: cleanupEnabled() && cleanupAllowed !== false },
+        { request: cases.map((c) => c.title).join(". "), skipChecks: cases.flatMap((c, i) => typeof c.scriptOverride === "string" && c.scriptOverride.trim() ? [`case-${i}`] : []) });
+      for (const r of results) if (flipped.includes(r.caseId)) r.status = "failed";
+    }
     save("07-suite-summary.json", summary);
     emit("suite", "completed", { summary });
 

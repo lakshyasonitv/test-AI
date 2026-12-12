@@ -12,8 +12,8 @@ import { SuiteSummary } from "../types";
 
 // ------------------------------------------------------------------ screenshot modal
 
-export function SuiteResults({ suite, runId, prompt, usageLine, canSave, onZoom }: {
-  suite: SuiteSummary; runId: string; prompt: string; usageLine: ReactNode; canSave: boolean;
+export function SuiteResults({ suite, runId, prompt, usageLine, canSave, isReplay, onZoom }: {
+  suite: SuiteSummary; runId: string; prompt: string; usageLine: ReactNode; canSave: boolean; isReplay?: boolean;
   onZoom: (src: string, label: string) => void;
 }) {
   const [gridOpen, setGridOpen] = useState(false);
@@ -58,7 +58,7 @@ export function SuiteResults({ suite, runId, prompt, usageLine, canSave, onZoom 
       )}
       <div className="suite-case-list">
         {suite.cases.map((c, i) => (
-          <CaseCard key={c.caseId ?? i} c={c} index={i} runId={runId} suite={suite} canSave={canSave} onZoom={onZoom}
+          <CaseCard key={c.caseId ?? i} c={c} index={i} runId={runId} suite={suite} canSave={canSave} isReplay={isReplay} onZoom={onZoom}
             cardRef={i === firstOpenIdx ? firstOpenRef : undefined} />
         ))}
       </div>

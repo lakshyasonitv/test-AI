@@ -366,6 +366,11 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "run cases from org A's explore run", method: "post", path: `/api/explore/${RUN_A}/cases`, body: { ids: [] }, mounted: "POST /api/explore/:runId/cases" },
   { name: "replay the saved cases of org A's explore run", method: "post", path: `/api/explore/${RUN_A}/cases/replay`, body: {}, mounted: "POST /api/explore/:runId/cases/replay" },
   { name: "save org A's run case into a library", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/save`, body: { projectId: PROJ_B1 }, mounted: "POST /api/runs/:runId/cases/:caseId/save" },
+  // S9-3: heal a saved test. Guarded by the run's organisation and project before the SAVED_TEST_HEAL flag is read.
+  { name: "read org A's heal suggestion", method: "get", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal`, mounted: "GET /api/runs/:runId/cases/:caseId/heal-proposal" },
+  { name: "start a heal on org A's run case", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal`, body: {}, mounted: "POST /api/runs/:runId/cases/:caseId/heal-proposal" },
+  { name: "approve a heal on org A's run case", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/approve`, body: { expectedVersion: 1 }, mounted: "POST /api/runs/:runId/cases/:caseId/heal-proposal/approve" },
+  { name: "reject a heal on org A's run case", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/reject`, body: {}, mounted: "POST /api/runs/:runId/cases/:caseId/heal-proposal/reject" },
   { name: "replay org A's case", method: "post", path: "/api/replay", body: { caseIds: [CASE_A] }, mounted: "POST /api/replay" },
   { name: "replay org A's case unattended", method: "post", path: "/api/replay/unattended", body: { caseIds: [CASE_A] }, mounted: "POST /api/replay/unattended" },
   // D-89: the site map and agent settings name a project; org B naming org A's project is refused (404), and every write is refused for the wrong org before it reads a row.

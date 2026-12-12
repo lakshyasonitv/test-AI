@@ -166,8 +166,10 @@ import { IR as IRSchema } from "../schema/ir.js";
 import { saveTestAsset, testAssetEnabled, testAssetMaxBytes } from "../testAssetStore.js";
 import { registerMapRoutes } from "./mapRoutes.js";
 import { registerBenchRoutes } from "./benchRoutes.js";
+import { registerHealRoutes } from "./healRoutes.js";
 import { runExploreCases } from "../explore/cases.js";
 import { agentSettings, testSiteHostFor, testSiteSetting } from "../kb/projectMap.js";
+import { replaySalesforceChecksEnabled } from "../stages/salesforcePostRun.js";
 import { openProjectSecrets, removeTestInput, removeTestLogin, saveTestInput, saveTestLogin, testSecretsStatus } from "./projectSecrets.js";
 import { rememberRunSecrets, rememberRunSecretStrings } from "../runSecrets.js";
 import { z } from "zod";
@@ -1525,6 +1527,7 @@ app.post("/api/organisations", async (req, res) => {
 
 registerMapRoutes(app);
 registerBenchRoutes(app);
+registerHealRoutes(app, { sendAccessError, runLimit }); // S9-3: SAVED_TEST_HEAL, off -> 404 after the run guard
 
 app.get("/api/projects", requireRole("viewer"), async (req, res) => {
   try {
@@ -3437,9 +3440,17 @@ async function startReplay(req: express.Request, res: express.Response, unattend
       // must use: the run id, so the minted frontdoor URL is registered as this run's secret and
       // scrubbed; the target app and the session, so the executor mints the sign-in for
       // `${env:SF_FRONTDOOR_URL}`. Null on an ordinary replay.
+      // REPLAY_SALESFORCE_CHECKS: a project whose cleanup setting is off keeps its records (the checks still run). A setting that cannot be read means no deletes.
+      let cleanupAllowed: boolean | undefined;
+      if (replaySalesforceChecksEnabled() && sfReplay.session) {
+        try {
+          const projects = [...new Set(cases.map((c) => c.projectId).filter((p): p is string => !!p))];
+          cleanupAllowed = (await Promise.all(projects.map((pid) => agentSettings(req.organisationId!, pid)))).every((x) => x.cleanupEnabled);
+        } catch { cleanupAllowed = false; }
+      }
       return withRunId(runId, () => withTargetApp(sfReplay.session ? "salesforce" : null, () =>
         // D-87: `signInBlocked` only on an unattended replay whose connection is unusable.
-        withFrontdoor(sfReplay.session, async () => runReplay({ runId, cases, label: runLabel, creds, ...(await replayTestSiteHost(req.organisationId ?? null, cases)), suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}), secretInputs: secrets.secretInputs, blockedFor: secrets.blockedFor }, onEvent))));
+        withFrontdoor(sfReplay.session, async () => runReplay({ runId, cases, label: runLabel, creds, ...(await replayTestSiteHost(req.organisationId ?? null, cases)), suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}), secretInputs: secrets.secretInputs, blockedFor: secrets.blockedFor, ...(cleanupAllowed === false ? { cleanupAllowed } : {}) }, onEvent))));
     })
       .then((outcome) => {
         // Surface each case's latest verdict on the library row, so the Suite screen can show a
@@ -3500,6 +3511,7 @@ export const BOOLEAN_ENV_FLAGS = [
   "NL_STEPS_ENABLED",
   "ORG_LLM_CONFIG_ENABLED",
   "REPLAY_REGROUND",
+  "REPLAY_SALESFORCE_CHECKS",
   // D-50: the "This URL is a Salesforce org" box and every Salesforce-only path behind it.
   "SALESFORCE_ENABLED",
   // D-65: the fixed Salesforce login for generated tests (src/stages/salesforceOrgLogin.ts). Off:
@@ -3569,6 +3581,8 @@ export const BOOLEAN_ENV_FLAGS = [
   "SITE_MAP_GRAPH_ENABLED",
   // D-97: the model test plan on a project's Site map tab (POST .../site-model/test-plan). Off: that route answers 404, no model is called and /api/health has no `exploreTestPlan` field.
   "EXPLORE_TEST_PLAN",
+  // Sprint 8 item 5: on a project's test site the explorer may remove a cart row its own add-to-cart made (src/agent/ownRemove.ts).
+  "EXPLORE_TEST_SITE_REMOVE",
   // Sprint 9: heal a saved test whose control was renamed (src/stages/savedTestHeal.ts). Off: no heal runs and nothing is written.
   "SAVED_TEST_HEAL",
   // "/" opens the React app (/app/); the classic UI stays, unlinked, at /classic/. Off: "/" is the classic UI.
