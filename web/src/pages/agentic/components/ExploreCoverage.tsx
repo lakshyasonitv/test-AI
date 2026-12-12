@@ -31,7 +31,7 @@ export function exploreNow(s: ExploreSummary, over: boolean): string {
   const head = over ? "Finished exploring" : "Exploring";
   const tail = left ? plural(left, "thing", "things") + " left to try" : "nothing left to try";
   // `current` is an internal screen id: show the screen's label, never the id.
-  const at = !over && s.current ? s.entries.find((e) => e.id === s.current)?.label : "";
+  const at = !over && s.current ? (() => { const c = s.entries.find((e) => e.id === s.current); return c?.name ?? c?.label; })() : "";
   const where = at ? ` · on ${at}` : "";
   const stop = over && s.stop && s.stop !== "complete" ? ` · ${stopText(s.stop)}` : "";
   return `${head} · ${plural(s.coverage.entries, "screen")} found · ${tail}${stop}${where}`;

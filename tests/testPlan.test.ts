@@ -362,6 +362,31 @@ describe("review fixes (D-97)", () => {
     expect(prompt.toLowerCase()).toContain("hello [value]");
   });
 
+  it("F9: a typed value that is also a recorded name stays visible in the digest; a real typed value is still scrubbed", () => {
+    const m = modelOf((x) => {
+      x.setup = [{ at: "s1", steps: [{ id: "x", action: "fill", target: { role: "textbox", name: "Note" }, value: " monitors " }, { id: "y", action: "fill", target: { role: "textbox", name: "Note" }, value: CANARY }, click("Add")] }];
+      x.entries.find((e) => e.id === "s2")!.heads = [`Monitors ${CANARY}`];
+      x.entries.find((e) => e.id === "s2")!.controls.push({ role: "link", name: "Monitors", region: "main" } as never);
+    });
+    const digest = digestOf(m, []);
+    expect(digest).toContain("Monitors");
+    expect(digest).toContain("headings: Monitors [value]"); // not "[value] [value]"
+    expect(digest).not.toContain(CANARY);
+  });
+
+  it("F9 echo: a typed value that is also a recorded name is not a secret, so it stays wherever the digest says it", () => {
+    const m = modelOf((x) => {
+      x.setup = [{ at: "s1", steps: [{ id: "x", action: "fill", target: { role: "textbox", name: "Note" }, value: "Monitors" }, click("Add")] }];
+      x.entries.find((e) => e.id === "s2")!.controls.push({ role: "link", name: "Monitors", region: "main" } as never);
+      x.entries.find((e) => e.id === "s2")!.heads = ["Welcome Monitors"];
+    });
+    const digest = digestOf(m, []);
+    expect(digest).toContain("buttons:");
+    expect(digest).toContain("Monitors");
+    expect(digest).toContain("headings: Welcome Monitors");
+    expect(digest).not.toContain("[value]");
+  });
+
   it("A3: a screen with no inbound move other than the map's start is not a way in", () => {
     const m = modelOf();
     {

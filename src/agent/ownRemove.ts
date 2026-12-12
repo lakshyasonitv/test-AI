@@ -16,7 +16,9 @@ const AMOUNT = /(?:₹|\$|€|£|\bRs\.?\s?)\s*\d|\d\s*(?:₹|€|£|\bRs\b)/iu;
  *   4. the screen was recorded BEFORE the run's first setup move, with no rows at all, and a later move recorded a "change" state that added this
  *      control (a screen first found after the setup proves nothing: an address book, a saved-card list, a team list are all found later);
  *   5. rows counted by STRUCTURE (list items, table rows, articles holding a control; never a control's name): the rows now plus the rows this run
- *      already removed on that screen do not exceed the number of DISTINCT setup moves it made (adding one item twice is one row).
+ *      already removed on that screen do not exceed the number of setup moves it made (each move may add a row). A larger budget is MORE
+ *      permissive: a site that merges equal items into one row, or a foreign row that appeared after the empty cart was recorded, fits inside it
+ *      (TD-222).
  */
 export const removeOwnOn = (): boolean => process.env.EXPLORE_TEST_SITE_REMOVE === "true";
 
@@ -49,7 +51,7 @@ export interface RemoveFacts { inRow: boolean; submits: boolean; /** Rows on the
 
 /**
  * THE verdict, from facts only (unit-tested without a browser). `baseline`: the rows the screen showed when the run recorded it before any
- * setup move (undefined: never recorded then, so refused). `spent`: removes already allowed on this screen. `setups`: DISTINCT setup moves made.
+ * setup move (undefined: never recorded then, so refused). `spent`: removes already allowed on this screen. `setups`: setup moves made.
  */
 export function ownRemoveVerdict(o: { on: boolean; testSite: boolean; name: string; facts: RemoveFacts; added: boolean; baseline: number | undefined; spent: number; setups: number }): boolean {
   return o.on && o.testSite && removeNameOk(o.name) && o.facts.inRow && !o.facts.submits && o.added

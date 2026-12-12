@@ -36,9 +36,9 @@ describe("the verdict", () => {
     expect(ownRemoveVerdict({ ...base, baseline: undefined })).toBe(false);
   });
   it("a screen that already had rows before the setup refuses", () => expect(ownRemoveVerdict({ ...base, baseline: 1, facts: { ...facts, rows: 2 } })).toBe(false));
-  it("add A twice (one row) plus a prefilled row: two rows, one distinct setup -> refused", () => {
+  it("two rows but one setup move (a prefilled row) -> refused; two moves (add twice, a row each) -> allowed", () => {
     expect(ownRemoveVerdict({ ...base, facts: { ...facts, rows: 2 }, setups: 1 })).toBe(false);
-    expect(ownRemoveVerdict({ ...base, facts: { ...facts, rows: 2 }, setups: 2 })).toBe(true); // two different items added
+    expect(ownRemoveVerdict({ ...base, facts: { ...facts, rows: 2 }, setups: 2 })).toBe(true);
   });
   it("add A, remove A, a later one-row list: the spent remove counts -> refused", () => {
     expect(ownRemoveVerdict({ ...base, spent: 1 })).toBe(false);
@@ -93,7 +93,7 @@ describe("the handler's hook", () => {
     map.entries.push(entry("s1", null) as never, entry("s2", null, [change("Remove Apple"), { ...change("Remove Pear"), id: "s2.2" }, { ...change("Delete"), id: "s2.3" }]) as never);
     map.transitions.push(t("t1", "s1", "s1") as never, t("t2", "s1", "s2") as never);
     map.current = "s2";
-    const env = { map, testHost, ownSetupAt: 0, setupKeys: new Set(Array.from({ length: o.setups ?? 1 }, (_, i) => "click|button|Add " + i)),
+    const env = { map, testHost, ownSetupAt: 0, setupMoves: o.setups ?? 1,
       rowsBefore: new Map("baseline" in o ? (o.baseline === undefined ? [] : [["s2", o.baseline]]) : [["s2", 0]]), removed: new Map(o.spent ? [["s2", o.spent]] : []) } as never;
     return exploreHandler(page, { task: { goal: "x" } } as never, "http://127.0.0.1/", env);
   };

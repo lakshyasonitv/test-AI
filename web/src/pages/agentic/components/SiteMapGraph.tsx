@@ -171,7 +171,7 @@ export function SiteMapGraph({ map, sel, onPick, stale }: { map: ExploreMap; sel
     </div>
     {selNode && selNode.views.length > 0 && <div className="rx-ag-gviews">
       <span className="rx-ag-hint">Views on this screen:</span>
-      {[{ id: selNode.id, label: map.entries.find((e) => e.id === selNode.id)?.label ?? selNode.label }, ...selNode.views].map((v) =>
+      {[{ id: selNode.id, label: selNode.label }, ...selNode.views].map((v) =>
         <button key={v.id} type="button" className="dl-btn-inline" aria-pressed={sel === v.id} onClick={() => onPick(v.id)}>{v.label}</button>)}
     </div>}
     {attention.length > 0 && <div className="rx-ag-gattn">

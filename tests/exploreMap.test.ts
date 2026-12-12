@@ -346,3 +346,29 @@ describe("screen identity: tabs of a section are not records", () => {
     expect(map.entries.filter((e) => e.route.includes("/elements/item")).length).toBe(1);
   });
 });
+
+it("records a change state for a main-region control that appeared behind an open dialog (TD-223 F7)", () => {
+  const map = fresh();
+  see(map, page("/cart", ["Cart"], [ctl("button", "Place Order", "main")]));
+  see(map, page("/cart", ["Cart"], [ctl("button", "Place Order", "main"), ctl("button", "Delete", "main"), ctl("button", "Purchase", "dialog"), ctl("button", "Close", "dialog")], { dialog: "Place order" }));
+  const e = map.entries[0];
+  const change = e.states.find((s) => s.kind === "change");
+  expect(change?.added).toEqual(["Delete"]);
+  expect(change?.behind).toBe(true); // the dialog's own buttons are not part of it
+  expect(e.states.some((s) => s.kind === "dialog")).toBe(true);
+});
+
+it("the own-remove proof holds on the demoblaze order: cart seen empty, add to cart, cart opened with the order dialog up (TD-223 F7)", async () => {
+  const { addedAfterSetup } = await import("../src/agent/ownRemove.js");
+  const map = fresh();
+  const add = ctl("button", "Add to cart", "main");
+  const idOf = (name: string) => map.frontier.find((i) => i.control?.name === name)?.id;
+  see(map, page("/", ["Shop"], [add]));
+  see(map, page("/checkout", ["Cart"], [ctl("button", "Place Order", "main")]), idOf("Cart"));
+  see(map, page("/", ["Shop"], [add]), idOf("Add to cart"));
+  const setupAt = map.transitions.length - 1; // the add-to-cart move
+  see(map, page("/checkout", ["Cart"], [ctl("button", "Place Order", "main"), ctl("button", "Delete", "main"), ctl("button", "Purchase", "dialog")], { dialog: "Place order" }), idOf("Cart"));
+  const cart = map.entries.find((e) => e.route === O + "/checkout")!;
+  expect(addedAfterSetup(map, cart.id, "Delete", setupAt)).toBe(true);
+  expect(addedAfterSetup(map, cart.id, "Purchase", setupAt)).toBe(false); // the dialog's own button is not the page's change
+});

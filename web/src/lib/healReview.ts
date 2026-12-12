@@ -1,13 +1,10 @@
 /** Heal review for a failed saved-test replay case (S9-4). Pure rules; the routes live in src/server/healRoutes.ts. */
 
-export interface HealProposal {
-  savedCaseId: string; savedVersion: number; stepId: string; stepNumber: number;
-  before: string; after: string;
-  lines?: { stepNumber: number; before: string; after: string }[];
-  method: "names" | "model"; healedRunPassed: boolean; llmCalls: number;
-  /** When the server wrote this proposal; sent back on approve so only the suggestion that was shown can be saved. */
-  at: string;
-}
+import type { SavedHealProposal } from "../../../src/stages/savedTestHeal";
+
+export type HealLine = SavedHealProposal["lines"];
+/** The server's proposal as sent (src/stages/savedTestHeal.ts); `lines` may also arrive as an array. `before`/`after` are Target objects, never rendered directly. */
+export type HealProposal = Omit<SavedHealProposal, "lines" | "savedVersion"> & { lines?: HealLine | HealLine[]; /** The routes send the saved version number. */ savedVersion: number };
 export type HealState =
   | { status: "proposed"; proposal: HealProposal; decision?: { decision?: string; [k: string]: unknown } }
   | { status: "running" }
@@ -26,8 +23,11 @@ export const healMethodText = (p: Pick<HealProposal, "method" | "llmCalls">): st
   p.method === "names" ? "found by name" : `picked by AI, ${p.llmCalls} call${p.llmCalls === 1 ? "" : "s"}`;
 
 /** Lines to render: the per-line list when present, else the single before/after. */
-export function healLines(p: HealProposal): { stepNumber: number; before: string; after: string }[] {
-  return p.lines?.length ? p.lines : [{ stepNumber: p.stepNumber, before: p.before, after: p.after }];
+export function healLines(p: HealProposal): HealLine[] {
+  const text = (t: HealProposal["before"] | undefined): string => (t?.role && t.name ? `${t.role} "${t.name}"` : t?.name ?? t?.role ?? "");
+  if (Array.isArray(p.lines) && p.lines.length) return p.lines;
+  if (p.lines && !Array.isArray(p.lines)) return [p.lines];
+  return [{ stepNumber: p.stepNumber, before: text(p.before), after: text(p.after) }];
 }
 
 /** Which controls the review shows. Approve needs a passed re-run and no decision yet. */

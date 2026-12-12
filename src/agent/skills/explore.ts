@@ -3,6 +3,8 @@ import { actionTimeout, settlePage, type AgentSkill, type AgentTask, type Ctx, t
 import { fieldValue, fillFormHandler, keyOf, newFormState } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
 import { clickRefused, controlPath, submitNameRefused, targetKey } from "../guards.js";
+import { controlIdentity } from "../identity.js";
+import { screenNames } from "../../explore/screenName.js";
 import { holdSubmit, isTestSiteUrl, purchaseGuard } from "../purchaseGuard.js";
 import { addedAfterSetup, ownRemoveVerdict, removeFactsOf, removeNameOk, removeOwnOn, rowCount } from "../ownRemove.js";
 import { coverage, isDialogForm, nextItem, observe, pathTo, stateAt, type ControlFact, type ExploreMap, type FieldFact, type FrontierItem, type MapEntry, type StopReason, type Transition } from "../../explore/map.js";
@@ -185,9 +187,9 @@ export interface ExploreEnv {
   /** A non-GET request went to the same site (any subdomain) since the last turn. */
   wrote: boolean;
   /** EXPLORE_TEST_SITE_REMOVE only (a seeded map's setups are not counted): the index in map.transitions of the first setup move THIS run made;
-   * the distinct setup moves it made (by their last step); the rows each screen showed before that move; and the removes already allowed per screen. */
+   * the number of setup moves it made (every move counts, repeats included); the rows each screen showed before that move; and the removes already allowed per screen. */
   ownSetupAt?: number;
-  setupKeys?: Set<string>;
+  setupMoves?: number;
   rowsBefore?: Map<string, number>;
   removed?: Map<string, number>;
   prev?: Facts;
@@ -375,7 +377,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       if (fromState) t.fromState = fromState;
       // Where the fills from a supplied input happened, as indexes into this transition's steps (via first). Names only: no value is kept.
       if (env.supplied?.length) t.supplied = env.supplied.map((s) => ({ name: s.name, at: via.length + s.at }));
-      const into = entry.states.find((s) => s.by === t.id) ?? (res.entry.id === fromEntry && !res.isNew ? stateAt(entry, f) : undefined);
+      const into = entry.states.find((s) => s.by === t.id && !s.behind) ?? (res.entry.id === fromEntry && !res.isNew ? stateAt(entry, f) : undefined);
       if (into) t.toState = into.id;
       env.mark.moved = { ...movedAt(env.steps().length, ctx.state.actions.length, f), own };
       res.transition.stepText = steps.map(formatIrStep);
@@ -404,13 +406,14 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (settled) { item.status = "done"; item.why = settled === "repeat" ? "its submit landed on the same screen again" : "its submit landed on the same screen with nothing new"; }
         if (!settled && same && item.kind !== "link" && !item.control?.expands && !["tab", "menuitem"].includes(item.control?.role ?? "") && !grew) env.noNew.add(item.id);
         // A click that GREW the header counts (a cart badge 0 to 1) and stayed here is a setup action; one that emptied them (a purchase) is not.
-        if (known && isSetupMove({ same, steps: [...env.pre.steps, ...emitted], wrote: env.wrote, dialogTypes: dialogTypesOf(page), countsBefore: env.mark.counts, countsAfter: f.counts, committed: env.committed })) {
+        // A form's submit is never a setup, whatever the page wrote or alerted (an empty Purchase raises an alert after a POST).
+        if (known && item.kind !== "form" && isSetupMove({ same, steps: [...env.pre.steps, ...emitted], wrote: env.wrote, dialogTypes: dialogTypesOf(page), countsBefore: env.mark.counts, countsAfter: f.counts, committed: env.committed })) {
           const p = pathTo(map, entry.id);
           if (!("blockedBy" in p)) map.setup.push({ steps: [...p.full, ...steps], at: entry.id });
           if (removeOwnOn()) {
             env.ownSetupAt ??= res.transition ? map.transitions.indexOf(res.transition) : map.transitions.length - 1;
-            const last = steps.at(-1);
-            (env.setupKeys ??= new Set()).add([last?.action, last?.target?.role, last?.target?.name, last?.target?.css, last?.target?.testId].join("|"));
+            // Every setup move counts: adding one product twice puts two rows in a cart that lists a row per click (demoblaze).
+            env.setupMoves = (env.setupMoves ?? 0) + 1;
           }
         }
       }
@@ -474,7 +477,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       const facts = await removeFactsOf(target);
       const at = map.current ?? "";
       const ok = !!facts && ownRemoveVerdict({ on: true, testSite: isTestSiteUrl(page.url(), env.testHost), name: control.name, facts, added: addedAfterSetup(map, at, control.name, env.ownSetupAt),
-        baseline: env.rowsBefore?.get(at), spent: env.removed?.get(at) ?? 0, setups: env.setupKeys?.size ?? 0 });
+        baseline: env.rowsBefore?.get(at), spent: env.removed?.get(at) ?? 0, setups: env.setupMoves ?? 0 });
       if (ok) (env.removed ??= new Map()).set(at, (env.removed.get(at) ?? 0) + 1);
       return ok;
     },
@@ -534,6 +537,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       if (item.via.length && !visibleNow(at, item)) {
         try { for (const s of item.via) { await runStepLive(page, s, map.scope.origin); await settlePage(page, true); } } catch { /* the click below fails and goes to the model */ }
       }
+      // Code's own walk back (goTo, via) may have written or committed: only the item's own move may count toward a setup.
+      env.wrote = false; env.committed = false;
       env.prev = await readFacts(page);
       return look();
     },
@@ -558,10 +563,11 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       const pb = skillFor("explore");
       const item = env.active;
       const entry = entryOf(item?.entry);
+      const screen = entry ? screenNames(map).get(entry.id)?.name ?? entry.label : undefined; // the name the run's other views use, not "Products · Total"
       const name = item?.control ? `${item.control.role} "${item.control.name}"` : "";
-      const goal = !item ? "Choose done." : item.key.startsWith("B|") && item.unlock && !item.control ? branchGoal(item, entry?.label) : item.kind === "form"
-        ? `Explore the form on "${entry?.label}" (fields: ${(item.fields ?? []).join(", ")}). Follow the form rules: tick or choose each checkbox and radio once to see what it reveals, click the continue button once with nothing filled, fill only the fields the messages name (never optional ones), then continue to the next screen.`
-        : `Explore: ${name}${item.via.length ? " (first open: " + viaActions(item.via).join(", ").replace(/Clicked /g, "") + ")" : ""} on "${entry?.label}". Use its ref, then choose done when you have seen what it does.`;
+      const goal = !item ? "Choose done." : item.key.startsWith("B|") && item.unlock && !item.control ? branchGoal(item, screen) : item.kind === "form"
+        ? `Explore the form on "${screen}" (fields: ${(item.fields ?? []).join(", ")}). Follow the form rules: tick or choose each checkbox and radio once to see what it reveals, click the continue button once with nothing filled, fill only the fields the messages name (never optional ones), then continue to the next screen.`
+        : `Explore: ${name}${item.via.length ? " (first open: " + viaActions(item.via).join(", ").replace(/Clicked /g, "") + ")" : ""} on "${screen}". Use its ref, then choose done when you have seen what it does.`;
       const note = env.carry;
       env.carry = "";
       return {
@@ -716,7 +722,11 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       const done: string[] = [];
       for (const p of run.form.plan) {
         if (run.form.filled.includes(keyOf(p.role, p.name)) || !p.token || p.facts.secret || SECRET_BOX.test(p.name)) continue;
-        const t = page.getByRole(p.role as "textbox", { name: p.name, exact: true }).first();
+        const named = page.getByRole(p.role as "textbox", { name: p.name, exact: true });
+        const t = named.first();
+        // The loop sets this only for an action with a target; a planned fill has none, so without it the step keeps a joined label ("Total: 360 Name:") and no address.
+        const total = await named.count();
+        ctx.identity = total ? await controlIdentity(page, t, p.role, p.name, total) : undefined; // nothing on screen by that name: no wait for an address
         // A change handler can submit the form by itself: where that would place an order, the submit is held and the run asks.
         const held = await holdSubmit(page.url(), t, p.name, env.testHost);
         let res: Awaited<ReturnType<typeof base.act>>;

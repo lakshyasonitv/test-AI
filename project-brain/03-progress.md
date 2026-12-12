@@ -1,6 +1,8 @@
-﻿# Progress - where we are
+# Progress - where we are
 
-*Update 2026-12-12 (Session 3, overnight, user asleep; user approved commit AND push on Lakshya/agentic for this run): Sprint 8 items 1-2 committed + pushed (honest suggestions, alert_contains, D-95/D-96, TD-219/TD-220). Next: land Track B as one commit, fix TD-219 before item 3, then items 3-5, Sprint 7, Sprint 9. Start here: journal/2026-12-12.md, last lines.*
+*Update 2026-12-12 (Session 4, final testing round): flags of Sprints 4/7/8/9 on in .env; live: goal run with site map passed, explore + alert cases + AI test plan work, heal works server-side end to end. 15 findings filed as TD-223; fix batch for 7 of them built uncommitted, Opus review running; tenancy test shows the heal routes were never added to RUN_SCOPED_ROUTES. Salesforce replay test waits for the user to reconnect an org. Update later same session: TD-223 fix batch (7 fixes + tenancy rows) reviewed, applied and confirmed live (heal review UI, demoblaze remove/after case/Cart name/field css); uncommitted, waiting on the user's OK. Start here: journal/2026-12-12.md, last lines.*
+
+*Update 2026-12-12 (Session 3, overnight, user asleep; user approved commit AND push on Lakshya/agentic for this run): Sprint 8 items 1-2 committed + pushed (honest suggestions, alert_contains, D-95/D-96, TD-219/TD-220). Next: land Track B as one commit, fix TD-219 before item 3, then items 3-5, Sprint 7, Sprint 9. Update later same session: TD-223 fix batch (7 fixes + tenancy rows) reviewed, applied and confirmed live (heal review UI, demoblaze remove/after case/Cart name/field css); uncommitted, waiting on the user's OK. Start here: journal/2026-12-12.md, last lines.*
 
 *Update 2026-12-12 (Session 2): pushed cf75b9e (Track A). Sprint 8 items 1-2 and Track B fixes being built by three Sonnet builders; items 3-5 after Track B lands. Start here: journal/2026-12-12.md Session 2.*
 
@@ -46,19 +48,19 @@
 
 *Update 2026-12-05 (afternoon): the 3 long-standing bench misses are fixed with general changes (file-input attach, roleless text controls, dead-click feedback, bench confirm ticks). Live 3x: intake-reworded, roleless and basket-dead each 3/3; 23/24 overall. Explore unaffected (Greenleaf 13/13, phase 2 +1 order). sprint1 and transitions at dfd6589: 27 cassettes re-recorded (27/27 live), recording guard added. Broken-link pages done (0429009). Single settle per turn merged (be80592, Greenleaf 148 s). Plan-reply normaliser 479952b waiting for the re-record to finish; then the Northwind re-check; then Sprint 4.*
 
-*Update 2026-12-05 (early hours, later): research sprint R1â€“R3 done (obscura.md, snapshots.md, models.md: stay on gpt-5-mini, no Obscura, fix inspect/find - merged). sprint1 at 106d106 with the resume-reach fix. Verifying phase 2 live; re-recording the bench. Before that: discovery/sprint1 at 28ec56f. Open issues are closed: phase-2 resume works (GL-1008 by Test card) and the poll is redacted. Full suite on a47bb5b: 3902 passed, 6 failed (load flakes, stale bench, multiTenancy table gap fixed in 486f596). Bench re-record is running. Research: R1 Obscura is not recommended, R2 snapshots is running, R3 GPT-5-mini vs GPT-4.1-mini is ready (28ec56f opt-in effort "none"). Start here: journal/2026-12-05.md Session 9.*
+*Update 2026-12-05 (early hours, later): research sprint R1Ã¢â‚¬â€œR3 done (obscura.md, snapshots.md, models.md: stay on gpt-5-mini, no Obscura, fix inspect/find - merged). sprint1 at 106d106 with the resume-reach fix. Verifying phase 2 live; re-recording the bench. Before that: discovery/sprint1 at 28ec56f. Open issues are closed: phase-2 resume works (GL-1008 by Test card) and the poll is redacted. Full suite on a47bb5b: 3902 passed, 6 failed (load flakes, stale bench, multiTenancy table gap fixed in 486f596). Bench re-record is running. Research: R1 Obscura is not recommended, R2 snapshots is running, R3 GPT-5-mini vs GPT-4.1-mini is ready (28ec56f opt-in effort "none"). Start here: journal/2026-12-05.md Session 9.*
 
 *Update 2026-12-05 (late night): discovery/sprint1 at bffa1ec, merged: code records the card branch, and multi-step replies are reduced to their first step. Greenleaf run 10 passed: 13/13 screens, 15/18 transitions, 0 duplicates, the card branch recorded by code, exactly 1 order (GL-1005), 13 calls, 28k tokens. Northwind on bffa1ec: 13/14 screens, 13/16 transitions, 11 calls, 21k tokens (was 23 calls, 46k). Next: the remaining open issues, then the research sprint. Known limit: thin book pages are not grouped (1 duplicate on Northwind). Start here: journal/2026-12-05.md Session 6.*
 
 *Update 2026-12-05 (night): discovery/sprint1 at 7ddc0ba. 5 more general fixes merged (sign-in selector scoped to its form, stuck items in coverage, blocked-case steps, shape grouping for control-less record pages, report wording). Latest scores: Greenleaf 13/13 screens, 15/18 transitions; Northwind held-out 13/14 screens, 13/16 transitions (every edge reachable without the library card). Re-runs on 7ddc0ba in progress. Start here: journal/2026-12-05.md Session 5.*
 
-*Update 2026-12-04 (night): Discovery D1â€“D3 harness is built on discovery/sprint1 (wt-disc-s1, now e35e8b7). Regression round 1 (7 general fixes) made the live Greenleaf demo reach Checkout Â· Confirmation: 13/13 screens, sameUrl 4/4, exactly 1 order, 9 calls and 19k tokens. Next: make the card branch always recorded as blocked ("Test payment method needed"), check the {{phone}} token in replay, transitions 10/18, then the Northwind held-out re-run. Sprint 4 paused on sprint4/merge. Start here: journal/2026-12-04.md Session 10.*
+*Update 2026-12-04 (night): Discovery D1Ã¢â‚¬â€œD3 harness is built on discovery/sprint1 (wt-disc-s1, now e35e8b7). Regression round 1 (7 general fixes) made the live Greenleaf demo reach Checkout Ã‚Â· Confirmation: 13/13 screens, sameUrl 4/4, exactly 1 order, 9 calls and 19k tokens. Next: make the card branch always recorded as blocked ("Test payment method needed"), check the {{phone}} token in replay, transitions 10/18, then the Northwind held-out re-run. Sprint 4 paused on sprint4/merge. Start here: journal/2026-12-04.md Session 10.*
 
 *Update 2026-12-02 (evening): pushed 63f0fda (Sprint 2b + purchase guard). Sprint 3a building through lsfactory: slices 1 and 3 in worktrees, slice 2 next; slice 3 in G1 round 2.*
 
 *Update 2026-12-02 (later): purchase guard + per-project Test site switch in review fixes (fix/purchase-guard). Sprint 3a "End result works" designed; now run through the lsfactory pipeline (.factory/, PRD being written; one check-in with the user after the PRD). Sprint 3 scorecard waits for the guard merge.*
 
-*Last updated: 2026-12-02. Branch `prototype/recorder-browser-worker`. Pushed: Sprint 2 (d9831d4). LOCAL on top: Sprint 2b merge 69e7c4e (replay without AI: the person's sign-in captured with `${env:TEST_PASSWORD}`; unique element addresses instead of nth; role-less dropdown `pick`; sign-in walls end "waiting") and board commit 0444848. Full suite after the merge: 3658 passed, 1 load timeout (lookupLive). In flight: **purchase guard** (fix/purchase-guard, worktree tb-purchase-guard; urgent, after the agent clicked "Confirm order Â· â‚¹336" on the real store sabjimitra.com) and **Sprint 3 scorecard** (agent/sprint3-scorecard, worktree tb-sprint3, reviewed; waits for the guard merge, then rebase + one re-record ~137k tokens). Start here: when the guard reports, Opus review, merge, check no run is active, restart 3001, then Sprint 3. See sprints.md and journal/2026-12-02.md.*
+*Last updated: 2026-12-02. Branch `prototype/recorder-browser-worker`. Pushed: Sprint 2 (d9831d4). LOCAL on top: Sprint 2b merge 69e7c4e (replay without AI: the person's sign-in captured with `${env:TEST_PASSWORD}`; unique element addresses instead of nth; role-less dropdown `pick`; sign-in walls end "waiting") and board commit 0444848. Full suite after the merge: 3658 passed, 1 load timeout (lookupLive). In flight: **purchase guard** (fix/purchase-guard, worktree tb-purchase-guard; urgent, after the agent clicked "Confirm order Ã‚Â· Ã¢â€šÂ¹336" on the real store sabjimitra.com) and **Sprint 3 scorecard** (agent/sprint3-scorecard, worktree tb-sprint3, reviewed; waits for the guard merge, then rebase + one re-record ~137k tokens). Start here: when the guard reports, Opus review, merge, check no run is active, restart 3001, then Sprint 3. See sprints.md and journal/2026-12-02.md.*
 
 
 *Last updated: 2026-12-01, later. Branch `prototype/recorder-browser-worker`; `6186c5c` (the D-86 work below) is
@@ -100,19 +102,19 @@ remain. Existing React badge removal is also uncommitted. See journal/2026-11-30
 
 *Last updated: 2026-11-16, latest. D-84 company model (Admins > owner > tester > viewer) built behind PLATFORM_ADMIN_ENABLED, uncommitted; migration platform_admins NOT applied to Supabase yet (needs the user's go). TD-192 fix included. See journal/2026-11-16.md.*
 
-*Last updated: 2026-11-16, latest. ui/dashboard MERGED INTO MAIN at the user's go (production deploy). The new interface (D-79..D-82) plus D-83: the dashboard has no setting (DASHBOARD_ENABLED gone) and a sign-in lands on it. Server vs pre-merge main: only GET /dashboard (7 lines). Rollback = revert the merge commit on main. Open: TD-151 (a first run on a new multi-screen form, e.g. TB Customer Onboarding Wizard, stops after screen 1 â€” main's pipeline); lower roles' view of the new pages not checked live. See journal/2026-11-16.md.*
+*Last updated: 2026-11-16, latest. ui/dashboard MERGED INTO MAIN at the user's go (production deploy). The new interface (D-79..D-82) plus D-83: the dashboard has no setting (DASHBOARD_ENABLED gone) and a sign-in lands on it. Server vs pre-merge main: only GET /dashboard (7 lines). Rollback = revert the merge commit on main. Open: TD-151 (a first run on a new multi-screen form, e.g. TB Customer Onboarding Wizard, stops after screen 1 Ã¢â‚¬â€ main's pipeline); lower roles' view of the new pages not checked live. See journal/2026-11-16.md.*
 
 *Last updated: 2026-11-16, latest. + D-82 search inside a project (suites, the cases in them, unfiled cases, runs), frontend only. ui/dashboard = origin/main d536a57 backend + the new frontend, incl. D-81 step list on result cards (green up to where a case got, red from its failing step). Local .env now turns on MAX_CONCURRENT_RUNS=2, SALESFORCE_DEEP_DISCOVERY / HOLLOW_PASS_GUARDS / SALESFORCE_API_CHECKS / SEED / CLEANUP / APPROVALS / CUSTOM_LINKS (user's choice; .env is gitignored, defaults in .env.example unchanged). Salesforce run 2026-11-13T10-40-05-865Z-3cb6d6f7 (before those flags) on innovation-inspiration-2209: flows worked, 2 cases failed on their own label-text checks (main's code). See journal/2026-11-13.md.*
 
 *Last updated: 2026-11-13, latest. `ui/dashboard` (pushed) = origin/main 510697d backend byte for byte + the new frontend (dashboard D-79, top-nav layout D-80, in-panel refine TD-187) + GET /dashboard and the health `dashboard` field. The admin-run fixes (TD-188/189) are on local branch fix/admin-signin-order only. See journal/2026-11-13.md.*
 
 *Last updated: 2026-11-13. Branch `ui/dashboard`, still NOT committed: the dashboard (D-79, now ON by default) plus
-the top-nav layout (D-80) â€” one nav row on every page (Dashboard Â· New test Â· Projects Â· History Â· Settings),
-Projects and Settings as pages, the sidebar and â˜° menu folded away; `DASHBOARD_ENABLED=false` gives the old app.
+the top-nav layout (D-80) Ã¢â‚¬â€ one nav row on every page (Dashboard Ã‚Â· New test Ã‚Â· Projects Ã‚Â· History Ã‚Â· Settings),
+Projects and Settings as pages, the sidebar and Ã¢ËœÂ° menu folded away; `DASHBOARD_ENABLED=false` gives the old app.
 Live Azure is still `main` 88a4b27 (no dashboard). The Hostinger zip on the Desktop predates the landing's
 `#/dashboard` links; rebuild it before uploading. Also uncommitted: refine at the case-review gate now confirms
 in the panel (TD-187, fixed). UPDATE later 2026-11-13: that work is committed locally (03b52cc, not pushed) and
-origin/main e9bae35 is merged in (the branch had been 16 Salesforce commits behind â€” the "made it worse" report).
+origin/main e9bae35 is merged in (the branch had been 16 Salesforce commits behind Ã¢â‚¬â€ the "made it worse" report).
 TD-188 (a case that logs in after its first click ran signed out) fixed in ir.ts, uncommitted, not yet live-run.
 See journal/2026-11-13.md.*
 
@@ -123,7 +125,7 @@ journal/2026-11-12.md.*
 
 *Last updated: 2026-11-06. Branch `redesign/app-ui` (3 commits ahead of main: landing page, top-bar link, theme.css
 re-theme). On top of it, NOT committed: the landing page moved out of the app into `landing/` for Hostinger, linked
-both ways (buttons â†’ Azure app; `LANDING_URL` â†’ "Landing page" link in the app, off when unset), D-76. Uncommitted
+both ways (buttons Ã¢â€ â€™ Azure app; `LANDING_URL` Ã¢â€ â€™ "Landing page" link in the app, off when unset), D-76. Uncommitted
 `public/theme.css` edits are someone else's. Windows-checkout baseline: 2913 passed / 7 failed (all pre-existing,
 TD-170 + browser) / 23 skipped, 225 files. See journal/2026-11-06.md.*
 
@@ -132,7 +134,7 @@ PR after #21 (brain update, merged `1c170f2`). Baseline with it: 2919 passed / 1
 skipped, 224 files. See journal/2026-11-04.md.*
 
 *Last updated: 2026-11-04, end of day. **Everything is merged into main** (PRs #16-#20); main is the only
-working branch. #19: docs say the `archive` branch is protected, no tag. #20: TD-185 fixed â€” Playwright scans only
+working branch. #19: docs say the `archive` branch is protected, no tag. #20: TD-185 fixed Ã¢â‚¬â€ Playwright scans only
 the spec's own folder (`PLAYWRIGHT_TEST_DIR`), so a run folder deleted elsewhere can no longer end a spec before its
 first step. Baseline: vitest 2915 passed / 1 failed (safeClickBrowser, needs network) / 23 skipped, 223 files; tsc clean. Open on the user's side: protect `archive`; the Azure settings in `04-tasks.md`.*
 
@@ -164,19 +166,19 @@ no PR. Baseline: vitest 2822 passed / 3 failed (browser tests, pre-existing), 21
 
 *Last updated: 2026-11-02. Repo clean-up on branch `cleanup/production-ready` (from main `8bcc3e4`):
 unused code removed, docs restructured (`docs/README.md` index, `docs/archive/`, `docs/guides/`),
-README rewritten, settings documented, booleanEnvFlags failure fixed. NOT committed yet â€” see
+README rewritten, settings documented, booleanEnvFlags failure fixed. NOT committed yet Ã¢â‚¬â€ see
 `journal/2026-11-02.md`. Everything below this line is older history.*
 
 *Last updated: 2026-10-28 (second merge of main: main's D-61 insights kept, PR #11 conflict-free). main merged into the branch (2142d16, not pushed); shared discovery per project (D-72) built, NOT committed. Earlier, 2026-10-26: Jira Phase 1 (D-71) built, NOT committed. Earlier, 2026-10-22: Claude provider (D-66) committed + pushed (`72127dc`). Pinned `?login` login (D-67) committed + pushed (`a700c1d`). Allow-all-orgs (D-68) committed (`0da6005`); screen/report warning committed (`69dbe17`). Run insights (D-69) committed (`67e5881`). Salesforce post-login fixes (D-70) + D-67 removal built, NOT committed.*
 
 *Last updated: 2026-10-28, run insights (D-61) ported to `main`. See `journal/2026-10-28.md`.*
 
-## 2026-10-28 â€” on `main`'s line
+## 2026-10-28 Ã¢â‚¬â€ on `main`'s line
 
 - Branch `vaibhav/intelligent-edison-l6061z` = `main` (`1fb9dcb`) + the D-61 port: `[insight]` lines and
   `runs/<id>/10-insights.json` behind `EXTENDED_LOGGING` (default off). No pull request yet.
 - **Gap:** this brain does not record `main`'s own work from 2026-10-18 to 2026-10-28 (discovery
-  Phases 1â€“5, TD-154/156, TD-162, Salesforce OAuth D-63, TD-169). Read `DECISIONS.md`/`TECH_DEBT.md`.
+  Phases 1Ã¢â‚¬â€œ5, TD-154/156, TD-162, Salesforce OAuth D-63, TD-169). Read `DECISIONS.md`/`TECH_DEBT.md`.
 - **Baseline on this branch:** `tsc` clean; `vitest` 2663 passed / 2 failed / 23 skipped, 199 files
   (with the browser symlink workaround below, now `-1148 -> -1243`). Same 2 pre-existing failures.
 - `vaibhav/determined-dijkstra-0t2ec9` has diverged from `main`: 9 conflicting files and clashing
@@ -193,49 +195,49 @@ was not touched. Our numbers were moved to avoid clashes: D-54 -> D-56, TD-130/1
 
 ## Shipped (behind flags, default OFF)
 
-- **Pro document intake** â€” `SPEC_INTAKE_ENABLED`, `DECISIONS.md` D-53. Merged in PR #8.
-- **Salesforce org login hardening** â€” only when "This URL is a Salesforce org" is ticked
+- **Pro document intake** Ã¢â‚¬â€ `SPEC_INTAKE_ENABLED`, `DECISIONS.md` D-53. Merged in PR #8.
+- **Salesforce org login hardening** Ã¢â‚¬â€ only when "This URL is a Salesforce org" is ticked
   (`SALESFORCE_ENABLED` + `options.targetApp`), D-64. New file `src/stages/salesforceOrgLogin.ts`;
   production guard (scratch/sandbox only, fails closed), `c.salesforce.com` ad block, email-first
   "Log In with Username" switch, 2.5 s one-screen grace, failure reasons from page structure.
   `loginOnPage` still logs in and records the steps the generated spec replays (D-24).
-- **Fixed Salesforce login for generated tests** â€” `SALESFORCE_FIXED_LOGIN` + a ticked run, D-65. Login
+- **Fixed Salesforce login for generated tests** Ã¢â‚¬â€ `SALESFORCE_FIXED_LOGIN` + a ticked run, D-65. Login
   cases with real credentials reuse the recorded login (`swapInRecordedLogin`, `ir.ts`); specs log in
   through one `salesforceLogin()` routine (`generator.ts`). Flag-off specs byte-identical (fixture).
   **Working tree only until the user says commit.** Not yet run against a real org.
 
-- **Claude as a third LLM provider** â€” `LLM_PROVIDER[_LITE]=claude`, D-66. New `src/llm/claude.ts`
+- **Claude as a third LLM provider** Ã¢â‚¬â€ `LLM_PROVIDER[_LITE]=claude`, D-66. New `src/llm/claude.ts`
   (official `@anthropic-ai/sdk` 0.137.0, pinned), keys `ANTHROPIC_API_KEY[S]`, model `ANTHROPIC_MODEL[_LITE]`
   (default `claude-opus-5-5`), effort `ANTHROPIC_EFFORT[_LITE]`. Unset = gemini, unchanged. **Working tree
   Committed `72127dc`. Never called for real (mocked SDK + a local fake server only).
-- **Pinned `?login` Salesforce login** â€” `SALESFORCE_LOGIN_PARAM` (with `SALESFORCE_FIXED_LOGIN`), D-67.
+- **Pinned `?login` Salesforce login** Ã¢â‚¬â€ `SALESFORCE_LOGIN_PARAM` (with `SALESFORCE_FIXED_LOGIN`), D-67.
   The generated test opens `<loginUrl>?login` and runs one straight-line two-screen login; a wrong page
   stops with the missing screen named. Discovery unchanged. Committed `a700c1d`.
-- **Every Salesforce org allowed** â€” `SALESFORCE_ALLOW_ALL_ORGS`, D-68. `orgRefusal` accepts any Salesforce
+- **Every Salesforce org allowed** Ã¢â‚¬â€ `SALESFORCE_ALLOW_ALL_ORGS`, D-68. `orgRefusal` accepts any Salesforce
   host; non-Salesforce hosts still refused. Committed `0da6005`. Phase A (working tree): the warning also
   shows on the run screen's discovery line and in the HTML report, via `orgWarning(url)` (`69dbe17`).
-- **Run insights** â€” `EXTENDED_LOGGING=true`, D-61 (this branch called it D-69; main's port won, see D-69). `src/insights.ts`: `[insight]` lines for queue, run
+- **Run insights** Ã¢â‚¬â€ `EXTENDED_LOGGING=true`, D-61 (this branch called it D-69; main's port won, see D-69). `src/insights.ts`: `[insight]` lines for queue, run
   start, stage ms, plan, discovery (per page + site), Pro rules, cases, per-case IR/spec/execute/analysis/
   heal, run end; saved as `runs/<id>/10-insights.json`. No secrets, no page text, no titles, no query
   strings. Committed `67e5881`.
-- **Salesforce post-login (D-70)** â€” on `SALESFORCE_FIXED_LOGIN` + ticked runs: org hosts read as (My Domain
+- **Salesforce post-login (D-70)** Ã¢â‚¬â€ on `SALESFORCE_FIXED_LOGIN` + ticked runs: org hosts read as (My Domain
   name, partition, purpose) per Salesforce's URL tables; same org's Lightning host is not "blocked"; a
   post-login "go to login page" step goes to `auth.url` (also on the D-65 swap path); report labels
   "Only checked that login works". Portal refusal says what it is; refusals no longer say "problem on our
   side". **D-67 (`SALESFORCE_LOGIN_PARAM`) removed.** Working tree only until the user says commit.
 
-- **Jira Phase 1 (D-71)** â€” `JIRA_ENABLED`. "Connect Jira" (OAuth 2.0 3LO, read-only `read:jira-work`) and
+- **Jira Phase 1 (D-71)** Ã¢â‚¬â€ `JIRA_ENABLED`. "Connect Jira" (OAuth 2.0 3LO, read-only `read:jira-work`) and
   a story key fills the prompt box with title + description. Token in server memory only (TD-178).
   `src/jira/`, `/api/jira/*`. Never run against a real Atlassian site. Working tree only until the user
   says commit.
 
-- **Shared discovery per project (D-72)** â€” `PROJECT_DISCOVERY_SHARING`. 7 days, per project + URL +
+- **Shared discovery per project (D-72)** Ã¢â‚¬â€ `PROJECT_DISCOVERY_SHARING`. 7 days, per project + URL +
   login, one discovery at a time per key, "Explore the site again". Working tree only.
-- **main merged in (2026-10-28, 2142d16)** â€” our records renumbered D-64..D-71 / TD-171..TD-178.
+- **main merged in (2026-10-28, 2142d16)** Ã¢â‚¬â€ our records renumbered D-64..D-71 / TD-171..TD-178.
 
 ## Verification baseline
 
-- `npx tsc --noEmit` â€” clean.
+- `npx tsc --noEmit` Ã¢â‚¬â€ clean.
 - `npx vitest run` after merging `main` (2026-10-19): **2309 passed, 2 failed, 23 skipped, 171 files**.
   With D-65 (working tree): **2346 passed, 2 failed (same two), 23 skipped, 174 files**.
 - 2026-10-21 in a NEW cloud container: **2067 passed, 46 failed, 271 skipped, 175 files** with D-66.
@@ -251,7 +253,7 @@ was not touched. Our numbers were moved to avoid clashes: D-54 -> D-56, TD-130/1
 - The 2 failures pre-date all of this: `booleanEnvFlags` (stale RESERVED list) and
   `safeClickBrowser` (needs `example.com`, blocked in the cloud container; passes in CI).
 - CI also fails `discoveryStrategy` "shadowAndFrame" on `main` (Chromium-version dependent
-  `srcdoc` serialisation) â€” passes in the cloud container's newer Chromium.
+  `srcdoc` serialisation) Ã¢â‚¬â€ passes in the cloud container's newer Chromium.
 - **Cloud-container caveat:** run vitest with `PLAYWRIGHT_BROWSERS_PATH` pointing at a scratch dir of
   symlinks (`chromium_headless_shell-1148 -> /opt/pw-browsers/chromium_headless_shell-1194`), or ~21
   browser tests fail with "Executable doesn't exist".

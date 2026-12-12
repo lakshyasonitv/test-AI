@@ -57,7 +57,14 @@ const commitsSetup = (st: Step[]) => { const f = st.findIndex((y) => y.action ==
  * caseIr (the setup's own screen and what descends from it), never a plain case on the start screen. A "screens discovered after the setup"
  * rule was rejected: the map keeps no setup timestamp, so entry order would hand a cart setup to every later sibling page.
  */
-export const lastSetup = (map: ExploreMap) => [...map.setup].reverse().find((x) => x.steps.length && !commitsSetup(x.steps));
+export const lastSetup = (map: ExploreMap) => [...map.setup].reverse().find((x) => x.steps.length && !commitsSetup(x.steps) && !isFormMoveSetup(map, x));
+
+const stepKey = (x: Step) => [x.action, x.target?.role ?? "", x.target?.name ?? "", x.target?.css ?? "", x.target?.testId ?? ""].join("|");
+const tailIs = (all: Step[], tail: Step[]) => tail.length > 0 && tail.length <= all.length && tail.every((x, i) => stepKey(x) === stepKey(all[all.length - tail.length + i]!));
+/** A stored setup whose moves are a transition of a FORM item: a form's submit is never a setup (older maps stored one when the run's own walk back had written). */
+export function isFormMoveSetup(map: Pick<ExploreMap, "transitions" | "frontier">, x: { steps: Step[]; at: string }): boolean {
+  return map.transitions.some((t) => t.from === x.at && tailIs(x.steps, t.steps) && map.frontier.find((i) => i.id === t.item)?.kind === "form");
+}
 /** The supplied inputs of a move: the structured record when the map has one, else parsed from the action lines (older maps). `ownOnly` keeps those in the move's own part. */
 export function suppliedOf(t: Transition, ownOnly = false): { name: string; at?: number }[] {
   if (t.supplied) return t.supplied.filter((x) => !ownOnly || x.at >= (t.own?.steps ?? 0));
@@ -214,7 +221,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
         if (expect) add({ id: `dialog:${s.id}`, kind: "normal", title: `${what || "The page"} opens ${s.added[0]}`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id, ...move, expect, needs: [],
           group: tk ? { key: `dialog|${tk}|${norm(s.added[0])}`, cost: stepsTo(e.id) + move.steps.length } : undefined }, "dialog");
       }
-      if (s.kind === "change" && move && by?.from === e.id && !filled && changes < MAX_CHANGES_PER_ENTRY) {
+      if (s.kind === "change" && !s.behind && move && by?.from === e.id && !filled && changes < MAX_CHANGES_PER_ENTRY) {
         // `controls` already holds what the change added, so "was it visible before" is read from the other states: a name another
         // state of this screen also adds, or a heading or field, proves nothing. A move that started inside a pop-up only closed it.
         const others = new Set(e.states.filter((x) => x !== s).flatMap((x) => x.added.map(norm)));
@@ -265,7 +272,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
   const submits: { t: Transition; from: MapEntry; to: MapEntry; toState?: ScreenState; clean: Step[]; expect: NonNullable<Suggestion["expect"]>; outcome: string; needs: Suggestion["needs"] }[] = [];
   for (const t of map.transitions) {
     const from = entry(t.from), to = entry(t.to);
-    const toState = from?.states.find((s) => s.id === t.toState);
+    const toState = from?.states.find((s) => s.id === t.toState && !s.behind);
     const own = ownSteps(t);
     const supplied = suppliedOf(t);
     const ownSupplied = suppliedOf(t, true).length > 0;
@@ -425,10 +432,8 @@ export function suggest(map: ExploreMap): Suggestion[] {
   // alert cases: a move that raised a native alert. What the alert MEANS is decided from structure, never from its words: a move that is the
   // map's recorded setup (it grew the header count) changed data, so it "confirms"; a form's submit that filled nothing did not, so it is
   // "refused"; anything else says only that the alert is shown.
-  const stepKey = (x: Step) => [x.action, x.target?.role ?? "", x.target?.name ?? "", x.target?.css ?? "", x.target?.testId ?? ""].join("|");
-  const tailIs = (all: Step[], tail: Step[]) => tail.length > 0 && tail.length <= all.length && tail.every((x, i) => stepKey(x) === stepKey(all[all.length - tail.length + i]));
   /** The recorded setup this move is: the same screen, and the setup's steps end with the move's own steps. */
-  const isSetupMove = (t: Transition) => map.setup.some((x) => x.at === t.from && tailIs(x.steps, t.steps));
+  const isSetupMove = (t: Transition) => map.setup.some((x) => x.at === t.from && tailIs(x.steps, t.steps) && !isFormMoveSetup(map, x));
   const seenAlert = new Set<string>();
   for (const t of map.transitions) {
     const a = known(t);
@@ -462,12 +467,15 @@ export function suggest(map: ExploreMap): Suggestion[] {
       for (const s of e.states.filter((x) => x.kind === "change")) {
         const later = map.transitions.findIndex((t) => t.id === s.by);
         // The move that recorded the state must not itself have added controls (a category click that lists items): then the change is not the setup's.
-        const fresh = later > at && !map.transitions[later].observed.some((o) => o.startsWith("+ ")) ? s.added.find((n) => e.controls.some((c) => c.role && c.region === "main" && norm(c.name) === norm(n)) && !e.heads.map(norm).includes(norm(n)) && !e.fields.some((f) => norm(f.name) === norm(n))) : undefined;
+        // A state behind an open dialog (`behind`) was recorded from the page's own main controls: the dialog's move lists its own buttons ("+ ..."), which says nothing
+        // about the page, and a state recorded mid-item (no move) happened after the screen was first recorded, as addedAfterSetup also reads it.
+        const after = s.behind ? s.by === "" || later > at : later > at && !map.transitions[later].observed.some((o) => o.startsWith("+ "));
+        const fresh = after ? s.added.find((n) => e.controls.some((c) => c.role && c.region === "main" && norm(c.name) === norm(n)) && !e.heads.map(norm).includes(norm(n)) && !e.fields.some((f) => norm(f.name) === norm(n))) : undefined;
         const expect = fresh ? changeExpect(e, fresh) : null;
         const w = fresh && expect?.type === "element_visible" ? walk(chain, true) : null;
         if (!fresh || !expect || !w) continue;
         const recorded = [...w.steps, assertOf(expect, "j-end")];
-        add({ id: `after:${s.id}`, kind: "normal", title: `${what}, then ${label(e)} shows ${fresh}`, entries: [root.id, setupFor.at, ...chain.map((t) => t.to)], transitions: [...chain.map((t) => t.id), s.by], states: [s.id], path: e.id,
+        add({ id: `after:${s.id}`, kind: "normal", title: `${what}, then ${label(e)} shows ${fresh}`, entries: [root.id, setupFor.at, ...chain.map((t) => t.to)], transitions: [...chain.map((t) => t.id), ...(s.by ? [s.by] : [])], states: [s.id], path: e.id,
           steps: recorded.filter((x) => x.action !== "navigate" && x.action !== "assert").map(shown), recorded, journey: true, expect, needs: [] }, "after");
         break;
       }

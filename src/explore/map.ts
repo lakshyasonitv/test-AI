@@ -3,6 +3,7 @@ import type { Step } from "../schema/ir.js";
 import type { ScreenMapControl } from "../stages/screenMap.js";
 import { labelOverlap } from "../stages/screens.js";
 import { backNamed } from "../agent/guards.js";
+import { screenNames } from "./screenName.js";
 
 /** What page.ts reads in one evaluate. */
 export interface ScreenFacts {
@@ -69,6 +70,8 @@ export interface ScreenState {
   before?: string; after?: string;
   /** A dialog state only: where its name (`added[0]`) came from, as ScreenFacts.dialogNamed. Absent on older maps. */
   named?: "label" | "heading" | "other";
+  /** A "change" state recorded while a dialog was open: controls of the page behind it. Case builders skip it; addedAfterSetup reads it. */
+  behind?: boolean;
   /** Set only when no transition (`by` is "") recorded the move: the steps taken so far in the item that showed this state, the last one being the one that revealed it. */
   steps?: Step[];
   /** Site model only: the run whose folder holds `before` and `after`. */
@@ -131,7 +134,8 @@ export interface Coverage { entries: number; transitions: number; inferred: numb
   broken: { label: string; from: string; route: string; status: number }[]; stop?: StopReason }
 export interface ExploreSummary { runId: string; scope: string; role: string; budget: ExploreMap["budget"]; used: ExploreMap["used"];
   stop?: StopReason; current?: string; coverage: Coverage;
-  entries: { id: string; label: string; route: string; kind: MapEntry["kind"]; instances: number; from: string | null; blocked: number; status?: number }[] }
+  /** `name` is the screen's display name (screenName.ts); optional so an older summary still reads. Routing keys stay `id`. */
+  entries: { id: string; label: string; name?: string; route: string; kind: MapEntry["kind"]; instances: number; from: string | null; blocked: number; status?: number }[] }
 
 type Last = { item?: string; steps: Step[]; actions: string[]; turns: number[]; commits: boolean; urlLoaded: boolean; shot: () => string };
 
@@ -205,9 +209,9 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
   }
   if (!isNew && !instance) {
     const by = transition?.id ?? "";
-    const state = (kind: ScreenState["kind"], added: string[], errors: string[] = [], named?: ScreenState["named"]) => {
+    const state = (kind: ScreenState["kind"], added: string[], errors: string[] = [], named?: ScreenState["named"], behind?: boolean) => {
       if (entry!.states.some((s) => s.kind === kind && s.added.join("|") === added.join("|") && s.errors.join("|") === errors.join("|"))) return;
-      entry!.states.push({ id: `${entry!.id}.${entry!.states.length + 1}`, kind, by, added, removed: [], errors, ...(named ? { named } : {}),
+      entry!.states.push({ id: `${entry!.id}.${entry!.states.length + 1}`, kind, by, added, removed: [], errors, ...(named ? { named } : {}), ...(behind ? { behind: true } : {}),
         // Mid-item there is no transition yet to carry the steps; without them a case built from this state has no way to repeat what showed it.
         ...(!transition && last.steps.length ? { steps: last.steps } : {}) });
     };
@@ -218,7 +222,15 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
     if (facts.menu) state("menu", [facts.menu]);
     if (facts.tab) state("tab", [facts.tab]);
     const newCtl = facts.controls.filter((c) => !entry!.controls.some((x) => x.role === c.role && x.name === c.name));
-    if (newCtl.length) { if (!newFields.length && !facts.menu && !facts.dialog) state("change", newCtl.map((c) => c.name)); entry.controls.push(...newCtl); }
+    if (newCtl.length) {
+      // With a DIALOG open, the new controls behind it (region "main", e.g. a cart row's Delete) are still a change of the page, marked `behind` so
+      // the case builders skip it; the dialog's own are not. A menu keeps the old rule (an accordion in main opens with it).
+      if (facts.dialog) {
+        const behind = newCtl.filter((c) => c.region === "main");
+        if (behind.length) state("change", behind.map((c) => c.name), [], undefined, true);
+      } else if (!newFields.length && !facts.menu) state("change", newCtl.map((c) => c.name));
+      entry.controls.push(...newCtl);
+    }
   }
   if (!instance && !entry.status) addItems(map, entry, facts, itemRef ? last.steps : []);
   // A screen that now exists may be the target of links other screens already showed: back-fill their edges.
@@ -419,10 +431,11 @@ export function coverage(map: ExploreMap): Coverage {
 }
 
 export function summary(map: ExploreMap): ExploreSummary {
+  const names = screenNames(map);
   return {
     runId: map.runId, scope: map.scope.origin + map.scope.pathPrefix, role: map.role, budget: map.budget, used: map.used,
     stop: map.stop, current: map.current, coverage: coverage(map),
-    entries: map.entries.map((e) => ({ id: e.id, label: e.label, route: e.route, kind: e.kind, instances: e.instances.length, from: e.from, ...(e.status ? { status: e.status } : {}),
+    entries: map.entries.map((e) => ({ id: e.id, label: e.label, ...(names.get(e.id) ? { name: names.get(e.id)!.name } : {}), route: e.route, kind: e.kind, instances: e.instances.length, from: e.from, ...(e.status ? { status: e.status } : {}),
       blocked: map.frontier.filter((i) => i.entry === e.id && i.status === "blocked").length })),
   };
 }

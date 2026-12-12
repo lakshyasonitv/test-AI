@@ -12,6 +12,7 @@
  *   region, a state's `by`), never from page or model text.
  */
 import type { ExploreMap, FrontierItem, MapEntry, Transition } from "./map.js";
+import { screenNames } from "./screenName.js";
 
 /** Optional fields a transition may carry (written by the explorer); read through this so a map saved without them still draws. */
 type MoveExtras = { own?: { steps: number; actions: number }; fromState?: string; toState?: string };
@@ -120,6 +121,9 @@ function lane(cols: GraphNode[][], a: number, b: number, want: number, floor: nu
 export function siteGraph(map: ExploreMap): SiteGraph {
   const rep = fold(map);
   const byId = new Map(map.entries.map((e) => [e.id, e]));
+  // The one name a screen goes by (screenName.ts), so the picture says "Cart" where the case list says "Cart"; routing keys stay the entry ids.
+  const names = screenNames(map);
+  const nameOf = (e: MapEntry) => names.get(e.id)?.name ?? e.label;
   const items = new Map(map.frontier.map((i) => [i.id, i]));
   const loginPath = map.signIn ? pathOf(map.signIn.loginUrl) : undefined;
   const isSignIn = (e: MapEntry) => e.kind === "sign-in" || (!!loginPath && pathOf(e.route) === loginPath && !e.from);
@@ -130,13 +134,13 @@ export function siteGraph(map: ExploreMap): SiteGraph {
     let n = nodes.get(r);
     if (!n) {
       const head = byId.get(r)!;
-      n = { id: r, entries: [], label: head.label, path: head.template ?? pathOf(head.route), shot: head.shot, shotRun: head.shotRun, views: [], similar: 0, more: 0, w: NODE_W, h: NODE_H, span: NODE_H,
+      n = { id: r, entries: [], label: nameOf(head), path: head.template ?? pathOf(head.route), shot: head.shot, shotRun: head.shotRun, views: [], similar: 0, more: 0, w: NODE_W, h: NODE_H, span: NODE_H,
         signIn: isSignIn(head), status: head.status ? "broken" : "ok", code: head.status, attention: [], refused: 0, dialogs: [], depth: -1, x: 0, y: 0 };
       nodes.set(r, n);
     }
     n.entries.push(e.id);
     if (e.id !== r) {
-      if (e.kind === "step" && e.route === byId.get(r)!.route) n.views.push({ id: e.id, label: e.label });
+      if (e.kind === "step" && e.route === byId.get(r)!.route) n.views.push({ id: e.id, label: nameOf(e) });
       else n.similar++;
     }
     n.similar += e.instances.length;

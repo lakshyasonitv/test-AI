@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { healChip, healLines, healMethodText, healPolling, healView, type HealProposal, type HealState } from "../web/src/lib/healReview";
 
 const proposal = (o: Partial<HealProposal> = {}): HealProposal => ({
-  savedCaseId: "c1", savedVersion: 3, stepId: "s2", stepNumber: 2, before: "Click Save", after: "Click Submit",
+  savedCaseId: "c1", savedVersion: 3, stepId: "s2", stepNumber: 2, before: { role: "button", name: "Save" }, after: { role: "button", name: "Submit" },
   method: "names", healedRunPassed: true, llmCalls: 0, at: "t1", ...o,
 });
 
@@ -28,9 +28,26 @@ describe("healReview", () => {
   });
 
   it("uses the per-line list when present, else the single step", () => {
-    expect(healLines(proposal())).toEqual([{ stepNumber: 2, before: "Click Save", after: "Click Submit" }]);
+    expect(healLines(proposal())).toEqual([{ stepNumber: 2, before: 'button "Save"', after: 'button "Submit"' }]);
     const lines = [{ stepNumber: 2, before: "a", after: "b" }, { stepNumber: 3, before: "c", after: "d" }];
     expect(healLines(proposal({ lines }))).toEqual(lines);
+  });
+
+  it("accepts the real server shape: one line object, object targets", () => {
+    const real = {
+      savedCaseId: "c1", savedVersion: 3, stepId: "s3", stepNumber: 3,
+      before: { role: "button", name: "Save profile" }, after: { role: "button", name: "Update profile" },
+      lines: { stepNumber: 3, before: 'Click on button "Save profile"', after: 'Click on button "Update profile"' },
+      method: "names", healedRunPassed: true, llmCalls: 0, at: "t1",
+    } as HealProposal;
+    expect(healLines(real)).toEqual([real.lines]);
+    // no lines: fall back to text, never an object React would crash on
+    const out = healLines({ ...real, lines: undefined });
+    expect(typeof out[0].before).toBe("string");
+    expect(out[0].before).toBe('button "Save profile"');
+    // a target with no role or name never prints "undefined"
+    const bare = healLines({ ...real, lines: undefined, before: {} as never, after: { role: "button" } as never });
+    expect([bare[0].before, bare[0].after]).toEqual(["", "button"]);
   });
 
   it("allows approve only for a passed, undecided proposal", () => {

@@ -16,7 +16,11 @@
 - [ ] TD-221 (authoring cleanup deletes visited-not-created children; project cleanup_enabled unread there) and TD-222 (test-site switch now also allows deletes; per-project delete consent)
 - [ ] Delete kept branches (sprint4/flagged, sprint4/merge, sprint4/slice1-3, worktree-agent-afdfa7adaefb3ba15), scratch worktrees head-wt/today-wt, scripts/tmp (user's go)
 - [ ] Update the sprints.md board (stale since 2026-12-03)
-- [ ] Final full testing round (live runs, cassette re-record)
+- [ ] Final full testing round (live runs, cassette re-record) — started 2026-12-12: goal run, explore, AI plan, heal tested live; findings TD-223
+- [ ] TD-223 fix batch (F15, F7, F6, F5, F4, F8, F9 + tenancy rows): reviewed, applied, confirmed live 2026-12-12; uncommitted, commit on the user's OK
+- [ ] Salesforce replay test (REPLAY_SALESFORCE_CHECKS): user must reconnect an org (stored connections sealed with other machines' keys)
+- [ ] User decision: F11 (goal run cannot click a script 'Save' button outside a form) and F12 (goal's literal value ignored)
+- [ ] TD-223 still open: F1 proof list lacks cart row text, F2 report 'expected' wording, F10 junk stuck-question cases in merged maps, F13 plan steps never tick, F14 'Nothing failed' on failed replay
 
 ## New laptop setup (2026-12-08)
 - [x] Clone, bundle branches, npm ci, Playwright browsers (manual download), web:build, Claude config, Obsidian link

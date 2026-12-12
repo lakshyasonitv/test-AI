@@ -5,7 +5,7 @@ import path from "node:path";
 import type { ExploreMap, MapEntry, Transition } from "../src/explore/map.js";
 import type { Step } from "../src/schema/ir.js";
 import { caseIr } from "../src/explore/cases.js";
-import { alertsOf, suggest } from "../src/explore/suggest.js";
+import { alertsOf, lastSetup, suggest } from "../src/explore/suggest.js";
 
 /**
  * Sprint 8 item 3 (D-96): case kinds built from alerts the map already holds. Pure checks on a hand-made map, then one generated case run
@@ -88,6 +88,14 @@ describe("alerts the map holds", () => {
     expect(byId(m, "alert:t3")!.title).toBe("Add to cart shows the alert: Product added");
   });
 
+  it("an older map that stored a form's submit as a setup: it is no setup, so Purchase 'is refused' and the cart case stays (TD-223 F6)", () => {
+    const m = shop();
+    m.setup.push({ at: "s3", steps: [click("p", "Place order", "button"), click("u", "Purchase", "button")] });
+    expect(byId(m, "alert:t5")!.title).toBe("Purchase is refused: Please fill out Name");
+    expect(byId(m, "after:s3.2")!.title).toBe("Add to cart, then Cart shows Delete");
+    expect(lastSetup(m)!.steps.at(-1)!.target!.name).toBe("Add to cart");
+  });
+
   it("a map saved before alerts were recorded gets no alert case of any kind: its Alert: lines may be a confirm or prompt", () => {
     const m = shop();
     for (const t of m.transitions) delete t.alerts; // t3 is the recorded setup move, t5 an empty form submit: both still say "Alert: ..." in observed
@@ -143,6 +151,18 @@ describe("alerts the map holds", () => {
     const early = shop();
     early.transitions.sort((a, b) => (a.id === "t6" ? -1 : b.id === "t6" ? 1 : 0));
     expect(byId(early, "after:s3.2")).toBeUndefined();
+  });
+
+  it("c) a state recorded behind an open dialog feeds the after: case only, never a change: or submit: case (TD-223 F7)", () => {
+    for (const by of ["t4", ""]) {
+      const m = shop();
+      const st = m.entries.find((e) => e.id === "s3")!.states.find((x) => x.id === "s3.2")!;
+      st.behind = true; st.by = by;
+      m.transitions.find((t) => t.id === "t4")!.observed = ["+ button Purchase", "+ button Close"]; // the dialog's own buttons
+      const ids = suggest(m).map((x) => x.id);
+      expect(ids).toContain("after:s3.2");
+      expect(ids.some((id) => id === "change:s3.2")).toBe(false);
+    }
   });
 
   it("caseIr ends an alert case with alert_contains", () => {

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ExploreMap, ExploreSummary, MapEntry } from "../../../../../src/explore/map";
 import type { Seen } from "../../../../../src/explore/siteModel";
+import { screenNames } from "../../../../../src/explore/screenName";
 import { ExploreCases } from "./ExploreCases";
 import { SiteMapGraph } from "./SiteMapGraph";
 import { fetchExploreFile } from "../../record/recorderApi";
@@ -11,11 +12,13 @@ const text = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null
 
 /** What led to this entry, oldest move first, from the transition tree. */
 function pathOf(map: ExploreMap, e: MapEntry) {
+  const names = screenNames(map);
+  const nameOf = (id: string) => { const x = map.entries.find((y) => y.id === id); return x ? names.get(x.id)?.name ?? x.label : id; };
   const out: { from: string; actions: string[]; steps: string[] }[] = [];
   for (let id = e.from; id; ) {
     const t = map.transitions.find((x) => x.id === id);
     if (!t) break;
-    out.unshift({ from: map.entries.find((x) => x.id === t.from)?.label ?? t.from, actions: t.actions, steps: t.stepText });
+    out.unshift({ from: nameOf(t.from), actions: t.actions, steps: t.stepText });
     id = map.entries.find((x) => x.id === t.from)?.from ?? null;
   }
   return out;
@@ -81,9 +84,10 @@ export function ExploreView({ summary, model, run, map: given, sel: selProp, onS
   const [selOwn, setSelOwn] = useState("");
   const sel = selProp ?? selOwn;
   const setSel = onSel ?? setSelOwn;
+  const modelNames = useMemo(() => (model ? screenNames(model.map) : undefined), [model]);
   const rows: Row[] = model
-    ? model.map.entries.map((e) => ({ id: e.id, label: e.label, route: e.route, kind: e.kind, instances: e.instances.length, from: e.from, blocked: 0, status: e.status, seen: e.contentKey ? model.screens[e.contentKey] : undefined }))
-    : summary!.entries;
+    ? model.map.entries.map((e) => ({ id: e.id, label: modelNames?.get(e.id)?.name ?? e.label, route: e.route, kind: e.kind, instances: e.instances.length, from: e.from, blocked: 0, status: e.status, seen: e.contentKey ? model.screens[e.contentKey] : undefined }))
+    : summary!.entries.map((e) => ({ ...e, label: e.name ?? e.label }));
   const n = rows.length;
   const own = useExploreMap(model || given !== undefined ? undefined : summary, String(n));
   const map = model ? model.map : given !== undefined ? given : own;

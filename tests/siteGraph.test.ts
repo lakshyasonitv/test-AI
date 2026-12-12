@@ -225,3 +225,14 @@ it("a map with no states or views has no hung boxes and no state lines", () => {
   expect(g.nodes.some((n) => n.parent)).toBe(false);
   expect(g.edges.some((e) => e.kind === "state")).toBe(false);
 });
+
+it("names a screen the way the case list does, not by its table-column headings (TD-223 F4)", async () => {
+  const m = lms();
+  const cart = m.entries.find((e) => e.id === "s3")!;
+  cart.label = "Products · Total"; cart.heads = ["Products", "Total"];
+  m.transitions.find((t) => t.id === "t1")!.steps = [{ id: "c", action: "click", target: { role: "link", name: "Cart" } } as never];
+  expect(tops(siteGraph(m)).find((n) => n.entries.includes("s3"))!.label).toBe("Cart");
+  const { summary } = await import("../src/explore/map.js");
+  const row = summary(m).entries.find((e) => e.id === "s3")!;
+  expect([row.name, row.label, row.id]).toEqual(["Cart", "Products · Total", "s3"]); // the label and the id are kept
+});

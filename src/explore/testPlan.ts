@@ -87,8 +87,17 @@ function typedValues(map: ExploreMap): string[] {
     ...map.setup.flatMap((x) => x.steps), ...(map.signIn?.steps ?? []), ...map.transitions.flatMap((t) => t.steps),
     ...map.entries.flatMap((e) => [...e.reach.steps, ...e.states.flatMap((s) => s.steps ?? [])]), ...map.frontier.flatMap((i) => i.via),
   ];
+  // A typed value that is also a name the map recorded (a category link "Monitors", a heading, a screen label) is page structure, not a secret: scrubbing it
+  // would blank that name everywhere (TD-223 F9). Compared whole, trimmed and without case. A skipped value is not a secret by construction: `${env:}` and
+  // `{input:}` references are already excluded by REF, and a secret box is typed through a placeholder reference, never a literal fill value.
+  const norm = (x: string) => x.trim().toLowerCase();
+  const shown = new Set<string>();
+  for (const e of map.entries) {
+    for (const n of [e.label, ...e.heads, ...e.controls.map((c) => c.name)]) shown.add(norm(n));
+  }
+  for (const v of screenNames(map).values()) shown.add(norm(v.name));
   const out = new Set<string>();
-  for (const s of steps) if (s.action === "fill" && typeof s.value === "string" && s.value.length >= 3 && !REF.test(s.value)) out.add(s.value);
+  for (const s of steps) if (s.action === "fill" && typeof s.value === "string" && s.value.length >= 3 && !REF.test(s.value) && !shown.has(norm(s.value))) out.add(s.value);
   return [...out].sort((a, b) => b.length - a.length);
 }
 
