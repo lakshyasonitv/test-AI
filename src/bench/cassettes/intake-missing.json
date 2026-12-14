@@ -1,17 +1,17 @@
 {
  "task": "intake-missing",
  "hash": "ae7ab096350811c9",
- "agent": "91b972615712691c",
+ "agent": "4c333587af2ae4d2",
  "model": "azure:main",
- "recordedAt": "2026-12-12T17:04:02.936Z",
+ "recordedAt": "2026-12-14T05:53:18.943Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"fill fields\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant full name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email for contact and confirmation\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number for contact\"}]}",
-   "tokens": 1410,
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill application\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
+   "tokens": 1338,
    "in": 1072,
-   "out": 338,
-   "cacheRead": 0,
-   "ms": 6507,
+   "out": 266,
+   "cacheRead": 1024,
+   "ms": 4715,
    "finish": "stop"
   },
   {
@@ -20,7 +20,7 @@
    "in": 1132,
    "out": 87,
    "cacheRead": 1024,
-   "ms": 2399,
+   "ms": 2567,
    "finish": "stop"
   },
   {
@@ -29,7 +29,7 @@
    "in": 1135,
    "out": 87,
    "cacheRead": 1024,
-   "ms": 2442,
+   "ms": 3115,
    "finish": "stop"
   },
   {
@@ -38,7 +38,7 @@
    "in": 1148,
    "out": 23,
    "cacheRead": 0,
-   "ms": 2572,
+   "ms": 1861,
    "finish": "stop"
   },
   {
@@ -47,52 +47,34 @@
    "in": 1167,
    "out": 86,
    "cacheRead": 0,
-   "ms": 5908,
+   "ms": 1809,
    "finish": "stop"
   },
   {
-   "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1480,
+   "content": "{\"action\":\"plan\",\"steps\":[\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"display or enter the filename of the supporting document to attach\"}]}",
+   "tokens": 1828,
    "in": 1139,
-   "out": 341,
-   "cacheRead": 1024,
-   "ms": 4027,
-   "finish": "stop"
-  },
-  {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Fill application\",\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"attach supporting document file (file input accepting .pdf,.png)\"}]}",
-   "tokens": 1656,
-   "in": 1154,
-   "out": 502,
-   "cacheRead": 1024,
-   "ms": 6456,
-   "finish": "stop"
-  },
-  {
-   "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1524,
-   "in": 1183,
-   "out": 341,
-   "cacheRead": 1024,
-   "ms": 4641,
+   "out": 689,
+   "cacheRead": 0,
+   "ms": 6412,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 1256,
-   "in": 1170,
-   "out": 86,
+   "tokens": 1365,
+   "in": 1151,
+   "out": 214,
    "cacheRead": 1024,
-   "ms": 3032,
+   "ms": 3253,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1208,
-   "in": 1194,
+   "tokens": 1205,
+   "in": 1191,
    "out": 14,
    "cacheRead": 1024,
-   "ms": 2550,
+   "ms": 2505,
    "finish": "stop"
   }
  ]

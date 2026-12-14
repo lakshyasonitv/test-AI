@@ -1,17 +1,17 @@
 {
  "task": "delivery-nopin",
  "hash": "8baa79f5c232db80",
- "agent": "91b972615712691c",
+ "agent": "4c333587af2ae4d2",
  "model": "azure:main",
- "recordedAt": "2026-12-12T17:22:26.950Z",
+ "recordedAt": "2026-12-14T06:37:23.234Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"fill PIN\",\"save\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"PIN code\",\"purpose\":\"recipient postal code\"}]}",
-   "tokens": 1315,
+   "content": "{\"action\":\"plan\",\"steps\":[\"Enter PIN\",\"Save address\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"PIN code\",\"purpose\":\"recipient PIN/postal code for delivery\"}]}",
+   "tokens": 1320,
    "in": 1018,
-   "out": 297,
+   "out": 302,
    "cacheRead": 0,
-   "ms": 6340,
+   "ms": 3404,
    "finish": "stop"
   },
   {
@@ -20,7 +20,7 @@
    "in": 1060,
    "out": 87,
    "cacheRead": 0,
-   "ms": 2200,
+   "ms": 1842,
    "finish": "stop"
   },
   {
@@ -29,7 +29,7 @@
    "in": 1088,
    "out": 151,
    "cacheRead": 0,
-   "ms": 3850,
+   "ms": 2738,
    "finish": "stop"
   },
   {
@@ -38,7 +38,7 @@
    "in": 1129,
    "out": 87,
    "cacheRead": 0,
-   "ms": 3698,
+   "ms": 2390,
    "finish": "stop"
   },
   {
@@ -47,7 +47,7 @@
    "in": 1139,
    "out": 151,
    "cacheRead": 1024,
-   "ms": 3506,
+   "ms": 3298,
    "finish": "stop"
   }
  ]

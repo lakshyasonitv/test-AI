@@ -8,7 +8,7 @@ import type { PdfTrialReport } from "../../schema/pdfTrialReport.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 import { formFieldValue } from "../../stages/testData.js";
 import { rememberSecret } from "../secrets.js";
-import { actionCache } from "../../llm/agentFlags.js";
+import { actionCache, goalLiterals } from "../../llm/agentFlags.js";
 import { newRunTokenContext, resolveRunTokens, type RunTokenContext } from "../../text.js";
 
 /**
@@ -129,7 +129,42 @@ export function chooseOption(options: Opt[], goal: string, answers: string[], la
 const digitLabel = /\bpin\b|pin ?code|pincode|post ?code|postal/i;
 const digitsOnly = (v: string) => /^(?:\d|\{\{phone\}\})+$/.test(v);
 
-type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string; secret?: boolean; siblings?: string[]; patternFits?: (typed: string) => boolean };
+type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string; secret?: boolean; siblings?: string[]; literals?: boolean; patternFits?: (typed: string) => boolean };
+
+const LIT_VERB = "(?:type|enter|input|write|put|fill(?:\\s+in)?|set|use)";
+const LIT_TOKEN = "(?!(?:in|into|as|for|to|on|and|then)\\b)[^\\s\"“”`,;]+";
+const LIT_VALUE = "(?:[\"“`]([^\"“”`]{1,60})[\"”`]|(" + LIT_TOKEN + "(?:\\s+" + LIT_TOKEN + "){0,3}?))";
+
+/** A quoted value is taken as written; an unquoted one that starts like a description ("your name", "a name", "any city", "valid email") is not a literal. */
+const DESCRIBES = /^(?:a|an|the|any|some|your|my|his|her|their|its|this|that|valid|invalid|random|correct|wrong|new|test|sample|dummy|fake)$/i;
+const literalOf = (quoted: string | undefined, plain: string | undefined): string | undefined =>
+  quoted !== undefined ? quoted.trim() : plain && !DESCRIBES.test(plain.trim().split(/\s+/)[0]) ? plain.trim() : undefined;
+
+/**
+ * AGENT_GOAL_LITERALS. A value the goal writes BEFORE the field ("Type Asha in the Name box", "Enter 42 as the quantity"), or, when the
+ * page has one field to fill, the only value the goal says to type ("Type Asha and save"). The text is cut from the user's own goal and
+ * must end at the label (or at "and"/"then"/the end), so it is never page text or the model's. undefined: none. null: two fields claim
+ * the same words, so the run asks. The caller still applies the field's own format checks and never calls this for a secret box.
+ */
+export function goalLiteral(goal: string, label: string, siblings: string[]): string | null | undefined {
+  const claims = (l: string) => {
+    const out: { at: number; value: string }[] = [];
+    for (const core of labelParts(l)) {
+      const re = new RegExp("(?<![\\w-])" + LIT_VERB + "\\s+(?:the\\s+(?:value|text)\\s+)?" + LIT_VALUE + "\\s+(?:in|into|as|for|to|on)\\s+(?:the\\s+)?" + reEsc(core) + "\\b", "gi");
+      for (const m of goal.matchAll(re)) { const v = literalOf(m[1], m[2]); if (v) out.push({ at: m.index, value: v }); }
+    }
+    return out;
+  };
+  const mine = claims(label);
+  if (mine.length) {
+    const others = siblings.filter(o => o.trim().toLowerCase() !== label.trim().toLowerCase()).flatMap(claims);
+    return mine.some(m => others.some(o => o.at === m.at)) ? null : mine.at(-1)!.value;
+  }
+  if (siblings.length) return undefined;
+  // One field to fill: the goal's single "type X" with no label of its own.
+  const bare = [...goal.matchAll(new RegExp("(?<![\\w-])" + LIT_VERB + "\\s+" + LIT_VALUE + "(?=\\s*(?:$|[.,;]|\\s(?:and|then)\\b))", "gi"))];
+  return bare.length === 1 ? literalOf(bare[0][1], bare[0][2]) : undefined;
+}
 
 /**
  * The text for one typeable field, decided in code, never by the model, in this order: the value the goal quotes after the field's
@@ -147,7 +182,8 @@ export function fieldValue(goal: string, answers: { question: string; answer: st
   const named = labelParts(f.label).flatMap(l => valuesNamed(goal, l, others).after);
   const quoted = named.map(a => /^["“”`]([^"“”`]+)["“”`]/.exec(a)?.[1].trim()).find(Boolean);
   if (quoted) return quoted;
-  const plains = named.filter(a => !/^["“”`]/.test(a)).map(a => { const w = a.split(/\s+/), k = w.findIndex(x => stopWords.test(x)); return (k < 0 ? w : w.slice(0, k)).join(" "); });
+  // AGENT_GOAL_LITERALS: in "the Name box and save" the noun after the label is not the value.
+  const plains = named.filter(a => !/^["“”`]/.test(a)).map(a => f.literals ? a.replace(/^(?:text\s+)?(?:box|field|input|textbox)\b\s*/i, "") : a).map(a => { const w = a.split(/\s+/), k = w.findIndex(x => stopWords.test(x)); return (k < 0 ? w : w.slice(0, k)).join(" "); });
   const digits = digitLabel.test(f.label + " " + f.purpose) || f.inputMode === "numeric" || /^\^?(?:\\d|\[0-9\]|\d)/.test(f.pattern ?? "");
   // Strict: all digits, inside minlength..maxlength, the whole of the pattern (anchored as the browser does), and exactly maxlength long when there is a length but no pattern.
   const phone = f.type === "tel" || /phone|mobile|\btel\b/i.test(f.label + " " + f.purpose); // a phone keeps today's "+1{{phone}}" unless a pattern or length rejects it
@@ -163,6 +199,11 @@ export function fieldValue(goal: string, answers: { question: string; answer: st
   const typeFits = (v: string) => f.type === "email" ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) : f.type === "number" ? /^-?\d+(?:\.\d+)?$/.test(v) : f.type === "url" ? /^https?:\/\/\S+$/i.test(v) : true;
   const plain = plains.find(v => v && (!digits || fits(v)) && typeFits(v));
   if (plain) return plain;
+  if (f.literals) {
+    const lit = goalLiteral(goal, f.label, f.siblings ?? []);
+    if (lit === null) return undefined; // two fields claim one value: not guessed, the run asks
+    if (lit && (!digits || fits(lit)) && typeFits(lit)) return lit;
+  }
   if (given) return given.answer;
   if (digits) {
     const num = /^(?:e\.?g\.?\s*)?(\d+)$/i.exec((f.placeholder ?? "").trim())?.[1];
@@ -484,7 +525,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           // An optional list (select or combobox) outside any form that the goal never names ("Sort products") is not part of the task.
           if (!info.required && !info.inForm && (info.type === "select" || field.role === "combobox") && !labelParts(field.name).some(l => valuesNamed(run.task.goal, l).after.length)) { unasked.push(field.name); if (!f.skipped.includes(field.name)) f.skipped.push(field.name); continue; }
           const siblings = [...action.fields.map(x => x.name), ...f.plan.map(p => p.name)].filter(n => n !== field.name);
-          const facts: FieldFacts = { ...info, label: field.name, purpose: field.purpose, siblings };
+          const facts: FieldFacts = { ...info, label: field.name, purpose: field.purpose, siblings, ...(goalLiterals() && run.task.kind !== "explore" ? { literals: true } : {}) };
           const planned: FormPlanned = {
             role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group, facts,
             token: typeable.has(info.type) ? await pageFieldValue(page, run.task.goal, state.answers, facts) ?? "" : "",

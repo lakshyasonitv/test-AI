@@ -1,26 +1,26 @@
 {
  "task": "shop-missing",
  "hash": "ae133ccdfd552b3d",
- "agent": "91b972615712691c",
+ "agent": "4c333587af2ae4d2",
  "model": "azure:main",
- "recordedAt": "2026-12-12T17:15:17.150Z",
+ "recordedAt": "2026-12-14T06:03:46.562Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
-   "tokens": 1235,
+   "tokens": 1363,
    "in": 1079,
-   "out": 156,
-   "cacheRead": 0,
-   "ms": 5731,
+   "out": 284,
+   "cacheRead": 1024,
+   "ms": 3575,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
-   "tokens": 1321,
+   "tokens": 1257,
    "in": 1105,
-   "out": 216,
+   "out": 152,
    "cacheRead": 0,
-   "ms": 2883,
+   "ms": 3195,
    "finish": "stop"
   },
   {
@@ -29,16 +29,16 @@
    "in": 1063,
    "out": 86,
    "cacheRead": 1024,
-   "ms": 2618,
+   "ms": 2439,
    "finish": "stop"
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Log in\",\"Add backpack\",\"Checkout information\",\"Complete order\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"shipping contact first name\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"shipping contact last name\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"shipping postal code\"}]}",
-   "tokens": 1434,
+   "content": "{\"action\":\"plan\",\"steps\":[\"Log in\",\"Add backpack to cart\",\"Go to cart and checkout\",\"Fill shipping info and continue\",\"Complete purchase and see thank you\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"Given name of the buyer for shipping/address\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"Family name of the buyer for shipping/address\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"Postal code for shipping/address validation\"}]}",
+   "tokens": 1396,
    "in": 1098,
-   "out": 336,
-   "cacheRead": 0,
-   "ms": 5787,
+   "out": 298,
+   "cacheRead": 1024,
+   "ms": 4011,
    "finish": "stop"
   },
   {
@@ -47,7 +47,7 @@
    "in": 1158,
    "out": 87,
    "cacheRead": 1024,
-   "ms": 3656,
+   "ms": 2244,
    "finish": "stop"
   },
   {
@@ -55,8 +55,8 @@
    "tokens": 1246,
    "in": 1159,
    "out": 87,
-   "cacheRead": 1024,
-   "ms": 2608,
+   "cacheRead": 1152,
+   "ms": 2886,
    "finish": "stop"
   },
   {
@@ -65,7 +65,7 @@
    "in": 1166,
    "out": 87,
    "cacheRead": 1152,
-   "ms": 2097,
+   "ms": 2044,
    "finish": "stop"
   },
   {
@@ -74,7 +74,7 @@
    "in": 1183,
    "out": 86,
    "cacheRead": 1024,
-   "ms": 2422,
+   "ms": 2245,
    "finish": "stop"
   },
   {
@@ -83,7 +83,7 @@
    "in": 1118,
    "out": 86,
    "cacheRead": 1024,
-   "ms": 2571,
+   "ms": 2213,
    "finish": "stop"
   },
   {
@@ -92,16 +92,16 @@
    "in": 1133,
    "out": 86,
    "cacheRead": 1024,
-   "ms": 2151,
+   "ms": 2766,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1239,
+   "tokens": 1303,
    "in": 1161,
-   "out": 78,
+   "out": 142,
    "cacheRead": 0,
-   "ms": 3536,
+   "ms": 2340,
    "finish": "stop"
   }
  ]

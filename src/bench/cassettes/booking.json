@@ -1,35 +1,35 @@
 {
  "task": "booking",
  "hash": "d29ed9bf7c5567fa",
- "agent": "91b972615712691c",
+ "agent": "4c333587af2ae4d2",
  "model": "azure:main",
- "recordedAt": "2026-12-12T17:08:42.994Z",
+ "recordedAt": "2026-12-14T06:32:18.429Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"choose plan\",\"fill start date\",\"submit\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"select the country for the stay (goal: Canada)\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan for the booking (goal: Basic)\"}]}",
-   "tokens": 1618,
+   "content": "{\"action\":\"plan\",\"steps\":[\"select country\",\"choose plan\",\"submit booking\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"selected plan option\"}]}",
+   "tokens": 1600,
    "in": 1094,
-   "out": 524,
+   "out": 506,
    "cacheRead": 0,
-   "ms": 8661,
+   "ms": 5492,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
-   "tokens": 1290,
+   "tokens": 1226,
    "in": 1139,
-   "out": 151,
+   "out": 87,
    "cacheRead": 0,
-   "ms": 3217,
+   "ms": 2283,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
-   "tokens": 1409,
+   "tokens": 1217,
    "in": 1131,
-   "out": 278,
+   "out": 86,
    "cacheRead": 0,
-   "ms": 3140,
+   "ms": 2359,
    "finish": "stop"
   },
   {
@@ -38,7 +38,7 @@
    "in": 1151,
    "out": 86,
    "cacheRead": 0,
-   "ms": 3653,
+   "ms": 2283,
    "finish": "stop"
   },
   {
@@ -47,7 +47,7 @@
    "in": 1082,
    "out": 14,
    "cacheRead": 0,
-   "ms": 13479,
+   "ms": 2818,
    "finish": "stop"
   }
  ]

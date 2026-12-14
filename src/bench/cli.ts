@@ -6,6 +6,7 @@ import { exitCode, type Summary } from "./score.js";
  * npm run bench                      offline: replays recorded model answers, never calls a model
  * npm run bench -- --live            calls the real model on demand (needs the Azure settings in .env)
  * npm run bench -- --live --record   also writes each fixture task's first repeat to its cassette (1 repeat)
+ * npm run bench -- --cases [--site greenleaf|northwind]   case quality: suggest() cases vs deliberately broken copies of a fixture site, no model
  * Flags: --repeats N, --only id,id
  */
 const args = process.argv.slice(2);
@@ -16,6 +17,21 @@ const live = flag("live") || flag("record");
 if (!live) {
   // Offline cannot spend money: with no keys in the process, a stray model call throws instead of billing.
   for (const k of Object.keys(process.env)) if (/^(AZURE_OPENAI_|GEMINI_|GOOGLE_API|ANTHROPIC_|OPENAI_)/.test(k)) delete process.env[k];
+}
+
+if (flag("cases")) {
+  const { CASE_SITES, runCaseQuality, caseQualityTable } = await import("./caseQuality.js");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const names = Object.keys(CASE_SITES) as (keyof typeof CASE_SITES)[];
+  const only = value("site");
+  if (only && !names.includes(only as never)) { console.error(`--site must be one of ${names.join(", ")}`); process.exit(2); }
+  mkdirSync("runs", { recursive: true });
+  for (const site of only ? [only as (typeof names)[number]] : names) {
+    const r = await runCaseQuality(site, { log: (l) => console.error(l) });
+    writeFileSync(`runs/bench-cases-${site}.json`, JSON.stringify(r, null, 2));
+    console.log([caseQualityTable(r), `Saved runs/bench-cases-${site}.json`, ""].join("\n"));
+  }
+  process.exit(0);
 }
 
 const n = (v: number | null, f: (x: number) => string = String) => (v === null ? "n/a" : f(v));

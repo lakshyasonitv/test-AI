@@ -1,9 +1,9 @@
 {
  "task": "spa",
  "hash": "40b182208203a0c1",
- "agent": "91b972615712691c",
+ "agent": "4c333587af2ae4d2",
  "model": "azure:main",
- "recordedAt": "2026-12-12T17:19:18.718Z",
+ "recordedAt": "2026-12-14T06:08:03.802Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Go to cart\"}",
@@ -11,7 +11,7 @@
    "in": 1016,
    "out": 88,
    "cacheRead": 0,
-   "ms": 2752,
+   "ms": 2871,
    "finish": "stop"
   },
   {
@@ -20,25 +20,25 @@
    "in": 1020,
    "out": 86,
    "cacheRead": 0,
-   "ms": 2068,
+   "ms": 1896,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Confirm\"}",
-   "tokens": 1045,
+   "tokens": 1109,
    "in": 1023,
-   "out": 22,
+   "out": 86,
    "cacheRead": 0,
-   "ms": 1558,
+   "ms": 2303,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1247,
+   "tokens": 1118,
    "in": 1040,
-   "out": 207,
+   "out": 78,
    "cacheRead": 0,
-   "ms": 6787,
+   "ms": 3714,
    "finish": "stop"
   }
  ]

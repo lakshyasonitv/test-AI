@@ -1,17 +1,17 @@
 {
  "task": "delivery",
  "hash": "bdb798149869e228",
- "agent": "91b972615712691c",
+ "agent": "4c333587af2ae4d2",
  "model": "azure:main",
- "recordedAt": "2026-12-12T17:21:57.078Z",
+ "recordedAt": "2026-12-14T06:37:00.603Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"enter PIN code\",\"save address\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"PIN code\",\"purpose\":\"delivery postal code to save the address\"}]}",
-   "tokens": 1264,
+   "content": "{\"action\":\"plan\",\"fields\":[{\"role\":\"textbox\",\"name\":\"PIN code\",\"purpose\":\"delivery postal code to save the address\"}],\"steps\":[\"Enter PIN code and save\"]}",
+   "tokens": 1263,
    "in": 1025,
-   "out": 239,
+   "out": 238,
    "cacheRead": 0,
-   "ms": 7044,
+   "ms": 3721,
    "finish": "stop"
   },
   {
@@ -20,7 +20,7 @@
    "in": 1067,
    "out": 23,
    "cacheRead": 0,
-   "ms": 2101,
+   "ms": 1800,
    "finish": "stop"
   },
   {
@@ -29,16 +29,16 @@
    "in": 1079,
    "out": 87,
    "cacheRead": 0,
-   "ms": 2389,
+   "ms": 2214,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Save address\"}",
-   "tokens": 1240,
+   "tokens": 1176,
    "in": 1089,
-   "out": 151,
+   "out": 87,
    "cacheRead": 0,
-   "ms": 3876,
+   "ms": 2206,
    "finish": "stop"
   }
  ]

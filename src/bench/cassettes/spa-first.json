@@ -1,9 +1,9 @@
 {
  "task": "spa-first",
  "hash": "04a2bc2e3a0eead1",
- "agent": "91b972615712691c",
+ "agent": "4c333587af2ae4d2",
  "model": "azure:main",
- "recordedAt": "2026-12-12T17:20:55.730Z",
+ "recordedAt": "2026-12-14T06:10:59.757Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Confirm\"}",
@@ -11,16 +11,16 @@
    "in": 1015,
    "out": 86,
    "cacheRead": 0,
-   "ms": 7276,
+   "ms": 2941,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1116,
+   "tokens": 1180,
    "in": 1038,
-   "out": 78,
+   "out": 142,
    "cacheRead": 0,
-   "ms": 3382,
+   "ms": 3302,
    "finish": "stop"
   }
  ]

@@ -1,26 +1,17 @@
 {
  "task": "roleless",
  "hash": "7f6465f3a2d7d459",
- "agent": "91b972615712691c",
+ "agent": "4c333587af2ae4d2",
  "model": "azure:main",
- "recordedAt": "2026-12-12T17:18:00.672Z",
+ "recordedAt": "2026-12-14T06:06:46.954Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"choose state\",\"save profile\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Select a state\",\"purpose\":\"choose the user's state\"}]}",
-   "tokens": 2122,
+   "content": "{\"action\":\"pick\",\"label\":\"Select a state\"}",
+   "tokens": 1585,
    "in": 1053,
-   "out": 1069,
+   "out": 532,
    "cacheRead": 0,
-   "ms": 11053,
-   "finish": "stop"
-  },
-  {
-   "content": "{\"action\":\"pick\",\"label\":\"Select a state\",\"option\":\"Texas\"}",
-   "tokens": 1373,
-   "in": 1093,
-   "out": 280,
-   "cacheRead": 0,
-   "ms": 3174,
+   "ms": 6173,
    "finish": "stop"
   },
   {
@@ -29,7 +20,7 @@
    "in": 1083,
    "out": 87,
    "cacheRead": 0,
-   "ms": 2315,
+   "ms": 2400,
    "finish": "stop"
   },
   {
@@ -37,8 +28,8 @@
    "tokens": 1195,
    "in": 1108,
    "out": 87,
-   "cacheRead": 0,
-   "ms": 1952,
+   "cacheRead": 1024,
+   "ms": 1998,
    "finish": "stop"
   }
  ]

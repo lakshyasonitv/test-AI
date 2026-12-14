@@ -1,9 +1,9 @@
 {
  "task": "basket",
  "hash": "d5ccf1b5ce12b13b",
- "agent": "91b972615712691c",
+ "agent": "4c333587af2ae4d2",
  "model": "azure:main",
- "recordedAt": "2026-12-12T17:22:53.171Z",
+ "recordedAt": "2026-12-14T06:37:39.787Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"+\"}",
@@ -11,7 +11,7 @@
    "in": 1020,
    "out": 86,
    "cacheRead": 0,
-   "ms": 8385,
+   "ms": 2185,
    "finish": "stop"
   },
   {
@@ -20,7 +20,7 @@
    "in": 1023,
    "out": 86,
    "cacheRead": 0,
-   "ms": 3054,
+   "ms": 1877,
    "finish": "stop"
   },
   {
@@ -29,7 +29,7 @@
    "in": 1026,
    "out": 86,
    "cacheRead": 0,
-   "ms": 1792,
+   "ms": 3160,
    "finish": "stop"
   },
   {
@@ -38,7 +38,7 @@
    "in": 1029,
    "out": 78,
    "cacheRead": 0,
-   "ms": 5136,
+   "ms": 2539,
    "finish": "stop"
   }
  ]

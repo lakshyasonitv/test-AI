@@ -3,8 +3,9 @@ import { actionTimeout, type AgentSkill, type AgentTask, type Ctx, type SkillHan
 import { answersIn, askWhichOption, chooseOption, errorWords, fillFormHandler, keyOf, newFormState, signalTexts } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
 import { bodyLines, checkEvents, clip, describeCheck, echoed, errorTexts, evaluateCheck, heldIn, movedOn, resultCandidates, waitForChecks, type CheckOffer, type ResultCandidate, type CheckResult, type SuccessCheck } from "../checks.js";
-import { StuckError, unsafeNamed } from "../guards.js";
+import { goalNameRefused, StuckError, unsafeNamed } from "../guards.js";
 import { completesOrder, isSandboxUrl, isTestSiteUrl, purchaseGuard } from "../purchaseGuard.js";
+import { goalClicks } from "../../llm/agentFlags.js";
 import { pickFromCustomDropdown, rolelessControls } from "../customDropdown.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 import { hasRunToken, resolveRunTokens } from "../../text.js";
@@ -229,7 +230,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     const opener = await purchaseGuard(page.url(), target, name, false, ctx.state.testSiteHost);
     if (opener) { ctx.purchase(opener); return "purchase" as const; }
     await target.click({ timeout: actionTimeout });
-    const labels = (await page.locator('[role="option"]:visible').allInnerTexts()).map(t => clip(t, 100)).filter(l => l && !unsafeNamed(l));
+    const labels = (await page.locator('[role="option"]:visible').allInnerTexts()).map(t => clip(t, 100)).filter(l => l && !(goalClicks() ? goalNameRefused(l) : unsafeNamed(l)));
     const pick = chooseOption(labels.map(label => ({ value: label, label, disabled: false })), ctx.task.goal, answersIn(ctx), name);
     if (pick.ask?.length) { askWhichOption(ctx, name, pick.ask); return "asked" as const; }
     const option = pick.option;

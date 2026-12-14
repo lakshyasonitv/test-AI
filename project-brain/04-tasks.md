@@ -1,5 +1,18 @@
 ﻿# Open tasks
 
+## Harness round (2026-12-13)
+- [x] Case-quality score in bench (--cases): built, reviewed, Greenleaf baseline 5/12 (2026-12-14, uncommitted)
+- [x] Northwind held-out baseline: 2 of 12 (2026-12-14)
+- [ ] Bench: confirm a catch by a second run (timeouts count as caught today); sweep takes 46 min
+- [ ] Fix the 4 false alarms on the Deliver-to-a-different-person tick box cases
+- [x] F11 (AGENT_GOAL_CLICKS) and F12 (AGENT_GOAL_LITERALS): built, reviewed, 59 tests (2026-12-14, uncommitted)
+- [x] Round 1 committed + cassettes re-recorded, flags off (2026-12-14; not pushed)
+- [ ] Round 2: setup bug + EXPLORE_STRONG_CHECKS, builder running; review, Northwind check, commit (ask)
+- [ ] Reach round: script buttons and New/Edit in explore on a test site, portals, virtual lists, pagination, iframes, shadow DOM in facts
+- [ ] Oracles: before/after diff checks (row added by this run), judged by the new score
+- [ ] Prompt + site map -> test cases -> run: design agreed with the user, then build on testPlan.ts
+- [ ] Screen identity: fragment compare for volatile regions; coverage view of saved tests on the map
+
 ## Agentic sprints to finish (user plan 2026-12-11; no live testing until all are done)
 - [x] User answers on the site map (goal box; explore+approve; both; code picks login), 2026-12-11
 - [x] Sprint 4 Track A (site map hint, AGENT_SITE_MAP): Opus review fixed, committed 2026-12-12 on Lakshya/agentic

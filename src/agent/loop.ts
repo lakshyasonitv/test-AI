@@ -1,8 +1,8 @@
 import type { ElementHandle, Locator, Page } from "playwright";
 import { actionJsonSchema, agentAction, controlRoles, describeActions, fromReply, targetKinds, type AgentAction } from "./actions.js";
 import { changeBlock, compactView, formView } from "./view.js";
-import { actionCache, narrowView, PLAN_EFFORT, ROUTINE_EFFORT, strictAnswer, turnEffort } from "../llm/agentFlags.js";
-import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, assertSearchControl, clickRefusal, clickRefused, controlPath, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState } from "./guards.js";
+import { actionCache, goalClicks, narrowView, PLAN_EFFORT, ROUTINE_EFFORT, strictAnswer, turnEffort } from "../llm/agentFlags.js";
+import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, assertSearchControl, clickRefusal, clickRefused, controlPath, goalClickPath, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState } from "./guards.js";
 import { holdSubmit, PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion, type PurchaseHit } from "./purchaseGuard.js";
 import type { Skill } from "./skills.js";
 import { controlIdentity } from "./identity.js";
@@ -461,7 +461,9 @@ export async function runAgentTask(
         if (control.submit) await target.press("Enter", { timeout: actionTimeout });
         await ctx.emit({ kind: "search", role: control.role, name: control.name, query: control.query, submit: control.submit });
       } else if (control.action === "click") {
-        if (!handler.explores && clickRefused(control.role, control.name)) {
+        // AGENT_GOAL_CLICKS: a goal run reads the control's structure, as explore does: a button that submits no form is clicked unless its name is destructive or sends.
+        const clickable = !handler.explores && goalClicks() && clickRefused(control.role, control.name) && goalClickPath(control.role, control.name, await target.evaluate(submitsForm)) === "click";
+        if (!handler.explores && !clickable && clickRefused(control.role, control.name)) {
           // Submit is recommended only for a control the submit path would take: a form's submit button whose name it does not refuse.
           const viaSubmit = control.role === "button" && skill.tools.includes("submit") && controlPath(control.role, control.name, await target.evaluate(submitsForm)) === "submit";
           ctx.note(clickRefusal(control.name, task.scope) + (viaSubmit ? " To send a form, use submit with this button." : ""));

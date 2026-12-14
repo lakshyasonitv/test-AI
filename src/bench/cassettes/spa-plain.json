@@ -1,9 +1,9 @@
 {
  "task": "spa-plain",
  "hash": "c8219dcd159c0e1e",
- "agent": "91b972615712691c",
+ "agent": "4c333587af2ae4d2",
  "model": "azure:main",
- "recordedAt": "2026-12-12T17:21:32.788Z",
+ "recordedAt": "2026-12-14T06:36:42.842Z",
  "calls": [
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Go to cart\"}",
@@ -11,16 +11,16 @@
    "in": 1016,
    "out": 88,
    "cacheRead": 0,
-   "ms": 3941,
+   "ms": 2339,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
-   "tokens": 1106,
+   "tokens": 1042,
    "in": 1020,
-   "out": 86,
+   "out": 22,
    "cacheRead": 0,
-   "ms": 3297,
+   "ms": 1971,
    "finish": "stop"
   },
   {
@@ -29,16 +29,16 @@
    "in": 1023,
    "out": 86,
    "cacheRead": 0,
-   "ms": 4112,
+   "ms": 1992,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Confirm\"}",
-   "tokens": 1266,
+   "tokens": 1202,
    "in": 1052,
-   "out": 214,
-   "cacheRead": 1024,
-   "ms": 3413,
+   "out": 150,
+   "cacheRead": 0,
+   "ms": 2769,
    "finish": "stop"
   },
   {
@@ -46,8 +46,8 @@
    "tokens": 1168,
    "in": 1090,
    "out": 78,
-   "cacheRead": 1024,
-   "ms": 3033,
+   "cacheRead": 0,
+   "ms": 2031,
    "finish": "stop"
   }
  ]

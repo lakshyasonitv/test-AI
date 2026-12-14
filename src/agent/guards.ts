@@ -43,6 +43,17 @@ export function controlPath(role: string, name: string, submits: boolean): "clic
   return blocking.test(name) ? "refuse" : "click";
 }
 
+/** What a goal run's click on a button that submits nothing still refuses (AGENT_GOAL_CLICKS): the destructive names plus the ones that send, pay, approve, reject or merge. "save", "submit", "new", "create" and "edit" are not here: the control's structure says what it does. */
+const goalRefused = /\b(delete|remove|publish|sign[ -]?out|log[ -]?out|clear|reset|archive|cancel|unsubscribe|deactivate|send|pay|approve|reject|merge)\b/i;
+export const goalNameRefused = (text: string): boolean => goalRefused.test(text);
+
+/** controlPath for a goal run with AGENT_GOAL_CLICKS: the same structure rule, with goalNameRefused for a button that submits no form. */
+export function goalClickPath(role: string, name: string, submits: boolean): "click" | "submit" | "refuse" {
+  if (!navigationRole.has(role)) return "refuse";
+  if (submits) return submitNameRefused(name) ? "refuse" : "submit";
+  return goalNameRefused(name) ? "refuse" : "click";
+}
+
 /** The feedback the model gets for a refused click. `scope` names the task, e.g. "PDF upload task". */
 export function clickRefusal(name: string, scope: string): string {
   return 'Skipped "' + name + '" because it is outside the ' + scope + '. Read the current screen and choose a different action.';

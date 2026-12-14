@@ -14,6 +14,11 @@ export const narrowView = (): boolean => on("AGENT_NARROW_VIEW");
 /** Code fills the planned text fields, and refills a known screen, without a model call. */
 export const actionCache = (): boolean => on("AGENT_ACTION_CACHE");
 
+/** A goal run (not explore) may click a script button named save, submit, new, create or edit; destructive and send-like names stay refused (guards.ts goalClickPath). */
+export const goalClicks = (): boolean => on("AGENT_GOAL_CLICKS");
+/** A goal run types a value the goal states before the field's label ("Type Asha in the Name box") when it is in the goal, the field is not secret and it fits (fillForm.ts goalLiteral). */
+export const goalLiterals = (): boolean => on("AGENT_GOAL_LITERALS");
+
 // What Azure refused at run time (azureOpenAI.ts): "schema:<name>" per strict schema, "effort". Kept here so flagsKey can report the effective state.
 const refused = new Set<string>();
 export const noteStrictFallback = (reason: string): void => { refused.add(reason); };
@@ -29,6 +34,6 @@ export const PLAN_EFFORT = "medium", ROUTINE_EFFORT = "low";
  */
 export function flagsKey(effective = true): string {
   const lost = effective ? strictFallbacks() : []; // the cassette stamp passes false: it names what is configured, not what Azure refused at run time
-  const set = [strictAnswer() && (lost.some(r => r.startsWith("schema:")) ? "strict-refused" : "strict"), turnEffort() && (lost.some(r => r.startsWith("effort:")) ? "effort-refused" : "effort=" + PLAN_EFFORT + "/" + ROUTINE_EFFORT), narrowView() && "narrow", actionCache() && "cache", process.env.EXPLORE_TEST_SITE_REMOVE === "true" && "remove-own"].filter(Boolean);
+  const set = [strictAnswer() && (lost.some(r => r.startsWith("schema:")) ? "strict-refused" : "strict"), turnEffort() && (lost.some(r => r.startsWith("effort:")) ? "effort-refused" : "effort=" + PLAN_EFFORT + "/" + ROUTINE_EFFORT), narrowView() && "narrow", actionCache() && "cache", goalClicks() && "goal-clicks", goalLiterals() && "goal-literals", process.env.EXPLORE_TEST_SITE_REMOVE === "true" && "remove-own"].filter(Boolean);
   return set.length ? "agent-flags:" + set.join(",") : "";
 }
