@@ -286,3 +286,40 @@
 .rx-ag-needs .rx-ag-question textarea { min-height: 44px; height: 44px; transition: height .18s ease-out; }
 .rx-ag-needs .rx-ag-question textarea:focus { height: 92px; }
 .rx-ag-needs .rx-ag-question .field-label { margin-bottom: 2px; }
+
+/* Start page (#/agentic): one panel in sections, a readable width, one control style. Scoped to .rx-ag-start so the run page is untouched. */
+.rx-ag-start { max-width: 760px; }
+.rx-ag-start .tagline { max-width: 60ch; }
+.rx-ag-start .rx-ag-panel { padding: 20px 24px; margin-top: 12px; }
+.rx-ag-start .rx-ag-sec { padding: 20px 0; border-top: 1px solid var(--line-soft); }
+.rx-ag-start .rx-ag-panel > .rx-ag-sec:first-child { padding-top: 0; border-top: 0; }
+.rx-ag-start .panel .rx-ag-sec-h { margin: 0 0 2px; padding: 0; border: 0; font-size: .9rem; font-weight: 600; color: var(--text); }
+.rx-ag-start .rx-ag-sec-h + .rx-ag-grid2, .rx-ag-start .rx-ag-sec-h + .rx-ag-opts { margin-top: 12px; }
+.rx-ag-start .rx-ag-sec-h + .rx-ag-group { margin-top: 10px; }
+.rx-ag-grid2, .rx-ag-grid2e { display: grid; gap: 14px; }
+.rx-ag-grid2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.rx-ag-grid2e { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rx-ag-start .rx-ag-opts.rx-ag-grid2e { gap: 8px; }
+@media (max-width: 700px) { .rx-ag-grid2, .rx-ag-grid2e { grid-template-columns: minmax(0, 1fr); } }
+.rx-ag-start .rx-ag-actions { margin: 0; padding: 20px 0 0; border-top: 1px solid var(--line-soft); }
+.rx-ag-start .rx-ag-sec + .rx-ag-actions { margin: 0; }
+.rx-ag-start .rx-ag-why { margin: 0; font-size: .78rem; }
+.rx-ag-start .rx-ag-signin { margin-top: 16px; }
+.rx-ag-start .rx-ag-legend { padding: 0; margin-bottom: 6px; }
+.rx-ag-start .rx-ag-budget .project-form-input { max-width: 180px; }
+
+.rx-ag-start .field-label { font-size: .8rem; font-weight: 600; color: var(--text); }
+.rx-ag-start .field { gap: 6px; }
+.rx-ag-start input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .rx-ag-start textarea, .rx-ag-start .team-select {
+  width: 100%; box-sizing: border-box; min-height: 40px; max-width: 100%;
+  background: var(--surface); border: 1px solid rgba(18, 20, 24, .16); border-radius: 8px;
+  font: inherit; font-size: .875rem; color: var(--text); padding: 0 12px;
+}
+.rx-ag-start textarea { min-height: 84px; padding: 10px 12px; }
+.rx-ag-start input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover, .rx-ag-start textarea:hover, .rx-ag-start .team-select:hover { border-color: rgba(18, 20, 24, .3); }
+.rx-ag-start input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus, .rx-ag-start input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus-visible,
+.rx-ag-start textarea:focus, .rx-ag-start textarea:focus-visible, .rx-ag-start .team-select:focus, .rx-ag-start .team-select:focus-visible {
+  outline: none; box-shadow: var(--rx-ring); border-color: rgba(18, 20, 24, .16);
+}
+.rx-ag-start .rx-ag-hint { font-size: .78rem; }
+.rx-ag-start .rx-ag-opt b { font-size: .875rem; }

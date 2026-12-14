@@ -18,6 +18,10 @@ const OPTIONS: { value: Verification; title: string; hint: string }[] = [
   { value: "acceptance", title: "Accepted by the form", hint: "The form confirms it accepted the file." },
   { value: "round_trip", title: "Round trip", hint: "The form accepts the file and the downloaded copy is identical." },
 ];
+const MODES: { value: "goal" | "explore"; title: string; hint: string }[] = [
+  { value: "goal", title: "Test a goal", hint: "The agent works toward your goal. A passed run is saved as a test." },
+  { value: "explore", title: "Explore the site", hint: "The agent maps the screens and suggests test cases." },
+];
 const size = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const problem = (f: File, any: boolean) => {
   const what = any ? "a PDF, DOC, DOCX, PNG or JPG file" : "a PDF";
@@ -123,6 +127,8 @@ function SiteMapPick({ projectId, startUrl, goal, value, onChange }: { projectId
 export function AgentStartForm(p: Props) {
   const [signIn, setSignIn] = useState<boolean | null>(null);
   const ids = useId();
+  const [mode, setMode] = useState<"goal" | "explore">(p.seed ? "explore" : "goal");
+  useEffect(() => { if (p.seed) setMode("explore"); }, [p.seed]);
   // Held only in this component's state, sent with the start call, never written to storage.
   const [minutes, setMinutes] = useState("");
   const [user, setUser] = useState("");
@@ -159,8 +165,26 @@ export function AgentStartForm(p: Props) {
     : p.checks.some(incomplete) ? "Fill in or remove the check you added under I know what success looks like."
     : !form && p.verification === "record" && !p.record.trim() ? "Enter the record title or number to start." : "";
 
+  const exploreReason = !p.projectId ? "Choose a project above." : !p.startUrl.trim() ? "Enter the address to start at above." : "";
+  const exploring = p.salesforceEnabled && mode === "explore";
+  const why = p.busy ? "" : !p.salesforceEnabled ? (!p.projectId ? "Choose a project above." : "") : exploring ? exploreReason : reason;
+  const explore = () => {
+    const m = Number(minutes);
+    p.onExplore({ ...(p.seed ? { seed: p.seed } : {}), ...(m > 0 ? { budget: { minutes: m } } : {}), ...(user.trim() && pass ? { login: { username: user.trim(), password: pass } } : {}) });
+    setPass("");
+  };
+
   return <div>
-    {p.salesforceEnabled && <>
+    {p.salesforceEnabled && <section className="rx-ag-sec">
+      <h2 className="rx-ag-sec-h">What should the agent do?</h2>
+      <fieldset className="rx-ag-opts rx-ag-grid2e" aria-label="What should the agent do?">
+        {MODES.map(o => <label key={o.value} className="rx-ag-opt">
+          <input type="radio" name="rxMode" checked={mode === o.value} onChange={() => setMode(o.value)}
+            aria-labelledby={`${ids}-m-${o.value}`} aria-describedby={`${ids}-md-${o.value}`} />
+          <div><b id={`${ids}-m-${o.value}`}>{o.title}</b><span id={`${ids}-md-${o.value}`}>{o.hint}</span></div>
+        </label>)}
+      </fieldset>
+      {mode === "goal" && <>
       <div className="rx-ag-group">
         <label className="field-label" htmlFor="rxAgentGoal">Goal</label>
         <textarea id="rxAgentGoal" className="project-form-input" value={p.goal} onChange={e => p.setGoal(e.target.value)}
@@ -174,7 +198,7 @@ export function AgentStartForm(p: Props) {
         <CheckList list={p.checks} onChange={p.setChecks} />
       </details>}
       {!form && <fieldset className="rx-ag-group rx-ag-opts">
-        <legend className="field-label" style={{ padding: 0, marginBottom: 6 }}>How should it prove it worked?</legend>
+        <legend className="field-label rx-ag-legend">How should it prove it worked?</legend>
         {OPTIONS.map(o => <label key={o.value} className="rx-ag-opt">
           <input type="radio" name="rxVerify" checked={p.verification === o.value} onChange={() => p.setVerification(o.value)}
             aria-labelledby={`${ids}-v-${o.value}`} aria-describedby={`${ids}-vd-${o.value}`} />
@@ -190,46 +214,48 @@ export function AgentStartForm(p: Props) {
         <span className="field-label">{form ? "File (optional)" : "File"}</span>
         <FileDrop file={p.pdf} onFile={p.setPdf} any={form} label={form ? "File to attach" : "PDF file"} />
       </div>
-      {signIn !== null && <p className="rx-ag-hint" role="status" style={{ marginTop: 16 }}>
+      {signIn !== null && <p className="rx-ag-hint rx-ag-signin" role="status">
         {signIn ? "The agent signs in with the project's Salesforce connection." : "You sign in yourself when the browser opens."}
       </p>}
-    </>}
-    {p.projectId && testSite && <div className="rx-ag-group">
-      <label className="rx-ag-check"><input type="checkbox" checked={testSite.enabled} disabled={!isAdmin || (!testSite.enabled && !startHost)} onChange={e => flipTestSite(e.target.checked)} /> Test site: orders and payments here are not real</label>
-      <p className="rx-ag-hint">{!isAdmin ? "Only an organisation admin can change this. " : ""}{testSite.enabled
-        ? "The agent may click order and pay buttons on " + testSite.host + " and its subdomains, and nowhere else. Card fields still stop it."
-        : isAdmin && startHost ? "Off: the agent stops and asks before it places any order. Turning it on applies to " + startHost + " only." : "Off: the agent stops and asks before it places any order."}</p>
-      {siteErr && <p role="alert" className="team-error">{siteErr}</p>}
-    </div>}
-    {p.salesforceEnabled && <details className="rx-ag-group rx-ag-more" open={!!p.seed || undefined}>
-      <summary>Explore options</summary>
-      <label className="field" style={{ display: "block" }}>
-        <span className="field-label">Time budget in minutes (optional)</span>
-        <input className="project-form-input" type="number" min={1} max={30} value={minutes} placeholder="20" onChange={e => setMinutes(e.target.value)} />
-      </label>
-      <label className="field" style={{ display: "block", marginTop: 10 }}>
-        <span className="field-label">Test login: email or username (optional)</span>
-        <input className="project-form-input" autoComplete="off" value={user} onChange={e => setUser(e.target.value)} />
-      </label>
-      <label className="field" style={{ display: "block", marginTop: 10 }}>
-        <span className="field-label">Test login: password (optional)</span>
-        <input className="project-form-input" type="password" autoComplete="off" value={pass} onChange={e => setPass(e.target.value)} />
-      </label>
-      <p className="rx-ag-hint">Kept in memory for this run only. If you leave it empty, you sign in yourself in the live screen.</p>
-    </details>}
+      </>}
+      {mode === "explore" && <>
+        <label className="field rx-ag-group rx-ag-budget">
+          <span className="field-label">Time budget in minutes (optional)</span>
+          <input className="project-form-input" type="number" min={1} max={30} value={minutes} placeholder="20" onChange={e => setMinutes(e.target.value)} />
+        </label>
+        <div className="rx-ag-group">
+          <div className="rx-ag-grid2e">
+            <label className="field">
+              <span className="field-label">Test login: email or username (optional)</span>
+              <input className="project-form-input" autoComplete="off" value={user} onChange={e => setUser(e.target.value)} />
+            </label>
+            <label className="field">
+              <span className="field-label">Test login: password (optional)</span>
+              <input className="project-form-input" type="password" autoComplete="off" value={pass} onChange={e => setPass(e.target.value)} />
+            </label>
+          </div>
+          <p className="rx-ag-hint">Kept in memory for this run only. If you leave it empty, you sign in yourself in the live screen.</p>
+        </div>
+      </>}
+    </section>}
+    {p.projectId && testSite && <section className="rx-ag-sec">
+      <h2 className="rx-ag-sec-h">Safety</h2>
+      <div className="rx-ag-group">
+        <label className="rx-ag-check"><input type="checkbox" checked={testSite.enabled} disabled={!isAdmin || (!testSite.enabled && !startHost)} onChange={e => flipTestSite(e.target.checked)} /> Test site: orders and payments here are not real</label>
+        <p className="rx-ag-hint">{!isAdmin ? "Only an organisation admin can change this. " : ""}{testSite.enabled
+          ? "The agent may click order and pay buttons on " + testSite.host + " and its subdomains, and nowhere else. Card fields still stop it."
+          : isAdmin && startHost ? "Off: the agent stops and asks before it places any order. Turning it on applies to " + startHost + " only." : "Off: the agent stops and asks before it places any order."}</p>
+        {siteErr && <p role="alert" className="team-error">{siteErr}</p>}
+      </div>
+    </section>}
     <div className="rx-ag-actions">
-      {p.salesforceEnabled && <button type="button" className="run-btn rx-ag-cta" disabled={p.busy || !!reason} aria-describedby="rxAgentWhy" onClick={p.onStart}>
-        {p.busy ? "Starting…" : "Start agent test"}
-      </button>}
-      {p.salesforceEnabled && <button type="button" className="dl-btn-inline" disabled={p.busy || !p.projectId || !p.startUrl.trim()} onClick={() => {
-        const m = Number(minutes);
-        p.onExplore({ ...(p.seed ? { seed: p.seed } : {}), ...(m > 0 ? { budget: { minutes: m } } : {}), ...(user.trim() && pass ? { login: { username: user.trim(), password: pass } } : {}) });
-        setPass("");
-      }}>Explore this site</button>}
-      {p.onDemo && <button type="button" className="rx-ag-link" disabled={p.busy || !p.projectId} onClick={p.onDemo}>Try it on the demo store</button>}
+      {p.salesforceEnabled && (exploring
+        ? <button type="button" className="run-btn rx-ag-cta" disabled={p.busy || !p.projectId || !p.startUrl.trim()} aria-describedby="rxAgentWhy" onClick={explore}>Explore this site</button>
+        : <button type="button" className="run-btn rx-ag-cta" disabled={p.busy || !!reason} aria-describedby="rxAgentWhy" onClick={p.onStart}>
+            {p.busy ? "Starting…" : "Start agent test"}
+          </button>)}
+      {p.onDemo && !p.salesforceEnabled && <button type="button" className="rx-ag-link" disabled={p.busy || !p.projectId} onClick={p.onDemo}>Try it on the demo store</button>}
+      <p id="rxAgentWhy" className="rx-ag-hint rx-ag-why" role="status">{why}</p>
     </div>
-    <p id="rxAgentWhy" className="rx-ag-hint" role="status" style={{ marginTop: 6 }}>
-      {!p.busy && (p.salesforceEnabled ? reason : !p.projectId ? "Choose a project above." : "")}
-    </p>
   </div>;
 }

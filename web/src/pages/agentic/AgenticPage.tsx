@@ -171,23 +171,28 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
   if (id) return <div className="wide rx-ag"><p className="tagline" role="status" style={{ marginTop: 24 }}>Starting the browser…</p>{error && <ErrorNote error={error} />}</div>;
 
   return (
-    <div className="wide rx-ag">
+    <div className="wide rx-ag rx-ag-start">
       {project && <a className="dl-btn-inline" style={{ width: "fit-content" }} href={`#/projects/${encodeURIComponent(project.id)}`}>{project.name}</a>}
       <h1 className="page-head-title" style={{ marginTop: 12 }}>Agentic testing</h1>
-      <p className="tagline">Describe what to test. An AI agent uses the site in a real browser, checks the result and shows every step it took. <a href="#/agentic/scorecard">See the scorecard</a>.</p>
-      <div className="panel" style={{ padding: 16, marginTop: 12 }}>
-        <label className="field" style={{ display: "block", marginBottom: 10 }}>
-          <span className="field-label">Save the test in project</span>
-          <select className="team-select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-            <option value="">Choose a project…</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </label>
-        <label className="field" style={{ display: "block" }}>
-          <span className="field-label">Start at (any website)</span>
-          <input className="project-form-input" style={{ width: "100%" }} value={startUrl} placeholder="https://example.com/login"
-            onChange={(e) => setStartUrl(e.target.value)} />
-        </label>
+      <p className="tagline">Describe what to test. An AI agent uses the site in a real browser, checks the result and shows every step it took.</p>
+      <div className="panel rx-ag-panel">
+        <section className="rx-ag-sec">
+          <h2 className="rx-ag-sec-h">Where</h2>
+          <div className="rx-ag-grid2">
+            <label className="field">
+              <span className="field-label">Save the test in project</span>
+              <select className="team-select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                <option value="">Choose a project…</option>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+            <label className="field">
+              <span className="field-label">Start at (any website)</span>
+              <input className="project-form-input" value={startUrl} placeholder="https://example.com/login"
+                onChange={(e) => setStartUrl(e.target.value)} />
+            </label>
+          </div>
+        </section>
         {salesforceEnabled || trialEnabled
           ? <AgentStartForm projectId={projectId} startUrl={startUrl} busy={busy} salesforceEnabled={salesforceEnabled}
               goal={goal} setGoal={setGoal} record={record} setRecord={setRecord} verification={verification} setVerification={setVerification}
