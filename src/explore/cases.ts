@@ -8,7 +8,7 @@ import { appendAction, PASSWORD_REF, recordingIr, USERNAME_REF, type RecordedAct
 import { nextStepId } from "../stages/stepText.js";
 import { runReplay, type ReplayCase } from "../stages/replay.js";
 import { pathTo, type ExploreMap } from "./map.js";
-import { INPUT_PLACEHOLDER, lastSetup, suggest, type Suggestion } from "./suggest.js";
+import { INPUT_PLACEHOLDER, lastSetup, suggest, type Check, type Suggestion } from "./suggest.js";
 
 /** Inputs a suggestion still needs. A blank value counts as missing. */
 /** A case's inputs: the shared ones by need name, overridden by what the person typed for this case alone (`caseInputs[caseId]`). */
@@ -45,7 +45,7 @@ function asAction(st: Step, rebase: (u: string) => string, inputs: Record<string
       if (st.assertion === "visible" && st.target) return { kind: "assert_visible", target: st.target };
       if (st.assertion === "url_contains" && st.value) return { kind: "assert_url", value: st.value };
       if (st.assertion === "text_contains" && st.value) return { kind: "assert_text", text: st.value };
-      if ((st.assertion === "title_contains" || st.assertion === "alert_contains") && st.value) return st;
+      if ((st.assertion === "title_contains" || st.assertion === "alert_contains" || st.assertion === "count_equals") && st.value) return st;
       throw new Error(`a recorded ${st.assertion} check cannot be replayed`);
     default: throw new Error(`a recorded ${st.action} step cannot be replayed`);
   }
@@ -98,10 +98,14 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
   // A stored sign-in with no identifier fill is skipped (the case runs without it) rather than prepended to every case.
   const login = needsSignIn && usableSignIn(map.signIn) ? map.signIn : undefined;
   const text = s.expect?.type === "text_visible" ? s.expect.text : inputs[s.needs.find((n) => /^(expected|message)/.test(n.name))?.name ?? ""];
-  const end: Action = s.expect?.type === "title_contains" ? { id: "end", action: "assert", assertion: "title_contains", value: s.expect.value }
-    : s.expect?.type === "element_visible" ? { kind: "assert_visible", target: { role: s.expect.role, name: s.expect.name } }
-    : s.expect?.type === "alert_contains" ? { id: "end", action: "assert", assertion: "alert_contains", value: s.expect.text }
-    : s.expect?.type === "url_contains" ? { kind: "assert_url", value: s.expect.value } : { kind: "assert_text", text };
+  const check = (x: Check | null, fallbackText: string | undefined): Action => x?.type === "heading_exact" ? { id: "end", action: "assert", assertion: "count_equals", target: { role: "heading", name: x.name }, value: "1" }
+    : x?.type === "title_contains" ? { id: "end", action: "assert", assertion: "title_contains", value: x.value }
+    : x?.type === "element_visible" ? { kind: "assert_visible", target: { role: x.role, name: x.name } }
+    : x?.type === "alert_contains" ? { id: "end", action: "assert", assertion: "alert_contains", value: x.text }
+    : x?.type === "url_contains" ? { kind: "assert_url", value: x.value } : { kind: "assert_text", text: fallbackText ?? "" };
+  const end: Action = check(s.expect, text);
+  // EXPLORE_STRONG_CHECKS: the case's further checks (suggest sets `also` only then), each as the main one is.
+  const more: Action[] = (s.also ?? []).map((x) => check(x, x.type === "text_visible" ? x.text : undefined));
   const loginActions: Action[] = login ? [{ kind: "navigate", url: rebase(login.loginUrl) }, ...login.steps.map((x) => asAction(x, rebase))] : [];
   /**
    * The setup a case needs: one recorded for a screen the case touches, or for a screen it walks from (its effect, a cart, matters there).
@@ -115,9 +119,17 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
   const on = [s.path, ...hops(s.path).map((t) => t.to), ...mine];
   const reached = new Set([...on, ...on.flatMap(ancestors)]);
   // A submit or flow gets the map's most recent valid setup (lastSetup, the rule a journey uses); any other case only the screen rule above.
+  /**
+   * Any other case gets a setup by ORDER, from the map itself: a screen the map first reached (the move that led to it) AFTER the setup move was
+   * recorded was seen with the setup's effect in place (a cart that holds something), so a case that touches one needs the setup, and a case that
+   * touches only screens reached before it does not (it saw them without). The case's screens are its own, the one it starts on, and every
+   * screen on the way to them. A map where the setup move cannot be found in the order falls back to the screen rule (the setup's own screen and what descends from it).
+   */
+  const moveAt = (x: (typeof map.setup)[number]) => map.transitions.findIndex((t) => t.from === x.at && t.steps.length > 0 && t.steps.length <= x.steps.length && t.steps.every((y, i) => y.action === x.steps[x.steps.length - t.steps.length + i]!.action && y.target?.name === x.steps[x.steps.length - t.steps.length + i]!.target?.name));
+  const arrivals = [...new Set([s.path, ...mine].flatMap((id) => [id, ...ancestors(id)]))].map((id) => map.transitions.findIndex((t) => t.id === entry(id)?.from));
   const setup = s.needsSetup ? lastSetup(map) : map.setup
-    .filter((x) => !commits(x.steps) && (on.includes(x.at) || (link(x.at) !== undefined && reached.has(x.at))))
-    .reduce<(typeof map.setup)[number] | undefined>((best, x) => (!best || ancestors(x.at).length >= ancestors(best.at).length ? x : best), undefined);
+    .filter((x) => !commits(x.steps) && (moveAt(x) >= 0 ? arrivals.some((n) => n > moveAt(x)) : on.includes(x.at) || (link(x.at) !== undefined && reached.has(x.at))))
+    .reduce<(typeof map.setup)[number] | undefined>((best, x) => (!best || (moveAt(x) >= 0 ? moveAt(x) <= moveAt(best) : ancestors(x.at).length >= ancestors(best.at).length) ? x : best), undefined);
   // A journey carries its own setup, every hop and every check in `recorded`; nothing is added around it.
   const all: Action[] = s.journey ? [...loginActions, { kind: "navigate", url: rebase(map.startUrl) }, ...own] : [
     ...loginActions,
@@ -125,7 +137,7 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
     ...(setup?.steps ?? []).map((x) => asAction(x, rebase, inputs)),
     { kind: "navigate", url: rebase(map.startUrl) },
     ...pathSteps(s.path).map((x) => asAction(x, rebase, inputs)),
-    ...own, end,
+    ...own, end, ...more,
   ];
   const reduce = (a: Action[]) => a.reduce<Step[]>((acc, x) => ("kind" in x ? appendAction(acc, x) : [...acc, { ...x, id: nextStepId(acc) }]), []);
   const steps = reduce(all);

@@ -80,7 +80,7 @@ export interface SaveTarget { projectId: string; login: LoginKey; host: string }
 type Sug = ReturnType<typeof suggest>[number] & { key: string };
 /** One case of the model test plan (POST .../site-model/test-plan). `unconfirmed`: the expectation is not one the map observed. */
 interface PlanCase { rank: number; purpose: string; kind: "existing" | "new"; key: string; title: string; steps: string[]; expect: string | null; unconfirmed: boolean; needs: { name: string; why: string; secret: boolean }[]; compose?: string[] }
-interface Plan { cases: PlanCase[]; gaps: string[]; dropped: { purpose: string; reason: string }[]; cached: boolean }
+interface Plan { cases: PlanCase[]; gaps: string[]; dropped: { purpose: string; reason: string }[]; cached: boolean; prompt?: string; slice?: { screens: number; of: number }; sliceFallback?: boolean }
 interface SaveResult { saved: { key: string; caseId: string; version: number; created: boolean }[]; refused: { key: string; reason: string }[] }
 
 /** Save mode: the stored suggestions (by key), ticked by the person, saved to the library and optionally to a suite. */
@@ -98,6 +98,7 @@ function SaveCases({ map, save }: { map: ExploreMap; save: SaveTarget }) {
   const [planOn, setPlanOn] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [planBusy, setPlanBusy] = useState(false);
+  const [planPrompt, setPlanPrompt] = useState("");
   const [planPicked, setPlanPicked] = useState<Set<string>>(new Set());
   const loadSuites = () => api<{ suites?: Suite[] }>(`/api/suites?projectId=${p}`).then((d) => setSuites((d.suites ?? []).filter((s) => s.projectId === projectId)), () => {});
   useEffect(() => {
@@ -106,7 +107,7 @@ function SaveCases({ map, save }: { map: ExploreMap; save: SaveTarget }) {
     setPlan(null); setPlanPicked(new Set());
   }, [projectId, login]);
   useEffect(() => { let alive = true; loadHealth().then((h) => alive && setPlanOn(!!h.exploreTestPlan)).catch(() => {}); return () => { alive = false; }; }, []);
-  const askPlan = () => { setErr(""); setPlanBusy(true); api<Plan>(`/api/projects/${p}/site-model/test-plan`, jsonBody("POST", { login })).then((d) => { setPlan(d); setPlanPicked(new Set()); }, (e) => setErr(String(e?.message ?? e))).finally(() => setPlanBusy(false)); };
+  const askPlan = () => { setErr(""); setPlanBusy(true); api<Plan>(`/api/projects/${p}/site-model/test-plan`, jsonBody("POST", { login, ...(planPrompt.trim() ? { prompt: planPrompt.trim() } : {}) })).then((d) => { setPlan(d); setPlanPicked(new Set()); }, (e) => setErr(String(e?.message ?? e))).finally(() => setPlanBusy(false)); };
   const togglePlan = (key: string) => setPlanPicked((s) => { const n = new Set(s); if (!n.delete(key)) n.add(key); return n; });
   const toggle = (key: string) => setPicked((s) => { const n = new Set(s); if (!n.delete(key)) n.add(key); return n; });
   const names = screenNames(map);
@@ -139,11 +140,13 @@ function SaveCases({ map, save }: { map: ExploreMap; save: SaveTarget }) {
       </li>)}</ul>
     </div>; })}
     {planOn && <div>
+      <input aria-label="What should be tested?" placeholder="What should be tested? (optional)" maxLength={500} value={planPrompt} onChange={(e) => setPlanPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !planBusy) askPlan(); }} />{" "}
       <button type="button" disabled={planBusy} onClick={askPlan}>{planBusy ? "Planning…" : "Plan tests with AI"}</button>{" "}
       <span className="rx-ag-hint">The AI reads the map (no typed values) and proposes; every case below is rebuilt and checked against the map, and nothing is saved until you tick it and save.</span>
     </div>}
     {plan && <div aria-label="AI test plan">
       <h3>AI test plan ({plan.cases.length}){plan.cached ? " · from an earlier answer for this map" : ""}</h3>
+      {plan.slice && <p className="rx-ag-hint">{plan.sliceFallback ? "No screen name matched, planned from the whole map" : `Planned from ${plan.slice.screens} of ${plan.slice.of} screens`}, for: {plan.prompt}</p>}
       {!plan.cases.length && <p className="rx-ag-hint">No case in the plan could be checked against the map.</p>}
       <ol className="rx-ag-list">{plan.cases.map((c) => <li key={c.key}>
         <label><input type="checkbox" checked={planPicked.has(c.key)} onChange={() => togglePlan(c.key)} /> <b>{c.purpose}</b></label>{" "}

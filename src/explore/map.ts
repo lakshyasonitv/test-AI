@@ -25,7 +25,11 @@ export interface ScreenFacts {
   shape?: string; labels?: string[];
   /** HTTP status of the page load (0 or absent when unknown): 400 and up makes the page a broken link, not a screen. */
   status?: number;
+  /** Frames on the screen (EXPLORE_DEEP_DOM only). Absent when the flag is off or there are none. */
+  frames?: FrameFact[];
 }
+/** A frame (iframe) on the screen, noted only when EXPLORE_DEEP_DOM is on. Its controls are never items: no step can address an element in a frame yet. */
+export interface FrameFact { label: string; sameOrigin: boolean; fields: number; controls: number }
 export interface FieldFact { role: string; name: string; required: boolean; options?: string[]; filled: boolean; error?: string; secret?: boolean }
 export interface ControlFact extends ScreenMapControl {
   region: "chrome" | "main" | "dialog" | "menu";
@@ -298,6 +302,11 @@ function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Ste
     if (c.group && (c.region === "dialog" ? dialogNames : formFields) && !back) continue;
     const key = c.region === "chrome" ? `C|${tkey(c.role, c.name)}` : `C|${entry.id}|${c.region}|${tkey(c.role, c.name)}`;
     add(key, "control", { control: c, via: hidden, code: !!c.expands || c.inPage === true || c.role === "tab" || c.role === "menuitem" || (c.role === "button" && (!c.group || back)) });
+  }
+  // A frame cannot be addressed by a step yet (the IR's `frame` is not read), so it is a blocked item with the reason, never a clickable one.
+  for (const fr of facts.frames ?? []) {
+    add(`X|${entry.id}|frame|${fr.label}`, "control", { label: `frame "${fr.label}"`, status: "blocked",
+      why: `not reachable yet: inside a ${fr.sameOrigin ? "" : "cross-origin "}frame${fr.sameOrigin ? ` (${fr.controls} controls, ${fr.fields} fields)` : ""}` });
   }
   linkEdges(map, entry);
 }

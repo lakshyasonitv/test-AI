@@ -274,3 +274,5 @@ See `04-tasks.md`.
 
 
 **2026-12-02 (lead):** Sprints 0 and 1 done and pushed (f7f955b). Sprint 2 (one goal box, approved success checks, definite verdicts) in progress on agent/sprint2-any-goal; the builder stalled once and was resumed. Start here: review its report, then review, merge, user test, push.
+
+- 2026-12-14 14:51: round 2, prompt plan, deep DOM and server-error check all built and reviewed, uncommitted. Held-out Northwind shows no gain (2/12, same as baseline); Greenleaf sweep still running. See journal 2026-12-13 Session 8.

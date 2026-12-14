@@ -1728,6 +1728,41 @@ function fixedLoginBlock(ir: IR): { loginUrl: string; ids: Set<number> } | null 
  *   overwrote the same artifacts/step-N.png files. On a multi-user deployment that is a
  *   cross-user leak, since concurrent runs share one CWD.
  */
+/**
+ * REPLAY_FAIL_ON_SERVER_ERROR (read at generation time, so the spec text shows the behaviour). The page can
+ * show its confirmation while the app's own API answered 5xx; no page assertion catches that. Only the
+ * test's own origin and only document/xhr/fetch responses count. Reported after the last step, and never
+ * over a failure the test already has. Known limit: a case that EXPECTS a server error cannot be told apart.
+ */
+function serverErrorGuardOn(): boolean {
+  return /^(1|true|yes|on)$/i.test(process.env.REPLAY_FAIL_ON_SERVER_ERROR ?? "");
+}
+function serverErrorHelper(baseUrl: string): string {
+  let origin = "";
+  try { origin = new URL(baseUrl).origin; } catch { return ""; }
+  return `const SERVER_ERROR_ORIGIN = ${q(origin)};
+const serverErrors = new WeakMap();
+test.beforeEach(async ({ page }) => {
+  const seen = [];
+  serverErrors.set(page, seen);
+  page.on("response", (res) => {
+    try {
+      if (res.status() < 500 || seen.length >= 20) return;
+      const req = res.request();
+      if (!["document", "xhr", "fetch"].includes(req.resourceType())) return;
+      const u = new URL(res.url());
+      if (u.origin !== SERVER_ERROR_ORIGIN) return;
+      seen.push(req.method() + " " + u.pathname + " -> " + res.status());
+    } catch { /* never fail a test over its own watcher */ }
+  });
+});
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus) return;
+  const seen = serverErrors.get(page) ?? [];
+  if (seen.length) throw new Error("Server error during the test: " + seen.slice(0, 3).join("; "));
+});`;
+}
+
 export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
   // Forward slashes and no trailing separator: this string is embedded in generated code and
   // has to be valid on Windows too, where path.join produces backslashes that would need
@@ -1877,6 +1912,7 @@ test.beforeEach(() => { test.info().annotations.push({ type: "run-tokens", descr
     body.includes("await sfFieldValue(") ? SF_FIELD_HELPER : "",
     body.includes("await sfDateTime(") ? SF_DATETIME_HELPER : "",
     body.includes("await sfMoreItem(") ? SF_MORE_ITEM_HELPER : "",
+    serverErrorGuardOn() ? serverErrorHelper(ir.meta.baseUrl) : "",
   ]
     .filter(Boolean)
     .join("\n\n");

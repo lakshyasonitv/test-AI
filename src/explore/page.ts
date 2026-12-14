@@ -2,7 +2,7 @@
 import type { Page } from "playwright";
 import { QUIET_REGIONS, screenSignals } from "../agent/guards.js";
 import { redactSecrets, secretValuesOf } from "../agent/secrets.js";
-import type { ControlFact, ScreenFacts } from "./map.js";
+import type { ControlFact, FrameFact, ScreenFacts } from "./map.js";
 
 export type Facts = ScreenFacts & {
   /** Digits shown in the header and navigation (a cart badge): a change after a click marks a setup action. */
@@ -254,7 +254,7 @@ async function coverOf(page: Page, target: Ref): Promise<{ covered: boolean; clo
     const loc = page.getByRole(target.role as "button", { name: target.name, exact: true }).nth((target.nth ?? 1) - 1);
     if (!await loc.count()) return undefined;
     await loc.evaluate((el: Element) => el.setAttribute("data-tb-target", "1"), undefined, { timeout: 2000 });
-    return await page.evaluate(COVER);
+    return await page.evaluate(deepDom() ? COVER_DEEP : COVER);
   } catch { return undefined; }
 }
 
@@ -267,7 +267,7 @@ async function coverOf(page: Page, target: Ref): Promise<{ covered: boolean; clo
 export async function clearCover(page: Page, target: Ref): Promise<"clear" | "escape" | "close" | "still"> {
   const first = await coverOf(page, target);
   if (!first?.covered) return "clear";
-  const unmark = () => page.evaluate(() => document.querySelectorAll("[data-tb-dismiss]").forEach((e) => e.removeAttribute("data-tb-dismiss"))).catch(() => {});
+  const unmark = () => (deepDom() ? page.evaluate(UNDISMISS_DEEP) : page.evaluate(() => document.querySelectorAll("[data-tb-dismiss]").forEach((e) => e.removeAttribute("data-tb-dismiss")))).catch(() => {});
   await unmark();
   await page.keyboard.press("Escape").catch(() => {});
   await page.waitForTimeout(250);
@@ -360,21 +360,23 @@ export async function readFacts(page: Page): Promise<Facts> {
         const idle = await page.waitForLoadState("networkidle", { timeout: 3000 }).then(() => true, () => false);
         settled.set(page, { url: page.url(), idle });
       }
-      let f = await page.evaluate(SCREEN_FACTS, QUIET_REGIONS);
+      const factsFn = deepDom() ? SCREEN_FACTS_DEEP : SCREEN_FACTS;
+      let f = await page.evaluate(factsFn, QUIET_REGIONS);
       // A heading filled by the page's script after load is not there yet: wait once per route for one, then read again.
       const seen = titleOnly.get(page) ?? new Set<string>();
       if (f.headSource === "title" && !seen.has(f.route)) {
         let idle = settled.get(page)?.idle ?? false;
         // inlined arrow, no named inner function (esbuild's __name would not exist in the page)
-        const got = await page.waitForFunction(() => Array.from(document.querySelectorAll("h1,h2")).some((e) => {
+        const headWait = deepDom() ? HEAD_WAIT_DEEP : () => Array.from(document.querySelectorAll("h1,h2")).some((e) => {
           const r = e.getBoundingClientRect();
           return r.width > 0 && r.height > 0 && (e.textContent ?? "").trim().length > 0;
-        }), undefined, { timeout: 3000 }).then(() => true, () => false);
-        if (got) f = await page.evaluate(SCREEN_FACTS, QUIET_REGIONS);
+        });
+        const got = await page.waitForFunction(headWait, undefined, { timeout: 3000 }).then(() => true, () => false);
+        if (got) f = await page.evaluate(factsFn, QUIET_REGIONS);
         if (!got && !idle) {
           idle = await page.waitForLoadState("networkidle", { timeout: 1000 }).then(() => true, () => false);
           settled.set(page, { url: page.url(), idle });
-          if (idle) f = await page.evaluate(SCREEN_FACTS, QUIET_REGIONS);
+          if (idle) f = await page.evaluate(factsFn, QUIET_REGIONS);
         }
         // Only a page that went quiet and still has no heading is remembered as title-only.
         if (idle && f.headSource === "title") { seen.add(f.route); titleOnly.set(page, seen); }
@@ -384,10 +386,41 @@ export async function readFacts(page: Page): Promise<Facts> {
       const errors = [...(await screenSignals(page)).errors];
       // Redacted again here, since a secret may have been typed after the alert was stored.
       const seenAlerts = (alerts.get(page) ?? []).map((a) => redactSecrets(a, secretValuesOf(page)));
-      return { ...f, controls, errors, alerts: seenAlerts };
+      // Deep mode only: same-origin frames are noted (never read as clickable items, see FrameFact), so the map can say what it did not reach.
+      const frames = deepDom() ? await frameFacts(page) : [];
+      return { ...f, controls, errors, alerts: seenAlerts, ...(frames.length ? { frames } : {}) };
     } catch { await page.waitForTimeout(300); }
   }
   return { url: page.url(), route: page.url(), heads: [], dialog: "", menu: "", tab: "", fields: [], controls: [], errors: [], signInWall: false, counts: "" };
+}
+
+/**
+ * Frames other than the top document. The IR target has a `frame` field, but "until then nothing reads it" (src/schema/ir.ts): the
+ * resolver and generator cannot address an element inside a frame yet, so a frame's controls are NOT listed as items. They are only
+ * counted (same-origin frames: a read of the frame's own document), so the map records the frame as blocked, with the reason.
+ * Cross-origin frames cannot be read from here at all. Hidden frames (ads, trackers) are skipped.
+ */
+async function frameFacts(page: Page): Promise<FrameFact[]> {
+  const out: FrameFact[] = [];
+  let origin = "";
+  try { origin = new URL(page.url()).origin; } catch { return out; }
+  for (const fr of page.frames()) {
+    if (fr === page.mainFrame() || out.length >= 10) continue;
+    try {
+      const h = await fr.frameElement();
+      if (!await h.isVisible()) continue;
+      let sameOrigin = false;
+      try { sameOrigin = /^about:(blank|srcdoc)$/.test(fr.url()) || new URL(fr.url()).origin === origin; } catch { /* unreadable address: cross-origin */ }
+      const label = (fr.name() || (await h.getAttribute("title")) || (await h.getAttribute("id")) || (() => { try { return new URL(fr.url()).pathname.split("/").filter(Boolean).pop() ?? ""; } catch { return ""; } })() || "frame " + (out.length + 1)).slice(0, 80);
+      let fields = 0, controls = 0;
+      if (sameOrigin) {
+        const inner = await fr.evaluate(SCREEN_FACTS_DEEP, QUIET_REGIONS).catch(() => undefined);
+        if (inner) { fields = inner.fields.length; controls = inner.controls.length; }
+      }
+      out.push({ label, sameOrigin, fields, controls });
+    } catch { /* a frame that went away mid-read */ }
+  }
+  return out;
 }
 
 const INTERACTIVE = new Set(["button", "link", "tab", "menuitem", "option", "textbox", "combobox", "searchbox", "spinbutton", "checkbox", "radio"]);
@@ -479,7 +512,7 @@ const FIND = new Function("needle", `
  * it, or (past the tree's cut) a new one kept in `extra` (numbered from 1001, so it never meets a tree reference) and added to `refs`.
  */
 export async function findText(page: Page, text: string, refs: Map<string, Ref>, extra: Map<string, Ref> = new Map()): Promise<string[]> {
-  const hits = await page.evaluate(FIND, text).catch(() => []);
+  const hits = await page.evaluate(deepDom() ? FIND_DEEP : FIND, text).catch(() => [] as FindHit[]);
   const lines = hits.slice(0, 10).map((h) => {
     let ref: string | undefined;
     if (INTERACTIVE.has(h.role)) {
@@ -505,10 +538,75 @@ const UNMARK = new Function(`
   for (var i = 0; i < list.length; i++) list[i].removeAttribute("data-tb-mask");
 `) as () => void;
 
+/** Flag: read open shadow roots and note same-origin frames (default off; off is exactly the plain-document reading above). */
+export const deepDom = (): boolean => process.env.EXPLORE_DEEP_DOM === "true";
+
+/**
+ * Text rewrite of the plain-document sources above into their shadow-piercing twin: every query, `closest`, `contains`, parent step,
+ * id lookup and point lookup is replaced by a helper from DEEP_PRELUDE that crosses OPEN shadow roots. A CLOSED root cannot be read
+ * from page script at all, so it stays out (nothing here can see into it). The sources are STRINGS, so esbuild never wraps their inner
+ * functions in `__name` (the helpers are plain `var f = function` anyway). Nothing is left native: a test greps the result.
+ */
+export function deepen(src: string): string {
+  return DEEP_PRELUDE + src
+    .replace(/\bdocument\.getElementById\(ids\[k\]\)/g, "GID(l, ids[k])")
+    .replace(/\bdocument\.getElementById\(/g, "GID(e, ")
+    .replace(/\bdocument\.elementFromPoint\(/g, "EP(")
+    .replace(/\b(\w+)\.querySelectorAll\(/g, "QA($1, ")
+    .replace(/\b(\w+)\.querySelector\(/g, "Q1($1, ")
+    .replace(/\b(\w+)\.closest\(/g, "CL($1, ")
+    .replace(/\b(\w+)\.contains\(/g, "CT($1, ")
+    .replace(/\b(\w+)\.parentElement\b/g, "UP($1)");
+}
+export const DEEP_PRELUDE = `
+  // Flat-tree parent: the light parent, else the shadow host (one step out of a shadow root).
+  var UP = function (n) { return n.parentElement || (n.parentNode && n.parentNode.host) || null; };
+  // querySelectorAll that also walks OPEN shadow roots, in document order (a host's shadow content comes before its light children).
+  var QA = function (root, sel) {
+    var out = [];
+    var walk = function (r) {
+      var all = r.querySelectorAll("*");
+      for (var i = 0; i < all.length; i++) {
+        var x = all[i];
+        if (x.matches(sel)) out.push(x);
+        if (x.shadowRoot) walk(x.shadowRoot);
+      }
+    };
+    if (root.shadowRoot) walk(root.shadowRoot);
+    walk(root);
+    return out;
+  };
+  var Q1 = function (root, sel) { return QA(root, sel)[0] || null; };
+  var CL = function (e, sel) { for (var a = e; a; a = UP(a)) { if (a.matches && a.matches(sel)) return a; } return null; };
+  var CT = function (a, b) { for (var x = b; x; x = UP(x)) { if (x === a) return true; } return false; };
+  var GID = function (e, id) { var r = e.getRootNode && e.getRootNode(); return (r && r.getElementById ? r.getElementById(id) : null) || document.getElementById(id); };
+  var EP = function (x, y) { var h = document.elementFromPoint(x, y); while (h && h.shadowRoot) { var n = h.shadowRoot.elementFromPoint(x, y); if (!n || n === h) break; h = n; } return h; };
+`;
+
+// Deep twins are built from the ORIGINAL functions' own text at load, so flag off runs the untouched code above.
+const bodyOf = (f: unknown): string => { const t = String(f); return t.slice(t.indexOf("{") + 1, t.lastIndexOf("}")); };
+const twin = <T>(f: T, ...args: string[]): T => {
+  const body = bodyOf(f);
+  // tsx/esbuild would wrap named inner functions in __name(...), which does not exist in the page: the project rule forbids them; fail loudly.
+  if (body.includes("__name(")) throw new Error("EXPLORE_DEEP_DOM: page function text contains __name(; inline its inner functions");
+  return new Function(...args, deepen(body)) as T;
+};
+const SCREEN_FACTS_DEEP = twin(SCREEN_FACTS, "quiet");
+const COVER_DEEP = twin(COVER);
+type FindHit = { role: string; name: string; nth: number; total: number; heading: string };
+const FIND_DEEP = twin(FIND, "needle");
+const MARK_DEEP = twin(MARK);
+const UNMARK_DEEP = twin(UNMARK);
+/** For the rewrite-guard test. */
+export const deepTwins = () => ({ facts: SCREEN_FACTS_DEEP, cover: COVER_DEEP, find: FIND_DEEP, mark: MARK_DEEP, unmark: UNMARK_DEEP, undismiss: UNDISMISS_DEEP });
+const UNDISMISS_DEEP = new Function(deepen(`var l = document.querySelectorAll("[data-tb-dismiss]"); for (var i = 0; i < l.length; i++) l[i].removeAttribute("data-tb-dismiss");`)) as () => void;
+const HEAD_WAIT_DEEP = "(function(){" + DEEP_PRELUDE + 'return QA(document, "h1,h2").some(function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (e.textContent || "").trim().length > 0; });' + "})()";
+
+
 /** A JPEG of the page with every secret box covered: pixels are not redacted by anything else. */
 export async function maskedShot(page: Page): Promise<Buffer | null> {
   try {
-    await page.evaluate(MARK);
+    await page.evaluate(deepDom() ? MARK_DEEP : MARK);
     return await page.screenshot({ type: "jpeg", quality: 55, mask: [page.locator("[data-tb-mask]")], timeout: 8000 });
-  } catch { return null; } finally { await page.evaluate(UNMARK).catch(() => {}); }
+  } catch { return null; } finally { await page.evaluate(deepDom() ? UNMARK_DEEP : UNMARK).catch(() => {}); }
 }

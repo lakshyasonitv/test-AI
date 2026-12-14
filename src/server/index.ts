@@ -1762,7 +1762,7 @@ app.get("/api/projects/:projectId/site-model/stale-cases", requireRole("viewer")
 
 /** EXPLORE_TEST_PLAN (D-97): the model test plan. Off: its route answers 404 and no model is called. */
 const testPlanOn = (): boolean => process.env.EXPLORE_TEST_PLAN === "true";
-const TestPlanBody = z.object({ login: z.enum(["visitor", "signed-in"]).optional(), origin: z.string().max(300).optional() });
+const TestPlanBody = z.object({ login: z.enum(["visitor", "signed-in"]).optional(), origin: z.string().max(300).optional(), prompt: z.string().trim().max(500).optional() });
 // One model call over the redacted site map and the deterministic list: a ranked plan, new cases as move ids, and gaps. It saves nothing: the person picks, and saving is the route below.
 app.post("/api/projects/:projectId/site-model/test-plan", requireRole("tester"), async (req, res) => {
   try {
@@ -1773,7 +1773,7 @@ app.post("/api/projects/:projectId/site-model/test-plan", requireRole("tester"),
     if (!testPlanOn()) return res.status(404).json({ error: "The model test plan is not enabled on this server (EXPLORE_TEST_PLAN is off)." });
     const parsed = TestPlanBody.safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: `invalid request: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}` });
-    const { login: want, origin } = parsed.data;
+    const { login: want, origin, prompt } = parsed.data;
     const logins = want ? [want] : (["visitor", "signed-in"] as const);
     let model = null;
     for (const l of logins) {
@@ -1784,7 +1784,7 @@ app.post("/api/projects/:projectId/site-model/test-plan", requireRole("tester"),
     // Bill the organisation's own model settings, and key the cache by them (as a replay does).
     const orgConfig = await llmConfigForOrg(orgId);
     if (orgConfig) enterWithLlmConfig(orgConfig);
-    res.json(await planTests(model, suggestionsFor(model), projectId));
+    res.json(await planTests(model, suggestionsFor(model), projectId, prompt ? { prompt } : {}));
   } catch (err) {
     if (err instanceof TestPlanError) return res.status(err.status).json({ error: err.message });
     sendAccessError(res, err);

@@ -26,7 +26,31 @@ export interface Suggestion {
   /** A submit or flow: caseIr gives it the map's most recent valid setup (the same one a journey uses). */
   needsSetup?: true;
   needs: { name: string; why: string; secret: boolean }[];
+  /** EXPLORE_STRONG_CHECKS only: more checks, all built from what the map recorded, replayed after `expect` (a journey carries its own in `recorded`). Absent with the flag off. */
+  also?: Check[];
 }
+/**
+ * One check of a case. `heading_exact` (strong checks only): a heading of exactly this name, found by getByRole with no fallback. The ordinary
+ * "element visible" check resolves through the generated spec's locate(), which, when no element has that role and name, falls back to ANY link,
+ * button or text with those words, so a heading check passes on a page whose nav link carries the same words (a wrong heading goes unnoticed).
+ */
+export type Check = NonNullable<Suggestion["expect"]> | { type: "heading_exact"; name: string };
+
+/** EXPLORE_STRONG_CHECKS ("true"): a case may end with several checks, not one. Off by default; read per call so a test can switch it. */
+export const strongChecks = (): boolean => process.env.EXPLORE_STRONG_CHECKS === "true";
+/** How many extra checks a case takes from one source (recorded errors, texts a move showed). */
+const MAX_EXTRA_CHECKS = 3;
+const MAX_ERROR_CHECKS = 4;
+/** Arrival checks (up to 5: the headings and the address) plus the texts a move showed (MAX_EXTRA_CHECKS). */
+const MAX_ALSO = 8;
+/** Reach cases offered per page template (one per link that led to another instance of it, e.g. category or product pages). */
+const MAX_INSTANCES_PER_TEMPLATE = 4;
+/**
+ * Whether a text may be asserted on a later run. The project's own volatility rule is src/agent/checks.ts `resultCandidates` (not exported, so restated here):
+ * a name needs a letter and no word with 3 or more digits (an id, an order number, a total: "SM1042", "720"); a short digit run in a name is stable ("Oranges, 1 kg").
+ * Added here, not in that rule: a currency amount or a percentage is volatile too, so it stays out.
+ */
+const stableText = (s: string): boolean => /[A-Za-z]/.test(s) && !s.includes("[hidden]") && !s.split(/\s+/).some((w) => w.replace(/\D/g, "").length >= 3) && !/[$€£]\s?\d|\d\s?%/.test(s);
 
 /**
  * The native alerts a move raised: the structured record, else the "Alert: " lines the explorer wrote into `observed` (a map saved before
@@ -53,9 +77,11 @@ export const inputPlaceholder = (name: string) => `{input:${name}}`;
 const commitsSetup = (st: Step[]) => { const f = st.findIndex((y) => y.action === "fill"); return f >= 0 && st.slice(f + 1).some((y) => y.action === "click"); };
 /**
  * THE setup rule, shared by cases and journeys: the most recent (last recorded) setup that is not a commit (a fill followed by a click is a
- * form being sent, never replayed). It applies to every submit, flow and journey; any other case gets one only through the screen rule in
- * caseIr (the setup's own screen and what descends from it), never a plain case on the start screen. A "screens discovered after the setup"
- * rule was rejected: the map keeps no setup timestamp, so entry order would hand a cart setup to every later sibling page.
+ * form being sent, never replayed). It applies to every submit, flow and journey; any other case gets one from caseIr by ORDER (TD-224): a
+ * screen whose arrival move was recorded after the setup's own move was seen with its effect, so a case touching one gets the setup. The
+ * order is that of `map.transitions`, not a timestamp, so a screen that merely came later (an orders page) gets a harmless, needless setup too;
+ * the map holds nothing that tells it from a cart-dependent screen. Only a map whose setup move is not found falls back to the old screen rule
+ * (the setup's own screen and what descends from it). testPlan.ts still restates that old screen rule (not changed here).
  */
 export const lastSetup = (map: ExploreMap) => [...map.setup].reverse().find((x) => x.steps.length && !commitsSetup(x.steps) && !isFormMoveSetup(map, x));
 
@@ -110,25 +136,62 @@ export function suggest(map: ExploreMap): Suggestion[] {
    * not match; page text would); a head the page chose from its fallbacks (a legend, a selected tab, the document title) is not a
    * heading, so it is asserted as text.
    */
+  /** A head as its check: a real heading as a heading role, a title as a title check, any other fallback as page text. */
+  /** A head as a strict check: a real heading as heading_exact, any other kind as headCheck. */
+  const strictHead = (e: MapEntry, name: string): Check => (e.headSource === "heading" ? { type: "heading_exact", name } : headCheck(e, name));
+  const headCheck = (e: MapEntry, name: string): NonNullable<Suggestion["expect"]> => {
+    if (e.headSource === "heading") return { type: "element_visible", role: "heading", name };
+    return e.headSource === "title" ? { type: "title_contains", value: name } : { type: "text_visible", text: name };
+  };
+  /** A head the page chose from its fallbacks ("other") that reads "A | B | Site" is a document title of an old map, not a heading: never asserted. */
+  const usableHead = (e: MapEntry, h: string) => !(e.headSource === "other" && h.includes(" | "));
   const head = (e?: MapEntry, from?: MapEntry) => {
-    // A head the page chose from its fallbacks ("other") that reads "A | B | Site" is a document title of an old map, not a heading: never asserted.
-    const name = e?.heads.find((h) => !from?.heads.includes(h) && !(e.headSource === "other" && h.includes(" | ")));
-    if (!name) return null;
-    if (e!.headSource === "heading") return { type: "element_visible" as const, role: "heading", name };
-    return e!.headSource === "title" ? { type: "title_contains" as const, value: name } : { type: "text_visible" as const, text: name };
+    const name = e?.heads.find((h) => !from?.heads.includes(h) && usableHead(e, h));
+    return name ? headCheck(e!, name) : null;
+  };
+  /** The stable address prefix of a screen that its from-screen's address lacks (a path, never a host; the route is normalised, a digit run is "%23": only the prefix before it). */
+  const urlPart = (e: MapEntry, from: MapEntry): Suggestion["expect"] => {
+    const segs = pathOf(e.route).split("?")[0].split("/");
+    const at = segs.findIndex((x) => x.includes("%23"));
+    const p = at < 0 ? segs.join("/") : segs.slice(0, at).join("/") + "/";
+    return p.length > 1 && !p.includes("%23") && !pathOf(from.route).split("?")[0].includes(p) ? { type: "url_contains", value: p } : null;
   };
   /**
    * The check that a move arrived: the target's heading when it has one the from-screen lacks, else (sibling pages that share a heading)
    * the target's address. The address is a path, never a host; no check when the target's path says nothing the from-screen's does not.
    * The route is normalised (a digit run is "%23"): only the stable prefix before the first such segment is checked, never "%23" itself.
    */
-  const arrived = (e: MapEntry, from: MapEntry): Suggestion["expect"] => {
-    const h = head(e, from);
-    if (h) return h;
-    const segs = pathOf(e.route).split("?")[0].split("/");
-    const at = segs.findIndex((x) => x.includes("%23"));
-    const p = at < 0 ? segs.join("/") : segs.slice(0, at).join("/") + "/";
-    return p.length > 1 && !p.includes("%23") && !pathOf(from.route).split("?")[0].includes(p) ? { type: "url_contains", value: p } : null;
+  const arrived = (e: MapEntry, from: MapEntry): Suggestion["expect"] => head(e, from) ?? urlPart(e, from);
+  const strong = strongChecks();
+  /** The same check twice (by value). */
+  const sameCheck = (a: Check | null, b: Check | null) => JSON.stringify(a) === JSON.stringify(b);
+  /** Distinct checks, none equal to one in `known`, at most `cap`. */
+  const novel = (list: (Check | null)[], known: (Check | null)[], cap: number): Check[] => {
+    const out: Check[] = [];
+    for (const x of list) if (x && out.length < cap && ![...known, ...out].some((k) => sameCheck(k, x))) out.push(x);
+    return out;
+  };
+  /** Strong 3a: every recorded heading of the destination (not only the first one the from-screen lacks) and its stable address prefix. */
+  const arrivedMore = (e: MapEntry, from: MapEntry): Check[] =>
+    !strong ? [] : novel([...e.heads.filter((h) => usableHead(e, h) && stableText(h)).map((h) => strictHead(e, h)), urlPart(e, from)], [], 5);
+  /**
+   * Strong 3d: the stable texts the map saw right after a move: the controls its `observed` lines list as new ("+ role name", present on the
+   * screen it landed on) and what the state it produced added. A name with a digit (a price, a total) is volatile and stays out.
+   */
+  const shownAfter = (landed: MapEntry | undefined, t?: Transition, s?: ScreenState): Check[] => {
+    if (!strong || !landed) return [];
+    const seen = (t?.observed ?? []).flatMap((o) => {
+      const m = /^\+ (\S+) (.+)$/.exec(o);
+      const c = m && landed.controls.find((x) => x.role === m[1] && norm(x.name) === norm(m[2]));
+      return c && stableText(c.name) ? [{ type: "element_visible" as const, role: c.role, name: c.name }] : [];
+    });
+    const added = (s?.added ?? []).filter(stableText).map((n) => changeExpect(landed, n));
+    return novel([...seen, ...added], [], MAX_EXTRA_CHECKS);
+  };
+  /** The extra checks of a case: those not already its main check, at most MAX_ALSO. */
+  const alsoOf = (expect: Suggestion["expect"], ...lists: Check[][]) => {
+    const more = expect ? novel(lists.flat(), [expect], MAX_ALSO) : [];
+    return more.length ? { also: more } : {};
   };
   /** The control a move ends on, as role + name; "" when it has no name. */
   const trigKey = (x?: Step, fallback = "") => { const n = (x && named(x)) || fallback; return n ? `${x?.target?.role ?? ""}|${norm(n)}` : ""; };
@@ -194,14 +257,32 @@ export function suggest(map: ExploreMap): Suggestion[] {
     if (!t || !from || from.id === e.id || t.commits) continue;
     const expect = arrived(e, from);
     add({ id: `reach:${e.id}`, kind: "normal", title: `Open ${label(e)} from ${label(from)}`, entries: [t.from, e.id], transitions: [t.id], path: t.from, ...via(t), expect, needs: expect ? [] : needsText,
+      ...alsoOf(expect, arrivedMore(e, from)),
       group: { key: `reach|${pathOf(e.route)}`, cost: stepsTo(t.from) + t.steps.length } }, "reach");
+    // Strong 3b: a screen that is one instance of a template (the entry lists other instances) was reached by other links too. When the first
+    // link's own name is this screen's recorded heading (the site names a page after its link), each other link must lead to a page headed by
+    // ITS name: a link that goes to the wrong page, or a page with the wrong heading, then fails. At most MAX_INSTANCES_PER_TEMPLATE cases per template.
+    const trigger0 = t.steps.at(-1)?.action === "click" ? norm(t.steps.at(-1)!.target?.name ?? "") : "";
+    if (strong && e.instances.length && e.headSource === "heading" && trigger0 && e.heads.map(norm).includes(trigger0)) {
+      const done = new Set([trigger0]);
+      for (const t2 of map.transitions) {
+        const last = t2.steps.at(-1);
+        const name = last?.action === "click" && last.target?.role === "link" ? last.target.name ?? "" : "";
+        const f2 = entry(t2.from);
+        if (done.size > MAX_INSTANCES_PER_TEMPLATE || t2.to !== e.id || t2.id === t.id || t2.inferred || t2.commits || !f2 || f2.id === e.id || !name || done.has(norm(name))) continue;
+        done.add(norm(name));
+        add({ id: `reach:${e.id}~${t2.id}`, kind: "normal", title: `Open ${name} from ${label(f2)}`, entries: [t2.from, e.id], transitions: [t2.id], path: t2.from, ...via(t2),
+          expect: { type: "element_visible", role: "heading", name }, needs: [], ...alsoOf({ type: "element_visible", role: "heading", name }, [{ type: "heading_exact", name }]) }, "reach");
+      }
+    }
   }
 
   for (const e of map.entries.filter((x) => !x.status)) {
     const t = trans(e.from ?? "");
     if (t?.commits) {
       const expect = arrived(e, entry(t.from)!);
-      add({ id: `flow:${e.id}`, kind: "normal", title: `Complete the flow to ${label(e)}`, entries: [t.from, e.id], transitions: [t.id], path: t.from, ...via(t), expect, needs: expect ? [] : needsText, needsSetup: true });
+      add({ id: `flow:${e.id}`, kind: "normal", title: `Complete the flow to ${label(e)}`, entries: [t.from, e.id], transitions: [t.id], path: t.from, ...via(t), expect, needs: expect ? [] : needsText, needsSetup: true,
+        ...alsoOf(expect, arrivedMore(e, entry(t.from)!), shownAfter(e, t)) });
     }
     const coupon = e.fields.filter((f) => COUPON.test(f.name));
     let changes = 0;
@@ -237,13 +318,20 @@ export function suggest(map: ExploreMap): Suggestion[] {
           const mine = linkOf(fresh);
           const list = !!mine && s.added.filter((n) => linkOf(n) === mine).length >= 2;
           add({ id: `change:${s.id}`, kind: "normal", title: list ? `${what || "The page"} changes the list` : `${what || "The page"} shows ${fresh}`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id, ...move,
-            expect: list ? null : seen, needs: list ? needsText : [],
+            expect: list ? null : seen, needs: list ? needsText : [], ...(list ? {} : alsoOf(seen, shownAfter(e, by, s))),
             group: tk ? { key: `change|${tk}|${list ? "list" : norm(fresh)}`, cost: stepsTo(e.id) + move.steps.length } : undefined }, "change");
         }
       }
-      if (s.kind === "validation" && !cf && s.errors.length) {
+      // A validation state no transition recorded (`by` is "") carries the steps that showed it; they are the move, exactly as for a reveal. With neither
+      // there is no move to replay (the case would only look at a screen that was never submitted), so no case is offered.
+      const submitMove = by ? via(by) : move;
+      if (s.kind === "validation" && !cf && s.errors.length && submitMove) {
+        // Strong 3c: every recorded message (4 at most; one with a long digit run is run-specific and stays out), and the screen did NOT advance: its own headings still show.
+        const errs = s.errors.filter((x) => !/\d{4,}/.test(x));
+        const stay = e.heads.filter((h) => usableHead(e, h) && stableText(h)).slice(0, 2).map((h) => strictHead(e, h));
         add({ id: `required:${s.id}`, kind: "validation", title: `Submit ${label(e)} with problems`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id,
-          ...via(by), expect: { type: "text_visible", text: s.errors[0] }, needs: [] });
+          ...submitMove, expect: { type: "text_visible", text: s.errors[0] }, needs: [],
+          ...(strong ? alsoOf({ type: "text_visible", text: s.errors[0] }, errs.map((text) => ({ type: "text_visible" as const, text })).slice(0, MAX_ERROR_CHECKS), stay) : {}) });
       }
       if (s.kind === "reveal") {
         const f = e.fields.find((x) => x.revealedBy === s.id);
@@ -323,7 +411,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
     const needs = secrets.map((s) => ({ name: s.name, why: "filled from a supplied input during the exploration; the saved test asks for it again", secret: isSecret(s) }));
     submits.push({ t, from, to, toState, clean, expect, outcome, needs });
     add({ id: `submit:${t.id}`, kind: "normal", title: `${where}: ${trigger(t) || "Submit"} shows ${outcome}`, entries: to.id === from.id ? [from.id] : [from.id, to.id], transitions: [t.id], states: toState ? [toState.id] : [], path: from.id,
-      steps: shownClean, recorded: clean, expect, needs, needsSetup: true }, "submit");
+      steps: shownClean, recorded: clean, expect, needs, needsSetup: true, ...alsoOf(expect, to.id !== from.id ? arrivedMore(to, from) : [], shownAfter(to, t, toState)) }, "submit");
   }
 
   // journeys: the whole way from the start screen to a real outcome, with a check on every screen on the way.
@@ -343,9 +431,25 @@ export function suggest(map: ExploreMap): Suggestion[] {
     return out;
   };
   /** A move's steps for a journey: its own part, plus (when it started inside a pop-up or menu) the steps that opened it. */
-  const hopSteps = (t: Transition) => (t.fromState || !t.own ? t.steps : ownSteps(t));
-  const assertOf = (x: NonNullable<Suggestion["expect"]>, id: string): Step =>
-    x.type === "element_visible" ? { id, action: "assert", assertion: "visible", target: { role: x.role, name: x.name } }
+  const hopSteps = (t: Transition): Step[] => {
+    if (t.fromState || !t.own) return t.steps;
+    const own = ownSteps(t);
+    // A field this move fills may be one a state of its screen revealed (a recipient box that shows once a box is ticked), and the steps that
+    // revealed it can sit in the part before the move's own (the item's earlier attempt, which the own part leaves out). Filling the hidden field
+    // without them times out, so they go first, unless the own part already does the same before it first fills that field.
+    const from = entry(t.from);
+    const same = (a: Step, b: Step) => stepKey(a) === stepKey(b) && a.value === b.value;
+    const lead: Step[] = [];
+    for (const f of from?.fields.filter((x) => x.revealedBy) ?? []) {
+      const at = own.findIndex((x) => x.action === "fill" && named(x) === f.name);
+      if (at < 0) continue;
+      for (const r of from!.states.find((x) => x.id === f.revealedBy)?.steps ?? []) if (!own.slice(0, at).some((o) => same(o, r)) && !lead.some((o) => same(o, r))) lead.push(r);
+    }
+    return [...lead, ...own];
+  };
+  const assertOf = (x: Check, id: string): Step =>
+    x.type === "heading_exact" ? { id, action: "assert", assertion: "count_equals", target: { role: "heading", name: x.name }, value: "1" }
+    : x.type === "element_visible" ? { id, action: "assert", assertion: "visible", target: { role: x.role, name: x.name } }
     : x.type === "url_contains" ? { id, action: "assert", assertion: "url_contains", value: x.value }
     : x.type === "title_contains" ? { id, action: "assert", assertion: "title_contains", value: x.value }
     : x.type === "alert_contains" ? { id, action: "assert", assertion: "alert_contains", value: x.text }
@@ -373,10 +477,16 @@ export function suggest(map: ExploreMap): Suggestion[] {
       const to = entry(t.to), from = entry(t.from);
       labels.push(to ? label(to) : t.to);
       const got = to && from ? arrived(to, from) : null;
-      if (got) { steps.push(assertOf(got, `j-a${n++}`)); last = got; }
+      if (got) {
+        steps.push(assertOf(got, `j-a${n++}`)); last = got;
+        for (const x of to && from ? novel(arrivedMore(to, from), [got], MAX_ALSO) : []) steps.push(assertOf(x, `j-a${n++}`)); // strong 3a
+      }
     }
     return { steps, labels, last };
   };
+  /** Strong 3a/3d: the extra checks of a journey's last move, as assert steps after its main one. Empty with the flag off. */
+  const endMore = (main: NonNullable<Suggestion["expect"]>, ...lists: Check[][]): Step[] =>
+    novel(lists.flat(), [main], MAX_ALSO).map((x, i) => assertOf(x, `j-x${i}`));
   const chainOk = (chain: Transition[] | null): chain is Transition[] => !!chain && !chain.some((t) => t.commits);
   if (root) {
     for (const u of submits) {
@@ -386,7 +496,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
       if (!w || (!chain.length && !setupFor)) continue;
       const dialog = u.from.states.find((x) => x.id === u.t.fromState && x.kind === "dialog")?.added[0];
       const labels = [...w.labels, ...(dialog && dialog !== w.labels.at(-1) ? [dialog] : []), u.outcome];
-      cands.push({ id: `journey:${u.t.id}`, outcome: true, seq: [...chain.map((t) => t.to), `${u.t.id}>${u.toState?.id ?? u.to.id}`], labels, recorded: [...w.steps, ...u.clean, assertOf(u.expect, "j-end")], expect: u.expect,
+      cands.push({ id: `journey:${u.t.id}`, outcome: true, seq: [...chain.map((t) => t.to), `${u.t.id}>${u.toState?.id ?? u.to.id}`], labels, recorded: [...w.steps, ...u.clean, assertOf(u.expect, "j-end"), ...endMore(u.expect, u.to.id !== u.from.id ? arrivedMore(u.to, u.from) : [], shownAfter(u.to, u.t, u.toState))], expect: u.expect,
         entries: [root.id, ...(setupFor && entry(setupFor.at) ? [setupFor.at] : []), ...chain.map((t) => t.to), ...(u.to.id === u.from.id ? [] : [u.to.id])], transitions: [...chain.map((t) => t.id), u.t.id], states: u.toState ? [u.toState.id] : [], path: u.from.id, needs: u.needs, alert: known(u.t) });
     }
     for (const e of map.entries.filter((x) => !x.status)) {
@@ -401,7 +511,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
       if (!got) continue;
       const last = got;
       cands.push({ id: `journey:${t.id}`, outcome: true, seq: [...chain.map((x) => x.to), e.id], labels: [...w.labels, label(e)],
-        recorded: [...w.steps, ...hopSteps(t), assertOf(got, "j-end")], expect: last,
+        recorded: [...w.steps, ...hopSteps(t), assertOf(got, "j-end"), ...endMore(got, arrivedMore(e, entry(t.from)!), shownAfter(e, t))], expect: last,
         entries: [root.id, ...(setupFor && entry(setupFor.at) ? [setupFor.at] : []), ...chain.map((x) => x.to), e.id], transitions: [...chain.map((x) => x.id), t.id], states: [], path: t.from, needs: [], alert: known(t) });
     }
     const hasChild = (id: string) => map.entries.some((x) => x.id !== id && trans(x.from ?? "")?.from === id);
@@ -474,7 +584,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
         const expect = fresh ? changeExpect(e, fresh) : null;
         const w = fresh && expect?.type === "element_visible" ? walk(chain, true) : null;
         if (!fresh || !expect || !w) continue;
-        const recorded = [...w.steps, assertOf(expect, "j-end")];
+        const recorded = [...w.steps, assertOf(expect, "j-end"), ...endMore(expect, shownAfter(e, trans(s.by), s))];
         add({ id: `after:${s.id}`, kind: "normal", title: `${what}, then ${label(e)} shows ${fresh}`, entries: [root.id, setupFor.at, ...chain.map((t) => t.to)], transitions: [...chain.map((t) => t.id), ...(s.by ? [s.by] : [])], states: [s.id], path: e.id,
           steps: recorded.filter((x) => x.action !== "navigate" && x.action !== "assert").map(shown), recorded, journey: true, expect, needs: [] }, "after");
         break;

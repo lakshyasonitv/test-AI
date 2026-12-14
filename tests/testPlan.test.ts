@@ -423,3 +423,22 @@ describe("TD-220: caseInputs and inputs are checked", () => {
     expect((await cases({ ids: [], caseInputs: { a: { b: "x".repeat(501) } } })).status).toBe(400);
   });
 });
+
+describe("the request on the route", () => {
+  it("a request over 500 characters is a 400 and no model is called; an exact 500 is accepted", async () => {
+    reply({ cases: [], gaps: [] });
+    const res = await post(OWNER, { prompt: "x".repeat(501) });
+    expect(res.status).toBe(400);
+    expect(vi.mocked(llm)).not.toHaveBeenCalled();
+    expect((await post(OWNER, { prompt: "payment ".repeat(10) })).status).toBe(200);
+    expect((await post(OWNER, { prompt: 5 })).status).toBe(400);
+  });
+  it("a request that matches no screen name still reaches the model, with the fallback flag", async () => {
+    reply({ cases: [], gaps: [] });
+    const res = await post(OWNER, { prompt: "zebra enclosure" });
+    expect(res.status).toBe(200);
+    expect(res.body.sliceFallback).toBe(true);
+    expect(res.body.slice).toEqual({ screens: 5, of: 5 });
+    expect(vi.mocked(llm)).toHaveBeenCalledTimes(1);
+  });
+});

@@ -7,7 +7,11 @@
 - [ ] Fix the 4 false alarms on the Deliver-to-a-different-person tick box cases
 - [x] F11 (AGENT_GOAL_CLICKS) and F12 (AGENT_GOAL_LITERALS): built, reviewed, 59 tests (2026-12-14, uncommitted)
 - [x] Round 1 committed + cassettes re-recorded, flags off (2026-12-14; not pushed)
-- [ ] Round 2: setup bug + EXPLORE_STRONG_CHECKS, builder running; review, Northwind check, commit (ask)
+- [ ] Round 2 built + reviewed (Greenleaf 9/12, 0 false alarms); final sweeps running; commit (ask)
+- [ ] REPLAY_FAIL_ON_SERVER_ERROR built + run for real (2026-12-14, uncommitted)
+- [ ] testPlan.ts still restates the old setup rule (~316-323); generator locate() heading fallback passes on any same-word text; explorer should record the cart after a setup move
+- [ ] Prompt + site map test plan (optional prompt, map slice, typed-value needs, UI box): built + reviewed 2026-12-14, uncommitted; not yet run on a real model
+- [ ] EXPLORE_DEEP_DOM (shadow DOM facts; frames recorded as blocked): built + reviewed 2026-12-14, uncommitted
 - [ ] Reach round: script buttons and New/Edit in explore on a test site, portals, virtual lists, pagination, iframes, shadow DOM in facts
 - [ ] Oracles: before/after diff checks (row added by this run), judged by the new score
 - [ ] Prompt + site map -> test cases -> run: design agreed with the user, then build on testPlan.ts
@@ -352,3 +356,5 @@
 - [ ] (2026-12-04) Sprint 4: re-record DONE (ef478e4); live baseline running; slice 1 built (ada7ef7), slices 2-3 building; then gates, merge 1->2->3, after-scorecard
 - [ ] Backlog: saucedemo.com -> www redirect keeps the run "waiting for sign-in" (origin check); "Open Menu" wasted click; report "Expected"/"Check" text shows the model plan note; repeated "Planned N fields" lines; goal steps not ticked on form-only runs.
 - [ ] (2026-12-04) Agentic discovery D1-D3 build (discovery/sprint1): slices 1-2 done; 3-4 building; then 5-6, 7; then regression phase incl. Sprint 4 resume
+
+- [ ] Northwind gets no gain from EXPLORE_STRONG_CHECKS or REPLAY_FAIL_ON_SERVER_ERROR (2/12 both ways): find why before trusting the Greenleaf number (2026-12-14)
