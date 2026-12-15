@@ -1,0 +1,87 @@
+name: Release container check
+
+on:
+  push:
+    branches: [lakshya/release-agentic-api-react]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    name: Build and smoke-test the production image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the production Dockerfile
+        run: docker build --tag testbench-release-check .
+
+      - name: Start the image with API testing and Agentic testing enabled
+        run: |
+          docker run --detach --name testbench-release-check --network none \
+            -e PORT=3000 -e AUTH_ENABLED=false -e DB_ENABLED=false \
+            -e REACT_UI_ONLY=true -e SALESFORCE_ENABLED=true \
+            -e SALESFORCE_OAUTH_ENABLED=true -e API_TESTS_ENABLED=true \
+            -e HTTP_API_TESTS_ENABLED=true -e RECORDER_ENABLED=true \
+            -e LIVE_PDF_TRIAL=true -e SITE_MODEL_ENABLED=true \
+            -e SITE_MAP_GRAPH_ENABLED=true -e EXPLORE_RECOVERY_ENABLED=true \
+            -e AGENT_SITE_MAP=true testbench-release-check
+
+      - name: Check routing, feature gates, and bundled Chromium
+        run: |
+          docker exec -i testbench-release-check node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { setTimeout as delay } from "node:timers/promises";
+          import { chromium } from "playwright";
+
+          const origin = "http://127.0.0.1:3000";
+          let health;
+          for (let attempt = 0; attempt < 30; attempt++) {
+            try {
+              const response = await fetch(origin + "/api/health", {
+                signal: AbortSignal.timeout(1_000),
+              });
+              if (response.ok) {
+                health = await response.json();
+                break;
+              }
+            } catch {
+              // The app can take a few seconds to start.
+            }
+            await delay(1_000);
+          }
+          assert.ok(health, "The production container did not become healthy");
+          for (const flag of [
+            "reactUiOnly", "apiTests", "httpApiTests", "salesforcePdfTrial",
+            "siteModel", "siteMapGraph", "exploreRecovery", "agentSiteMap",
+          ]) {
+            assert.equal(health[flag], true, `Expected health flag ${flag} to be enabled`);
+          }
+
+          const root = await fetch(origin + "/", { redirect: "manual" });
+          assert.equal(root.status, 302);
+          assert.equal(root.headers.get("location"), "/app/");
+          assert.equal((await fetch(origin + "/classic/")).status, 200);
+
+          const browser = await chromium.launch();
+          try {
+            const page = await browser.newPage();
+            const response = await page.goto(origin + "/app/");
+            assert.equal(response?.status(), 200);
+            await page.getByRole("link", { name: "API testing", exact: true }).waitFor();
+            await page.getByRole("link", { name: "Agentic testing", exact: true }).waitFor();
+          } finally {
+            await browser.close();
+          }
+          console.log("Production image booted and rendered API and Agentic navigation in Chromium.");
+          NODE
+
+      - name: Collect startup logs on failure
+        if: failure()
+        run: docker logs testbench-release-check || true
+
+      - name: Remove the test container
+        if: always()
+        run: docker rm -f testbench-release-check || true
