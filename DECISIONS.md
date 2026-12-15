@@ -2855,3 +2855,151 @@ A case whose spec the generator refuses for a vacuous assertion (`VacuousAsserti
 **Rejected.** Counting removable rows by name (misses title, aria-labelledby, shadow DOM); trusting a screen first reached after the setup; one pooled setup budget for any header-count-growing move.
 
 **Not done.** The budget is still pooled across setup moves (each counted, not distinct, TD-223 F7) on any screen (a wishlist add widens it by one); a form-submit remove button stays refused. See TD-222.
+
+## D-92. Salesforce API tests: their own format, and every expected result names its source (API_TESTS_ENABLED)
+
+**Context.** The user asked for API testing, Salesforce first, with the option of giving the expected result by hand. The known failure of AI-written API tests is that they assert whatever the API answered today, so a bug becomes the expected result.
+
+**Decision.** `src/apiTest/` is a separate small format run through the org connection, with three kinds: lifecycle, saved, refused. An expected result comes from a person, from an active validation rule copied at approval, from a field's own setting (required, length, digits, email), or from what the test itself sent. The model proposes field values and a rule's name; code writes the rule's message, drops any expected value that is not in the person's own text, and removes a field from what is sent when that field is what the test must prove. A refusal passes only when ONE error of the reply matches every expected part. Only approved tests are stored (D-27). The rule's message is never re-read at run time, so switching the rule off makes the test fail. A connection, limit or request problem is `error`, never passed or failed. A created record's id is stored before the next call, and it is deleted whatever happens, unless the person chose before the run to keep the records; those are listed, no later run touches them, and only a rollback the person asks for deletes them. Production orgs are refused even with `SALESFORCE_PRODUCTION_ORGS_ENABLED`.
+
+**Rejected.** An `api` step in the IR (it would touch the generator, the live walk, the step editor and replay, and these tests open no browser). Running Postman collections with Newman (executes uploaded code). Saving today's answer as the expected one.
+
+## D-93. API tests for any website: the person expects, secrets stay in memory, writes need a marked host (HTTP_API_TESTS_ENABLED)
+
+**Context.** The user asked for API testing beyond Salesforce. Unlike an org connection, the address is typed by a person, there is no describe to know the fields from, and a collection or a cURL command usually carries a live token.
+
+**Decision.** `src/apiTest/http/`, its own flag and format. (1) An expected result is picked or typed by a person, converted from a recognised Postman assertion, or a named HTTP convention (401 without a token); nothing is asserted because the API answered it today. (2) A secret is a `{{variable}}`: stored by name only, its value sent with each run and kept in memory. cURL and Postman files are parsed in the browser, saving refuses a literal secret, and what is stored comes from the template with secret-named fields of the answer hidden. (3) `send.ts` checks the address it really connects to (custom lookup, IP literals in every spelling), follows no redirect and uses no proxy. (4) POST, PUT, PATCH and DELETE go only to hosts an admin marked as test systems.
+
+**Rejected.** Newman or any execution of `pm.*` scripts (uploaded code). Storing sealed secrets (allowed by rule 5, but not asked for). Reusing the recorder's `isBlockedAddress` (TD-220).
+
+**D-92 amendment (scenarios).** A fourth kind, `scenario`: up to 25 steps (create, update, delete, check, approval) over records that point to each other by name, for linked records, triggers, flows and approvals. Expected results keep their sources; `org-flow` is new: `flows.ts` reads an active flow's definition without a model and drafts only a flow it understands completely (just over the edge, exactly on it, reached by an update), and saving believes the label only if the generator makes the same steps again. What a trigger should do comes from the person only: Apex code is never read into a prompt, because a test made from the code calls its bugs correct. Everything a scenario made is deleted newest first, and an approval that locks a record is withdrawn first.
+
+*D-94, D-95 and D-96 were numbered D-86, D-87 and D-88 on `main` before it was merged into `feat/qa-all-features` (2026-12-11), where those numbers were already taken. TD-223 was TD-204. Journal entries from before that date use the old numbers.*
+
+## D-94. "Create Jira bug": a person files a failed case as a Jira issue, from a form built from that project's own fields
+
+**Context.** The user wants a failed test to become a Jira issue: the user picks the issue type and any project, only the
+screenshot is attached, a person always presses Create, and the form lets them add or remove fields. Every Atlassian
+fact used was read from the REST v3 OpenAPI spec (`swagger-v3.v3.json`, fetched 2026-11-17), not recalled: the
+`action=create` filter on `GET /project/search`, the two createmeta endpoints and their field metadata (`required`,
+`hasDefaultValue`, `schema`, `allowedValues`), `POST /issue` and its `ErrorCollection`, the attachment upload (part
+`file`, header `X-Atlassian-Token: no-check`), `GET /issueLinkType` and `POST /issueLink`, the `write:jira-work` scope
+on the three writes, and the rule that `description`, `environment` and `textarea` custom fields take ADF.
+
+**Decision.** Behind `JIRA_BUGS_ENABLED` (needs `JIRA_ENABLED`; default off — no button, the sign-in asks for read
+only, every new route 404s, `/api/health` and `/api/jira/status` unchanged):
+- **Write scope only while the flag is on.** `jiraScopes()` adds `write:jira-work`; Atlassian requires a fresh
+  consent for a scope change, so a sign-in made before is read-only. `accessible-resources` says per site which
+  scopes the sign-in carries; a site without write gets `canWrite` false and the form says "Reconnect Jira".
+- **The form is built from Jira, per project and issue type** (`src/jira/bugs.ts`, `normalizeFields`): required
+  fields shown and not removable, everything else one "+ Add field" away. Kinds: single-line text, rich text (sent as
+  ADF), number, date, date-time, a choice or several (Jira's own `allowedValues`, sent by id), labels. A field Jira
+  fills by default (reporter, often priority) does not block. Person and other unusual fields are "set in Jira after
+  creating"; if one is REQUIRED, the form says so and Create stays off. Sub-task types are left out (they need a parent).
+- **The browser proposes; the server checks** (the project's central rule). `POST .../jira-bug` re-reads the field
+  list from Jira and `buildIssueFields` checks every value against it — the field is on this create screen, the
+  value is the right kind, a choice is one of Jira's ids, every required field is present — before anything is
+  sent. A field the browser invented is refused, not passed through.
+- **Prefilled from the run's own, already-scrubbed files** (`src/server/jiraBugDraft.ts`): summary "Test failed:
+  <title>"; description with the URL, what the test checks, expected, where it stopped and the error (terminal colour
+  codes removed), the steps as sentences (`formatIrStep`, so credentials stay `${env:...}`), and the AI diagnosis
+  labelled as AI-written. The prompt (`00-input.json`) is never copied — it is the one input a password may be typed
+  into. The screenshot path from the summary must be a `.png` inside this run's directory.
+- **The issue first, then the extras.** Create, then attach the screenshot, then link the story with Jira's
+  "Relates" type (looked up by name; a renamed or deleted type is reported, never guessed). If an extra fails the
+  issue still exists and the reply says what did not happen.
+- **Remembered per case** in `runs/<id>/cases/<case>/jira-bugs.json`; reopening says "Already reported as KEY", with
+  "Create another anyway".
+- **Routes**, all new: `GET /api/jira/bug/projects`, `GET /api/jira/bug/projects/:jiraProjectId/issuetypes`,
+  `GET .../issuetypes/:issueTypeId/fields`, `GET` and `POST /api/runs/:runId/cases/:caseId/jira-bug` (tester, through
+  the same run-access check as every run route; both in the isolation tables). `/api/jira/status` sites gain
+  `canWrite` and `/api/health` gains `jiraBugs: true`, only while the flag is on.
+- **Browser:** a "Create Jira bug" button on failed, blocked and cut-short cards, opening an inline panel like
+  "Save case" (no new CSS class; the `hidden` attribute, not `.hidden`). If the run's prompt is the story "Fetch
+  story" filled in, the story key is offered for the link.
+
+**Rejected.** *Filing automatically on failure* — the user's rule, and a broken test would fill Jira with junk.
+*A fixed form (summary, description, priority)* — every Jira project requires different fields, so it would fail on
+most real projects. *Trusting the browser's field list* — the form is a proposal. *Attaching video and the report* —
+user's choice; screenshots are small. *A person picker* — searching users needs another scope (`read:jira-user`).
+
+**Not verified yet.** Never run against a real Atlassian site — Atlassian was faked in tests and in the browser check
+(a real server, Atlassian stubbed in-process, Chromium clicking through connect, project, type, add/remove fields, a
+refused Create, create, and "already reported"). The Atlassian app in the console must also have `write:jira-work`
+added before anyone can consent to it. See TECH_DEBT.md TD-223.
+
+## D-95. "Browse Jira": pick a Jira project, tick up to 10 tickets, run one test per ticket with review on
+
+**Context.** The user wants to start tests from Jira without typing ticket keys: see their Jira projects, open one,
+tick tickets, and run them. Their choices: all ticket types, review before each run, at most 10 per batch, one
+Testbench project (and website) per batch. And: keep it simple, and do not affect any other feature. Atlassian facts
+from the REST v3 OpenAPI spec (fetched 2026-11-17): `GET /project/search?action=browse&expand=issueTypes`, and
+`GET /search/jql` (`issues`, `nextPageToken`, `isLast`; the older `GET /search` is marked deprecated). Both need only
+`read:jira-work`, which the sign-in already asks for, so nobody consents again.
+
+**Decision.** Behind `JIRA_BROWSE_ENABLED` (needs `JIRA_ENABLED`; default off — no button, every new route 404s,
+`/api/health` and History rows unchanged):
+- **Read-only towards Jira** (`src/jira/browse.ts`). The ticket search is built on the server (`buildTicketJql`): the
+  project key must have a key's shape, the status is one of three fixed status categories, the type is a quoted JQL
+  string, and free text is reduced to plain words and quoted, so nothing typed can add search terms.
+- **No new way to start a run.** The browser starts each ticket through the ordinary `POST /api/runs` with the same
+  body the Run button sends (`prompt` = the ticket's title and description from the existing "Fetch story" route,
+  the Testbench project's website, `coverage`, the current options plus `gateReview: true`, `projectId`), so every
+  permission and project check a run has already applies, unchanged. One after another; at most 10.
+- **Progress** is read from the existing `/state` and `/case-selection-status` routes, as the run screen does.
+- **History shows the ticket.** `POST /api/runs/:runId/jira-ticket` (new, tester, run-access checked) writes
+  `jira-ticket.json` in the run's folder; `summariseRun` adds an optional `jiraKey` only when that file exists, and
+  the four History lists prefix `[KEY] `. Every other run's row keeps its exact shape.
+- **Browser:** a "Browse Jira" button on the Jira row and one panel (projects → tickets → set up → progress); no new
+  CSS class, the `hidden` attribute (not `.hidden`), no `showView`.
+- **"+ New project" in the set-up step** (added 2026-12-07, user's choice): a project name and a website address, for
+  admins and owners only. The button is drawn only for them (sign-in off: the local owner); the server's existing
+  `POST /api/projects` already refuses anyone below admin, which is the real guarantee. The address must be http(s)
+  with a dotted host ("shop.example.com" becomes https://). The new project is selected straight away. Testers pick an
+  existing project, as before.
+
+**Rejected.** *A batch route on the server* — it would repeat the 250-line run route's checks, which have changed
+twice recently (D-84, TD-193); calling the route itself cannot drift from it. *Changing the run's prompt to mention
+the ticket* — that would change what the AI sees. *Ticket counts per project* — Atlassian marks `insight` experimental.
+
+**Not verified yet.** Never run against a real Atlassian site; the browser check used a simulated Jira and answered
+"start a run" with fake run ids (no AI, no cost). A run that needs a login still asks for it on its own run screen;
+the batch list then says "Running" until it is answered.
+
+## D-96. The Jira sign-in renews itself with a refresh token, in memory only, for every user (no setting)
+
+**Context.** A Jira sign-in ended after about an hour (D-71 asked for no `offline_access`, so there was no refresh
+token). The user chose the smallest fix: keep the refresh token in memory only (so a server restart still means
+"Connect Jira" again), and explicitly asked for **no setting and no new control** — it works for every user. That is a
+deliberate exception to the platform rule that new behaviour ships behind an off-by-default flag (CLAUDE.md rule 2),
+recorded here so nobody "fixes" it back. Atlassian facts read from its OAuth 2.0 (3LO) page on 2026-12-02: "add
+`offline_access` to the scope parameter of the authorization URL" (nothing to set in the developer console); refresh is
+`POST auth.atlassian.com/oauth/token` with `grant_type: refresh_token`, `client_id`, `client_secret`, `refresh_token`;
+"Every new refresh token returned invalidates the refresh token used"; a rotating refresh token expires after 90 days
+unused; the page states no access-token lifetime and no absolute maximum.
+
+**Decision.**
+- The sign-in link adds `offline_access`; the callback keeps the refresh token beside the access token, in the same
+  in-memory map (`session.ts`). Never on disk, in the database, in a log, or sent to the browser.
+- `liveConnection` (`src/jira/refresh.ts`) is how every Jira route reads a connection: when the hour is up and a
+  refresh token exists, it renews, keeps the NEW refresh token, and carries on. One renewal at a time per user —
+  concurrent requests share it, because a second renewal would send a token Atlassian has just disabled.
+- Atlassian refusing the refresh token (400/401/403) forgets the connection: "Connect Jira" again. Jira unreachable
+  (5xx, timeout) keeps it, and the request says to try again — an outage is not a sign-out.
+- **No change if Atlassian sends no refresh token:** the connection then ends with its hour, exactly as before.
+- Everyone signed in before this connects once more (the scope list changed).
+
+**Rejected.** *Storing the refresh token encrypted in the database* (would also survive restarts, via the Salesforce
+code's `secretStore.ts`) — the user chose memory only for now; it remains the next step if restarts become the
+annoyance. *A setting to turn it off* — the user asked for none.
+
+**Not verified yet.** Never run against a real Atlassian site; Atlassian was faked in `tests/jiraRefresh.test.ts`
+(renewal body, rotation, one shared renewal, refusal, outage, no token, disconnect, nothing in logs).
+
+**D-92 amendment (many records, 2026-12-11).** A scenario step `createMany` saves 2 to 200 records of one object in ONE
+sObject Collections call with `allOrNone`, as a data load does, so a trigger or flow sees them together; every record must be
+saved. `{{n}}` in a value is the record's number. Its records cannot be named by a later step (a step is about one record);
+a check on a parent (a roll-up, a count) is how a person states the expected result. Clean-up deletes them 200 to a call
+before the single records, and the store is written once per batch (`onCreatedMany`, `onDeletedMany`, `onKeptMany`):
+200 single writes would take minutes. Rejected: a model drafting bulk tests from Apex code (the code's own behaviour
+would become the expected result, the D-92 rule).

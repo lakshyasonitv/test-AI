@@ -7,7 +7,10 @@ import { Busy } from "./Icon";
 export function useHeal(runId: string, caseId: string, enabled: boolean) {
   const [state, setState] = useState<HealState | null>(null);
   const [off, setOff] = useState(false);
-  const load = useCallback(() => getHeal(runId, caseId).then(setState, (e) => {
+  const load = useCallback(() => getHeal(runId, caseId).then((result) => {
+    if (!result.status) { setOff(true); return; } // Automatic replay healing has its own review panel.
+    setState(result);
+  }, (e) => {
     setState(null);
     if (e instanceof ApiError && e.status === 404 && e.code === "heal-off") setOff(true); // flag off: show nothing
   }), [runId, caseId]);

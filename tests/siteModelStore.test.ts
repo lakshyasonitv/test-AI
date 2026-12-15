@@ -1,3 +1,4 @@
+process.env.SITE_MODEL_ENABLED = "true";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";

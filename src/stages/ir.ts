@@ -1,3 +1,7 @@
+import { assignPersonas, personaProblems, stripModelLogin } from "./personas.js";
+import { enforceLoginByCode, loginByCodeEnabled } from "./loginByCode.js";
+import { assertionLiveVerifyEnabled, verifyAssertionsLive } from "./assertionVerify.js";
+import { currentRunPersonas, personaCacheDimension, personaGuidanceForIr } from "../runPersonas.js";
 import { llm, providerFor, cacheModelDimension } from "../llm/client.js";
 import { LlmBudget } from "../llm/llmBudget.js";
 import { parseJson } from "../llm/json.js";
@@ -18,8 +22,8 @@ import { hollowPassGuardsEnabled, isPositiveCase, describeMarkers } from "./holl
 import { applyTestData, dateTimeFills, datedFieldChecks, testDataEnabled } from "./testData.js";
 import {
   applyCredentials, credentialPolicyFor, promptCarriesCredentials,
-  credentialFieldMap, credentialKindForTarget, credentialFieldsNeeded, envValueRef,
-  NEGATIVE_CATEGORIES, type Credentials, type CredentialKind,
+  credentialFieldMap, credentialKindForTarget, credentialFieldsNeeded, envValueRef, isEnvValueRef,
+  NEGATIVE_CATEGORIES, type Credentials, type CredentialFieldMap,
 } from "./credentials.js";
 import { fixedLoginRun, sameSalesforceApp } from "./salesforceOrgLogin.js";
 import { llmCacheGet, llmCacheSet, makeCacheKey, isCacheableResult, llmCacheVersion } from "../kb/llmCache.js";
@@ -752,7 +756,7 @@ export function irAlreadyLogsIn(ir: IR, auth: AuthOutcome | undefined, model: Ap
  * already added); this function only decides WHAT.
  */
 export function swapInRecordedLogin(
-  steps: Step[], auth: AuthOutcome | undefined, fieldMap: Map<string, CredentialKind>,
+  steps: Step[], auth: AuthOutcome | undefined, fieldMap: CredentialFieldMap,
 ): Step[] | null {
   if (auth?.status !== "authenticated" || !auth.loginUrl || !auth.loginSteps?.length) return null;
   const recorded = new Set(auth.loginSteps.filter((s) => s.credential).map((s) => s.css.toLowerCase()));
@@ -977,6 +981,29 @@ export function groundingError(
           `hidden (likely a responsive/mobile-only control not shown at this viewport) — it cannot ` +
           `be asserted visible. Pick a different, currently-visible element instead.` }
       : null;
+  // The same responsive-hidden control as the TARGET OF AN ACTION. A desktop run cannot click a
+  // hamburger that is display:none at its viewport (run 2026-11-30T13-39-47: "Toggle menu", while the
+  // sidebar's own links were on screen), so the step is refused and the model picks the visible way.
+  // NOT refused when something just before can reveal it — a preceding click/press (a menu item that
+  // opens with its menu) or the step's own hover/click preAction — which is how hidden-until-opened
+  // controls legitimately work. Only bites when discovery measured visibility (live DOM); a static
+  // parse records every element visible, so it changes nothing there.
+  const hiddenActionError = (idx: number, roleOrCss: string, el: Element) => {
+    // HIDDEN_ACTION_CHECK_ENABLED (default off, rule 2): off, this returns null and grounding is
+    // exactly as before.
+    if (process.env.HIDDEN_ACTION_CHECK_ENABLED !== "true") return null;
+    const step = ir.steps[idx];
+    if (el.visible !== false || step.preAction) return null;
+    if (!["click", "fill", "select", "check", "press"].includes(step.action)) return null;
+    const prev = ir.steps[idx - 1];
+    if (prev && (prev.action === "click" || prev.action === "press")) return null;
+    return {
+      index: idx,
+      message: `Step ${step.id} acts on ${roleOrCss}, which is hidden at this screen size (likely a ` +
+        `mobile-only control such as a menu toggle, not shown on a desktop screen) and nothing before ` +
+        `it opens it. Use the control that is visible on the page instead (for example the menu's own link).`,
+    };
+  };
   // ponytail: strip decorative glyphs (+, emoji, bullets) for fuzzy name matching —
   // catches "+ Add New" vs "Add New" without the unsound reverse-direction check.
   const stripGlyphs = (s: string) => s.replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
@@ -1363,7 +1390,7 @@ export function groundingError(
       // that holds at this step), else the model-wide one.
       const known = (screenPage?.elements.find((e) => e.css?.toLowerCase() === t.css!.toLowerCase()))
         ?? bySelector.get(t.css.toLowerCase());
-      const hiddenErr = known && hiddenVisibleAssertError(index, `css="${t.css}"`, known);
+      const hiddenErr = known && (hiddenVisibleAssertError(index, `css="${t.css}"`, known) ?? hiddenActionError(index, `css="${t.css}"`, known));
       if (hiddenErr) return hiddenErr;
       const disErr = disabledTargetErr(index, step, known);
       if (disErr) return disErr;
@@ -1622,7 +1649,8 @@ export function groundingError(
     }
     const disErr = disabledTargetErr(index, step, matched);
     if (disErr) return disErr;
-    const hiddenErr = matched && hiddenVisibleAssertError(index, `role="${t.role}" name="${t.name}"`, matched);
+    const hiddenErr = matched && (hiddenVisibleAssertError(index, `role="${t.role}" name="${t.name}"`, matched)
+      ?? hiddenActionError(index, `role="${t.role}" name="${t.name}"`, matched));
     if (hiddenErr) return hiddenErr;
     // ponytail: self-correct to the app model's literal name so Playwright matches
     t.name = matchedName;
@@ -2418,7 +2446,8 @@ Example — handling duplicate selectors with nth:
   ]
 }`;
   // "" unless this is a Salesforce run — then `system`, and the cache key that hashes it, differ.
-  const system = baseSystem + salesforceGuidance("ir");
+  // PERSONAS_ENABLED: "" without personas, so the prompt and its key are byte-identical to before.
+  const system = baseSystem + salesforceGuidance("ir") + personaGuidanceForIr();
 
   // Keyed AFTER `system` is built, and on `system` itself. The disk half of this cache never
   // expires, so anything the key omits is served stale forever — and the prompt was the
@@ -2455,6 +2484,8 @@ Example — handling duplicate selectors with nth:
     entryUrl, system, cacheModelDimension("main"), llmCacheDimension("main"), llmCacheVersion(), ...mapSignature,
     // TD-139: an IR cached before the request-values check could replay one that drops the values.
     ...(currentRunTargetApp() === "salesforce" ? ["ir-values:1", `sf-micro:${SALESFORCE_MICRO_ELEMENTS}`] : []),
+    // TD-222: an IR cached before it can hold the real password's reference in a box that is not the login's.
+    ...(creds ? ["login-fields:1"] : []),
     // TD-162: an IR cached without the guard can end on the page's own error. Only guarded cases' keys change.
     ...(refuseErrors ? ["hollow-guards:1"] : []),
     // D-85: screen mode grounds differently (and every screen-mode run may take one more attempt when
@@ -2490,7 +2521,10 @@ Example — handling duplicate selectors with nth:
     // D-65: a fixed-login compile swaps a login case's own login for the recorded one, so it must
     // never share a cache entry with a compile that does not. Absent when off: every key unchanged.
     // D-70 adds sf-post-login: IRs cached before the post-login correction must not be served again.
-    ...(fixedLoginRun() ? ["sf-fixed-login:1", "sf-post-login:1"] : []));
+    ...(fixedLoginRun() ? ["sf-fixed-login:1", "sf-post-login:1"] : []),
+    // PERSONAS_ENABLED: an IR grounded by walks signed in as one set of accounts is never served to
+    // another (names + a fingerprint of each persona's account). [] without personas: key unchanged.
+    ...personaCacheDimension());
   const cached = llmCacheGet<IR>(cacheKey);
   if (cached) return { ir: cached, updatedAppModel: appModel };
 
@@ -3130,10 +3164,37 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
       }
     }
 
+    // PERSONAS_ENABLED: each persona signs in with its own login block (meta.personas), built in code
+    // from the recorded login — so a login the model wrote is removed, every step is assigned to a
+    // persona of THIS run (carried forward, matched by name, never guessed), and anything left that
+    // would run as the wrong user is rejected and retried (personaProblems). No default prefix.
+    const runPersonas = currentRunPersonas();
+    if (runPersonas) {
+      const pwFieldMap = credentialFieldMap(currentModel);
+      const recordedCss = new Set((currentModel.auth?.loginSteps ?? []).filter((s) => s.credential).map((s) => s.css.toLowerCase()));
+      const isLoginFill = (s: Step) => s.action === "fill"
+        && (!!isEnvValueRef(s.value)
+          || (!!s.target?.css && recordedCss.has(s.target.css.toLowerCase()))
+          || credentialKindForTarget(s.target, pwFieldMap) === "password");
+      const before = parsed.data.steps.length;
+      const stripped = stripModelLogin(parsed.data.steps, isLoginFill, currentModel.auth?.loginUrl);
+      if (stripped.length !== before) console.log(`[ir] personas: removed ${before - stripped.length} sign-in step(s) the model wrote — each persona signs itself in`);
+      const assigned = assignPersonas(stripped, runPersonas.defs.map((d) => d.name));
+      if ("error" in assigned) { console.log("[ir] persona refused:", assigned.error); reject("persona", assigned.error); continue; }
+      if (!assigned.steps.length) { reject("persona", "no steps are left once the sign-in steps are removed"); continue; }
+      parsed.data.steps = assigned.steps;
+      const used = new Set(assigned.steps.map((s) => s.persona));
+      parsed.data.meta.personas = runPersonas.defs.filter((d) => used.has(d.name));
+      const problem = personaProblems(parsed.data);
+      if (problem) { console.log("[ir] persona refused:", problem); reject("persona", problem); continue; }
+    }
+
     // Sign in BEFORE grounding. The spec runs in a fresh browser with no session, and so does
     // liveExtend's grounding replay — without this the flow bounces to the login page and every
     // step past the first fails to ground.
-    if (needsLoginPrefix(testCase, currentModel.auth)
+    if (runPersonas) {
+      // Signed in per persona above; no default login prefix.
+    } else if (needsLoginPrefix(testCase, currentModel.auth)
       && !irAlreadyLogsIn(parsed.data, currentModel.auth, currentModel)) {
       const prefix = buildLoginPrefix(currentModel.auth);
       if (prefix.length) {
@@ -3158,6 +3219,25 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
           const moved = redirectPostLoginNavigate(parsed.data.steps, loginLength, currentModel.auth, origin);
           if (moved) console.log(`[ir] step ${moved}: navigate to the login page after signing in -> the page the login lands on`);
         }
+      }
+    }
+
+    // LOGIN_BY_CODE_ENABLED: sign-in decided by code, never by the model (loginByCode.ts). Personas
+    // already sign each persona in by code above.
+    if (!runPersonas && loginByCodeEnabled()) {
+      const fix = enforceLoginByCode({
+        steps: parsed.data.steps,
+        isLoginCase: !needsLoginPrefix(testCase, currentModel.auth),
+        credPolicy,
+        auth: currentModel.auth,
+        fieldMap: credentialFieldMap(currentModel),
+        baseUrl: origin,
+        recordedLogin: buildLoginPrefix(currentModel.auth),
+      });
+      if (fix && "reject" in fix) { console.log("[ir] login refused:", fix.reject); reject("login", fix.reject); continue; }
+      if (fix) {
+        parsed.data.steps = fix.steps;
+        for (const n of fix.notes) console.log(`[ir] login by code: ${n}`);
       }
     }
 
@@ -3597,6 +3677,14 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
         reject("contradicts-case", contradiction.message);
         lastContradiction = { ir: parsed.data, ...contradiction };
         continue;
+      }
+      // ASSERTION_LIVE_VERIFY_ENABLED (A4): every check tried on the real page. Last, so every guard
+      // above has already judged the IR; it only keeps, re-spells or removes asserts, never adds one.
+      if (assertionLiveVerifyEnabled()) {
+        const checked = await verifyAssertionsLive(parsed.data, currentModel, creds, credPolicy,
+          refuseErrors ? { errorSignals: true } : {});
+        console.log(`[ir] live assertion check: ${checked.kept} held, ${checked.corrected} re-spelled, ${checked.dropped.length} removed, ${checked.unchecked} not checkable`);
+        parsed.data = checked.ir;
       }
       console.log("[ir] all steps grounded, returning");
       return { ir: finalize(parsed.data), updatedAppModel: currentModel };

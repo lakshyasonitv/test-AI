@@ -21,6 +21,8 @@ export interface Health {
   defaults: { gateReview: boolean; selfHeal: boolean };
   /** RECORDER_ENABLED on the server: "Record a flow" is offered on a project. */
   recorder: boolean;
+  /** PERSONAS_ENABLED: steps can be assigned to personas (recorder and New test). */
+  personas: boolean;
   liveStoreTrial?: boolean;
   salesforcePdfTrial?: boolean;
   /** SALESFORCE_ENABLED + SALESFORCE_OAUTH_ENABLED: org connections exist, so a project can bind one (D-87). */
@@ -33,6 +35,14 @@ export interface Health {
   exploreTestPlan?: boolean;
   /** REACT_UI_ONLY: "/" opens this app and the classic UI is only a back-up, so no page links into it. */
   reactUiOnly?: boolean;
+  /** SITE_MODEL_ENABLED: the Site map tab, Explore again, case suggestions and the stale-case chip are offered. */
+  siteModel?: boolean;
+  /** EXPLORE_RECOVERY_ENABLED: explore backtracks and asks when stuck; the coverage panel words an early stop accordingly. */
+  exploreRecovery?: boolean;
+  /** API_TESTS_ENABLED: the API tests tab is offered on a Salesforce project. */
+  apiTests?: boolean;
+  /** HTTP_API_TESTS_ENABLED: API tests for any website (typed request, cURL, Postman) are offered on a non-Salesforce project. */
+  httpApiTests?: boolean;
 }
 
 /** True when the server says the React app is the only UI (REACT_UI_ONLY): hide every link into the classic UI. */
@@ -59,6 +69,7 @@ export function loadHealth(): Promise<Health> {
         platformAdmins: h?.platformAdmins === true,
         defaults: { gateReview: h?.defaults?.gateReview === true, selfHeal: h?.defaults?.selfHeal === true },
         recorder: h?.recorder === true,
+        personas: h?.personas === true,
         liveStoreTrial: h?.liveStoreTrial === true,
         salesforcePdfTrial: h?.salesforcePdfTrial === true,
         salesforceOAuth: h?.salesforceOAuth === true,
@@ -66,8 +77,17 @@ export function loadHealth(): Promise<Health> {
         agentSiteMap: h?.agentSiteMap === true,
         exploreTestPlan: h?.exploreTestPlan === true,
         reactUiOnly: h?.reactUiOnly === true,
+        siteModel: h?.siteModel === true,
+        exploreRecovery: h?.exploreRecovery === true,
+        apiTests: h?.apiTests === true,
+        httpApiTests: h?.httpApiTests === true,
       }))
-      .catch(() => ({ platformAdmins: false, defaults: { gateReview: false, selfHeal: false }, recorder: false }));
+      .catch(() => {
+        // Not cached: a page opened while the server was restarting kept "recorder off" (and hid
+        // the Record menu item) until a full reload. The next call asks again.
+        healthPromise = null;
+        return { platformAdmins: false, defaults: { gateReview: false, selfHeal: false }, recorder: false, personas: false };
+      });
   }
   return healthPromise;
 }

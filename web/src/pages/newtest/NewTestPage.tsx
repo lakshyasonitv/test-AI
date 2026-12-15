@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Fo
 import { api, ApiError, type Project } from "../../lib/api";
 import { go } from "../../lib/router";
 import { JiraRow } from "./components/JiraRow";
+import { PersonasField } from "./components/PersonasField";
 import { proRunWarnings, usePro } from "./hooks/usePro";
 import { useSalesforce } from "./hooks/useSalesforce";
 import { runOptions as sharedRunOptions, useRunOptions } from "../../lib/runOptions";
@@ -44,10 +45,13 @@ export function NewTestPage() {
 
   // ---------------------------------------------------------------- server-driven extras
   const [health, setHealth] = useState<Health | null>(null);
-  const [authRequired, setAuthRequired] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState("");
   const [projectFresh, setProjectFresh] = useState(false);
+  // PERSONAS_ENABLED: the users this generated test acts as (sent only when the server has the flag on).
+  const [personas, setPersonas] = useState<string[]>([]);
+  // Salesforce org-connection run: the connected user each persona signs in as.
+  const [personaConns, setPersonaConns] = useState<Record<string, string>>({});
   // The header's Settings toggles (one shared store, like the classic popover). Only keys the person
   // toggled are sent; untouched, the server keeps its own configured default.
   useRunOptions();
@@ -74,11 +78,12 @@ export function NewTestPage() {
 
   useEffect(() => {
     api<Health>("/api/health").then((h) => setHealth(h ?? {})).catch(() => setHealth({}));
-    api<{ authEnabled?: boolean }>("/api/auth/config").then((c) => setAuthRequired(!!c?.authEnabled)).catch(() => {});
   }, []);
 
-  const platformModel = health?.platformAdmins === true;
-  const showPicker = platformModel && authRequired;
+  // The Project picker is for everyone now, not only platform admins with sign-in on: POST /api/runs
+  // has always accepted an optional `projectId` and checks the caller may see that project
+  // (assertProjectVisible), so choosing one only files the run where the person meant it to go.
+  const showPicker = true;
   useEffect(() => {
     if (!showPicker) return;
     call<{ projects?: Project[] }>("/api/projects")
@@ -159,7 +164,15 @@ export function NewTestPage() {
       : runOptions;
     // D-72: "Explore the site again" adds `freshDiscovery` for this run only, never on an org-connection run.
     const freshBox = health?.projectDiscovery === true;
-    const baseOptions = freshBox && projectFresh && !(sfOn && conn) ? { ...baseOptions0, freshDiscovery: true } : baseOptions0;
+    const baseOptions1 = freshBox && projectFresh && !(sfOn && conn) ? { ...baseOptions0, freshDiscovery: true } : baseOptions0;
+    // Additive optional field; absent when empty or the flag is off, so the request is as before.
+    const baseOptions = health?.personas === true && personas.length
+      ? {
+        ...baseOptions1, personas,
+        // Additive: only on an org-connection run, the connection each persona signs in through.
+        ...(sfOn && conn ? { sfPersonaConnections: Object.fromEntries(personas.map((p) => [p, personaConns[p] ?? ""])) } : {}),
+      }
+      : baseOptions1;
     if (freshBox) setProjectFresh(false);
 
     try {
@@ -167,7 +180,7 @@ export function NewTestPage() {
         prompt: text, url: absoluteUrl, coverage,
         options: proOptions ? { ...baseOptions, ...proOptions } : baseOptions,
         // D-84: the project picked on New test; POST /api/runs already accepts an optional projectId.
-        ...(platformModel && projectId ? { projectId } : {}),
+        ...(projectId ? { projectId } : {}),
       }));
       if (!runId) throw new Error("Server didn't return a run id");
       // The run screen's warnings panel starts with everything intake already said.
@@ -234,6 +247,12 @@ export function NewTestPage() {
               </button>
             </div>
 
+            {health?.personas === true && (
+              <PersonasField personas={personas} onChange={setPersonas}
+                {...(sf.flags.targetApp && sf.targetChecked && sf.conn
+                  ? { connections: sf.users, picked: personaConns, onPick: (p: string, id: string) => setPersonaConns((m) => ({ ...m, [p]: id })) }
+                  : {})} />
+            )}
             <SalesforceControls sf={sf} />
             {health?.specIntake === true && <ProToggle pro={pro} />}
             {health?.projectDiscovery === true && (

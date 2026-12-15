@@ -1,3 +1,4 @@
+process.env.SITE_MODEL_ENABLED = "true";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { existsSync, readFileSync, rmSync } from "node:fs";

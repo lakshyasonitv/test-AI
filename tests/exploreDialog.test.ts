@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { chromium, type Browser, type Page } from "playwright";
 import { clearCover, readFacts } from "../src/explore/page.js";
 import { newMap, observe, type ExploreMap } from "../src/explore/map.js";
@@ -8,7 +8,8 @@ let browser: Browser, page: Page;
 beforeAll(async () => { browser = await chromium.launch(); page = await browser.newPage(); });
 afterAll(async () => { await browser.close(); });
 // setContent keeps the window: a flag one test set (window.cancelled) would leak into the next.
-beforeEach(async () => { await page.goto("about:blank"); });
+beforeEach(async () => { vi.stubEnv("EXPLORE_RECOVERY_ENABLED", "true"); await page.goto("about:blank"); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 // A dialog with no dialog markup: a fixed full-screen div over the page, closed only by its Cancel button.
 const ADMIN = (overlay: string) => `<main><h1>Admin Panel</h1><h2>Modules</h2>

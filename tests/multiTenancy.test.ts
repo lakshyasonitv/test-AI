@@ -239,6 +239,7 @@ function materialise(runId: string): void {
 
 beforeEach(() => {
   process.env.AUTH_ENABLED = "true";
+  process.env.SITE_MODEL_ENABLED = "true";
   process.env.DB_ENABLED = "true";
   process.env.SUPABASE_URL = "https://fake.supabase.co";
   process.env.SUPABASE_PUBLISHABLE_KEY = "fake-publishable";
@@ -254,7 +255,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  for (const k of ["AUTH_ENABLED", "DB_ENABLED", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) {
+  for (const k of ["AUTH_ENABLED", "DB_ENABLED", "SITE_MODEL_ENABLED", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) {
     if (ORIGINAL_ENV[k] === undefined) delete process.env[k];
     else process.env[k] = ORIGINAL_ENV[k]!;
   }
@@ -324,7 +325,6 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "delete org A's suite", method: "delete", path: `/api/suites/${SUITE_A}`, mounted: "DELETE /api/suites/:suiteId" },
   { name: "read org A's suite cases", method: "get", path: `/api/suites/${SUITE_A}/cases`, mounted: "GET /api/suites/:suiteId/cases" },
   { name: "read org A's suite overview", method: "get", path: `/api/suites/${SUITE_A}/overview`, mounted: "GET /api/suites/:suiteId/overview" },
-  { name: "download org A's suite", method: "get", path: `/api/suites/${SUITE_A}/download`, mounted: "GET /api/suites/:suiteId/download" },
   { name: "add a case to org A's suite", method: "post", path: `/api/suites/${SUITE_A}/cases`, body: { caseId: CASE_B }, mounted: "POST /api/suites/:suiteId/cases" },
   { name: "remove a case from org A's suite", method: "delete", path: `/api/suites/${SUITE_A}/cases/${CASE_A}`, mounted: "DELETE /api/suites/:suiteId/cases/:caseId" },
   { name: "reorder org A's suite", method: "patch", path: `/api/suites/${SUITE_A}/order`, body: { caseIds: [CASE_A] }, mounted: "PATCH /api/suites/:suiteId/order" },
@@ -360,6 +360,7 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "read org A's case report as PDF", method: "get", path: `/api/runs/${RUN_A}/report.pdf`, mounted: "GET /api/runs/:runId/report.pdf" },
   { name: "read org A's case report as Excel", method: "get", path: `/api/runs/${RUN_A}/report.xlsx`, mounted: "GET /api/runs/:runId/report.xlsx" },
   { name: "answer org A's credential prompt", method: "post", path: `/api/runs/${RUN_A}/credentials`, body: { skip: true }, mounted: "POST /api/runs/:runId/credentials" },
+  { name: "answer org A's verification-code prompt", method: "post", path: `/api/runs/${RUN_A}/otp`, body: { skip: true }, mounted: "POST /api/runs/:runId/otp" },
   { name: "answer org A's selection gate", method: "post", path: `/api/runs/${RUN_A}/case-selection`, body: { action: "done", selectedIndexes: [0] }, mounted: "POST /api/runs/:runId/case-selection" },
   { name: "rewrite org A's gate case", method: "post", path: `/api/runs/${RUN_A}/case-selection/rewrite`, body: { title: "t", steps: ["s"], instruction: "i" }, mounted: "POST /api/runs/:runId/case-selection/rewrite" },
   { name: "delete org A's run", method: "delete", path: `/api/runs/${RUN_A}`, mounted: "DELETE /api/runs/:runId" },
@@ -371,8 +372,14 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "start a heal on org A's run case", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal`, body: {}, mounted: "POST /api/runs/:runId/cases/:caseId/heal-proposal" },
   { name: "approve a heal on org A's run case", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/approve`, body: { expectedVersion: 1 }, mounted: "POST /api/runs/:runId/cases/:caseId/heal-proposal/approve" },
   { name: "reject a heal on org A's run case", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/reject`, body: {}, mounted: "POST /api/runs/:runId/cases/:caseId/heal-proposal/reject" },
+  // D-94: the draft carries org A's steps, errors and screenshot; the create would file them in Jira.
+  { name: "read org A's case as a Jira bug draft", method: "get", path: `/api/runs/${RUN_A}/cases/case-0/jira-bug`, mounted: "GET /api/runs/:runId/cases/:caseId/jira-bug" },
+  { name: "file org A's case as a Jira bug", method: "post", path: `/api/runs/${RUN_A}/cases/case-0/jira-bug`, body: { projectId: "10000", issueTypeId: "10004", fields: {} }, mounted: "POST /api/runs/:runId/cases/:caseId/jira-bug" },
+  // D-95: writes into org A's run folder.
+  { name: "note a Jira ticket on org A's run", method: "post", path: `/api/runs/${RUN_A}/jira-ticket`, body: { key: "SHOP-1" }, mounted: "POST /api/runs/:runId/jira-ticket" },
   { name: "replay org A's case", method: "post", path: "/api/replay", body: { caseIds: [CASE_A] }, mounted: "POST /api/replay" },
   { name: "replay org A's case unattended", method: "post", path: "/api/replay/unattended", body: { caseIds: [CASE_A] }, mounted: "POST /api/replay/unattended" },
+  { name: "download org A's suite", method: "get", path: `/api/suites/${SUITE_A}/download`, mounted: "GET /api/suites/:suiteId/download" },
   // D-89: the site map and agent settings name a project; org B naming org A's project is refused (404), and every write is refused for the wrong org before it reads a row.
   { name: "read org A's site map entries", method: "get", path: `/api/projects/${PROJ_A1}/map/entries`, mounted: "GET /api/projects/:projectId/map/entries" },
   { name: "edit org A's site map entry", method: "patch", path: `/api/projects/${PROJ_A1}/map/entries/${randomUUID()}`, body: { status: "stale" }, mounted: "PATCH /api/projects/:projectId/map/entries/:entryId" },
@@ -384,6 +391,24 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "set org A's agent settings", method: "put", path: `/api/projects/${PROJ_A1}/agent-settings`, body: { agentEnabled: false }, mounted: "PUT /api/projects/:projectId/agent-settings" },
   { name: "read org A's test-site switch", method: "get", path: `/api/projects/${PROJ_A1}/test-site`, mounted: "GET /api/projects/:projectId/test-site" },
   { name: "set org A's test-site switch", method: "put", path: `/api/projects/${PROJ_A1}/test-site`, body: { enabled: true, host: "shop.example.com" }, mounted: "PUT /api/projects/:projectId/test-site" },
+  // API_TESTS_ENABLED: Salesforce API tests name a project; every route proves the project is the caller's organisation's (the gate answers 404 while the flag is off).
+  { name: "read org A's API tests", method: "get", path: `/api/projects/${PROJ_A1}/api-tests`, mounted: "GET /api/projects/:projectId/api-tests" },
+  { name: "draft an API test in org A's project", method: "post", path: `/api/projects/${PROJ_A1}/api-tests/draft`, body: { connectionId: "x", object: "Lead" }, mounted: "POST /api/projects/:projectId/api-tests/draft" },
+  { name: "save an API test into org A's project", method: "post", path: `/api/projects/${PROJ_A1}/api-tests`, body: { connectionId: "x", tests: [] }, mounted: "POST /api/projects/:projectId/api-tests" },
+  { name: "edit org A's API test", method: "put", path: `/api/projects/${PROJ_A1}/api-tests/${randomUUID()}`, body: { connectionId: "x", test: {} }, mounted: "PUT /api/projects/:projectId/api-tests/:testId" },
+  { name: "delete org A's API test", method: "delete", path: `/api/projects/${PROJ_A1}/api-tests/${randomUUID()}`, mounted: "DELETE /api/projects/:projectId/api-tests/:testId" },
+  { name: "roll back org A's API test records", method: "post", path: `/api/projects/${PROJ_A1}/api-tests/rollback`, body: { connectionId: "x" }, mounted: "POST /api/projects/:projectId/api-tests/rollback" },
+  { name: "run org A's API tests", method: "post", path: `/api/projects/${PROJ_A1}/api-tests/run`, body: { connectionId: "x" }, mounted: "POST /api/projects/:projectId/api-tests/run" },
+  // HTTP_API_TESTS_ENABLED: HTTP API tests (any website) name a project; every route proves it is the caller's organisation's (the gate answers 404 while the flag is off).
+  { name: "read org A's HTTP API tests", method: "get", path: `/api/projects/${PROJ_A1}/http-tests`, mounted: "GET /api/projects/:projectId/http-tests" },
+  { name: "save an HTTP API test into org A's project", method: "post", path: `/api/projects/${PROJ_A1}/http-tests`, body: { tests: [] }, mounted: "POST /api/projects/:projectId/http-tests" },
+  { name: "reorder org A's HTTP API tests", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/order`, body: { ids: [] }, mounted: "PUT /api/projects/:projectId/http-tests/order" },
+  { name: "set org A's HTTP API test variables", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/vars`, body: { vars: [] }, mounted: "PUT /api/projects/:projectId/http-tests/vars" },
+  { name: "set org A's HTTP API write hosts", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/write-hosts`, body: { hosts: [] }, mounted: "PUT /api/projects/:projectId/http-tests/write-hosts" },
+  { name: "send a request in org A's project", method: "post", path: `/api/projects/${PROJ_A1}/http-tests/send`, body: { request: { method: "GET", url: "https://example.com", headers: [] } }, mounted: "POST /api/projects/:projectId/http-tests/send" },
+  { name: "run org A's HTTP API tests", method: "post", path: `/api/projects/${PROJ_A1}/http-tests/run`, body: {}, mounted: "POST /api/projects/:projectId/http-tests/run" },
+  { name: "edit org A's HTTP API test", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/${randomUUID()}`, body: { test: {} }, mounted: "PUT /api/projects/:projectId/http-tests/:testId" },
+  { name: "delete org A's HTTP API test", method: "delete", path: `/api/projects/${PROJ_A1}/http-tests/${randomUUID()}`, mounted: "DELETE /api/projects/:projectId/http-tests/:testId" },
 ];
 
 /**
@@ -409,7 +434,9 @@ const LISTING_ROUTES: {
  * "exempt" is where a real hole would hide.
  */
 const EXEMPT: Record<string, string> = {
+  "GET /api/bench/scorecard": "returns the benchmark's own results (runs/bench, written by npm run bench): counts for fixed benchmark tasks, no organisation or project data, so there is no other tenant's resource to name",
   "GET /api/health": "public by necessity — reports only whether env vars are set, never a value",
+  "POST /api/otp/wait": "called by a run's own Playwright child, which holds no user session: authorised by a random one-time token only that run's spec holds (otpPrompts.ts), mapped to exactly one run; 404 with OTP_PAUSE_ENABLED off; returns only the code the person typed for that run",
   "GET /api/auth/config": "public by necessity — the UI must learn where to authenticate before it holds a token",
   "POST /api/auth/signup": "public by necessity — an account that does not exist cannot present a token",
   "POST /api/salesforce/oauth/start": "names no existing resource; starts a sign-in bound to the caller's own organisation and user (req.organisationId), which only that organisation's runs may later use (D-63)",
@@ -418,7 +445,6 @@ const EXEMPT: Record<string, string> = {
   "DELETE /api/salesforce/connections/:id": "forgetConnection deletes only an id listed for the caller's own organisation (listConnections(req.organisationId)); anything else answers 404",
   "GET /api/salesforce/discovery-cache":"looks the connection up through restoreConnection(id, req.organisationId), which answers 404 for another organisation's connection; returns only object names and save times of that org's saved scans",
   "GET /api/salesforce/callback":"public by necessity — Salesforce redirects the person's browser here, which cannot carry a token; bound by a one-time 10-minute state to the organisation that started it, 403 unless SALESFORCE_OAUTH_ENABLED (D-63)",
-  "GET /api/bench/scorecard": "returns the benchmark's own results (runs/bench, written by npm run bench): counts for fixed benchmark tasks, no organisation or project data, so there is no other tenant's resource to name",
   "GET /api/auth/me": "scoped to req.user by construction; returns the caller's own identity only",
   "POST /api/auth/bootstrap": "scoped to req.user; gives the caller an organisation, never reads another's",
   "POST /api/organisations": "creates a NEW organisation for the caller — it is the one route that acts outside every organisation",
@@ -453,8 +479,15 @@ const EXEMPT: Record<string, string> = {
   "POST /api/recordings/:id/check-mode": "as above",
   "POST /api/recordings/:id/undo": "as above",
   "GET /api/recordings/:id/script": "as above; builds the script from that recording's own steps only",
+  "POST /api/recordings/:id/persona": "as above; switches the persona of the caller's own in-memory recording (PERSONAS_ENABLED)",
+  "POST /api/recordings/:id/persona/done": "as above; ends a persona's login in the caller's own in-memory recording (PERSONAS_ENABLED)",
   "POST /api/recordings/:id/save": "as above; the case is saved into the project the recording was started for, through saveCaseFromIr's assertProjectVisible",
   "DELETE /api/recordings/:id": "as above",
+  "GET /api/jira/bug/projects": "D-94: reads Jira with the caller's OWN token (req.user.id); names no stored resource, reads no row",
+  "GET /api/jira/bug/projects/:jiraProjectId/issuetypes": "D-94: as above — a Jira project id, checked by Jira against the caller's own Jira permissions",
+  "GET /api/jira/bug/projects/:jiraProjectId/issuetypes/:issueTypeId/fields": "D-94: as above",
+  "GET /api/jira/browse/projects": "D-95: reads Jira with the caller's OWN token (req.user.id); names no stored resource, reads no row",
+  "GET /api/jira/browse/projects/:projectKey/tickets": "D-95: as above — Jira shows only tickets the caller's own Jira account can see",
   "GET /api/cases/:caseId/steps/jobs/:jobId/events": "editing sessions are scoped by userId, not org — getJob 404s for anyone else",
   "GET /api/cases/:caseId/steps/jobs/:jobId/state": "as above",
   "POST /api/cases/:caseId/steps/jobs/:jobId/cancel": "as above",

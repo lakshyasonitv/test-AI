@@ -1,3 +1,4 @@
+process.env.SITE_MODEL_ENABLED = "true";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { AccessError } from "../src/server/authz.js";

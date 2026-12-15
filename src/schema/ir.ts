@@ -97,8 +97,23 @@ export const Step = z.object({
     action: z.enum(["hover", "click"]),
     target: Target,
   }).optional(),
+  /**
+   * PERSONAS_ENABLED: the user who performs this step ("Admin", "Learner"). Absent means the
+   * default user, so every existing IR parses and runs unchanged. Wherever it changes from one
+   * step to the next, the spec clears the session and runs that persona's login block
+   * (`meta.personas`) before the step — written in code (src/stages/personas.ts), checked by
+   * `personaProblems`, never trusted from a model on its own.
+   */
+  persona: z.string().regex(/^[A-Za-z][A-Za-z0-9 _-]{0,29}$/).optional(),
 });
 export type Step = z.infer<typeof Step>;
+
+/** One persona of a test: its name and the steps that sign it in (credentials only as references). */
+export const PersonaDef = z.object({
+  name: z.string().regex(/^[A-Za-z][A-Za-z0-9 _-]{0,29}$/),
+  login: z.array(Step).max(30),
+});
+export type PersonaDef = z.infer<typeof PersonaDef>;
 
 // Models sometimes ignore the requested lowercase casing (e.g. "High") — normalize
 // before validating rather than rejecting an otherwise-valid IR.
@@ -149,12 +164,20 @@ export const IR = z.object({
      */
     truncationKind: z.string().optional(),
     /**
+     * ASSERTION_LIVE_VERIFY_ENABLED: checks `toIR` removed because the real page, walked live up to
+     * that point, never showed what they expect (assertionVerify.ts). Set by code, never the model.
+     */
+    assertionsDropped: z.array(z.object({ stepId: z.string(), assertion: z.string(), expected: z.string() })).optional(),
+    /**
      * D-65: set by `toIR` (never by the model — it strips any it is given) on a ticked Salesforce
      * run with SALESFORCE_FIXED_LOGIN on, when the IR starts with the recorded login (`auth-*`).
      * `generateSpec` then runs that login block as ONE fixed Salesforce login routine. Absent
      * everywhere else, so every other IR and every other spec is unchanged.
      */
     fixedLogin: z.literal("salesforce").optional(),
+    /** PERSONAS_ENABLED: the users this test acts as, each with its login block. Additive. */
+    // No cap on how many: a flow may need as many users as the business process has roles.
+    personas: z.array(PersonaDef).optional(),
     /** Set on a case saved from a site model: where it came from. `secretInput` is the NAME of the secret need, never a value. */
     source: z.object({
       kind: z.literal("explore"),

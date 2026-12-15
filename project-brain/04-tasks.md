@@ -1,4 +1,4 @@
-﻿# Open tasks
+# Open tasks
 
 ## Harness round (2026-12-13)
 - [x] Case-quality score in bench (--cases): built, reviewed, Greenleaf baseline 5/12 (2026-12-14, uncommitted)
@@ -137,6 +137,23 @@
 - [x] Long-standing bench misses as general fixes: intake-reworded (stuck before attach), roleless (asks for the state picker), basket-dead (dead button judged inconclusive, should be failed) â€” fixed 2026-12-05 (9537c28, 0a1ad7f, e24070f, c4c7f81, 070f3e4); live 3x: each 3/3
 - [ ] Resume Sprint 4 (sprint4/merge at 390adde)
 
+## New laptop setup (2026-12-08)
+- [x] Clone, bundle branches, npm ci, Playwright browsers (manual download), web:build, Claude config, Obsidian link
+- [x] New LLM key + Salesforce connections file in ~/.testbench-secrets
+- [x] Database caught up (0910 batch minus the user_id FK migration, 1007, the four Dec migrations); agent-settings route 200, 2026-12-08
+- [ ] Reconnect Salesforce orgs; re-enter sealed test-account secrets
+- [ ] Fix paths in Desktop/new/.claude/start-*.cmd (old testbench layout)
+- [ ] Re-run the 4 timed-out test files, then G5 acceptance
+- [x] Explore: dismiss covering pop-ups, backtrack when stuck, ask the person (discovery/explore-backtrack, uncommitted), 2026-12-09
+- [x] Live re-run learnvibes: complete, 51 moves, 0 stuck (run 46f92d2c), 2026-12-09
+- [ ] Commit discovery/explore-backtrack (waits on the user)
+- [x] Site-map display redesign: researched, prototyped (artifact "Interactive site map"), built behind SITE_MAP_GRAPH_ENABLED on Lakshya/agentic, 2026-12-09
+- [x] Commit the site map work on Lakshya/agentic (a802751), 2026-12-09
+- [x] Pushed Lakshya/agentic to origin (a802751), 2026-12-09
+- [x] React app only, step 1 (REACT_UI_ONLY, / -> /app/, classic at /classic/, Pro warnings panel ported), 2026-12-09, uncommitted
+- [ ] React app only, step 2: delete the classic UI + its app.js tests, rewrite CLAUDE.md rules 3/4 (after teammates agree)
+- [ ] Site model keeps the dashboard twice (greeting changes with the time of day), so Home is drawn twice
+
 ## Agentic sprints (2026-12-02, see sprints.md)
 - [ ] NOW: purchase guard (never place a real order or payment; ask the person) â€” review, merge
 - [x] Sprint 3a via lsfactory: PRD â†’ user yes â†’ architect â†’ slices â†’ gates G1â€“G5 â†’ merge â†’ show
@@ -162,6 +179,15 @@
 - [ ] Scroll/reveal step (TD-204), download comparison (TD-206), sha256 check at replay (TD-207).
 - [ ] Assets off local disk; clean up trial PDFs that were never saved (TD-208).
 - [ ] Live Salesforce rerun of the trial with a final report, still unproven.
+*Last updated: 2026-11-19 (the `## Now` section). The topic sections below were last reviewed 2026-11-06
+and may be stale.*
+
+## Now
+
+- [ ] USER: give Manager credentials for LearnVibes; then write the Manager-role cases.
+- [ ] USER: decide on case `621fc78e`: it stores a literal admin email/password in its steps (rule 5).
+- Standing: keep `local/run-creds-from-env` local and never push it. Real submissions on LearnVibes need the
+  user's OK each time.
 
 ## File upload phase (2026-11-30, `codex/recorder-dashboard-fix`)
 
@@ -176,6 +202,22 @@
 - [x] Commit and push the completed local upload slice to the feature branch.
 
 *Last updated: 2026-11-30.*
+
+## "Browse Jira" (D-95, 2026-12-01)
+
+- [x] Built and tested on `pro/salesforce-org-context` (uncommitted).
+- [ ] USER: say "commit" / "push"; merging to main deploys. Then `JIRA_BROWSE_ENABLED=true` to switch it on.
+- [ ] One real check against a real Jira project.
+
+*Last updated: 2026-11-17.*
+
+## "Create Jira bug" (D-94, 2026-11-17)
+
+- [x] Built and tested on `pro/salesforce-org-context` (uncommitted).
+- [ ] USER: say "commit" / "push" (branch `pro/salesforce-org-context`).
+- [ ] USER: in the Atlassian console add `write:jira-work` to the app; then set `JIRA_BUGS_ENABLED=true`.
+- [ ] One real check against a real Jira project (Phase 1 sign-in has never been run live either).
+- [ ] Later (TD-223): person fields (needs `read:jira-user`), keep the filed-bug record in the database.
 
 ## Landing page on Hostinger (D-76, 2026-11-06)
 

@@ -1,3 +1,4 @@
+import { exploreRecoveryEnabled } from "./recovery.js";
 /** The browser half of explore: what the page shows (facts), a tree with references, a text search, a masked screenshot. No site-specific rule. */
 import type { Page } from "playwright";
 import { QUIET_REGIONS, screenSignals } from "../agent/guards.js";
@@ -21,7 +22,9 @@ export function canonPath(pathname: string): string {
  * written "%23" (a literal "#" would be read as a fragment by `new URL`), no query, and a hash only when it starts "#/".
  * `chrome` is a header, navigation or footer; a form is the nearest form or section that holds a field.
  */
-export const SCREEN_FACTS = new Function("quiet", `
+export const SCREEN_FACTS = new Function("args", `
+  var quiet = Array.isArray(args) ? args[0] : args;
+  var recovery = Array.isArray(args) ? args[1] : true;
   var shown = function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
   var text = function (e) { return (e.textContent || "").replace(/\\s+/g, " ").trim(); };
   var origin = location.origin;
@@ -109,7 +112,7 @@ export const SCREEN_FACTS = new Function("quiet", `
   // control outside it can no longer be clicked (the point under that control's centre belongs to something else). Geometry only.
   // Not a header or nav (an open menu there is not a dialog), and not a fixed app shell (every control is inside it, none covered).
   var overlay = null;
-  if (!modal) {
+  if (!modal && recovery) {
     var vw = innerWidth, vh = innerHeight;
     var CLICK = "a[href], button, [role=button], [role=tab], [role=menuitem], [role=link], input[type=submit], input[type=button]";
     var layerOf = function (e) { var top = null; for (var a = e; a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === "fixed") top = a; return top; };
@@ -213,7 +216,7 @@ export const SCREEN_FACTS = new Function("quiet", `
     signInWall: Array.prototype.some.call(document.querySelectorAll("input[type=password]"), shown),
     status: (function () { try { return performance.getEntriesByType("navigation")[0].responseStatus || 0; } catch (e) { return 0; } })()
   };
-`) as (quiet: string) => Omit<Facts, "errors">;
+`) as (args: string | [string, boolean]) => Omit<Facts, "errors">;
 
 /**
  * Read in the page (a STRING, as SCREEN_FACTS): is the element marked `data-tb-target` covered by a dialog or a fixed layer it is not part
@@ -361,7 +364,7 @@ export async function readFacts(page: Page): Promise<Facts> {
         settled.set(page, { url: page.url(), idle });
       }
       const factsFn = deepDom() ? SCREEN_FACTS_DEEP : SCREEN_FACTS;
-      let f = await page.evaluate(factsFn, QUIET_REGIONS);
+      let f = await page.evaluate(factsFn, [QUIET_REGIONS, exploreRecoveryEnabled()] as [string, boolean]);
       // A heading filled by the page's script after load is not there yet: wait once per route for one, then read again.
       const seen = titleOnly.get(page) ?? new Set<string>();
       if (f.headSource === "title" && !seen.has(f.route)) {
@@ -372,11 +375,11 @@ export async function readFacts(page: Page): Promise<Facts> {
           return r.width > 0 && r.height > 0 && (e.textContent ?? "").trim().length > 0;
         });
         const got = await page.waitForFunction(headWait, undefined, { timeout: 3000 }).then(() => true, () => false);
-        if (got) f = await page.evaluate(factsFn, QUIET_REGIONS);
+        if (got) f = await page.evaluate(factsFn, [QUIET_REGIONS, exploreRecoveryEnabled()] as [string, boolean]);
         if (!got && !idle) {
           idle = await page.waitForLoadState("networkidle", { timeout: 1000 }).then(() => true, () => false);
           settled.set(page, { url: page.url(), idle });
-          if (idle) f = await page.evaluate(factsFn, QUIET_REGIONS);
+          if (idle) f = await page.evaluate(factsFn, [QUIET_REGIONS, exploreRecoveryEnabled()] as [string, boolean]);
         }
         // Only a page that went quiet and still has no heading is remembered as title-only.
         if (idle && f.headSource === "title") { seen.add(f.route); titleOnly.set(page, seen); }
@@ -414,7 +417,7 @@ async function frameFacts(page: Page): Promise<FrameFact[]> {
       const label = (fr.name() || (await h.getAttribute("title")) || (await h.getAttribute("id")) || (() => { try { return new URL(fr.url()).pathname.split("/").filter(Boolean).pop() ?? ""; } catch { return ""; } })() || "frame " + (out.length + 1)).slice(0, 80);
       let fields = 0, controls = 0;
       if (sameOrigin) {
-        const inner = await fr.evaluate(SCREEN_FACTS_DEEP, QUIET_REGIONS).catch(() => undefined);
+        const inner = await fr.evaluate(SCREEN_FACTS_DEEP, [QUIET_REGIONS, exploreRecoveryEnabled()] as [string, boolean]).catch(() => undefined);
         if (inner) { fields = inner.fields.length; controls = inner.controls.length; }
       }
       out.push({ label, sameOrigin, fields, controls });
@@ -591,7 +594,7 @@ const twin = <T>(f: T, ...args: string[]): T => {
   if (body.includes("__name(")) throw new Error("EXPLORE_DEEP_DOM: page function text contains __name(; inline its inner functions");
   return new Function(...args, deepen(body)) as T;
 };
-const SCREEN_FACTS_DEEP = twin(SCREEN_FACTS, "quiet");
+const SCREEN_FACTS_DEEP = twin(SCREEN_FACTS, "args");
 const COVER_DEEP = twin(COVER);
 type FindHit = { role: string; name: string; nth: number; total: number; heading: string };
 const FIND_DEEP = twin(FIND, "needle");

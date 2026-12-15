@@ -1,3 +1,4 @@
+import { replayHealEnabled } from "../stages/replayHeal.js";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import path from "node:path";
@@ -106,7 +107,11 @@ export function registerHealRoutes(app: Express, deps: HealRouteDeps): void {
 
   app.post(base, guard("tester"), async (req, res) => {
     const c = open(req, res);
-    if (!c || !take(c.key, res)) return;
+    if (!c) return;
+    if (replayHealEnabled() && existsSync(path.join(c.dir, "heal-proposal.json"))) {
+      return res.status(409).json({ error: "Review the automatic replay suggestion before starting another heal." });
+    }
+    if (!take(c.key, res)) return;
     try {
       const input = readJson(path.join(runsDir, req.params.runId, "00-input.json"));
       const savedId: unknown = input?.caseIds?.[Number(req.params.caseId.slice(5))];

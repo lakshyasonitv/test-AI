@@ -399,6 +399,7 @@ Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages
 - **Why:** the user's local servers run with the DB off, so the feature stored nothing and every site-model screen was empty. Tests missed it because they stub artifactStore.
 - **Rejected:** turning on DB_ENABLED for the demo server. It would write to the real Supabase project without the user's yes.
 
+
 ## 2026-12-08 - Do not apply 20260910120200_user_id_foreign_keys to the shared database
 - **Decision:** leave the user_id -> auth.users foreign keys out when catching the database up.
 - **Why:** with AUTH_ENABLED=false the server stamps rows with the synthetic owner 00000000-0000-4000-8000-000000000001, which has no auth.users row; 349 existing rows carry it. Validated FKs fail to add, and even NOT VALID ones would reject every new local-mode save.
@@ -504,3 +505,15 @@ Rejected: a bare "SMS" trigger, because "SMS alerts" is common on ordinary pages
 - **Decision:** goal runs get the stored site model as prompt lines only (AGENT_SITE_MAP, off by default; repo record D-93); the parked sprint4/merge is folded in behind four off flags (AGENT_STRICT_ANSWER, AGENT_TURN_EFFORT, AGENT_NARROW_VIEW, AGENT_ACTION_CACHE).
 - **Why:** a stale map must never make a broken site pass; Sprint 4's last live measurement regressed and live testing is deferred to one final round, so each part must be switchable on its own.
 - **Rejected:** a "use site map" checkbox the person must remember (used by default instead, with a switch); feeding map facts into checks; merging Sprint 4 unflagged; leaving it parked.
+
+
+## 2026-11-19 — The brain loads with one command, `/brain` (user)
+The user asked for a way to initialise the brain "every time by a command", using another project's brain zip as
+the reference. **Why a skill:** a skill in `.claude/skills/brain/` is a `/brain` slash command and is in git (the
+brain before 2026-10-13 was lost because it lived only on one machine). **Why the zip's shape:** a rewritten
+`Current state` + `Start here next time` under a `last_log` frontmatter keeps the start read short. The old stacked
+"Last updated" paragraphs had grown to 165 lines and already missed the 2026-11-18 push. **Why a drift check:**
+commits after the last brain commit are listed at start, so an unlogged commit shows up instead of silently making
+the brain wrong (the 2026-09-18 lesson in CLAUDE.md). **Rejected:** copying the zip's `00-overview.md` /
+`01-architecture.md` (they would restate `README.md` / `ARCHITECTURE.md`, D-01), and importing the zip itself (it
+is a different project's brain).

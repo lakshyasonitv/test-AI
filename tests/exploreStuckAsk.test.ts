@@ -1,3 +1,4 @@
+import { beforeEach, afterEach } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { readFileSync, rmSync } from "node:fs";
@@ -107,3 +108,6 @@ describe("the runner around a stuck walk", () => {
     } finally { await closeRecording(s); rmSync(path.join("runs", runId), { recursive: true, force: true }); }
   }, 90_000);
 });
+
+beforeEach(() => { vi.stubEnv("EXPLORE_RECOVERY_ENABLED", "true"); });
+afterEach(() => { vi.unstubAllEnvs(); });

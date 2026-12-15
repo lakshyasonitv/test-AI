@@ -20,6 +20,7 @@ export type Route =
   | { name: "team" }
   | { name: "admin" }
   | { name: "record"; projectId: string }
+  | { name: "api"; projectId: string }
   | { name: "agentic"; projectId: string; explore?: "visitor" | "signed-in" }
   | { name: "scorecard" }
   | { name: "notBuilt"; hash: string };
@@ -45,6 +46,7 @@ export function parseRoute(hash: string): Route {
   if (head === "settings") return { name: "settings" };
   if (head === "team") return { name: "team" };
   if (head === "admin") return { name: "admin" };
+  if (head === "api") return { name: "api", projectId: id ?? "" };
   if (head === "record") return { name: "record", projectId: id ?? "" };
   if (head === "agentic" && id === "scorecard") return { name: "scorecard" };
   if (head === "agentic") return { name: "agentic", projectId: id ?? "", ...(parts[2] === "explore" && (parts[3] === "visitor" || parts[3] === "signed-in") ? { explore: parts[3] } : {}) };

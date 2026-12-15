@@ -18,6 +18,12 @@ export interface RecState {
   pendingSelect: { options: { value: string; label: string }[] } | null;
   pendingUpload: { accept: string; multiple: boolean; mode: "input" | "drop" } | null;
   notices: string[];
+  /** PERSONAS_ENABLED: who the next steps are done by; the persona whose login is being recorded. */
+  persona?: string | null;
+  loginFor?: string | null;
+  /** True once a persona has recorded a step: the default user can no longer take over. */
+  personaStepRecorded?: boolean;
+  personas?: { name: string; loginSteps: string[] }[];
   /** What code chose for an agent run: "general" or "upload_file" (the page never asks). */
   taskKind?: string;
 }
@@ -97,6 +103,10 @@ export const setUploadMode = (id: string, on: boolean) => acctJson<RecState>(`${
 export const undoStep = (id: string) => acctJson<RecState>(`${base(id)}/undo`, jsonBody("POST", {}));
 export const saveRecording = (id: string, body: { title: string; suiteId?: string; steps: string[] }) =>
   acctJson<{ id: string; projectId: string }>(`${base(id)}/save`, jsonBody("POST", body));
+export const switchPersona = (id: string, name: string | null) =>
+  acctJson<RecState>(`${base(id)}/persona`, jsonBody("POST", { name }));
+export const finishPersonaLogin = (id: string) =>
+  acctJson<RecState>(`${base(id)}/persona/done`, jsonBody("POST", {}));
 export const getScript = (id: string, title: string) =>
   acctJson<{ spec: string }>(`${base(id)}/script${title ? `?title=${encodeURIComponent(title)}` : ""}`);
 export const stopRecording = (id: string) =>

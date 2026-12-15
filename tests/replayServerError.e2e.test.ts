@@ -61,9 +61,9 @@ const ir = (p: string) => IR.parse({
   ],
 });
 
-async function run(name: string, p: string, flag: boolean) {
+async function run(name: string, p: string, flag: boolean, input = ir(p)) {
   if (flag) process.env[FLAG] = "1"; else delete process.env[FLAG];
-  const spec = generateSpec(ir(p));
+  const spec = generateSpec(input);
   const dir = path.join("runs", `server-error-e2e-${process.pid}-${name}`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -86,6 +86,26 @@ describe("REPLAY_FAIL_ON_SERVER_ERROR, run for real", () => {
 
   it("c) a 5xx from another origin (image and fetch) does not count", async () => {
     expect((await run("c", "/cross", true)).passed).toBe(true);
+  }, 90_000);
+
+  it("counts a same-origin server error in a second persona's browser context", async () => {
+    const single = ir("/bad");
+    const input = IR.parse({
+      meta: {
+        ...single.meta,
+        personas: [
+          { name: "Requester", login: [{ id: "l1", action: "navigate", target: { url: "/good" } }] },
+          { name: "Approver", login: [{ id: "l2", action: "navigate", target: { url: "/bad" } }] },
+        ],
+      },
+      steps: [
+        { id: "s0", action: "navigate", target: { url: "/good" }, persona: "Requester" },
+        ...single.steps.map((step) => ({ ...step, persona: "Approver" })),
+      ],
+    });
+    const result = await run("personas", "/bad", true, input);
+    expect(result.passed).toBe(false);
+    expect(result.text).toContain("Server error during the test: POST /api/bad -> 500");
   }, 90_000);
 
   it("d) flag off: the 500 passes and the spec text equals the no-flag text", async () => {

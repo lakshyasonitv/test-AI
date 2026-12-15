@@ -1,0 +1,30 @@
+/* API tests for any website. Everything is scoped under .rx-api; colours come from the theme variables, so light and dark both work. */
+.rx-api [hidden] { display: none !important; }
+.rx-api-addr { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px; align-items: center; margin-bottom: 4px; }
+.rx-api-hdrs { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.rx-api-hdr { display: grid; grid-template-columns: minmax(80px, 200px) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.rx-api-var { display: grid; grid-template-columns: minmax(90px, 220px) minmax(0, 1fr) auto auto; gap: 6px 8px; align-items: center; margin-bottom: 6px; }
+.rx-api-secret { display: inline-flex; gap: 4px; align-items: center; font-size: .78rem; white-space: nowrap; }
+.rx-api-needs { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.rx-api-checklist { list-style: none; margin: 0 0 8px; padding: 0; }
+.rx-api-check { border-top: 1px solid var(--line); padding: 8px 0; }
+.rx-api-checkhead { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; font-size: .82rem; overflow-wrap: anywhere; }
+.rx-api-checkin { display: grid; grid-template-columns: minmax(80px, 150px) minmax(0, 1fr); gap: 6px 8px; align-items: center; margin-top: 6px; font-size: .75rem; }
+.rx-api-fold { margin: 6px 0; font-size: .78rem; }
+.rx-api-fold summary { cursor: pointer; }
+.rx-api-fold pre, .rx-api-answer pre { margin: 4px 0; padding: 8px 10px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .72rem; line-height: 1.5; border: 1px solid var(--line); border-radius: 8px; }
+.rx-api-answer { border: 1px dashed var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
+.rx-api-fields { list-style: none; margin: 6px 0; padding: 0; max-height: 420px; overflow: auto; }
+.rx-api-fieldrow { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); padding: 4px 0; }
+.rx-api-fname { min-width: 0; overflow-wrap: anywhere; font-size: .75rem; }
+.rx-api-hosts { list-style: none; margin: 6px 0; padding: 0; }
+.rx-api-hosts li { display: flex; align-items: center; gap: 10px; padding: 3px 0; overflow-wrap: anywhere; }
+.rx-api-notes-box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: .78rem; }
+.rx-api-move { display: flex; flex-direction: column; gap: 2px; flex: none; }
+.rx-api-url { overflow-wrap: anywhere; }
+.rx-api .rx-http input[type=file] { max-width: 100%; }
+@media (max-width: 520px) {
+  .rx-api-addr, .rx-api-checkin { grid-template-columns: minmax(0, 1fr); }
+  .rx-api-hdr { grid-template-columns: minmax(0, 1fr); }
+  .rx-api-var { grid-template-columns: minmax(0, 1fr); }
+}

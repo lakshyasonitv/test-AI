@@ -1,3 +1,4 @@
+process.env.SITE_MODEL_ENABLED = "true";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";

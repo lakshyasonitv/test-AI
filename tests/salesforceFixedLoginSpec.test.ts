@@ -266,6 +266,16 @@ describe("flag off: every spec is byte-identical to the code before D-65", () =>
     const { generateSpec } = await import("../src/stages/generator.js");
     const cases = JSON.parse(readFileSync("tests/fixtures/salesforceFixedLogin/flag-off-specs.json", "utf8"));
     expect(cases.length).toBe(6);
-    for (const c of cases) expect(generateSpec(structuredClone(c.ir), "runs/x/artifacts")).toBe(c.spec);
+    const actionSettle = process.env.ACTION_SETTLE_ENABLED;
+    try {
+      for (const c of cases) {
+        // These goldens span both modes of the independent action-settle flag.
+        process.env.ACTION_SETTLE_ENABLED = c.spec.includes("function armActionSettle(") ? "true" : "false";
+        expect(generateSpec(structuredClone(c.ir), "runs/x/artifacts")).toBe(c.spec);
+      }
+    } finally {
+      if (actionSettle === undefined) delete process.env.ACTION_SETTLE_ENABLED;
+      else process.env.ACTION_SETTLE_ENABLED = actionSettle;
+    }
   });
 });

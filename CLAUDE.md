@@ -195,10 +195,10 @@ end-to-end confirmation, and say so before doing it, since it costs the user mon
 ## Project Brain
 
 This project keeps persistent memory in `project-brain/`. At the START of every session, before
-other work: read `project-brain/03-progress.md` and the newest file in `project-brain/journal/`,
-then give a 2-line "where we left off" summary. After completing meaningful work, update the brain
-(journal + progress + tasks; decisions with reasons into 02-decisions.md). If the user forgets,
-proactively suggest `/brain log`.
+other work, run `/brain` (`.claude/skills/brain/SKILL.md`): it reads `03-progress.md` and the newest
+journal, checks them against git, and gives a 2-line "where we left off" summary. After meaningful
+work, run `/brain log` (journal + progress + tasks; decisions with reasons into 02-decisions.md).
+If the user forgets, proactively suggest `/brain log`.
 
 **Update it at the end of EVERY session that changes anything** — a commit, a config change,
 or a fact worth keeping. Not "when it feels substantial". A single unlogged commit has already

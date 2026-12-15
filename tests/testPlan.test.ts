@@ -102,6 +102,7 @@ const post = (who = OWNER, body: unknown = {}) => request(app).post(url).set(as(
 const rows = (t: string) => h.db[t] ?? [];
 
 const FLAG = process.env.EXPLORE_TEST_PLAN;
+const SITE_MODEL = process.env.SITE_MODEL_ENABLED;
 beforeEach(() => {
   h.db = {
     organisation_members: [
@@ -116,8 +117,13 @@ beforeEach(() => {
   vi.mocked(llm).mockReset();
   llmCacheClear(CACHE_NS);
   process.env.EXPLORE_TEST_PLAN = "true";
+  process.env.SITE_MODEL_ENABLED = "true";
 });
-afterAll(() => { llmCacheClear(CACHE_NS); if (FLAG === undefined) delete process.env.EXPLORE_TEST_PLAN; else process.env.EXPLORE_TEST_PLAN = FLAG; });
+afterAll(() => {
+  llmCacheClear(CACHE_NS);
+  if (FLAG === undefined) delete process.env.EXPLORE_TEST_PLAN; else process.env.EXPLORE_TEST_PLAN = FLAG;
+  if (SITE_MODEL === undefined) delete process.env.SITE_MODEL_ENABLED; else process.env.SITE_MODEL_ENABLED = SITE_MODEL;
+});
 
 describe("the flag", () => {
   it("off: the route answers 404, no model is called, and /api/health does not mention it", async () => {

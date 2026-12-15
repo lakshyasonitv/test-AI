@@ -1,3 +1,4 @@
+process.env.SITE_MODEL_ENABLED = "true";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

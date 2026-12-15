@@ -1,9 +1,9 @@
 # Containerization phase — see docs/phases/PHASE_CONTAINERIZATION_REPORT.md.
 #
-# Base: the official Playwright image pinned to the same 1.49.0 the lockfile resolves
-# (package-lock.json: node_modules/playwright@1.49.0). Browsers are pre-installed at
+# Base: the official Playwright image pinned to the same 1.51.1 the lockfile resolves
+# (package-lock.json: node_modules/playwright@1.51.1). Browsers are pre-installed at
 # /ms-playwright; PLAYWRIGHT_BROWSERS_PATH is already set there. Tag verified against
-# the MCR registry on 2026-09-15 (v1.49.0-noble exists; no -jammy fallback needed).
+# the MCR registry on 2026-12-02 (v1.51.1-noble exists; no -jammy fallback needed).
 # React app build stage (D-92). Its own Node image because Vite 8 needs Node >= 22.12; only web/dist is kept.
 FROM node:22-bookworm-slim AS web
 WORKDIR /app
@@ -14,7 +14,7 @@ RUN npm ci
 COPY . .
 RUN npm run web:build
 
-FROM mcr.microsoft.com/playwright:v1.49.0-noble
+FROM mcr.microsoft.com/playwright:v1.51.1-noble
 
 WORKDIR /app
 

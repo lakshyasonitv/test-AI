@@ -4,6 +4,7 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { RequestHandler } from "express";
 import { artifactStoreEnabled, getStoredJson, putStoredJson, uploadRunArtifactsSoon } from "../artifactStore.js";
 import type { ExploreMap } from "../explore/map.js";
 import { loginKey, mergeRun, type LoginKey, type SiteModel } from "../explore/siteModel.js";
@@ -13,7 +14,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The org segment of a key: the org id when it is a UUID, else `local` (a local server has no real org). */
 const orgSegment = (orgId: string): string => (UUID.test(orgId) ? orgId : "local");
 
-export const siteModelOn = (orgId: string, projectId: string): boolean => UUID.test(projectId) && (!artifactStoreEnabled() || UUID.test(orgId));
+/**
+ * SITE_MODEL_ENABLED (default off): the stored site model, the Site map tab, case suggestions, saved explored cases and
+ * Explore again. Off: every route that serves them answers 404 (`siteModelGate`), no explore run merges into a model,
+ * and the web app hides them (health field `siteModel`). Agentic explore runs themselves are unaffected.
+ */
+export const siteModelEnabled = (): boolean => process.env.SITE_MODEL_ENABLED === "true";
+
+/** Express middleware: 404 for the site-model routes while SITE_MODEL_ENABLED is off. Runs before auth, like the recorder's 404. */
+export const siteModelGate: RequestHandler = (_req, res, next) => {
+  if (siteModelEnabled()) return next();
+  res.status(404).json({ error: "the site model is turned off on this server" });
+};
+
+export const siteModelOn = (orgId: string, projectId: string): boolean => siteModelEnabled() && UUID.test(projectId) && (!artifactStoreEnabled() || UUID.test(orgId));
 
 export const modelPath = (orgId: string, projectId: string, login: LoginKey): string => `site-models/${orgSegment(orgId)}/${projectId}/${login}/current.json`;
 

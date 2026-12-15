@@ -1,6 +1,21 @@
 import type { AppModel, DomForm, FormField, PageModel } from "../schema/appModel.js";
 import type { IR } from "../schema/ir.js";
 import { VacuousAssertionError } from "./vacuousAssertionError.js";
+import { otpPauseEnabled } from "../otpPrompts.js";
+
+/**
+ * OTP_WALL_ENABLED (default off): a site that signs in by SMS code is recorded on the model (`auth.otpLogin`)
+ * and a case stopped by that sign-in ends `blocked` with OTP_BLOCKED_MESSAGE instead of failing to ground.
+ * Off: withOtpLogin, otpGateBeforeFailure and otpWallOutcome all answer "no wall", so the pipeline behaves as it
+ * did before the wall existed.
+ *
+ * OTP_PAUSE_ENABLED wins: when the run can pause for the code, the person types it and the case runs, so
+ * marking it blocked would be wrong. The wall is then off whatever OTP_WALL_ENABLED says.
+ *
+ * (The vacuous-assertion "unbuildable" blocking below is a separate, always-on change: it has nothing to do
+ * with SMS codes and is not gated by this flag.)
+ */
+export const otpWallEnabled = (): boolean => process.env.OTP_WALL_ENABLED === "true" && !otpPauseEnabled();
 
 /** Shown on a case that could not get past a one-time-code sign-in. Plain language, no QA words. */
 export const OTP_BLOCKED_MESSAGE =
@@ -55,6 +70,7 @@ export const detectOtpLogin = (appModel: AppModel): boolean => !!findOtpLoginPag
 
 /** Same model with `auth.otpLogin` set when the site signs in by SMS code. Otherwise the SAME object. */
 export function withOtpLogin(appModel: AppModel): AppModel {
+  if (!otpWallEnabled()) return appModel;
   if (appModel.auth?.status === "authenticated" || !detectOtpLogin(appModel)) return appModel;
   return { ...appModel, auth: { ...(appModel.auth ?? { status: "no-gate" as const }), otpLogin: true } };
 }
@@ -87,7 +103,7 @@ export function otpGateStepIndex(appModel: AppModel, ir: Pick<IR, "steps">): num
 
 /** Nothing grounded: the wall only when a sign-in step comes BEFORE the first step that failed to ground. */
 export function otpGateBeforeFailure(appModel: AppModel, e: { steps: IR["steps"]; index: number }): boolean {
-  if (!appModel.auth?.otpLogin) return false;
+  if (!otpWallEnabled() || !appModel.auth?.otpLogin) return false;
   const gate = otpGateStepIndex(appModel, { steps: e.steps });
   return gate >= 0 && gate < e.index;
 }
@@ -104,7 +120,7 @@ export function otpWallOutcome(
   appModel: AppModel,
   o: { ir?: IR; failed?: boolean; category?: string | null; failingStepId?: string | null },
 ): boolean {
-  if (!appModel.auth?.otpLogin || !o.ir) return false;
+  if (!otpWallEnabled() || !appModel.auth?.otpLogin || !o.ir) return false;
   const gate = otpGateStepIndex(appModel, o.ir);
   if (gate < 0) return false;
   const kind = o.ir.meta.truncationKind;

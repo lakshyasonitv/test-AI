@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { generateSpec } from "./generator.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, detectFormSignInBlocked, detectSignInBlocked, type BlockedInfo } from "./executor.js";
@@ -9,6 +9,8 @@ import { cleanupEnabled } from "./salesforceCleanup.js";
 import { REPLAY_BLOCKED_REASON, replayPurchaseStep } from "../agent/purchaseGuard.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { regroundEditedIr } from "./caseEdit.js";
+import { recordedFailingStepId } from "./failureAnalysis.js";
+import { proposeReplayHeal, replayHealEnabled } from "./replayHeal.js";
 import { buildSuiteSummary, computeCaseStatus, type CaseRunResult } from "./suiteRunner.js";
 import { store } from "../runStore.js";
 import type { IR } from "../schema/ir.js";
@@ -164,6 +166,11 @@ export async function runReplay(
     label: string;
     creds?: Credentials;
     /**
+     * PERSONAS_ENABLED: each persona's pair as `TEST_USERNAME__<SLUG>` / `TEST_PASSWORD__<SLUG>`,
+     * injected into the Playwright child exactly like `creds` — process memory only, never written.
+     */
+    personaEnv?: Record<string, string>;
+    /**
      * The saved suite this replay was started from, when it was. Written to 00-input.json only,
      * so a suite page can list its own runs; nothing else reads it. Absent for a hand-picked set.
      */
@@ -192,7 +199,7 @@ export async function runReplay(
   onEvent: OnEvent = () => { },
 ): Promise<ReplayOutcome> {
   const startedAt = new Date();
-  const { runId, cases, label, creds, suiteId, signInBlocked, testSiteHost, videoOnPass, secretInput, secretInputs, blockedFor, cleanupAllowed } = opts;
+  const { runId, cases, label, creds, suiteId, personaEnv, signInBlocked, testSiteHost, videoOnPass, secretInput, secretInputs, blockedFor, cleanupAllowed } = opts;
   const runDir = path.join("runs", runId);
   mkdirSync(runDir, { recursive: true });
 
@@ -248,7 +255,7 @@ export async function runReplay(
 
       const overridden = typeof c.scriptOverride === "string" && c.scriptOverride.trim().length > 0;
 
-      const blockedReason = signInBlocked && signsInThroughConnection(c.ir.steps) ? signInBlocked : blockedFor?.(c, i);
+      const blockedReason = signInBlocked && signsInThroughConnection(c.ir.steps, c.ir.meta.personas) ? signInBlocked : blockedFor?.(c, i);
       if (blockedReason) {
         const irPath = path.join(caseDir, "04-ir.json");
         writeFileSync(irPath, JSON.stringify(c.ir, null, 2));
@@ -321,7 +328,13 @@ export async function runReplay(
 
         emit("execute", "started", { caseId, title: c.title });
         const inputValue = secretInputs?.[c.ir.meta.source?.secretInput ?? ""] ?? secretInput;
-        const result = await runSpec(spec, caseDir, { ...credentialEnvVars(creds), ...(inputValue ? { TEST_SECRET_INPUT: inputValue } : {}), ...(videoOnPass ? { PLAYWRIGHT_VIDEO: "on" } : {}) });
+        // One env for the first run and the heal re-run: login, persona logins, the secret input, video.
+        const runEnv = {
+          ...credentialEnvVars(creds), ...(personaEnv ?? {}),
+          ...(inputValue ? { TEST_SECRET_INPUT: inputValue } : {}),
+          ...(videoOnPass ? { PLAYWRIGHT_VIDEO: "on" } : {}),
+        };
+        const result = await runSpec(spec, caseDir, runEnv);
         emit("execute", "completed", { caseId, title: c.title, passed: result.passed });
 
         const resultPath = path.join(caseDir, "05-result.json");
@@ -339,8 +352,65 @@ export async function runReplay(
         const signIn = !result.passed && !overridden
           ? detectSignInBlocked(c.ir, result.raw, path.join(caseDir, "artifacts")) ?? detectFormSignInBlocked(c.ir, result.raw, path.join(caseDir, "artifacts"))
           : null;
-        const blocked: BlockedInfo | null = signIn ?? detectBlocked(path.join(caseDir, "artifacts"), originOf(entryUrl));
-        const status = computeCaseStatus(c.ir, result, blocked);
+        let blocked: BlockedInfo | null = signIn ?? detectBlocked(path.join(caseDir, "artifacts"), originOf(entryUrl));
+        let status = computeCaseStatus(c.ir, result, blocked);
+        let healed = false;
+
+        // REPLAY_HEAL_ENABLED: a structural, no-model repair of ONE moved element (replayHeal.ts).
+        // A healed run that PASSES is reported passed with `healed: true` (the run page marks it);
+        // the saved test is untouched until a person approves the written proposal
+        // (heal-proposal.json -> heal-proposal routes), so every run heals again until then. A healed
+        // run that fails leaves the ORIGINAL failure as the result. Never for a hand-written script.
+        if (status === "failed" && !overridden && !signIn && replayHealEnabled()) {
+          const failedId = recordedFailingStepId(irToRun, result);
+          const idx = failedId ? irToRun.steps.findIndex((s) => s.id === failedId) : -1;
+          emit("heal", "started", { caseId, title: c.title });
+          const attempt = idx >= 0 ? await proposeReplayHeal(irToRun, idx, c.id, creds) : { refused: "the failing step is not known" };
+          if ("refused" in attempt) {
+            emit("heal", "completed", { caseId, title: c.title, healed: false, reason: attempt.refused });
+          } else {
+            // The original failing attempt is always kept as *.attempt-1.*; the healed attempt then
+            // runs in caseDir. If it fails, the originals are put back as the case's result.
+            const mirrored = ["04-ir.json", "generated.spec.ts", "05-result.json", "results.json"];
+            const attemptName = (f: string) => f.replace(/(\.[a-z]+)$/, ".attempt-1$1");
+            for (const f of mirrored) if (existsSync(path.join(caseDir, f))) copyFileSync(path.join(caseDir, f), path.join(caseDir, attemptName(f)));
+            const artifacts = path.join(caseDir, "artifacts");
+            const artifactsBackup = path.join(caseDir, "artifacts.attempt-1");
+            rmSync(artifactsBackup, { recursive: true, force: true });
+            if (existsSync(artifacts)) cpSync(artifacts, artifactsBackup, { recursive: true });
+
+            const healedSpec = generateSpec(attempt.ir, artifacts);
+            writeFileSync(irPath, JSON.stringify(attempt.ir, null, 2));
+            writeFileSync(specPath, healedSpec);
+            emit("execute", "started", { caseId, title: c.title, healAttempt: true });
+            const second = await runSpec(healedSpec, caseDir, runEnv);
+            emit("execute", "completed", { caseId, title: c.title, passed: second.passed, healAttempt: true });
+            const secondResult = JSON.stringify({
+              passed: second.passed, exitCode: second.exitCode,
+              artifactsDir: second.artifactsDir, resultsJsonPath: second.resultsJsonPath, raw: second.raw,
+            }, null, 2);
+            const healedBlocked = detectBlocked(artifacts, originOf(entryUrl));
+            const healedRunPassed = computeCaseStatus(attempt.ir, second, healedBlocked) === "passed";
+            if (healedRunPassed) {
+              writeFileSync(resultPath, secondResult);
+              blocked = healedBlocked;
+              status = "passed";
+              healed = true;
+            } else {
+              // Keep the healed attempt's evidence beside, restore the original failure as the result.
+              writeFileSync(path.join(caseDir, "04-ir.healed.json"), JSON.stringify(attempt.ir, null, 2));
+              writeFileSync(path.join(caseDir, "05-result.healed.json"), secondResult);
+              rmSync(artifacts, { recursive: true, force: true });
+              if (existsSync(artifactsBackup)) cpSync(artifactsBackup, artifacts, { recursive: true });
+              for (const f of mirrored) if (existsSync(path.join(caseDir, attemptName(f)))) copyFileSync(path.join(caseDir, attemptName(f)), path.join(caseDir, f));
+            }
+            writeFileSync(path.join(caseDir, "heal-proposal.json"), JSON.stringify({ ...attempt.proposal, healedRunPassed }, null, 2));
+            emit("heal", "completed", {
+              caseId, title: c.title, healed, deterministicHeal: healed, healedRunPassed,
+              stepId: attempt.proposal.stepId, changes: attempt.proposal.changes, confidence: attempt.proposal.confidence,
+            });
+          }
+        }
 
         results.push({
           caseId,
@@ -352,16 +422,17 @@ export async function runReplay(
           irPath,
           resultPath,
           expected: c.ir.meta.title,
-          // No diagnosis and no self-heal on a replay: both call a model, and a replay that
-          // quietly spent tokens to recover would defeat the one property this path exists for.
-          // A failing replay reports the failure and the evidence, which is the honest outcome.
+          // No diagnosis and no MODEL heal on a replay: both call a model, and a replay that quietly
+          // spent tokens to recover would defeat the one property this path exists for. The only
+          // heal here is the structural one above (REPLAY_HEAL_ENABLED), which calls no model.
+          ...(healed ? { healed: true, deterministicHeal: true } : {}),
         });
 
         emit("suite", "completed", { caseId, title: c.title, status });
       } catch (err: any) {
         // D-87: minting the sign-in (executor.ts, before the browser starts) can throw when
         // Salesforce refuses the connection's refresh token. That is a sign-in, not the app.
-        const refusedSignIn = signsInThroughConnection(c.ir.steps)
+        const refusedSignIn = signsInThroughConnection(c.ir.steps, c.ir.meta.personas)
           && (err?.refused === true || /^Salesforce refused the token request/.test(String(err?.message ?? "")));
         if (refusedSignIn) {
           results.push({

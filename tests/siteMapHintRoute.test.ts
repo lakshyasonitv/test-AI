@@ -45,8 +45,8 @@ const post = (pdfTask: object, url = ORIGIN + "/start") => request(app).post("/a
 const startArg = () => vi.mocked(startRecording).mock.calls.at(-1)![0];
 const screensUrl = (q = "") => `/api/projects/${PROJ}/site-model/screens${q}`;
 
-beforeEach(() => { vi.mocked(startRecording).mockClear(); vi.mocked(loadSiteModel).mockClear(); h.visible = true; h.models = { visitor: modelOf(ORIGIN, false), "signed-in": modelOf(ORIGIN, true) }; });
-afterEach(() => { delete process.env.AGENT_SITE_MAP; });
+beforeEach(() => { vi.stubEnv("SITE_MODEL_ENABLED", "true"); vi.mocked(startRecording).mockClear(); vi.mocked(loadSiteModel).mockClear(); h.visible = true; h.models = { visitor: modelOf(ORIGIN, false), "signed-in": modelOf(ORIGIN, true) }; });
+afterEach(() => { delete process.env.AGENT_SITE_MAP; vi.unstubAllEnvs(); });
 
 describe("start route: the site map hint", () => {
   const go = async (task: object = {}, url?: string) => { vi.mocked(startRecording).mockResolvedValueOnce("rec1"); return post(task, url); };

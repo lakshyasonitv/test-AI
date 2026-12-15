@@ -1,5 +1,7 @@
 # Progress - where we are
 
+*Update 2026-12-15: combined Lakshya/agentic (b88af88) and feat/qa-all-features (b583350) in codex/agentic-qa-integration. The merge is uncommitted pending approval. See journal/2026-12-15.md.*
+
 *Update 2026-12-14: round 1 committed on Lakshya/agentic (case-quality score, F11/F12 behind AGENT_GOAL_CLICKS + AGENT_GOAL_LITERALS, 27 cassettes re-recorded, bench.test 37/37). Baselines: Greenleaf 5/12 breakages caught, Northwind (held out) 2/12. Round 2 (setup bug behind the 5 false alarms, EXPLORE_STRONG_CHECKS) is being built, uncommitted. Start here: journal/2026-12-13.md Session 4.*
 
 *Update 2026-12-13 (Session 1): audit + research of the agentic feature done. Building, uncommitted: case-quality score in bench (npm run bench -- --cases, zero model calls, Greenleaf + held-out Northwind) and F11/F12 for goal runs behind AGENT_GOAL_CLICKS (+ a literals flag). Goal runs were found to refuse every non-form Save/New/Create/Edit button. Prompt + site map -> tests is designed, not built. Start here: journal/2026-12-13.md.*
@@ -40,6 +42,7 @@
 
 *Update 2026-12-09 (evening): React-only step 1 committed + pushed (1de292a). Part B: Greenleaf map -> 9 saved cases, replay 6 pass / 2 fail / 1 blocked; broken-shop check caught 5 of 6. Fixed (uncommitted) reveal cases losing their revealing click and weak 'Checkout' expectations. Part A: demoblaze stopped at 5 screens because the agent loop reads the sign-in signal before the page's CSS loads (hidden Bootstrap modals look like a login); fix in src/explore/run.ts atWall in progress. Start here: journal/2026-12-09.md, Session 1.*
 
+
 *Update 2026-12-09 (later): one branch, Lakshya/agentic (pushed to eb34631). On top, uncommitted: React app only, step 1 (REACT_UI_ONLY on locally: / opens /app/, classic UI at /classic/). Start here: journal/2026-12-08.md, Session 5.*
 
 *Update 2026-12-09 (later): site map built into the app as a connected picture, behind SITE_MAP_GRAPH_ENABLED (off): src/explore/siteGraph.ts + web SiteMapGraph.tsx, on Lakshya/agentic (the single working branch, created by the user at 299d152; no per-task branches), committed a802751 and pushed to origin; SITE_MAP_GRAPH_ENABLED=true in .env. tsc clean, 8 new tests. Start here: journal/2026-12-08.md, Session 4.*
@@ -59,6 +62,8 @@
 *Update 2026-12-05 (night): discovery/sprint1 at 7ddc0ba. 5 more general fixes merged (sign-in selector scoped to its form, stuck items in coverage, blocked-case steps, shape grouping for control-less record pages, report wording). Latest scores: Greenleaf 13/13 screens, 15/18 transitions; Northwind held-out 13/14 screens, 13/16 transitions (every edge reachable without the library card). Re-runs on 7ddc0ba in progress. Start here: journal/2026-12-05.md Session 5.*
 
 *Update 2026-12-04 (night): Discovery D1Ã¢â‚¬â€œD3 harness is built on discovery/sprint1 (wt-disc-s1, now e35e8b7). Regression round 1 (7 general fixes) made the live Greenleaf demo reach Checkout Ã‚Â· Confirmation: 13/13 screens, sameUrl 4/4, exactly 1 order, 9 calls and 19k tokens. Next: make the card branch always recorded as blocked ("Test payment method needed"), check the {{phone}} token in replay, transitions 10/18, then the Northwind held-out re-run. Sprint 4 paused on sprint4/merge. Start here: journal/2026-12-04.md Session 10.*
+
+*Update 2026-12-04: Sprint 3a done. Sprint 4 pre-work: OTP wall fix (bb696f6), scorecard merged (6a1ab1b), bench 3a tasks (0558091), full suite green apart from the stale cassettes. Live re-record running (settings come from ../test-AI/.env). Then the baseline and slices 1-3. Local only, not pushed. Start here: journal/2026-12-04.md.*
 
 *Update 2026-12-02 (evening): pushed 63f0fda (Sprint 2b + purchase guard). Sprint 3a building through lsfactory: slices 1 and 3 in worktrees, slice 2 next; slice 3 in G1 round 2.*
 
@@ -94,6 +99,38 @@ Verification: tsc, web typecheck and web build are clean. Full vitest run: 3386 
 
 Proven only on a synthetic site. No real Salesforce trial can be saved yet, because each needs a hand
 sign-in (TD-205). Open gaps are TD-204..TD-211. See journal/2026-12-01.md.*
+---
+project: Testbench
+status: active
+last_log: 2026-12-10
+---
+
+# Progress — where we are
+
+`/brain` reads this file down to `## History`; `/brain log` rewrites the two sections below. Everything
+under `## History` is frozen. From 2026-11-19 on, the journal is the history.
+
+## Current state
+
+*2026-12-10.*
+- **Working branch `feat/qa-all-features`**, pushed to origin. `80add99` is the API testing work: Salesforce
+  records, flows, triggers and approvals (D-92), and any website's HTTP API (D-93). Both flags default off.
+- `main` is untouched by this work; a push to `main` deploys. Its Jira work is not in this branch yet
+  (7 doc/test conflicts in a trial merge).
+- `local/run-creds-from-env` (`d4b66d6`) stays **local only: never push it.** It is not in this branch.
+- On the scratch org 17 of 18 scenarios pass. The failing one shows a gap in the org: see the 2026-12-10 journal.
+- Baseline (2026-12-10): `tsc` clean. Full `vitest` run 4774 passed / 0 failed / 23 skipped.
+
+## Start here next time
+
+1. `applyCredentials` password leak: fixed in the default path (TD-222). `LOGIN_BY_CODE_ENABLED` is no
+   longer held back by it, but has not been tried on a real site since.
+2. Bring `main`'s Jira work into the branch, then a PR to `main` (user has not decided).
+3. API tests offered next: per-role permissions, 200 records at once, duplicate rules, OpenAPI import.
+4. Still open from 2026-11-19: case `621fc78e` stores a literal admin login (rule 5); Manager-role cases for
+   LearnVibes need credentials from the user.
+
+## History
 
 *Last updated: 2026-11-30. On `codex/recorder-dashboard-fix`, first file-upload vertical slice is
 implemented but uncommitted: default-off flag, recorder file picker/raw route, opaque local asset
@@ -102,7 +139,13 @@ IR/editor text, live and generated Playwright replay, and real-browser/tenancy t
 386/386. Production asset persistence/private-runner sync and asset-library lifecycle
 remain. Existing React badge removal is also uncommitted. See journal/2026-11-30.md.*
 
+*Last updated: 2026-12-02. Browse Jira (D-87) committed + pushed on `pro/salesforce-org-context` (474ed09), not on main. New, UNCOMMITTED: the Jira sign-in renews itself (D-88), memory only, for every user, no setting. See journal/2026-12-01.md.*
+
+*Last updated: 2026-12-01. "Create Jira bug" (D-86) is on main (206952f, deployed, flag off). New on `pro/salesforce-org-context`, UNCOMMITTED: "Browse Jira" (D-87, JIRA_BROWSE_ENABLED, off by default) — pick a Jira project, tick up to 10 tickets, one run each with review on. Not yet tried on real Jira. See journal/2026-12-01.md.*
+
 *Last updated: 2026-11-17. eventrix.tech create-event: D-85 (SCREEN_MODE_ALL_SITES, screen mode for every site, flag off by default) + TD-195 sign-in race fix + extra-attempt fix, all UNCOMMITTED on ui/dashboard; TD-196 open. Best live result so far: reaches the Technical Conferences form and captures it; no event published yet; why attempts 2-4 of run 08-07-06 replayed sign-in onto "/" is unknown (new "[ir] steps:" log line added to find out). Local .env: MAX_DISCOVERY_PAGES=12, SCREEN_MODE_ALL_SITES=true, MAX_IR_ATTEMPTS=6. See journal/2026-11-17.md.*
+
+*Last updated: 2026-11-17. Branch `pro/salesforce-org-context` = origin/main 80fe0ea (fast-forwarded locally, not pushed) + "Create Jira bug" (D-86, JIRA_BUGS_ENABLED, off by default), UNCOMMITTED — the user asked to be asked before commit/push. tsc clean; suite here 2868 passed / 42 failed (same 52 files as untouched branch, container browser setup). Not yet run against real Jira (TD-204). See journal/2026-11-17.md.*
 
 *Last updated: 2026-11-16, latest. D-84 company model (Admins > owner > tester > viewer) built behind PLATFORM_ADMIN_ENABLED, uncommitted; migration platform_admins NOT applied to Supabase yet (needs the user's go). TD-192 fix included. See journal/2026-11-16.md.*
 

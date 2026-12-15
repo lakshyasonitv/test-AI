@@ -6,7 +6,8 @@ node_modules
 runs/
 test-results/
 playwright-report/
-.claude/
+.claude/*
+!.claude/skills/
 artifacts/
 .testbench-assets/
 

@@ -6,8 +6,17 @@ import { redactCredentials, type Credentials } from "./credentials.js";
 import { siteHost } from "../text.js";
 import { browserContextOptions } from "../browserLaunch.js";
 import { currentRunId } from "../runContext.js";
-import { FRONTDOOR_ENV, SECOND_USER_ENV, SF_LOGIN_ERROR, SIGN_IN_BLOCKED, currentFrontdoor, isFrontdoorRef, withoutFrontdoorSecret } from "./salesforceFrontdoor.js";
+import { forgetOtpToken, otpEnvFor, otpPauseEnabled, otpWaitMs } from "../otpPrompts.js";
+import { FRONTDOOR_ENV, PERSONA_FRONTDOOR_PREFIX, SECOND_USER_ENV, SF_LOGIN_ERROR, SIGN_IN_BLOCKED, currentFrontdoor, isFrontdoorRef, signsInThroughConnection, personaFrontdoorEnv, withoutFrontdoorSecret } from "./salesforceFrontdoor.js";
 import { testAssetDir } from "../testAssetStore.js";
+
+/** Every Salesforce sign-in URL a run hands its child: the run's own, the approver's, each persona's. */
+function frontdoorUrls(secretEnv: Record<string, string>): string[] {
+  return Object.entries(secretEnv)
+    .filter(([k]) => k === FRONTDOOR_ENV || k === SECOND_USER_ENV || k.startsWith(PERSONA_FRONTDOOR_PREFIX))
+    .map(([, v]) => v).filter(Boolean);
+}
+import { runPersonaEnv } from "../runPersonas.js";
 
 /**
  * `RUN_LOCALE` / `RUN_TIMEZONE` for the Playwright child, or nothing when pinning is off.
@@ -211,7 +220,10 @@ export function perTestTimeoutMs(specCode: string): number {
 
   const steps = (specCode.match(/test\.step\(/g) ?? []).length;
   const perStep = Number(process.env.PLAYWRIGHT_STEP_BUDGET_MS) || 6_000;
-  return Math.max(50_000, steps * perStep);
+  // OTP_PAUSE_ENABLED: a spec that can pause for a code gets the wait on top, so neither Playwright's
+  // timeout nor the kill backstop ends a test that is waiting for the person.
+  const otpBudget = specCode.includes("process.env.TB_OTP_URL") ? otpWaitMs() + 30_000 : 0;
+  return Math.max(50_000, steps * perStep) + otpBudget;
 }
 
 /**
@@ -255,6 +267,22 @@ function secretCreds(secretEnv: Record<string, string>): Credentials | undefined
   return { username: username ?? "", password: password ?? "", secret: true };
 }
 
+/** PERSONAS_ENABLED: each persona's pair (`TEST_USERNAME__<SLUG>` / `TEST_PASSWORD__<SLUG>`), so a
+ *  persona's values are scrubbed from every served file exactly like the default pair's. */
+function personaSecretCreds(secretEnv: Record<string, string>): Credentials[] {
+  const out: Credentials[] = [];
+  for (const key of Object.keys(secretEnv)) {
+    const m = /^TEST_USERNAME__([A-Z][A-Z0-9_]{0,29})$/.exec(key);
+    if (!m) continue;
+    out.push({ username: secretEnv[key] ?? "", password: secretEnv[`TEST_PASSWORD__${m[1]}`] ?? "", secret: true });
+  }
+  for (const key of Object.keys(secretEnv)) {
+    const m = /^TEST_PASSWORD__([A-Z][A-Z0-9_]{0,29})$/.exec(key);
+    if (m && !secretEnv[`TEST_USERNAME__${m[1]}`]) out.push({ username: "", password: secretEnv[key] ?? "", secret: true });
+  }
+  return out;
+}
+
 /**
  * The spec's afterEach writes the visible page text (final-page.txt), Playwright writes the
  * failure error-context attachment, and results.json embeds both — and a page the user is
@@ -264,19 +292,22 @@ function secretCreds(secretEnv: Record<string, string>): Credentials | undefined
  */
 export function scrubServedSecrets(raw: any, artifactsDir: string, resultsJson: string, errorContextFiles: string[], secretEnv: Record<string, string>): any {
   const creds = secretCreds(secretEnv);
+  const allCreds = [...(creds ? [creds] : []), ...personaSecretCreds(secretEnv)];
   // D-63: the frontdoor URL carries a Salesforce access token, and a failed page.goto prints the
   // URL it was navigating to into the error that results.json and the error context embed.
-  const frontdoorUrl = secretEnv[FRONTDOOR_ENV];
-  if (!creds && !frontdoorUrl) return raw;
+  // The run's own sign-in URL, the approver's, and every persona's (each its own org connection).
+  const allFrontdoorUrls = frontdoorUrls(secretEnv);
+  if (!allCreds.length && !allFrontdoorUrls.length) return raw;
+  const redactAll = <T,>(v: T): T => allCreds.reduce((acc, c) => redactCredentials(acc, c), v);
   const scrubText = (s: string): string => {
-    const t = creds ? redactCredentials(s, creds) : s;
-    return frontdoorUrl ? withoutFrontdoorSecret(t, frontdoorUrl) : t;
+    const t = redactAll(s);
+    return allFrontdoorUrls.reduce((acc, u) => withoutFrontdoorSecret(acc, u), t);
   };
   let out = raw;
   try {
     if (raw) {
-      out = creds ? redactCredentials(raw, creds) : raw;
-      if (frontdoorUrl) out = JSON.parse(withoutFrontdoorSecret(JSON.stringify(out), frontdoorUrl));
+      out = redactAll(raw);
+      if (allFrontdoorUrls.length) out = JSON.parse(allFrontdoorUrls.reduce((acc, u) => withoutFrontdoorSecret(acc, u), JSON.stringify(out)));
       writeFileSync(resultsJson, JSON.stringify(out, null, 2), "utf8");
     }
   } catch { /* keep the unscrubbed raw */ }
@@ -289,7 +320,7 @@ export function scrubServedSecrets(raw: any, artifactsDir: string, resultsJson: 
   // holds the frontdoor URL and its access token, and it is served under /runs like everything
   // here. A zip cannot be scrubbed in place, so on a frontdoor run it is removed. Screenshots and
   // video are kept. Seen 2026-10-24: the token was in the trace files of run 0994a20c.
-  if (frontdoorUrl) {
+  if (allFrontdoorUrls.length) {
     const removed = removeTraceZips(artifactsDir);
     if (removed) console.log(executorRunTag() + `[executor] removed ${removed} trace file(s): they hold the org connection's sign-in URL (D-63)`);
   }
@@ -324,6 +355,9 @@ export async function runSpec(
   specCode: string, runDir: string, secretEnv: Record<string, string> = {}
 ): Promise<ExecResult> {
   console.log(executorRunTag() + "[executor] runSpec() called, runDir:", runDir);
+  // PERSONAS_ENABLED: a generated run's personas sign in from these (process memory only, like the
+  // default pair). Empty without personas; an explicit value from the caller wins.
+  secretEnv = { ...runPersonaEnv(), ...secretEnv };
   const genDir = path.join(runDir, "generated");
   mkdirSync(genDir, { recursive: true });
   const specPath = path.join(genDir, "test.spec.ts");
@@ -358,7 +392,24 @@ export async function runSpec(
   if (frontdoor?.second && specCode.includes(`process.env.${SECOND_USER_ENV}`)) {
     secretEnv = { ...secretEnv, [SECOND_USER_ENV]: await frontdoor.second.mint() };
   }
+  // OTP_PAUSE_ENABLED: the spec can ask the server for a verification code; it gets the loopback URL
+  // and a one-time token, in its secret env only, like the credentials.
+  let otpToken: string | undefined;
+  if (otpPauseEnabled() && specCode.includes("process.env.TB_OTP_URL")) {
+    const runId = currentRunId();
+    if (runId) {
+      const otpEnv = otpEnvFor(runId, process.env.PORT ?? 3000);
+      otpToken = otpEnv.TB_OTP_TOKEN;
+      secretEnv = { ...secretEnv, ...otpEnv };
+    }
+  }
+  // PERSONAS on an org-connection run: each persona's own sign-in, minted only when the spec uses it.
+  for (const [slug, session] of Object.entries(frontdoor?.personas ?? {})) {
+    const env = personaFrontdoorEnv(slug);
+    if (specCode.includes(`process.env.${env}`)) secretEnv = { ...secretEnv, [env]: await session.mint() };
+  }
 
+  try {
   for (let attempt = 1; attempt <= CONFIG.RETRIES; attempt++) {
     try {
       const started = Date.now();
@@ -391,6 +442,10 @@ export async function runSpec(
   }
 
   throw lastError || new Error("Playwright produced no result after retries");
+  } finally {
+    // This spec's OTP token is useless once its process is over; drop it rather than let it sit for hours.
+    if (otpToken) forgetOtpToken(otpToken);
+  }
 }
 
 async function executePlaywright(
@@ -445,6 +500,8 @@ async function executePlaywright(
               // child consistent when pinning is OFF (specLocaleEnv returns {} and writes nothing).
               "RUN_LOCALE",
               "RUN_TIMEZONE",
+              // resolveTestAsset() in the spec child reads the same directory the server writes uploads to.
+              "TESTBENCH_ASSET_DIR",
               // Node runtime essentials.
               "NODE_ENV",
               "NODE_OPTIONS",
@@ -497,7 +554,7 @@ async function executePlaywright(
           PLAYWRIGHT_TIMEOUT: String(perTestMs),
           // D-63: no trace on an org-connection run. Its trace holds the sign-in URL and is deleted
           // anyway, and writing it is the slow, unbounded part of a failed test's teardown.
-          ...(secretEnv[FRONTDOOR_ENV] ? { PLAYWRIGHT_TRACE: 'off' } : {}),
+          ...(frontdoorUrls(secretEnv).length ? { PLAYWRIGHT_TRACE: 'off' } : {}),
           // Read by playwright.config.ts. Missing ffmpeg does not degrade video to "off" on its
           // own — it stops browserContext.newPage() outright, failing a valid case before it
           // navigates (TD-71). Turning recording off is what keeps the run runnable.
@@ -546,10 +603,10 @@ async function executePlaywright(
     // unchanged.
     const logCreds = secretCreds(secretEnv);
     // D-63: and the frontdoor URL (an access token), which a failed goto prints in full.
-    const logFrontdoor = secretEnv[FRONTDOOR_ENV];
+    const logFrontdoors = frontdoorUrls(secretEnv);
     const forLog = (s: string) => {
       const t = redactCredentials(s, logCreds);
-      return logFrontdoor ? withoutFrontdoorSecret(t, logFrontdoor) : t;
+      return logFrontdoors.reduce((acc, u) => withoutFrontdoorSecret(acc, u), t);
     };
     p.stdout.on("data", (d) => {
       const s = d.toString();
@@ -662,10 +719,10 @@ export interface BlockedInfo {
  * `ir` — a hand-written override has no step mapping. Returns null otherwise.
  */
 export function detectSignInBlocked(
-  ir: { steps: ReadonlyArray<{ action: string; target?: { url?: string } }> },
+  ir: { steps: ReadonlyArray<{ action: string; target?: { url?: string } }>; meta?: { personas?: ReadonlyArray<{ login: ReadonlyArray<{ action: string; target?: { url?: string } }> }> } },
   raw: unknown, artifactsDir: string,
 ): BlockedInfo | null {
-  if (!ir.steps.some((s) => s.action === "navigate" && isFrontdoorRef(s.target?.url))) return null;
+  if (!signsInThroughConnection(ir.steps, ir.meta?.personas)) return null;
   const detail = extractFailureDetail(raw);
   const failed = detail.failedStep !== undefined ? ir.steps[detail.failedStep - 1] : undefined;
   const refused = typeof detail.errorDetail === "string" && detail.errorDetail.includes(SF_LOGIN_ERROR);

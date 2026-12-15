@@ -12,6 +12,7 @@ import { SaveButton } from "./components/SaveButton";
 import { ScriptTab } from "./components/ScriptTab";
 import { Spin } from "./components/Spin";
 import { NeededSecretInputs, secretInputName } from "../suite/SuitePage";
+import { useSiteModel } from "../../lib/useSiteModel";
 import { Editor } from "./types";
 import "./Case.css";
 
@@ -50,12 +51,13 @@ export function CasePage({ caseId }: { caseId: string }) {
   const [title, setTitle] = useState("");
   const [actionError, setActionError] = useState("");
   const [cred, setCredState] = useState<CredRequest | null>(null);
+  const siteModel = useSiteModel();
   const [isStale, setIsStale] = useState(false);
   const projectId = data?.detail.projectId;
   useEffect(() => {
-    if (!projectId) return;
+    if (!projectId || !siteModel) { setIsStale(false); return; }
     api<{ caseIds: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/site-model/stale-cases`).then((r) => setIsStale(r.caseIds.includes(caseId)), () => setIsStale(false));
-  }, [projectId, caseId]);
+  }, [projectId, caseId, siteModel]);
   const [inputValues, setInputValues] = useState<Record<string, string>>({});
 
   // The editor is mutable state held in a ref (as app.js's `caseEditor`), so async callbacks —

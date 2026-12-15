@@ -27,10 +27,11 @@ function unzip(zip: Buffer): Record<string, Buffer> {
   while (zip.readUInt32LE(p) === 0x04034b50) {
     const crc = zip.readUInt32LE(p + 14), size = zip.readUInt32LE(p + 18);
     const nameLen = zip.readUInt16LE(p + 26);
-    expect(zip.readUInt16LE(p + 8)).toBe(8);
+    const method = zip.readUInt16LE(p + 8);
+    expect([0, 8]).toContain(method);
     const name = zip.subarray(p + 30, p + 30 + nameLen).toString("utf8");
     const comp = zip.subarray(p + 30 + nameLen, p + 30 + nameLen + size);
-    const data = inflateRawSync(comp);
+    const data = method === 8 ? inflateRawSync(comp) : comp;
     expect(crc32(data)).toBe(crc);
     out[name] = Buffer.from(data);
     p += 30 + nameLen + size;

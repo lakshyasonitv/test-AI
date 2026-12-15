@@ -386,18 +386,58 @@ Full walkthrough of the editing flow, saved cases and gate cases both:
 | `backoff.ts` | Exponential backoff, per-attempt timeout, rate-limit detection + key rotation |
 | `json.ts` | Strip markdown fences and parse JSON from LLM output |
 
+### `src/apiTest/` — Salesforce API tests (D-92, behind `API_TESTS_ENABLED`)
+
+No browser and no IR: these run through the org connection (`FrontdoorSession.apiSend`).
+
+| File | Job |
+|---|---|
+| `schema.ts` | The format: `ApiTestDraft` (lifecycle / saved / refused), where each expected result came from, results and runs |
+| `describe.ts` | `readFields` from the org's describe; `checkDraft` refuses a draft the org could not take or whose check proves nothing |
+| `draft.ts` | `draftTests`: the standard test with no model, plus one optional model call whose expected values code verifies |
+| `linked.ts`, `flows.ts` | The parents a record needs, and scenarios made from an active flow's definition (no model) |
+| `scenario.ts` | Runs a scenario's steps through run.ts's calls and judging, and cleans up newest first; `createMany` saves up to 200 records in one sObject Collections call and deletes them 200 to a call |
+| `run.ts`, `compare.ts` | `runApiTest`: sends, judges, always deletes; `deleteLeft`, `enoughCalls`; comparison by value |
+
+`src/server/apiTestStore.ts` keeps one JSON document per project; `src/server/apiTestRoutes.ts` holds the seven
+`/api/projects/:projectId/api-tests` routes (404 when the flag is off). Each step of the latest 3 runs keeps its request and
+the org's answer. UI: `web/src/pages/projects/apiTests/`, as a project tab and as "API testing" in the menu (`#/api`).
+
+### `src/apiTest/http/` — API tests for any website (D-93, behind `HTTP_API_TESTS_ENABLED`)
+
+| File | Job |
+|---|---|
+| `schema.ts` | The format: request, checks, values kept for later tests, variables. Pure: the web app imports it |
+| `importers.ts`, `variants.ts` | cURL and Postman to drafts, secrets moved out, scripts never run; related tests from HTTP conventions. Pure |
+| `vars.ts`, `path.ts`, `judge.ts` | Filling and masking `{{variables}}`, reading a JSON path, judging the checks. Pure |
+| `send.ts` | The only place that calls a typed address: public addresses only, no redirects, size and time limits |
+| `run.ts` | One test: fill, guard writes, send, judge, keep values, build what may be stored |
+
+`src/server/httpTestRoutes.ts` holds the `/api/projects/:projectId/http-tests` routes; the data is the `http` part of the document
+in `apiTestStore.ts`. UI: `web/src/pages/projects/httpTests/`.
+
 ### `src/jira/` — Jira Phase 1 (D-71, behind `JIRA_ENABLED`)
 
 | File | LLM? | Purpose |
 |---|---|---|
 | `client.ts` | No | Atlassian calls: `authorizeUrl`, `connect` (code -> token at `auth.atlassian.com/oauth/token`, then Jira sites from `accessible-resources`), `fetchStory` (`/ex/jira/{cloudId}/rest/api/3/issue/{key}?fields=summary,description` -> prompt text, capped at `JIRA_MAX_PROMPT_CHARS`), `parseIssueKey`, `JiraError` (user-facing sentence + status). Read-only scope `read:jira-work` |
 | `session.ts` | No | In-memory only: one-time sign-in `state` (32 random bytes, bound to the user, single use, 10 min) and each user's token + sites. Lost on restart by design — never on disk, in the DB or in logs |
-| `adf.ts` | No | Atlassian Document Format -> plain text (paragraphs, lists, tables, mentions; media skipped; unknown nodes walked for their text) |
+| `refresh.ts` | No | `liveConnection(userId)` (D-96): the user's connection, renewed with Atlassian's rotating refresh token (`refreshConnection` in `client.ts`) when its hour is up; one renewal at a time per user; a refused token forgets the connection, a Jira outage keeps it. Every Jira route reads the connection through this |
+| `adf.ts` | No | Atlassian Document Format -> plain text (paragraphs, lists, tables, mentions; media skipped; unknown nodes walked for their text), and `textToAdf` back (paragraphs and line breaks only) for writing descriptions (D-94) |
+| `bugs.ts` | No | "Create Jira bug" (D-94, `JIRA_BUGS_ENABLED`): creatable projects, issue types, create-screen fields (`normalizeFields` -> form field kinds), `buildIssueFields` (checks the form against the field list re-read from Jira), `createIssue`, `attachFile`, `linkRelates` |
+| `browse.ts` | No | "Browse Jira" (D-95, `JIRA_BROWSE_ENABLED`): `listBrowseProjects` (`/project/search?action=browse&expand=issueTypes`), `buildTicketJql` (the search, built and quoted on the server), `searchTickets` (`/search/jql`, paged by token). Runs are started by the browser through the ordinary `POST /api/runs`; `POST /api/runs/:runId/jira-ticket` notes the ticket so History rows carry `jiraKey` |
 
 Routes (`src/server/index.ts`, all new, all 404 when the flag is off): `GET /api/jira/status`,
 `POST /api/jira/connect`, `GET /api/jira/callback` (public — identified by `state`, see D-71),
 `GET /api/jira/issue/:issueKey[?site=<cloudId>]`, `POST /api/jira/disconnect`. `/api/health` gains
 `jira: true` only when on. The browser (`app.js`, "Jira, Phase 1" block) only fills `#prompt`.
+
+"Create Jira bug" (D-94, behind `JIRA_BUGS_ENABLED`): `src/server/jiraBugDraft.ts` builds the prefilled bug from
+a run's scrubbed files (`07-suite-summary.json`, the case IR, `06-diagnosis.json`; never the prompt), resolves the
+screenshot inside the run's directory, and keeps `runs/<id>/cases/<case>/jira-bugs.json`. Routes:
+`GET /api/jira/bug/projects`, `GET /api/jira/bug/projects/:jiraProjectId/issuetypes[/:issueTypeId/fields]`,
+`GET|POST /api/runs/:runId/cases/:caseId/jira-bug`. The browser block ("Create Jira bug" in `app.js`) adds the
+button and inline panel to failed case cards.
 
 ### `src/kb/` — Knowledge Base
 
@@ -668,11 +708,6 @@ RUNNING A TEST
                                                      zero LLM calls. D-87: no `sfConnectionId` +
                                                      cases that sign in -> the project's bound
                                                      connection (project_signin); 400s unchanged
-  POST   /api/replay/unattended                  role:tester  D-87: the same replay with nobody
-                                                     present: bound connection only, env-first
-                                                     credentials; a missing/expired/other-org
-                                                     connection records the signing-in cases as
-                                                     blocked + needsAttention instead of a 400
 
 WATCHING A RUN
   GET    /api/runs/:runId/state                  run:viewer   the full event log as one array —

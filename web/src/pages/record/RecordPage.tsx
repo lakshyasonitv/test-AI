@@ -4,8 +4,10 @@ import { ErrorNote } from "../../components/ui";
 import { LiveScreen } from "./components/LiveScreen";
 import { StepsPanel } from "./components/StepsPanel";
 import { ScriptPanel } from "./components/ScriptPanel";
+import { PersonaPanel } from "./components/PersonaPanel";
+import { loadHealth } from "../../lib/identity";
 import {
-  getState, saveRecording, sendInput, setCheckMode, setUploadMode, startRecording, stopRecording, undoStep,
+  finishPersonaLogin, getState, saveRecording, sendInput, setCheckMode, setUploadMode, startRecording, stopRecording, switchPersona, undoStep,
   uploadRecordingFiles, type RecState,
 } from "./recorderApi";
 import "./record.css";
@@ -35,6 +37,9 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [address, setAddress] = useState("");
   const saved = useRef(false);
+  const [personasOn, setPersonasOn] = useState(false);
+  useEffect(() => { loadHealth().then((h) => setPersonasOn(h.personas)).catch(() => {}); }, []);
+
   useEffect(() => {
     api<{ projects?: Project[] }>("/api/projects").then((d) => setProjects(d.projects ?? [])).catch(() => {});
   }, []);
@@ -75,7 +80,12 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
   const start = async () => {
     setBusy(true); setError("");
     try {
-      const { recordingId } = await startRecording(projectId, startUrl);
+      // A project's saved address is often a bare host ("app.example.com"); the server only takes
+      // http(s) URLs, so the prefilled value failed to start. Add the scheme a browser would.
+      const raw = startUrl.trim();
+      const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`;
+      if (url !== startUrl) setStartUrl(url);
+      const { recordingId } = await startRecording(projectId, url);
       setId(recordingId);
       take(await getState(recordingId));
     } catch (e) { setError((e as Error).message); }
@@ -90,7 +100,7 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
   const save = async () => {
     if (!id || !state) return;
     const hasResultCheck = state.steps.some((s) => !removed.has(s.id)
-      && /^Check\b/i.test((edits[s.id] ?? s.text).trim()));
+      && /^Check (that|the page address)\b/i.test((edits[s.id] ?? s.text).trim()));
     if (!hasResultCheck) {
       setError("Add a result check before saving: turn on Capture result, then click the success message, heading or control in the live page.");
       return;
@@ -124,7 +134,7 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
   );
 
   const hasResultCheck = state?.steps.some((s) => !removed.has(s.id)
-    && /^Check\b/i.test((edits[s.id] ?? s.text).trim())) ?? false;
+    && /^Check (that|the page address)\b/i.test((edits[s.id] ?? s.text).trim())) ?? false;
 
   if (!id) {
     return (
@@ -203,6 +213,11 @@ export function RecordPage({ projectId: fromRoute }: { projectId: string }) {
         </div>
 
         <div className="rx-rec-side">
+          {personasOn && state && (
+            <PersonaPanel state={state}
+              onSwitch={(name) => void act(() => switchPersona(id, name))}
+              onDone={() => void act(() => finishPersonaLogin(id))} />
+          )}
           <div className="panel" style={{ padding: 14 }}>
             <div className="rx-rec-row">
               <label className="field-label" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>

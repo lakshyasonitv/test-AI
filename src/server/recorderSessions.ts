@@ -1,14 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { chromium, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Frame, type Locator, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type FileChooser, type Frame, type Locator, type Page } from "playwright";
 import { browserContextOptions, chromiumLaunchOptions } from "../browserLaunch.js";
-import type { Step, Target } from "../schema/ir.js";
-import { appendAction, isAllowedScheme, isBlockedAddress, PASSWORD_REF, stepsAsText, type RecordedAction } from "../stages/recorder.js";
-import { resolveLive } from "../stages/targetResolver.js";
+import type { PersonaDef, Step, Target } from "../schema/ir.js";
+import {
+  appendAction, isAllowedScheme, isBlockedAddress, PASSWORD_REF, stepsAsText, USERNAME_REF, withCredentialRefs, type RecordedAction,
+} from "../stages/recorder.js";
+import { PERSONA_NAME, personaEnvRef } from "../stages/personas.js";
+import { FRAME_PATH_SEPARATOR, resolveLive } from "../stages/targetResolver.js";
 import { stableIdentityOf, stableTextIdentity } from "../agent/identity.js";
 import { AccessError } from "./authz.js";
-import { readTestAsset, saveTestAsset, testAssetEnabled, type TestAsset } from "../testAssetStore.js";
+import { deleteTestAsset, readTestAsset, saveTestAsset, testAssetEnabled, type TestAsset } from "../testAssetStore.js";
 
 /**
  * Live recording sessions (docs/phases/PLAN_RECORD_ONCE.md, option C; RECORDER_ENABLED).
@@ -60,7 +63,7 @@ import { newRunTokenContext } from "../text.js";
 import { FRONTDOOR_REF, openFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
 import { IS_SECRET_JS, markSecrets, matchesSecret, redactDeep, rememberSecret, SECRET_QUESTION, secretValuesOf } from "../agent/secrets.js";
 
-interface Session {
+export interface Session {
   pdfRun?: PdfRun;
   trial?: TrialState;
   id: string;
@@ -85,6 +88,22 @@ interface Session {
   lastActive: number;
   busy: Promise<unknown>;
   closed: boolean;
+  /** PERSONAS_ENABLED: each persona's login block as recorded (references only once saved). */
+  personas: Map<string, { login: Step[] }>;
+  /**
+   * Each persona's own page, in its own browser context — separate cookies, storage, IndexedDB and
+   * identity-provider session, like an incognito window per persona. Switching back to a persona
+   * shows its still-signed-in page, so no password is ever kept to sign it in again.
+   */
+  personaPages: Map<string, Page>;
+  /** The default user's page (the one the recording started on). */
+  defaultPage: Page;
+  /** The persona the next steps are assigned to; null = the default user. */
+  persona: string | null;
+  /** The persona that was active when the current new persona's login started (to return to if that login is empty). */
+  personaBeforeLogin?: string | null;
+  /** While set, recorded actions go into this persona's login block instead of the test's steps. */
+  loginFor: string | null;
   /** Where the steps stood when the run last resumed: a sign-in by hand is looked for after this. */
   personFrom?: number;
   /** Ids of fill steps the PERSON typed during a wait or pause (the agent's own fills are never rewritten as the username). */
@@ -157,6 +176,7 @@ export async function startRecording(opts: {
       browser, context, page, pdfRun: opts.pdfTask ? {task:opts.pdfTask,turns:0,...(opts.seed ? {seed:opts.seed} : {}),...(opts.siteMap ? {siteMap:opts.siteMap} : {})} : undefined, cdp: null, frame: null, frameSeq: 0,
       steps: [], checkMode: false, typing: null, pendingSelect: null, pendingUpload: null, uploadMode: false, notices: [],
       createdAt: Date.now(), lastActive: Date.now(), busy: Promise.resolve(), closed: false,
+      personas: new Map(), persona: null, loginFor: null, personaPages: new Map(), defaultPage: page,
     };
     sessions.set(id, s);
     if (s.pdfRun) s.pdfRun.steps = () => s.steps;
@@ -301,7 +321,8 @@ async function guardNetwork(context: BrowserContext): Promise<void> {
 
 async function startScreencast(s: Session): Promise<void> {
   if (s.cdp) await s.cdp.detach().catch(() => {});
-  const cdp = await s.context.newCDPSession(s.page);
+  // The page's own context: a persona's page lives in its own context (PERSONAS_ENABLED).
+  const cdp = await s.page.context().newCDPSession(s.page);
   s.cdp = cdp;
   cdp.on("Page.screencastFrame", (f: { data: string; sessionId: number }) => {
     // Ack first: an un-acked frame stops the stream.
@@ -326,16 +347,19 @@ function wirePage(s: Session, page: Page): void {
  * An agent run (or the demo) keeps the page it holds: the new tab's address is read, the tab closed, and the run's own page opens it.
  */
 async function adoptPopup(s: Session, p: Page): Promise<void> {
-  if (s.closed || p === s.page) return;
+  // Only a tab opened from the page being recorded (a persona's other context is not on screen).
+  if (s.closed || p === s.page || p.context() !== s.page.context()) return;
   if (s.pdfRun || s.trial) return followNewTab(s, p);
   await p.waitForLoadState("domcontentloaded").catch(() => {});
   const old = s.page;
   s.page = p;
+  if (old === s.defaultPage) s.defaultPage = p;
+  for (const [name, pp] of s.personaPages) if (pp === old) s.personaPages.set(name, p);
   wirePage(s, p);
   await startScreencast(s).catch(() => {});
   await old.close().catch(() => {});
   s.notices.push("A new tab opened; the recording continues in it. The saved test will open that address directly.");
-  s.steps = appendAction(s.steps, { kind: "navigate", url: p.url() });
+  record(s, { kind: "navigate", url: p.url() });
 }
 
 async function followNewTab(s: Session, p: Page): Promise<void> {
@@ -480,6 +504,9 @@ const elementAtExpr = (x: number, y: number) => `(() => {
   var el = document.elementFromPoint(${x}, ${y});
   while (el && el.shadowRoot) { var inner = el.shadowRoot.elementFromPoint(${x}, ${y}); if (!inner || inner === el) break; el = inner; }
   if (!el) return null;
+  // The empty area below an editor's last line hits <html>; in an editable document (a rich-text
+  // editor in an iframe) that click is a click into the editor's body.
+  if (el === document.documentElement && document.body && document.body.isContentEditable) el = document.body;
   var cur = el;
   for (var i = 0; i < 6 && cur; i++) {
     var t = cur.tagName ? cur.tagName.toLowerCase() : "";
@@ -490,7 +517,105 @@ const elementAtExpr = (x: number, y: number) => `(() => {
   return el;
 })()`;
 
-const ACTIVE_EXPR = `(() => { var a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a && a !== document.body ? a : null; })()`;
+/**
+ * Where an element lives: the top page, or an iframe reached through `path` (one verified-unique
+ * selector per <iframe>, outermost first — the `Target.frame` format). Message boxes very often
+ * sit in a frame: rich-text editors (TinyMCE, CKEditor 4), chat widgets, email composers.
+ */
+interface InFrame { root: Page | Frame; path: string[] }
+
+/**
+ * null when `v` looks stable; otherwise the part before its generated tail ("" when the whole
+ * value looks generated). A tail is generated when it mixes letters and digits over 6+ characters,
+ * or is a long digit run: "card-fields-number-uyov2nzx39o00000" → "card-fields-number-".
+ */
+export function generatedTail(v: string): string | null {
+  const m = /^(.*?[-_.])?([A-Za-z0-9]+)$/.exec(v);
+  if (!m) return looksGenerated(v) ? "" : null;
+  const tail = m[2];
+  const random = (tail.length >= 6 && /\d/.test(tail) && /[A-Za-z]/.test(tail)) || /\d{4,}/.test(tail);
+  if (random) return m[1] ?? "";
+  return looksGenerated(v) ? "" : null;
+}
+
+/** A selector for this <iframe> that matches exactly it in `parent`, or null. */
+async function frameSelector(parent: Page | Frame, iframe: ElementHandle): Promise<string | null> {
+  const f = await iframe.evaluate((el) => ({
+    id: (el as Element).getAttribute("id") || "", name: (el as Element).getAttribute("name") || "", title: (el as Element).getAttribute("title") || "",
+  })).catch(() => null);
+  if (!f) return null;
+  const cands: string[] = [];
+  // A frame's id/name is often generated per page load: Shopify's card fields are named
+  // "card-fields-number-uyov2nzx39o00000", a new tail every visit, so the exact name recorded never
+  // matches on replay. Such a value is used by its fixed start ("card-fields-number-") instead —
+  // still checked below to match exactly this one frame.
+  const add = (attr: "id" | "name", v: string) => {
+    if (!v || !/^[\w.-]{1,80}$/.test(v)) return;
+    const prefix = generatedTail(v);
+    if (prefix === null) cands.push(attr === "id" ? `#${v}` : `iframe[name="${v}"]`);
+    else if (prefix.length >= 4) cands.push(`iframe[${attr}^="${prefix}"]`);
+  };
+  add("id", f.id);
+  add("name", f.name);
+  if (f.title && f.title.length <= 120 && !/["\\\n]/.test(f.title)) cands.push(`iframe[title="${f.title}"]`);
+  const structural = (await iframe.evaluate(DESCRIBE).catch(() => null))?.structuralCss;
+  if (structural) cands.push(structural);
+  for (const sel of cands) {
+    if (sel.includes(FRAME_PATH_SEPARATOR.trim())) continue;
+    const r = await indexIn(parent.locator(sel), iframe);
+    if (r.index >= 0 && r.count === 1) return sel;
+  }
+  return null;
+}
+
+/**
+ * Step from an <iframe> handle into its document. Null when it has no reachable document or no
+ * selector that names it uniquely (then it is handled as before: not recorded, with a notice).
+ */
+async function intoFrame(where: InFrame, iframe: ElementHandle): Promise<InFrame | null> {
+  const frame = await iframe.contentFrame().catch(() => null);
+  if (!frame) return null;
+  const sel = await frameSelector(where.root, iframe);
+  return sel ? { root: frame, path: [...where.path, sel] } : null;
+}
+
+/** The control under a page point, following into iframes (up to 4 deep). */
+async function elementAt(s: Session, x: number, y: number): Promise<{ handle: ElementHandle; info: ElementInfo; where: InFrame } | null> {
+  let where: InFrame = { root: s.page, path: [] };
+  for (let depth = 0; ; depth++) {
+    const handle = (await where.root.evaluateHandle(elementAtExpr(x, y)).catch(() => null))?.asElement() as ElementHandle | null;
+    if (!handle) return null;
+    const info = await handle.evaluate(DESCRIBE).catch(() => null) as ElementInfo | null;
+    if (!info) { await handle.dispose().catch(() => {}); return null; }
+    if (!info.isFrame || depth >= 4) return { handle, info, where };
+    const inner = await intoFrame(where, handle);
+    if (!inner) return { handle, info, where };
+    // The point in the frame's own coordinates: minus the frame's position and border.
+    const off = await handle.evaluate((el) => { const e = el as Element; const r = e.getBoundingClientRect(); return { x: r.left + e.clientLeft, y: r.top + e.clientTop }; }).catch(() => null);
+    await handle.dispose().catch(() => {});
+    if (!off) return null;
+    x -= off.x; y -= off.y;
+    where = inner;
+  }
+}
+
+/** The focused box, following focus into iframes (an iframe holding focus is not the box). */
+async function activeBox(s: Session): Promise<{ handle: ElementHandle | null; where: InFrame }> {
+  let where: InFrame = { root: s.page, path: [] };
+  for (let depth = 0; depth <= 4; depth++) {
+    const h = (await where.root.evaluateHandle(ACTIVE_EXPR).catch(() => null))?.asElement() as ElementHandle | null;
+    if (!h) return { handle: null, where };
+    const tag = await h.evaluate((el) => (el as Element).tagName.toLowerCase()).catch(() => "");
+    if (tag !== "iframe" && tag !== "frame") return { handle: h, where };
+    const inner = await intoFrame(where, h);
+    if (!inner) return { handle: h, where };
+    await h.dispose().catch(() => {});
+    where = inner;
+  }
+  return { handle: null, where };
+}
+
+const ACTIVE_EXPR = `(() => { var a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a && (a !== document.body || a.isContentEditable) ? a : null; })()`;
 
 /** Chromium's own role and accessible name for an element (exactly what getByRole matches). */
 async function axRoleName(s: Session, handle: ElementHandle): Promise<{ role: string; name: string } | null> {
@@ -534,13 +659,21 @@ async function indexIn(loc: Locator, handle: ElementHandle): Promise<{ index: nu
  * honours it); testId/label/placeholder/text only when unique, because the generator ends those
  * with `.first()`.
  */
-export async function resolveTarget(s: Session, handle: ElementHandle, info: ElementInfo): Promise<Target | null> {
-  const page = s.page;
+export async function resolveTarget(s: Session, handle: ElementHandle, info: ElementInfo, where?: InFrame): Promise<Target | null> {
+  const t = await resolveIn(s, handle, info, where?.root ?? s.page);
+  // Inside an iframe: the same locators, looked for inside that frame (Target.frame, which the
+  // generator and the live resolver already turn into page.frameLocator(...)).
+  return t && where?.path.length ? { ...t, frame: where.path.join(FRAME_PATH_SEPARATOR) } : t;
+}
+
+async function resolveIn(s: Session, handle: ElementHandle, info: ElementInfo, page: Page | Frame): Promise<Target | null> {
   if (info.testId) {
     const r = await indexIn(page.getByTestId(info.testId), handle);
     if (r.index >= 0) return r.count > 1 ? { testId: info.testId, nth: r.index } : { testId: info.testId };
   }
-  const ax = await axRoleName(s, handle);
+  // Chromium's accessibility read goes through the top document's CDP session; inside a frame the
+  // label / placeholder / text / id fallbacks below name the box instead.
+  const ax = page === s.page ? await axRoleName(s, handle) : null;
   if (ax) {
     const r = await indexIn(page.getByRole(ax.role as Parameters<Page["getByRole"]>[0], { name: ax.name, exact: true }), handle);
     if (r.index >= 0) return r.count > 1 ? { role: ax.role, name: ax.name, nth: r.index } : { role: ax.role, name: ax.name };
@@ -599,13 +732,15 @@ async function resolveFramedUploadTarget(s: Session, handle: ElementHandle, info
   while (cursor && cursor !== s.page.mainFrame()) {
     const frameEl = await cursor.frameElement().catch(() => null);
     if (!frameEl) return null;
-    const frameInfo = await frameEl.evaluate(DESCRIBE).catch(() => null);
+    const parent: Frame | null = cursor.parentFrame();
+    // Same uniqueness check as the non-upload path: a selector matching exactly this iframe.
+    const sel = parent ? await frameSelector(parent, frameEl) : null;
     await frameEl.dispose().catch(() => {});
-    if (!frameInfo?.structuralCss) return null;
-    frames.unshift(frameInfo.structuralCss);
-    cursor = cursor.parentFrame();
+    if (!parent || !sel) return null;
+    frames.unshift(sel);
+    cursor = parent;
   }
-  const withFrame = (target: Target | null): Target | null => target ? { ...target, frame: frames.join(" >>> ") } : null;
+  const withFrame = (target: Target | null): Target | null => target ? { ...target, frame: frames.join(FRAME_PATH_SEPARATOR) } : null;
   if (info.testId) {
     const r = await indexIn(owner.getByTestId(info.testId), handle);
     if (r.index >= 0) return withFrame(r.count > 1 ? { testId: info.testId, nth: r.index } : { testId: info.testId });
@@ -629,7 +764,23 @@ async function resolveFramedUploadTarget(s: Session, handle: ElementHandle, info
 // input
 // ---------------------------------------------------------------------------------------------
 
-function record(s: Session, action: RecordedAction): void { s.steps = appendAction(s.steps, action); }
+/**
+ * Record one action: into the login block of the persona signing in (`loginFor`), else into the
+ * test's steps, assigned to the current persona.
+ */
+function record(s: Session, action: RecordedAction): void {
+  if (s.loginFor) {
+    const p = s.personas.get(s.loginFor)!;
+    p.login = appendAction(p.login, action);
+    return;
+  }
+  const next = appendAction(s.steps, action);
+  if (s.persona && next.length) {
+    const last = next[next.length - 1];
+    if (!last.persona) next[next.length - 1] = { ...last, persona: s.persona };
+  }
+  s.steps = next;
+}
 
 /** Names a reason the agent's path cannot be replayed (the save is refused while one stands). */
 function trialGap(s: Session, why: string): void {
@@ -702,7 +853,7 @@ async function captureTyped(s: Session): Promise<void> {
   const read = readValue;
   let value = await read(t.handle).catch(() => null);
   if (value === null) {
-    const active = (await s.page.evaluateHandle(ACTIVE_EXPR).catch(() => null))?.asElement() as ElementHandle | null;
+    const active = (await activeBox(s)).handle;
     if (active) {
       value = await read(active).catch(() => null);
       await t.handle.dispose().catch(() => {});
@@ -743,7 +894,7 @@ async function flushTyping(s: Session, end: boolean): Promise<void> {
 }
 
 async function beginTyping(s: Session): Promise<boolean> {
-  const active = (await s.page.evaluateHandle(ACTIVE_EXPR)).asElement() as ElementHandle | null;
+  const { handle: active, where } = await activeBox(s);
   if (!active && s.typing) {
     // A controlled input may have remounted and dropped focus between two input batches. Restore
     // focus to the already-grounded target so the next characters reach the same field.
@@ -763,7 +914,7 @@ async function beginTyping(s: Session): Promise<boolean> {
   const info = await active.evaluate(DESCRIBE).catch(() => null);
   if (!info?.editable) { await active.dispose().catch(() => {}); return false; }
   await inheritSecret(s, active, info);
-  const resolved = await resolveTarget(s, active, info);
+  const resolved = await resolveTarget(s, active, info, where);
   // Reached by Tab or a click: named like the agent names a control, never by position.
   const target = personDriving(s) ? await personTarget(s, active, info, resolved) : resolved;
   if (!target) {
@@ -777,22 +928,43 @@ async function beginTyping(s: Session): Promise<boolean> {
 
 const clamp = (v: number, max: number) => Math.max(0, Math.min(max - 1, Math.round(v)));
 
+/**
+ * Click, and return the file chooser the click opened, or null. A page opens the picker from its
+ * click handler — synchronously (input.click()) or a tick later — so once one round trip into the
+ * page has let a timer run, a picker that is coming has come. Waiting a fixed 600 ms instead cost
+ * every ordinary click 0.6 s while upload capture was on (measured: 17 ms → 647 ms per click), and
+ * the clicks queue, so a whole recording dragged. Keep the full timeout when the clicked frame
+ * contains a file input or the frame could not be inspected.
+ */
+async function clickWatchingForChooser(s: Session, x: number, y: number, where?: InFrame): Promise<FileChooser | null> {
+  if (!testAssetEnabled()) { await s.page.mouse.click(x, y); return null; }
+  const likelyFileChooser = !where || await where.root.locator('input[type="file"]').count().then((n) => n > 0, () => true);
+  let chooser: FileChooser | null = null;
+  const watching = s.page.waitForEvent("filechooser", { timeout: 600 }).then((c) => { chooser = c; return c; }).catch(() => null);
+  await s.page.mouse.click(x, y);
+  if (likelyFileChooser) return watching;
+  // Two timer turns in the page: the click handler, and anything it scheduled for the next tick.
+  const settled = s.page.evaluate(() => new Promise((done) => setTimeout(() => setTimeout(() => done(null), 0), 0))).catch(() => null);
+  await Promise.race([watching, settled]);
+  if (!chooser) await Promise.race([watching, new Promise((done) => setTimeout(done, 40))]);
+  return chooser;
+}
+
 async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   await flushTyping(s, true);
   if (s.trial) await markSecrets(s.page); // a password box shown as text by an eye icon stays secret
   const x = clamp(xf * VIEWPORT.width, VIEWPORT.width);
   const y = clamp(yf * VIEWPORT.height, VIEWPORT.height);
-  const handle = (await s.page.evaluateHandle(elementAtExpr(x, y)).catch(() => null))?.asElement() as ElementHandle | null;
-  const info = handle ? await handle.evaluate(DESCRIBE).catch(() => null) : null;
+  const at = await elementAt(s, x, y);
+  const handle = at?.handle ?? null;
+  const info = at?.info ?? null;
 
   if (!handle || !info) { await s.page.mouse.click(x, y); return; }
   if (s.trial) await inheritSecret(s, handle, info);
   if (info.isFrame) {
-    const chooserPromise = testAssetEnabled()
-      ? s.page.waitForEvent("filechooser", { timeout: 900 }).catch(() => null)
-      : Promise.resolve(null);
-    await s.page.mouse.click(x, y);
-    const chooser = await chooserPromise;
+    // Only a frame elementAt() could not step into (no unique selector for it) reaches here. A file
+    // chooser it opens is still captured; any other click in it is not recorded.
+    const chooser = await clickWatchingForChooser(s, x, y);
     if (chooser) {
       const fileHandle = await chooser.element();
       const fileInfo = await fileHandle.evaluate(DESCRIBE).catch(() => null);
@@ -803,13 +975,13 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
       };
       s.notices.push("A file chooser opened inside an embedded frame. Choose the file in Testbench.");
     } else {
-      s.notices.push("Clicks inside an embedded frame are not recorded yet — the click still happened.");
+      s.notices.push("That click is inside an embedded frame that could not be named, so it was not recorded — the click still happened.");
     }
     await handle.dispose().catch(() => {});
     return;
   }
 
-  const resolved = await resolveTarget(s, handle, info);
+  const resolved = await resolveTarget(s, handle, info, at!.where);
   const target = personDriving(s) ? await personTarget(s, handle, info, resolved) : resolved;
 
   if (s.uploadMode) {
@@ -851,11 +1023,7 @@ async function onClick(s: Session, xf: number, yf: number): Promise<void> {
 
   // A styled button or label often opens a hidden file input. Arm the chooser event before the
   // click; when it fires, record the real input rather than the cosmetic trigger.
-  const chooserPromise = testAssetEnabled()
-    ? s.page.waitForEvent("filechooser", { timeout: 600 }).catch(() => null)
-    : Promise.resolve(null);
-  await s.page.mouse.click(x, y);
-  const chooser = await chooserPromise;
+  const chooser = await clickWatchingForChooser(s, x, y, at!.where);
   if (chooser) {
     const fileHandle = await chooser.element();
     const fileInfo = await fileHandle.evaluate(DESCRIBE).catch(() => null);
@@ -1271,6 +1439,17 @@ export function handleInput(s: Session, events: RecorderInput[]): Promise<void> 
   });
 }
 
+/** The schema allows at most this many files on one upload step (src/schema/ir.ts). */
+export const MAX_UPLOAD_ASSETS = 20;
+
+/** Throws unless a file can be accepted now: an upload control is pending and has room. Checked BEFORE a file is written. */
+export function assertUploadRoom(s: Session): void {
+  if (!s.pendingUpload) throw new AccessError(409, "click a file upload control in the recorded page first");
+  if (s.pendingUpload.assets.length >= MAX_UPLOAD_ASSETS) {
+    throw new AccessError(409, `an upload step can carry at most ${MAX_UPLOAD_ASSETS} files`);
+  }
+}
+
 /**
  * After one input event of a person on an agent run: anything that did not become a step is named as a replay gap,
  * decided from what the session now holds (steps, typing state, a pending chooser), never from the text of a notice.
@@ -1297,12 +1476,13 @@ async function afterPersonInput(s: Session, ev: RecorderInput, before: { steps: 
 /** Attach a server-managed asset to the file input the person clicked and record one upload step. */
 export function handleUpload(s: Session, asset: TestAsset, final = true): Promise<void> {
   return serial(s, async () => {
-    const pending = s.pendingUpload;
-    if (!pending) throw new AccessError(409, "click a file upload control in the recorded page first");
+    assertUploadRoom(s);
+    const pending = s.pendingUpload!;
     pending.assets.push(asset);
     if (!final) return;
     s.pendingUpload = null;
     if (!pending.target) {
+      for (const a of pending.assets) deleteTestAsset(a.ref);
       await pending.handle.dispose().catch(() => {});
       throw new AccessError(422, "that file upload control could not be named uniquely");
     }
@@ -1359,6 +1539,11 @@ export async function recordingState(s: Session) {
     uploadMode: s.uploadMode,
     pendingUpload: s.pendingUpload ? { accept: s.pendingUpload.accept, multiple: s.pendingUpload.multiple, mode: s.pendingUpload.mode } : null,
     notices,
+    // PERSONAS_ENABLED (names and login-block sentences only — never a typed value).
+    persona: s.persona,
+    loginFor: s.loginFor,
+    personaStepRecorded: s.steps.some((st) => !!st.persona),
+    personas: [...s.personas.entries()].map(([name, p]) => ({ name, loginSteps: stepsAsText(personaLoginRefs(name, p.login)).map((x) => x.text) })),
   };
 }
 
@@ -1368,10 +1553,118 @@ export function setUploadMode(s: Session, on: boolean): void { s.uploadMode = on
 export function undoLastStep(s: Session): Promise<void> {
   return serial(s, async () => {
     await flushTyping(s, true);
+    if (s.loginFor) {
+      const p = s.personas.get(s.loginFor)!;
+      if (p.login.length > 1) p.login = p.login.slice(0, -1);
+      return;
+    }
     // The first navigate stays; signed in through the connection, the landed page's navigate stays too.
     const keep = s.steps[0]?.action === "navigate" && s.steps[0].target?.url === FRONTDOOR_REF ? 2 : 1;
     if (s.steps.length > keep) s.steps = s.steps.slice(0, -1);
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// personas (PERSONAS_ENABLED)
+// ---------------------------------------------------------------------------------------------
+
+/** A login block with its credential fills as THIS persona's references (`TEST_PASSWORD__LEARNER`). */
+function personaLoginRefs(name: string, login: Step[]): Step[] {
+  return withCredentialRefs(login).map((st) =>
+    st.value === PASSWORD_REF ? { ...st, value: personaEnvRef("password", name) }
+      : st.value === USERNAME_REF ? { ...st, value: personaEnvRef("username", name) }
+      : st);
+}
+
+/** Show `p` in the live view from now on. */
+async function showPage(s: Session, p: Page): Promise<void> {
+  s.page = p;
+  await p.bringToFront().catch(() => {});
+  await startScreencast(s).catch(() => {});
+  s.frame = null; // the next frame request takes a fresh picture of this page
+}
+
+/**
+ * Switch who the next steps are done by. Each persona has its own browser context (its own
+ * cookies, storage, IndexedDB and identity-provider session), so nothing of one user leaks into
+ * another on any site. A persona met before is shown again, still signed in; a new one gets a fresh
+ * context and its login is recorded first ("Done signing in" ends it). `null` = the default user.
+ */
+export function switchPersona(s: Session, name: string | null): Promise<void> {
+  return serial(s, async () => {
+    if (name !== null && !PERSONA_NAME.test(name)) throw new AccessError(400, "a persona name is 1–30 letters, digits, spaces, _ or -, starting with a letter");
+    if (s.loginFor) throw new AccessError(409, `finish signing in as ${s.loginFor} first`);
+    await flushTyping(s, true);
+    if (name === s.persona) return;
+    if (name === null) {
+      // The saved test refuses an unassigned step after a persona step (personaProblems), so once a
+      // persona has done a step the default user cannot take over again.
+      if (s.steps.some((st) => st.persona)) {
+        throw new AccessError(409, "Once another user has recorded a step, the rest of the test must stay with a named user. Switch to a named user instead.");
+      }
+      s.persona = null;
+      await showPage(s, s.defaultPage);
+      return;
+    }
+    const known = s.personaPages.get(name);
+    if (known && !known.isClosed()) {
+      s.persona = name;
+      await showPage(s, known);
+      s.notices.push(`Back to ${name}, still signed in. The next steps are done as ${name}.`);
+      return;
+    }
+    s.personaBeforeLogin = s.persona;
+    const ctx = await s.browser.newContext({
+      ...browserContextOptions(), viewport: VIEWPORT, deviceScaleFactor: 1, acceptDownloads: false, serviceWorkers: "block",
+    });
+    await guardNetwork(ctx);
+    ctx.on("page", (p) => { void adoptPopup(s, p); });
+    const page = await ctx.newPage();
+    wirePage(s, page);
+    s.personaPages.set(name, page);
+    s.personas.set(name, { login: [] });
+    s.persona = name;
+    s.loginFor = name;
+    await showPage(s, page);
+    await page.goto(s.startUrl, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => {});
+    record(s, { kind: "navigate", url: page.url() !== "about:blank" ? page.url() : s.startUrl });
+    s.notices.push(`Sign in as ${name} in the screen, then press "Done signing in". Those steps become ${name}'s login; the password is saved only as a reference.`);
+  });
+}
+
+/** End the login block of the persona signing in; the next steps are done as that persona. */
+export function finishPersonaLogin(s: Session): Promise<void> {
+  return serial(s, async () => {
+    const name = s.loginFor;
+    if (!name) return;
+    await flushTyping(s, true);
+    const p = s.personas.get(name)!;
+    s.loginFor = null;
+    if (p.login.length < 2) {
+      s.personas.delete(name);
+      const page = s.personaPages.get(name);
+      s.personaPages.delete(name);
+      // After a persona has recorded steps the default user may not take over (switchPersona's
+      // guard): go back to the persona that was active, else the last one that recorded a step.
+      const lastWithStep = [...s.steps].reverse().find((st) => st.persona)?.persona ?? null;
+      const back = lastWithStep === null ? null
+        : (s.personaBeforeLogin && s.personaPages.get(s.personaBeforeLogin) ? s.personaBeforeLogin : lastWithStep);
+      const backPage = back ? s.personaPages.get(back) : undefined;
+      s.persona = backPage && !backPage.isClosed() ? back : null;
+      await showPage(s, s.persona ? backPage! : s.defaultPage);
+      await page?.context().close().catch(() => {});
+      s.notices.push(`Nothing was recorded for ${name}'s login, so ${name} was not added.`);
+      return;
+    }
+    s.notices.push(`${name}'s login is recorded. The next steps are done as ${name}.`);
+  });
+}
+
+/** Every persona this recording defined, with its login block as references (for the saved IR). */
+export function recordedPersonas(s: Session): PersonaDef[] {
+  return [...s.personas.entries()]
+    .filter(([name]) => s.loginFor !== name)
+    .map(([name, p]) => ({ name, login: personaLoginRefs(name, p.login) }));
 }
 
 /** The steps so far without ending the typing in progress (for a live preview). */

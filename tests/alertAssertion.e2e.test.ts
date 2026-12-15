@@ -161,10 +161,17 @@ describe("g) specs without alert_contains are unchanged", () => {
 
   it("arms only the step before the check", async () => {
     const { generateSpec: gen } = await import("../src/stages/generator.js");
-    const spec = gen(IR.parse({ meta: meta(), steps: [go("/sync"), clickAdd("s2"), alertCheck("s3", "Product added")] }));
-    expect(spec.match(/armAlertWatch\(page\);/g)).toHaveLength(1);
-    expect(spec.indexOf("armAlertWatch(page);")).toBeGreaterThan(spec.indexOf("Click 'Add to cart'"));
-    expect(spec.indexOf("armAlertWatch(page);")).toBeLessThan(spec.indexOf("armActionSettle(page);"));
+    const previousSettle = process.env.ACTION_SETTLE_ENABLED;
+    process.env.ACTION_SETTLE_ENABLED = "true";
+    try {
+      const spec = gen(IR.parse({ meta: meta(), steps: [go("/sync"), clickAdd("s2"), alertCheck("s3", "Product added")] }));
+      expect(spec.match(/armAlertWatch\(page\);/g)).toHaveLength(1);
+      expect(spec.indexOf("armAlertWatch(page);")).toBeGreaterThan(spec.indexOf("Click 'Add to cart'"));
+      expect(spec.indexOf("armAlertWatch(page);")).toBeLessThan(spec.indexOf("armActionSettle(page);"));
+    } finally {
+      if (previousSettle === undefined) delete process.env.ACTION_SETTLE_ENABLED;
+      else process.env.ACTION_SETTLE_ENABLED = previousSettle;
+    }
   });
 });
 

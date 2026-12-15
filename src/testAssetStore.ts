@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export interface TestAsset {
@@ -51,6 +51,12 @@ export function saveTestAsset(body: Buffer, fileName: string, mimeType: string):
     size: body.length,
     sha256: createHash("sha256").update(body).digest("hex"),
   };
+}
+
+/** Remove a stored asset (cleanup after a refused upload). Only a valid 32-hex ref is accepted; a missing file is fine. */
+export function deleteTestAsset(ref: string): void {
+  if (!REF.test(ref)) return;
+  rmSync(testAssetPath(ref), { force: true });
 }
 
 export function readTestAsset(ref: string): Buffer {

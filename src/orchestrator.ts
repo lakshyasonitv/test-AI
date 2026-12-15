@@ -9,13 +9,15 @@ import type { SpecModel } from "./schema/spec.js";
 import { generateCases, generatorFor } from "./stages/caseGeneration.js";
 import { runSpecComparison } from "./stages/specIntake.js";
 import { generateCasesForNewPages, finalizeCaseSelection, budgetFor, NoTestCasesError, type TestCase } from "./stages/testCases.js";
-import { toIR } from "./stages/ir.js";
+import { buildLoginPrefix, toIR } from "./stages/ir.js";
+import { enterWithRunPersonas } from "./runPersonas.js";
+import { personaLoginFromPrefix, personaSlug } from "./stages/personas.js";
 import { LlmBudget, enterWithBudget, type LlmUsageSnapshot } from "./llm/llmBudget.js";
 import { enterWithLlmConfig, type LlmConfig } from "./llm/llmContext.js";
 import { enterWithRunLocale } from "./browserLaunch.js";
 import { enterWithTargetApp, type TargetApp } from "./runTarget.js";
 import { orgWarning } from "./stages/salesforceOrgLogin.js";
-import { enterWithFrontdoor, currentFrontdoor, type FrontdoorSession } from "./stages/salesforceFrontdoor.js";
+import { enterWithFrontdoor, currentFrontdoor, personaFrontdoorRef, type FrontdoorSession } from "./stages/salesforceFrontdoor.js";
 import { cleanupEnabled, runStartedAt } from "./stages/salesforceCleanup.js";
 import { takeReplayCodes } from "./stages/replayCodes.js";
 import { publishRequestedEvents, seedEnabled, seedExistingRecords, withoutPublishSteps, type Published } from "./stages/salesforceSeed.js";
@@ -30,7 +32,7 @@ import {
 import { cacheModelDimension } from "./llm/client.js";
 import {
   credentialFieldsNeeded, promptCarriesCredentials, credentialEnvVars, redactCredentials,
-  extractCredentialsFromPrompt,
+  extractCredentialsFromPrompt, personaCredentialsFromEnv,
   type Credentials, type CredentialKind,
 } from "./stages/credentials.js";
 import { withOtpLogin, otpWallOutcome, otpGateBeforeFailure, OTP_BLOCKED_MESSAGE, unbuildableReason } from "./stages/otpLogin.js";
@@ -52,6 +54,8 @@ import { proStoryPromptEnabled } from "./stages/storyPrompt.js";
 export type StageName =
   | "input" | "plan" | "discovery" | "testcases" | "credentials" | "ir"
   | "generate" | "execute" | "failure_analysis" | "heal"
+  // OTP_PAUSE_ENABLED: the run is paused for a verification code (otpPrompts.ts).
+  | "otp"
   | "suite" | "done" | "error";
 
 export interface StageEvent {
@@ -84,6 +88,13 @@ export type Coverage = "minimal" | "standard" | "full";
  * existing env behaviour when a caller omits them (the CLI does).
  */
 export interface RunOptions {
+  /**
+   * PERSONAS_ENABLED: the users this test acts as ("Admin", "Learner", …), validated by the run route.
+   * Each is asked for its login once, the site is explored as the first, and the model assigns every
+   * step to one of them; each persona signs itself in with the site's recorded login. Absent: one
+   * user, exactly as before.
+   */
+  personas?: string[];
   /** Pause after generating cases so a human can accept/reject them. */
   gateReview?: boolean;
   /** Allow one re-snapshot + regenerate + re-run on a selector-drift failure. */
@@ -340,7 +351,7 @@ export async function runPipeline(
     const promptCreds = extractCredentialsFromPrompt(prompt);
     rememberRunSecrets(runId, promptCreds); // so no later event or saved case can carry them (TD-154)
     const safePrompt = redactCredentials(prompt, promptCreds);
-    save("00-input.json", { prompt: safePrompt, url: resolvedUrls[0], urls: resolvedUrls, coverage });
+    save("00-input.json", { prompt: safePrompt, url: resolvedUrls[0], urls: resolvedUrls, coverage, ...(options?.personas?.length ? { personas: options.personas } : {}) });
     emit("input", "completed", { prompt: safePrompt, url: resolvedUrls[0], urls: resolvedUrls, coverage });
 
     // PRO_STORY_PROMPT: a Pro run's planner also reads the confirmed story, so a vague prompt
@@ -366,8 +377,29 @@ export async function runPipeline(
     // the full CREDENTIAL_WAIT_MS against a UI that never offered anywhere to type — which is
     // exactly what "stuck on asking for credentials, but there is no option to provide them"
     // looks like. `completed` clears the form again, on every path including a skip.
-    let discoveredCreds: Credentials | undefined = promptCreds;
-    const askForDiscovery = askCredentials
+    // PERSONAS_ENABLED: each persona's login, asked once each before anything else needs it. The
+    // first persona's is the one discovery signs in with. Values stay in this process's memory
+    // (the run rail below) and are registered as this run's secrets so nothing served can carry them.
+    const personaNames = options?.personas?.length ? options.personas : [];
+    const personaCreds = new Map<string, Credentials>();
+    // An org-connection run's personas sign in through their own connections: nothing to ask.
+    const personasByConnection = !!options?.sfFrontdoor?.personas;
+    if (personaNames.length && askCredentials && !personasByConnection) {
+      for (const name of personaNames) {
+        const fields: CredentialKind[] = ["username", "password"];
+        let supplied: Credentials | null | undefined = personaCredentialsFromEnv(personaSlug(name));
+        if (!supplied) {
+          emit("credentials", "started", { fields, url: resolvedUrls[0], persona: name });
+          supplied = await askCredentials({ runId, url: resolvedUrls[0], fields });
+          emit("credentials", "completed", { provided: !!supplied, persona: name });
+        }
+        if (supplied) { personaCreds.set(name, supplied); rememberRunSecrets(runId, supplied); }
+      }
+    }
+    const firstPersonaCreds = personaNames.length ? personaCreds.get(personaNames[0]) : undefined;
+
+    let discoveredCreds: Credentials | undefined = personaNames.length ? firstPersonaCreds : promptCreds;
+    const askForDiscovery = askCredentials && !personaNames.length
       ? async (): Promise<Credentials | null> => {
         const fields: CredentialKind[] = ["username", "password"];
         emit("credentials", "started", { fields, url: resolvedUrls[0] });
@@ -385,7 +417,7 @@ export async function runPipeline(
       : null;
     const appModel = await step("discovery", "02-appmodel.json", async () => {
       const discovered = resolvedUrls.length === 1
-        ? await discoverSiteHybrid(resolvedUrls[0], promptCreds, askForDiscovery, prompt, options?.freshDiscovery === true, options?.discoveryScope)
+        ? await discoverSiteHybrid(resolvedUrls[0], personaNames.length ? firstPersonaCreds : promptCreds, askForDiscovery, prompt, options?.freshDiscovery === true, options?.discoveryScope)
         : await discoverPagesHybrid(resolvedUrls);
       // Discovery upgrade Phase 5 (BUTTON_EXPLORER_ENABLED, default off): safe clicks that reveal
       // screens discovery cannot reach by URL. Inside the step, so 02-appmodel.json holds what it
@@ -420,6 +452,33 @@ export async function runPipeline(
       }),
     );
     console.log("1. Discovery completed");
+
+    // PERSONAS_ENABLED: every persona signs in with the login discovery recorded, under its own
+    // credential references — built in code, never by the model. No recorded login means there is
+    // nothing to sign the personas in with, which is said plainly rather than guessed around.
+    if (personaNames.length && personasByConnection) {
+      // Salesforce org connections, one per persona: each persona's login is one navigate through ITS
+      // connection (resolved where it runs: the walk, and the spec's own env), never a password.
+      enterWithRunPersonas({
+        defs: personaNames.map((name) => ({
+          name, login: [{ id: "auth-0", action: "navigate" as const, target: { url: personaFrontdoorRef(personaSlug(name)) } }],
+        })),
+        creds: new Map(),
+      });
+      console.log(`[personas] ${personaNames.join(", ")} — each signs in through its own Salesforce org connection`);
+    } else if (personaNames.length) {
+      const prefix = buildLoginPrefix(appModel.auth);
+      if (!prefix.length || appModel.auth?.frontdoor) {
+        throw new Error(
+          `Personas need the site's own sign-in form, and discovery could not record one ` +
+          `(sign-in status: ${appModel.auth?.status ?? "none"}). Check ${personaNames[0]}'s login, or run without personas.`);
+      }
+      enterWithRunPersonas({
+        defs: personaNames.map((name) => ({ name, login: personaLoginFromPrefix(prefix, name) })),
+        creds: personaCreds,
+      });
+      console.log(`[personas] ${personaNames.join(", ")} — each signs in with the recorded login (${prefix.length} steps)`);
+    }
     if (insightsEnabled()) {
       let pages: ReturnType<typeof pageInsights> = [];
       try { pages = pageInsights(appModel); } catch { /* logging never breaks a run */ }
@@ -535,9 +594,11 @@ export async function runPipeline(
     // Whatever discovery ended up with — from the prompt, or from the ask it triggered itself.
     // Carrying it here is what stops the user being prompted a second time: the guard below is
     // `!runCreds`, so a credential already supplied during discovery suppresses the ask.
-    let runCreds: Credentials | undefined = discoveredCreds;
+    // With personas, no step types the default user's credentials (every login is a persona's), so
+    // the default pair is neither carried nor asked for.
+    let runCreds: Credentials | undefined = personaNames.length ? undefined : discoveredCreds;
     // D-63: a run signed in through an org connection never asks for a password.
-    if (askCredentials && !runCreds && !promptCarriesCredentials(prompt) && !options?.sfFrontdoor) {
+    if (askCredentials && !runCreds && !personaNames.length && !promptCarriesCredentials(prompt) && !options?.sfFrontdoor) {
       const fields = credentialFieldsNeeded(appModel, cases);
       if (fields.length) {
         emit("credentials", "started", { fields, url: resolvedUrls[0] });
@@ -779,7 +840,7 @@ export async function runPipeline(
     // Single selection authority over the merged list — see finalizeCaseSelection's own doc
     // comment for why this branches on gateUsed.
     const scopedCases = [
-      ...finalizeCaseSelection(allCases, scope, thePlan.coverage, gateUsed, appModel.auth?.loginUrl),
+      ...finalizeCaseSelection(allCases, scope, thePlan.coverage, gateUsed, appModel.auth?.loginUrl, { model: appModel, request: prompt }),
       ...(dataRows ? rowCases(primary, dataRows) : []),
     ];
     insight("case-selection", () => ({

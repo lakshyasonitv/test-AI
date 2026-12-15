@@ -6781,3 +6781,61 @@ F11 fixed behind `AGENT_GOAL_CLICKS` (default off, in `flagsKey`): a goal run's 
 Measured with `npm run bench -- --cases --site greenleaf` (zero model calls; the working fixture shop, then 12 broken copies). Baseline: 24 cases, 19 passing (5 false alarms), 5/12 breakages caught. Causes: (1) `caseIr` (`src/explore/cases.ts`) gave a case a setup only when it touched the setup's own screen or a descendant of it, so the delivery and payment screens (reached by the Cart -> Continue path, never under the product page) ran with an empty cart and timed out, while a case on a child of the product page carried a needless add-to-cart. (2) `required:` (`suggest.ts`) built its move with `via(by)`, which is empty for a validation state no transition recorded (`by` is ""), so the case asserted the error with no submit. (3) `hopSteps` (the journey's own part of a move) cut off the step that ticked the box revealing the recipient fields, so journey:t34 filled a hidden field. (4) Every case ended with one assert, and a heading assert goes through the spec's `locate()`, which falls back to ANY link, button or text with those words, so "Dairy" was satisfied by the nav link on a page headed "Milk".
 Fixed (no flag): the setup is now chosen by ORDER (a screen whose arrival move comes after the setup move in `map.transitions` was seen with it; a map where the setup move is not found keeps the old rule); `required:` replays the state's own recorded steps and is not offered with neither a move nor steps; `hopSteps` prepends the steps of the state that revealed a field the move fills. Behind `EXPLORE_STRONG_CHECKS` (default off): several asserts per case (`also`, journeys carry them in `recorded`): every heading of the arrival screen as a strict `heading_exact` check (an exact `getByRole` count of 1, no `locate()` fallback) plus its address prefix; a reach case per other link into a template page (4 at most, heading = link name, only when the first link's name is that screen's recorded heading); every recorded error (4) and the origin's headings still showing; up to 3 stable controls/texts the map saw after a move (a name needs a letter and no word with 3+ digits, no amount or percentage; the rule of `resultCandidates`, restated in `suggest.ts` because it is not exported). Greenleaf, flag off (fixes only): 24 cases, 24 passing, 6/12 caught (delivery errors removed is new). Flag on: 28 cases, 28 passing, 9/12 caught (PIN not required, Dairy link wrong, Dairy page heading wrong are new).
 Still open: (a) the order rule gives a needless, harmless add-to-cart to cases on screens that merely came later (orders, addresses): the map holds nothing that tells them from a cart-dependent screen; `testPlan.ts` still restates the old screen rule. (b) Not caught, because the map holds no text for it: the order confirmation shown although the order API failed (the confirmation page records only its heading), the cart total (volatile, stays out) and the cart row's product name (the map saw the cart empty). A fix needs the explorer to record the cart after a setup move (`src/explore/run.ts`), not a change here. (c) 3b infers "page heading = link name" from one recorded sample. (d) In the flag-on run some catches by a case unrelated to the breakage (reach:s9, reach:s7) are probably load timeouts on a slow machine, not real catches.
+
+### TD-218. Personas (PERSONAS_ENABLED): built end to end; the editor's re-ground walk and replay-time healing do not have personas yet — Medium / Incomplete — **Open**
+
+Branch `feat/personas` (ASSIGNED_WORK_CHECKLIST section 15): `Step.persona`, `meta.personas` login blocks,
+`${env:TEST_USERNAME__<PERSONA>}` / `TEST_PASSWORD__<PERSONA>` references (a closed pattern — `isEnvValueRef`),
+`personaProblems`, one browser context per persona in the spec, the recorder and the grounding walk (so it is
+correct whatever a site keeps its login in — `tests/personasSites.test.ts`, with a control proving a shared
+browser fails), one login prompt per persona on replay and on a generated run, and **AI generation**: New test
+takes `options.personas`, asks each persona's login, explores as the first, builds every persona's login block
+from the recorded login (`personaLoginFromPrefix`, never the model), tells the case and IR prompts, removes a
+login the model wrote (`stripModelLogin`), assigns/validates every step (`assignPersonas`, `personaProblems`,
+reject-and-retry), keys the IR and walk caches on the personas and a fingerprint of their accounts, and the
+executor reads persona credentials from the run rail (`src/runPersonas.ts`) and scrubs them from served files.
+**Still open:** (1) editing a saved persona case — the editor's re-ground walk does not enter the persona rail
+or ask each persona's login, so a change that needs a walk is grounded as the default user; (2) a replay with
+`REPLAY_REGROUND` / healing during replay, same reason; (3) only the first persona's page is in the video and
+trace (later personas: screenshots only); (4) a login with MFA or CAPTCHA cannot be replayed (TOTP / auth
+profile work); (5) an org-connection Salesforce run cannot use personas (refused by the run route); (6) not yet
+confirmed by a real AI run on a real site. Do not enable the flag in production until (1)–(2) and (6).
+
+### TD-219. Salesforce API tests (API_TESTS_ENABLED): limits of the first version — Medium / Incomplete — **Open**
+
+(1) The one-run-per-project lock and the list of runs being executed live in one server process. With several replicas, two runs can start in one project, their writes to the one JSON document can overwrite each other, and another replica shows a live run as stopped. Keep it to one replica until the store has a real lock. (2) Lookups work in scenarios only, not in the one-record kinds; a flow with decisions, formulas, loops or scheduled paths gets a note and no test; duplicate rules are not covered. 200 records at once work (`createMany`, 2026-12-11), but a step cannot expect them to be refused, and more than 200 (a second trigger chunk in one call) is not offered. (3) No per-role tests yet, although personas already have their own connections. (4) When a create gets no answer, the record may exist and is not looked for; the summary names its unique token. (5) Deleting a project leaves its stored document behind. (6) A validation-rule test proves the rule still works, not that the rule is what the business wanted.
+
+### TD-220. The recorder's address guard misses IPv4-mapped IPv6 in hex — Medium / Security — **Open**
+
+`isBlockedAddress` (`src/stages/recorder.ts`) unwraps `::ffff:127.0.0.1` only in dotted form, but `new URL` rewrites it to `[::ffff:7f00:1]`, which the function calls allowed. It also knows no NAT64 (`64:ff9b::/96`), 6to4, `192.0.0.0/24` or `198.18.0.0/15`. Read in code, not tried in the recording browser. Fix: use `isPublicAddress` from `src/apiTest/http/send.ts`, which allows global unicast only.
+
+### TD-221. API tests for any website (HTTP_API_TESTS_ENABLED): limits of the first version — Medium / Incomplete — **Open**
+
+(1) One server process only, like TD-219 (1): same document, same in-memory lock. (2) No OpenAPI import, no form-data or file bodies, no OAuth or digest sign-in, no XML paths. (3) Records a test creates are not cleaned up: add a DELETE test after it. (4) A GET that changes data cannot be recognised. (5) Secret fields of an answer are recognised by name; an unnamed or oddly named one is stored in the latest 3 runs. (6) The "certificate is not valid" answer has no test.
+
+### TD-222. The real password could go into a form that is not the login — High / Security — **Fixed 2026-12-10; limits open**
+
+`lastFillIndexByKind` (`credentials.ts`) gave the real password to the LAST fill whose name held "pass", on any page: a
+"Password hint", a "New password", or the Password of an "Add user" form after the login. The login then kept the
+model's invented value. The live walk used the same function, so it did the same. None of the saved runs on the dev
+laptop had hit it.
+**Fix:** the login is picked by the steps' structure (a fill that already holds the reference; else the first form with
+exactly one password box, preferring one that asks only for credentials; then its repeat, for wrong-then-right cases).
+A field the DOM says is not `type=password` is no password on a site that uses that type. The IR and walk cache keys
+gained `login-fields:1` for runs with an account. `tests/credentialLeak.test.ts` (with a real browser); old and new code
+choose the same fields on all 386 saved IRs compared.
+**Still open:** (1) a case with NO login step whose only form has one password box (an "Add user" form, a sign-up at an
+address that does not say so) still counts that form as the login. (2) With no password fill at all, the last
+email-like field still gets the real username. (3) The fix applies when a test is compiled: a test saved with the
+reference in a wrong box keeps it until it is edited.
+
+---
+
+### TD-223. "Create Jira bug" leaves some fields to Jira and keeps its record in runs/ — Low / Deliberate — **Open**
+
+D-94, version one. (1) Person fields (assignee, a user picker) and unusual field types cannot be filled from the
+form; a project that REQUIRES one cannot be filed from Testbench at all (the form says so). (2) The "already
+reported" record lives in `runs/<id>/cases/<case>/jira-bugs.json`, so it is lost wherever `runs/` is not on
+permanent storage (the Azure note of 2026-11-03), and a second issue can then be filed for the same case. (3) Never
+run against a real Atlassian site. Remediation when it bites: add `read:jira-user` and a user search for person
+fields; keep the record in the database; one live check on a real Jira project before clients use it.

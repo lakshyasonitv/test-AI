@@ -6,8 +6,10 @@ import {
 } from "./targetResolver.js";
 import { isAuthTriggeringStep } from "./authSettle.js";
 import { isEnvValueRef } from "./credentials.js";
-import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_LOGIN_ERROR, SF_LOGIN_FORM, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
+import { personaDef, personaProblems, personasUsed, SESSION_RESET_CODE, startsPersonaBlock } from "./personas.js";
+import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, personaFrontdoorEnv, personaFrontdoorSlug, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_LOGIN_ERROR, SF_LOGIN_FORM, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
 import { hasRunToken, isNamedToggle, RESOLVE_RUN_TOKENS_JS, SHOWN_NUMBER_JS } from "../text.js";
+import { otpPauseEnabled } from "../otpPrompts.js";
 
 const q = (s: string) => JSON.stringify(s);
 
@@ -23,6 +25,8 @@ const q = (s: string) => JSON.stringify(s);
  * an unbounded ladder reached ~113s for a single click and blew the executor's kill timer. Scaling
  * them with this knob would re-open that.
  */
+/** ACTION_SETTLE_ENABLED (default off): wrap every click in armActionSettle (a ~350 ms grace + navigation wait). */
+function actionSettleEnabled(): boolean { return process.env.ACTION_SETTLE_ENABLED === "true"; }
 const ASSERT_TIMEOUT_MS = Number(process.env.ASSERTION_TIMEOUT_MS) || 10_000;
 
 /** The code for a fill/select value. A user's own credential arrives as an env-reference
@@ -1388,6 +1392,17 @@ function emitStep(step: Step, baseUrl: string): string {
         code += `  await page.waitForURL((u) => !u.pathname.toLowerCase().includes("frontdoor.jsp"), { timeout: 60000 }).catch(() => {});\n`;
         break;
       }
+      // PERSONAS on an org-connection run: this persona signs in through its OWN connection — the same
+      // code as the run's own frontdoor below, reading the persona's env name.
+      const personaSlugHere = personaFrontdoorSlug(u);
+      if (personaSlugHere) {
+        const env = personaFrontdoorEnv(personaSlugHere);
+        code += `  if (!process.env.${env}) throw new Error("${env} is not set: this persona signs in through its own Salesforce org connection (connect that user and run again).");\n`;
+        code += `  await page.goto(process.env.${env}, { waitUntil: "domcontentloaded", timeout: 60000 });\n`;
+        code += `  await page.waitForURL((u) => !u.pathname.toLowerCase().includes("frontdoor.jsp"), { timeout: 60000 }).catch(() => {});\n`;
+        code += `  if ((new URL(page.url()).searchParams.has("ec") && new URL(page.url()).searchParams.has("startURL")) || await page.locator(${q(SF_LOGIN_FORM)}).first().isVisible().catch(() => false)) throw new Error(${q(SF_LOGIN_ERROR)});`;
+        break;
+      }
       if (isFrontdoorRef(u)) {
         // D-63: sign in through a Salesforce org connection. The URL carries an access token, so the
         // spec holds only the env name; executor.ts gives the child a fresh one. Outside Testbench
@@ -1464,6 +1479,10 @@ function emitStep(step: Step, baseUrl: string): string {
         code += `${more ? "" : "  "}await ${locator(t)}.click({ timeout: ${ASSERT_TIMEOUT_MS} });`;
       }
       if (more) code += " }";
+      // ACTION_SETTLE_ENABLED off: the original post-click wait (restored from before af728d7). On, the
+      // click is wrapped in armActionSettle instead (see generateSpec).
+      if (!actionSettleEnabled()) code += `
+  await page.waitForLoadState("domcontentloaded", { timeout: ${ASSERT_TIMEOUT_MS} }).catch(() => {});`;
       break;
     }
 
@@ -1573,6 +1592,7 @@ function stepLabel(step: Step, index: number, baseUrl: string): string {
       const u = t?.url ?? "/";
       if (isFrontdoorRef(u)) return "Sign in through the Salesforce org connection";
       if (isSecondUserRef(u)) return "Sign in as the second user (the approver)";
+      if (personaFrontdoorSlug(u)) return "Sign in through this persona's Salesforce org connection";
       if (recordRefObject(u)) {
         const n = recordRefIndex(u)!;
         return `Go back to the ${recordRefObject(u)} record this test created${n > 1 ? `, number ${n}` : ""}`;
@@ -1742,9 +1762,7 @@ function serverErrorHelper(baseUrl: string): string {
   try { origin = new URL(baseUrl).origin; } catch { return ""; }
   return `const SERVER_ERROR_ORIGIN = ${q(origin)};
 const serverErrors = new WeakMap();
-test.beforeEach(async ({ page }) => {
-  const seen = [];
-  serverErrors.set(page, seen);
+function watchServerErrors(page, seen) {
   page.on("response", (res) => {
     try {
       if (res.status() < 500 || seen.length >= 20) return;
@@ -1755,6 +1773,11 @@ test.beforeEach(async ({ page }) => {
       seen.push(req.method() + " " + u.pathname + " -> " + res.status());
     } catch { /* never fail a test over its own watcher */ }
   });
+}
+test.beforeEach(async ({ page }) => {
+  const seen = [];
+  serverErrors.set(page, seen);
+  watchServerErrors(page, seen);
 });
 test.afterEach(async ({ page }, testInfo) => {
   if (testInfo.status !== testInfo.expectedStatus) return;
@@ -1763,7 +1786,130 @@ test.afterEach(async ({ page }, testInfo) => {
 });`;
 }
 
+/**
+ * PERSONAS_ENABLED: each persona gets its OWN browser context — its own cookies, local and session
+ * storage, IndexedDB, service workers and SSO provider session — like a separate incognito window.
+ * That is what makes switching persona correct on any site, whatever it keeps its login in; clearing
+ * storage in one shared context misses IndexedDB-based logins (Firebase, Auth0, Supabase …) and an
+ * identity provider's own domain. A persona met again goes back to its still-signed-in page, so it
+ * signs in once per test. The first persona uses the test's own `page` (its video, trace and
+ * screenshots); one that follows default-user steps on it starts from a cleared session.
+ */
+const PERSONA_HELPER = (needsResetFirst: boolean, watchErrors: boolean) => `  activePage = page;
+  const PERSONA_PAGES = new Map();
+  const openPersona = async (name) => {
+    if (PERSONA_PAGES.has(name)) return { p: PERSONA_PAGES.get(name), fresh: false };
+    let p = page;
+    if (PERSONA_PAGES.size > 0) {
+      const use = test.info().project.use || {};
+      const ctx = await browser.newContext({
+        viewport: use.viewport === undefined ? page.viewportSize() : use.viewport,
+        ...(use.locale ? { locale: use.locale } : {}),
+        ...(use.timezoneId ? { timezoneId: use.timezoneId } : {}),
+      });
+      EXTRA_CONTEXTS.push(ctx);
+      p = await ctx.newPage();${watchErrors ? "\n      watchServerErrors(p, serverErrors.get(page));" : ""}
+    }${needsResetFirst ? `
+    else {
+      ${SESSION_RESET_CODE.replace(/\n/g, "\n      ")}
+    }` : ""}
+    PERSONA_PAGES.set(name, p);
+    return { p, fresh: true };
+  };
+`;
+
+/**
+ * The code at the first step of a persona block: switch `page` to that persona's own page, and on
+ * its first use run its login block. The block's fills are `${env:TEST_*__<SLUG>}` references, so
+ * the spec reads them from the environment like every other credential and never contains a value.
+ */
+function personaLoginCode(ir: IR, name: string): string {
+  const def = personaDef(ir, name);
+  if (!def) return "";
+  const steps = def.login.map((s) => {
+    const emitted = emitStep(s, ir.meta.baseUrl);
+    const signed = s.action === "click" && actionSettleEnabled()
+      ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
+      : emitted;
+    // OTP_PAUSE_ENABLED: a persona's own sign-in can ask for a code too.
+    return otpPauseEnabled() && (s.action === "click" || s.action === "press")
+      ? `${signed}\nawait answerOtpIfAsked(page, ${q(ir.meta.title)});` : signed;
+  });
+  return `// As ${name.replace(/[\r\n]/g, " ")}: this persona's own browser context, signed in on first use.\n`
+    + `{ const persona = await openPersona(${q(name)}); page = persona.p; activePage = page; await page.bringToFront().catch(() => {});\n`
+    + `  if (persona.fresh) {\n${steps.join("\n").split("\n").map((l) => "    " + l).join("\n")}\n  } }\n`;
+}
+
+/**
+ * OTP_PAUSE_ENABLED: after a click or an Enter, if the page now asks for a verification code (its text
+ * says so AND a code box is visible), the spec asks Testbench for the code — POST to TB_OTP_URL with
+ * the run's one-time token — waits while the person types it on the run page, then fills it (one box,
+ * or one character per box for split boxes) and submits. No code (skipped or timed out): it carries on,
+ * and the next step fails or the run ends Blocked, exactly as before. The code is never logged here.
+ * Both the text and the box must be there, so an ordinary page mentioning "code" is left alone.
+ */
+const OTP_HELPER = `const OTP_TEXT = /check your (email|phone|inbox)|verification code|verify (your|it's)|6[- ]digit|one[- ]time (code|password|passcode)|\\bOTP\\b|enter (the|your) code|security code|authentication code|two[- ]factor|2-?step|2fa/i;
+const OTP_NAME = /otp|one[- ]?time|verification[- ]?code|2fa|passcode/i;
+const OTP_NOT = /cvv|cvc|csc|card/i;
+// Structural, not textual: a box that says it is a one-time code, a box whose own name/label/placeholder says so,
+// or a group of 4-8 single-character boxes. A payment security code (CVV) never counts.
+async function findOtpBoxes(page) {
+  const all = page.locator("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]) >> visible=true");
+  const infos = await all.evaluateAll((els) => els.map((el) => {
+    const label = (el.labels && el.labels[0] ? el.labels[0].innerText : "") + " " + (el.getAttribute("aria-label") || "");
+    return { ac: (el.getAttribute("autocomplete") || "").toLowerCase(), name: el.getAttribute("name") || "", id: el.id || "", ph: el.getAttribute("placeholder") || "", label, max: el.getAttribute("maxlength") || "" };
+  })).catch(() => []);
+  const own = (x) => [x.name, x.id, x.ph, x.label].join(" ");
+  const ok = (x) => !/^cc-/.test(x.ac) && !OTP_NOT.test(own(x));
+  const idx = [];
+  infos.forEach((x, i) => { if (ok(x) && (x.ac === "one-time-code" || OTP_NAME.test(own(x)))) idx.push(i); });
+  if (!idx.length) {
+    const single = [];
+    infos.forEach((x, i) => { if (ok(x) && x.max === "1") single.push(i); });
+    if (single.length >= 4 && single.length <= 8) idx.push(...single);
+  }
+  return idx.map((i) => all.nth(i));
+}
+async function answerOtpIfAsked(page, caseTitle) {
+  if (!process.env.TB_OTP_URL || !process.env.TB_OTP_TOKEN) return;
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
+  let text = "";
+  try { text = await page.locator("body").innerText({ timeout: 3000 }); } catch { return; }
+  if (!OTP_TEXT.test(text)) return;
+  const found = await findOtpBoxes(page);
+  const count = found.length;
+  if (!count) return;
+  const boxes = { first: () => found[0], last: () => found[count - 1], nth: (i) => found[i] };
+  const prompt = (text.split("\\n").find((l) => OTP_TEXT.test(l)) || "").trim().slice(0, 200);
+  let code = "";
+  try {
+    const res = await fetch(process.env.TB_OTP_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-otp-token": process.env.TB_OTP_TOKEN },
+      body: JSON.stringify({ host: new URL(page.url()).host, prompt, caseTitle }),
+    });
+    if (res.status === 200) code = String((await res.json()).code || "");
+  } catch { return; }
+  if (!code) return;
+  if (count > 1 && code.length === count) {
+    for (let i = 0; i < count; i++) await boxes.nth(i).fill(code[i], { timeout: 10000 });
+  } else {
+    await boxes.first().fill(code, { timeout: 10000 });
+  }
+  const submit = page.getByRole("button", { name: /verify|confirm|continue|submit|next|sign in|log in|done/i });
+  if (await submit.count().catch(() => 0)) await submit.first().click({ timeout: 10000 }).catch(() => {});
+  else await boxes.last().press("Enter").catch(() => {});
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
+}`;
+
 export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
+  // A persona the test does not define, or a login block typing someone else's password, would run
+  // as the wrong user — refused here rather than emitted (personas.ts).
+  const personaProblem = personaProblems(ir);
+  if (personaProblem) throw new Error(`cannot build this test: ${personaProblem}`);
+  const personaCount = personasUsed(ir.steps).length;
+  // Default-user steps before the first persona leave a session on the test's page to clear.
+  const firstPersonaAt = ir.steps.findIndex((s) => s.persona);
   // Forward slashes and no trailing separator: this string is embedded in generated code and
   // has to be valid on Windows too, where path.join produces backslashes that would need
   // escaping inside a JS string literal.
@@ -1783,7 +1929,9 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
     if (s.action !== "assert" || s.assertion !== "alert_contains") return;
     for (let p = j - 1; p >= 0; p--) if (ir.steps[p].action !== "assert" && ir.steps[p].action !== "wait") { alertArmIndexes.add(p); break; }
   });
-  const orgConnection = ir.steps.some((s) => s.action === "navigate" && isFrontdoorRef(s.target?.url ?? ""));
+  const orgConnection = ir.steps.some((s) => s.action === "navigate" && isFrontdoorRef(s.target?.url ?? ""))
+    // Personas signing in through their own org connections are on the same Salesforce org.
+    || (ir.meta.personas ?? []).some((p) => p.login.some((s) => s.action === "navigate" && !!personaFrontdoorSlug(s.target?.url)));
   const body = ir.steps
     .map((step, i) => {
       if (login?.ids.has(i)) {
@@ -1795,8 +1943,11 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
         return `    await test.step(${q(`${stepLabel(step, i, ir.meta.baseUrl)} (done by the Salesforce login)`)}, async () => {\n` +
           `      // Performed inside salesforceLogin() in the first step.\n    });`;
       }
-      const label = stepLabel(step, i, ir.meta.baseUrl);
-      // A field's value check scrolls its label into being too, Details tab or not (Phase A).
+      const label = step.persona ? `As ${step.persona}: ${stepLabel(step, i, ir.meta.baseUrl)}` : stepLabel(step, i, ir.meta.baseUrl);
+      // PERSONAS_ENABLED: where the assigned persona changes, sign the browser out and that persona
+      // in, INSIDE this step — one test.step() per IR step stays true (executor.ts and
+      // failureAnalysis.ts map steps by position).
+      const personaLogin = startsPersonaBlock(ir.steps, i) ? personaLoginCode(ir, step.persona!) : "";
       const reveal = step.action === "assert" && step.target?.field && (step.assertion === "text_contains" || step.assertion === "text_equals" || step.assertion === "visible")
         ? `await sfReveal(page, ${q(step.target.field)});\n`
         : detailsAt >= 0 && i > detailsAt && step.action === "assert" && step.target?.text
@@ -1813,10 +1964,13 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
       const saveThrough = orgConnection && step.action === "click" && /^save$/i.test((step.target?.name ?? "").trim())
         ? "\nawait sfSaveThroughDuplicates(page);" : "";
       const emitted = emitStep(step, ir.meta.baseUrl);
-      const action = step.action === "click"
+      const action = step.action === "click" && actionSettleEnabled()
         ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
         : emitted;
-      const code = (alertArmIndexes.has(i) ? "await armAlertWatch(page);\n" : "") + dismiss + reveal + action + saveThrough;
+      // OTP_PAUSE_ENABLED: off, nothing is added and the spec is byte-identical.
+      const otp = otpPauseEnabled() && (step.action === "click" || step.action === "press")
+        ? `\nawait answerOtpIfAsked(page, ${q(ir.meta.title)});` : "";
+      const code = personaLogin + (alertArmIndexes.has(i) ? "await armAlertWatch(page);\n" : "") + dismiss + reveal + action + otp + saveThrough;
       const indented = code.split("\n").map((l) => "    " + l).join("\n");
       return `    await test.step(${q(label)}, async () => {\n${indented}\n      await shot(page, ${q(`${shotDir}/step-${i + 1}.png`)}${step.action === "assert" ? ", true" : ""});\n    });`;
     })
@@ -1853,6 +2007,7 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
   const needsTestAsset = body.includes("resolveTestAsset(");
   const needsDropFiles = body.includes("await dropFiles(");
 
+  const serverErrorChecks = serverErrorGuardOn() ? serverErrorHelper(ir.meta.baseUrl) : "";
   const helper = [
     // Unconditional, unlike the others: every step calls shot(), so a `needsShot` flag could
     // only ever be true — and if the splice order ever shifted it could compute false and emit
@@ -1906,13 +2061,14 @@ test.beforeEach(() => { test.info().annotations.push({ type: "run-tokens", descr
     // org confirms this user created during the run (salesforceCleanup.ts).
     body.includes(`process.env.${FRONTDOOR_ENV}`) ? SF_RECORDS_HELPER : "",
     body.includes("await sfReveal(") ? SF_REVEAL_HELPER : "",
+    body.includes("await answerOtpIfAsked(") ? OTP_HELPER : "",
     body.includes("await sfFieldShown(") ? SF_FIELD_SHOWN_HELPER : "",
     body.includes("await sfDismissDuplicates(") ? SF_DISMISS_DUPLICATES_HELPER : "",
     body.includes("await sfOpenRecord(") ? SF_OPEN_RECORD_HELPER : "",
     body.includes("await sfFieldValue(") ? SF_FIELD_HELPER : "",
     body.includes("await sfDateTime(") ? SF_DATETIME_HELPER : "",
     body.includes("await sfMoreItem(") ? SF_MORE_ITEM_HELPER : "",
-    serverErrorGuardOn() ? serverErrorHelper(ir.meta.baseUrl) : "",
+    serverErrorChecks,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -1931,16 +2087,29 @@ ${ truncNote }
 // verification code, an external OAuth provider — and a run that halts there must be reported
 // as blocked with proof, not as a pass or as a bug in the app. afterEach, not a final step, so
 // it still runs when the test fails.
-test.afterEach(async ({ page }) => {
+${ personaCount ? `let activePage;
+const EXTRA_CONTEXTS = [];
+test.afterEach(async ({ page: fixturePage }) => {
+  // A persona test moves its page variable to the persona's own page: that is where the flow ended.
+  const page = activePage || fixturePage;
   try {
     const text = await page.locator("body").innerText({ timeout: 5000 });
     writeFileSync(${q(`${shotDir}/final-page.txt`)}, page.url() + "\\n" + text.slice(0, 4000));
   } catch { /* best effort: never fail a test over its own postscript */ }
-});
+  // Closed here, not at the end of the test body, so a step that throws still releases them.
+  for (const c of EXTRA_CONTEXTS) await c.close().catch(() => {});
+  EXTRA_CONTEXTS.length = 0;
+  activePage = undefined;
+});` : `test.afterEach(async ({ page }) => {
+  try {
+    const text = await page.locator("body").innerText({ timeout: 5000 });
+    writeFileSync(${q(`${shotDir}/final-page.txt`)}, page.url() + "\\n" + text.slice(0, 4000));
+  } catch { /* best effort: never fail a test over its own postscript */ }
+});` }
 
   test(${ q(ir.meta.title)
-}, async ({ page }) => {
-${ body }
+}, async ({ page${personaCount ? ", browser" : ""} }) => {
+${ personaCount ? PERSONA_HELPER(firstPersonaAt > 0, !!serverErrorChecks) : "" }${ body }
 });
 `;
 

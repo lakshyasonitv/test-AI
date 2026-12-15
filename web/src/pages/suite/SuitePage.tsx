@@ -4,6 +4,7 @@ import { Badge, Empty, ErrorNote, Loading, Shot, useLoad } from "../../component
 import { caseHash, JSON_HEADERS } from "../../lib/library";
 import { canAuthor as canAuthorFor, canDelete as canDeleteFor, useMe } from "../../lib/useMe";
 import { AddCasesPanel } from "./components/AddCasesPanel";
+import { useSiteModel } from "../../lib/useSiteModel";
 import "../../styles/library.css";
 
 /**
@@ -49,12 +50,13 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  const siteModel = useSiteModel();
   const [stale, setStale] = useState<Set<string>>(new Set());
   const projectId = data?.suite.projectId;
   useEffect(() => {
-    if (!projectId) return;
+    if (!projectId || !siteModel) { setStale(new Set()); return; }
     api<{ caseIds: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/site-model/stale-cases`).then((r) => setStale(new Set(r.caseIds)), () => setStale(new Set()));
-  }, [projectId, ver]);
+  }, [projectId, ver, siteModel]);
   const [needed, setNeeded] = useState<string[]>([]);
   const [inputValues, setInputValues] = useState<Record<string, string>>({});
 
@@ -178,8 +180,8 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
         {canAuthor && <button type="button" className="dl-btn-inline" onClick={() => setAdding(true)}>+ Add cases</button>}
         {canAuthor && <button type="button" className="dl-btn-inline" disabled={busy} onClick={rename}>Rename suite</button>}
         {canDelete && <button type="button" className="dl-btn-inline" disabled={busy} onClick={deleteSuite}>Delete suite</button>}
-        <span className="lib-toolbar-gap" />
         <a className="dl-btn-inline" href={`/api/suites/${q}/download`} download>Download suite</a>
+        <span className="lib-toolbar-gap" />
         {canAuthor && (
           <>
             <NeededSecretInputs projectId={suite.projectId} names={needed} values={inputValues} onChange={setInputValues} />

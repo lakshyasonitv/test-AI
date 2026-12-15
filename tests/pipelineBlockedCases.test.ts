@@ -1,3 +1,4 @@
+process.env.OTP_WALL_ENABLED = "true";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { rmSync, readFileSync, mkdirSync } from "node:fs";
 import path from "node:path";

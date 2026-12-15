@@ -9,6 +9,7 @@ import { HealReview, useHeal } from "./HealReview";
 
 import { CaseErrorBlock } from "./CaseErrorBlock";
 import { CaseNarrative } from "./CaseNarrative";
+import { HealSuggestion } from "./HealSuggestion";
 import { DiagnosisBlock } from "./DiagnosisBlock";
 import { StepTrail } from "./StepTrail";
 import { SuiteSummary } from "../types";
@@ -105,6 +106,7 @@ export function CaseCard({ c, index, runId, suite, canSave, isReplay, onZoom, ca
         {attention.dataChecked && <p className="case-expected">Data checked in Salesforce {attention.dataChecked.ok}/{attention.dataChecked.total}</p>}
         {!!attention.removed && <p className="case-expected">Removed {attention.removed} test record{attention.removed === 1 ? "" : "s"}</p>}
         <CaseErrorBlock c={c} screenshotUrl={screenshotUrl} />
+        {open && (status === "failed" || c.healed) && <HealSuggestion runId={runId} caseId={c.caseId} />}
         {healable && !heal.off && <HealReview runId={runId} caseId={c.caseId} canTry={canSave} heal={heal} />}
         {details && <StepTrail c={caseFromSuite} ir={details.ir} status={status} raw={details.raw} tokens={tokens} strict={details.strict} />}
         {details && NARRATIVE_LEAD_IN[status] && caseFromSuite && <CaseNarrative c={caseFromSuite} ir={details.ir} status={status} tokens={tokens} />}

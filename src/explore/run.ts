@@ -1,3 +1,4 @@
+import { exploreRecoveryEnabled } from "./recovery.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -151,7 +152,7 @@ function wrap(page: Page, env: Engine, inner: Choose): Choose {
     // A dialog left open covers the control this action is for (the page behind a modal is inert): close it first, in code.
     let cleared: string | undefined;
     const t = action as { action?: unknown; role?: unknown; name?: unknown; nth?: unknown };
-    if (t && typeof t.action === "string" && TARGET.has(t.action) && typeof t.role === "string" && typeof t.name === "string") {
+    if (exploreRecoveryEnabled() && t && typeof t.action === "string" && TARGET.has(t.action) && typeof t.role === "string" && typeof t.name === "string") {
       const c = await clearCover(page, { role: t.role, name: t.name, ...(typeof t.nth === "number" ? { nth: t.nth } : {}) });
       if (c !== "clear") cleared = c === "still" ? "a dialog covers it and would not close" : `closed the dialog covering it (${c === "escape" ? "Escape" : "its close button"})`;
     }
@@ -245,7 +246,7 @@ function takeInputs(page: Page, state: TrialState, map: ExploreMap, inputs: Reco
 export function supplyInputs(page: Page, run: PdfRun, state: TrialState, inputs: Record<string, string>): boolean {
   const env = engines.get(run);
   if (!env) return false;
-  inputs = skipAnswered(env.map, inputs);
+  if (exploreRecoveryEnabled()) inputs = skipAnswered(env.map, inputs);
   takeInputs(page, state, env.map, inputs);
   reopen(env.map, Object.keys(inputs));
   env.map.stop = undefined;
@@ -270,7 +271,7 @@ function makeEngine(page: Page, startUrl: string, state: TrialState, run: PdfRun
   let model = "";
   try { model = cacheModelDimension("main"); } catch { /* no model configured: a test run */ }
   const map = prior ?? newMap(runId, startUrl, { scope: { origin, pathPrefix: ex.scope?.startsWith("/") ? ex.scope : "/" }, budget, model });
-  const given = prior ? skipAnswered(map, ex.inputs ?? {}) : ex.inputs ?? {};
+  const given = prior && exploreRecoveryEnabled() ? skipAnswered(map, ex.inputs ?? {}) : ex.inputs ?? {};
   const supplied = Object.keys(given);
   takeInputs(page, state, map, given);
   if (prior) reopen(map, supplied);
@@ -508,6 +509,7 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
   }
   const wrapped = wrap(page, env, choose);
   let idle = 0;
+  let stuckRun = 0, stuckAt = -1;
   for (;;) {
     const before = env.turnNo;
     await runAgentTask(page, exploreTask(startUrl), exploreSkill(page, run, startUrl, env), state, wrapped, onEvent);
@@ -551,6 +553,18 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
         // screen it knows (a clean page: no dialog left open) and carries on with what is left. Budgets bound the walk, not a stuck count.
         const from = item?.entry ?? env.map.current;
         leave("stuck", state.stuckReason || "stuck");
+        if (!exploreRecoveryEnabled()) {
+          stuckRun = env.map.transitions.length === stuckAt ? stuckRun + 1 : 1;
+          stuckAt = env.map.transitions.length;
+          if (stuckRun >= 3) {
+            env.map.stop = "stuck_repeatedly";
+            state.status = "inconclusive";
+            env.save();
+            return;
+          }
+          resume();
+          continue;
+        }
         resume();
         if (!await backtrack(page, env.map, from, env.mark.url, state.notSignIn)) { askPerson(lost(from)); return; }
         continue;
@@ -568,6 +582,13 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
       env.errors = env.map.transitions.length === env.errorsAt ? env.errors + 1 : 1;
       env.errorsAt = env.map.transitions.length;
       const why = (state.report?.observed ?? "run error").slice(0, 160);
+      if (!exploreRecoveryEnabled()) {
+        if (env.errors >= 3) { env.map.stop = "stuck_repeatedly"; env.save(); return; }
+        leave("stuck", why);
+        state.report = undefined;
+        resume();
+        continue;
+      }
       const from = item?.entry ?? env.map.current;
       leave("stuck", why);
       state.report = undefined;
@@ -581,7 +602,7 @@ export async function runExplore(page: Page, startUrl: string, state: TrialState
     if (!env.map.stop) env.map.stop = state.stopRun ? "stopped" : "stuck_repeatedly";
     // The walk ended: what got stuck now waits for the person (a hint, or "skip"), each with a box in the coverage panel.
     // Only a walk that ended on its own (nothing left, or a budget used): not one the person stopped or took control of.
-    if (env.done && env.map.stop !== "stopped" && askAboutStuck(env.map)) {
+    if (exploreRecoveryEnabled() && env.done && env.map.stop !== "stopped" && askAboutStuck(env.map)) {
       if (state.report) state.report = { ...state.report, observed: coverageSentence(env.map) };
     }
     env.save();

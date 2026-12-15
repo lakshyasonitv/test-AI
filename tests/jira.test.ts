@@ -114,14 +114,14 @@ describe("parseIssueKey", () => {
 });
 
 describe("authorizeUrl", () => {
-  it("is exactly Atlassian's documented authorize call, read-only scope, no offline_access", () => {
+  it("is exactly Atlassian's documented authorize call: read-only scope plus offline_access (D-96)", () => {
     const u = new URL(authorizeUrl({ clientId: "cid", clientSecret: "SECRETVALUE", redirectUrl: "http://localhost:3000/api/jira/callback" }, "st"));
     expect(`${u.origin}${u.pathname}`).toBe("https://auth.atlassian.com/authorize");
     expect(Object.fromEntries(u.searchParams)).toEqual({
-      audience: "api.atlassian.com", client_id: "cid", scope: "read:jira-work",
+      audience: "api.atlassian.com", client_id: "cid", scope: "read:jira-work offline_access",
       redirect_uri: "http://localhost:3000/api/jira/callback", state: "st", response_type: "code", prompt: "consent",
     });
-    expect(JIRA_SCOPES).not.toContain("offline_access");
+    expect(JIRA_SCOPES).not.toContain("offline_access"); // a refresh token, not a Jira data scope (D-96)
     expect(u.toString()).not.toContain("SECRETVALUE"); // the secret is never in the URL
   });
 });

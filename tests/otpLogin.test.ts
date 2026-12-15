@@ -1,3 +1,4 @@
+process.env.OTP_WALL_ENABLED = "true";
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { extractCrawlResponse } from "../src/stages/domExtract.js";
