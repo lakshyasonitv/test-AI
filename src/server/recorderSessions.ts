@@ -941,6 +941,9 @@ async function clickWatchingForChooser(s: Session, x: number, y: number, where?:
   const likelyFileChooser = !where || await where.root.locator('input[type="file"]').count().then((n) => n > 0, () => true);
   let chooser: FileChooser | null = null;
   const watching = s.page.waitForEvent("filechooser", { timeout: 600 }).then((c) => { chooser = c; return c; }).catch(() => null);
+  // Playwright sends the chooser subscription asynchronously. Let it reach the browser
+  // before clicking, since a synchronous input.click() can open the picker immediately.
+  await s.page.evaluate(() => null).catch(() => null);
   await s.page.mouse.click(x, y);
   if (!where) return watching;
   // Two timer turns in the page: the click handler, and anything it scheduled for the next tick.

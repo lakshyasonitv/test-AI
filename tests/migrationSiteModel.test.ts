@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 // Site-model phase 3 migration, files only. Reads text; nothing here touches a database.
@@ -39,12 +38,15 @@ describe("project_signin credentials migration", () => {
   });
 
   it("the three existing migrations are unchanged since 344a396", () => {
-    for (const f of ["20261201120000_project_signin.sql", "20261202120000_project_map.sql", "20261203120000_project_test_site.sql"]) {
-      const p = `supabase/migrations/${f}`;
-      const base = execFileSync("git", ["show", `344a396:${p}`]);
-      // the checkout may have CRLF (autocrlf); the committed bytes are LF
-      const sha = (b: Buffer) => createHash("sha256").update(b.toString("utf8").split("\r\n").join("\n")).digest("hex");
-      expect(sha(readFileSync(p)), f).toBe(sha(base));
+    // SHA-256 from commit 344a396, with LF line endings. CI only needs the working tree.
+    const baseline = {
+      "20261201120000_project_signin.sql": "9171b4e09c9d1b04793f8c9d7a6e6509e109ea0b9f498edbd64dea9d78a57892",
+      "20261202120000_project_map.sql": "8c95d991c47704bca5ed8822ec751dafc37ea9caea22225df431c6f8ea3c2f92",
+      "20261203120000_project_test_site.sql": "7eac42c54fe54407d6f8cd6c43a77e100e987696a5a8e3ca2dd60394bab5948c",
+    };
+    for (const [file, expected] of Object.entries(baseline)) {
+      const sql = read(`supabase/migrations/${file}`).replace(/\r\n/g, "\n");
+      expect(createHash("sha256").update(sql).digest("hex"), file).toBe(expected);
     }
   });
 });
