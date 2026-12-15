@@ -2,7 +2,7 @@ import { jiraConfig, JiraError, refreshConnection } from "./client.js";
 import { dropConnection, getConnection, renewableConnection, saveConnection, type JiraConnection } from "./session.js";
 
 /**
- * D-88: this user's working Jira connection, renewed with its refresh token when the hour is up.
+ * D-96: this user's working Jira connection, renewed with its refresh token when the hour is up.
  *
  * Every route that talks to Jira asks here instead of reading the connection directly, so a user who
  * connected once stays connected until the server restarts, they disconnect, or Atlassian refuses the

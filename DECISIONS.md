@@ -2641,7 +2641,242 @@ aware crawl order: useful, but it changes discovery for every run and does not r
 **Cost.** One browser replay per screen boundary (budget `MAX_SCREEN_CAPTURES`, default 16), so a flow with many
 link clicks compiles slower. That is why it is a flag.
 
-## D-86. "Create Jira bug": a person files a failed case as a Jira issue, from a form built from that project's own fields
+## D-86. A live trial is saved as the actions that ran, named on the live page; the model never writes a step
+
+**Context.** The live PDF trial (`src/stages/salesforcePdfTrial.ts`) lets the main model choose one action per turn
+and checks the outcome from application evidence. A run that passes proves a path once, but it cost model calls and
+could not be repeated: its only output was a report. Garvit's recorder upload work (`upload` IR step,
+`src/testAssetStore.ts`) made a file upload something a saved test can repeat.
+
+**Decision.** The trial reports each action it committed to through an optional `onEvent` hook (`TrialEvent`), and
+`recorderSessions.ts` `recordTrialEvent` turns each one into the recorder's own step through `appendAction` — the same
+steps, sentences, generator and save path a hand recording uses. What is stored is the element Playwright acted on,
+named against the live page: the model's role and exact name after the run checked it was unique and visible, the
+file input behind a file chooser, the form's submit button, each resolved by `resolveTarget` /
+`resolveFramedUploadTarget` like a person's click. The model chooses; it never writes a step (rule 6, D-27). The
+upload is stored with the run's random code replaced by `{{uid}}` ("QA-proof-{{uid}}.pdf") and the check reads
+"QA-proof-{{uid}}", so every replay uploads under a fresh name and its check can only be met by its own upload —
+never by a copy an earlier run left on the record. Anything a saved step cannot repeat (scrolling to reveal a lazy
+section, a hand sign-in, the download byte comparison, an element that could not be named) goes into
+`trial.replayGaps`, and the save route refuses such a run (`trialSaveRefusal`: passed, no gaps). Saving is
+best-effort and never changes a verdict: a hook failure becomes a gap.
+
+**Rejected.** Saving the model's proposals (role + name text) without resolving them on the page: a proposal is not
+evidence of the element that was acted on. Saving the trial's report as the test: it has no replayable target.
+Re-asking the model at replay time: the point is a regression run with no model. Keeping the trial's exact file
+name: the record keeps old uploads, so a fixed name would let a later replay pass on an earlier run's file.
+
+**Cost.** A trial's PDF is written to the asset folder as soon as it is attached, whether or not the run is saved
+(TD-208). The replay's check is weaker than the trial's evidence (TD-209). A real Salesforce trial always needs a
+hand sign-in today, so none can be saved yet (TD-205).
+
+## D-87. Salesforce sign-in first: a project binds an org connection, and a failed sign-in is `blocked`, not `failed`
+
+**Context.** A saved Salesforce test signs in through `${env:SF_FRONTDOOR_URL}` (D-63), which only a live org
+connection can mint. `POST /api/replay` took that connection from the request body only, and the React Case and Suite
+pages never send one, so they could not replay such a test at all. A live AI trial on Salesforce always stopped for a
+hand sign-in, and a hand sign-in makes the run unsaveable (TD-205), so no real Salesforce trial could become a test.
+The user decided on 2026-12-01 (`project-brain/02-decisions.md`): test-account secrets may be stored encrypted;
+new agentic features are additions, on by default and gated per project in Supabase rather than by an Azure env flag;
+and the Salesforce connection binding is built first because it needs no new secret at all.
+
+**Decision.**
+- **A per-project binding, not an env flag.** Table `project_signin` (migration `20261201120000_project_signin.sql`,
+  RLS on, service role only): one row per project, `kind` constrained to `'salesforce-connection'`, an opaque
+  `salesforce_connection_id`, `updated_by`, `updated_at`. No secret is stored: the refresh token stays sealed in
+  `salesforce_connections`. No foreign key on the connection id, because a connection can live only in the server's
+  local connections file; `library.ts setProjectSignIn` instead checks the id is listed for the caller's own
+  organisation (`listConnections`) and never restores or refreshes it. Reads (`boundProjectSignIn`) treat no
+  database, no table or any read error as "no binding" and log once, so the code runs before the migration does.
+  Routes: `GET/PUT/DELETE /api/projects/:projectId/signin` (GET tester, PUT/DELETE admin, as `PATCH /api/projects`).
+- **Replay uses the binding only when nothing else was said.** In `POST /api/replay`, a request with no
+  `sfConnectionId` whose cases sign in through the connection takes the project's bound id; a request that names one
+  keeps it; a replay that does not sign in never reads the binding. The 400s (`sf-connection-*`) are unchanged for
+  every existing caller. The connection is restored through the existing `restoreConnection` only (D-63 rule: never a
+  second refresh path; a refresh elsewhere rotates the token away from the other servers).
+- **Unattended runs get their own route.** `POST /api/replay/unattended` is the same zero-LLM replay for a caller
+  with nobody at the screen: binding only, environment-first credentials, and a missing, expired or other-org
+  connection records a run in which each case that signs in is `blocked` with a sign-in `blockedBy` and
+  `needsAttention: true` (runReplay's `signInBlocked`, no browser started), while the other cases run.
+- **A failed sign-in is `blocked`, never `failed`.** `executor.ts detectSignInBlocked` decides it by structure: the
+  failing Playwright step is the IR's navigate to `FRONTDOOR_REF`, or the error is the spec's own refused-sign-in
+  message (`SF_LOGIN_ERROR`, now one exported constant used by `openFrontdoor` and inlined by the generator, text
+  unchanged). A mint that Salesforce refused before the browser started is mapped the same way. `blockedBy` is a fixed
+  sentence (`SIGN_IN_BLOCKED`), never the Playwright text, which can carry the frontdoor URL. `needsAttention` is an
+  optional field on the case result and the suite summary; no new status value. This applies to every replay, so a
+  saved test whose connection was revoked now reads `blocked` (it was the org, not the app) where it used to read
+  `failed` — the one existing outcome this changes, on purpose.
+- **A live trial on a bound project signs in through the server.** `POST /api/recordings` (PDF trial) restores the
+  bound connection and, when it is the same org as the start address (`connectionMatchesUrl`), passes a
+  `FrontdoorSession` to `startRecording`, which opens it with `openFrontdoor` before the start page and records a
+  navigate to `FRONTDOOR_REF` first, so the saved test signs in the same way on replay and no "sign-in was done by
+  hand" gap is added. No binding, another org, an expired connection or a refused frontdoor: today's hand sign-in, with
+  a notice; an address that may hold a session id is never recorded.
+- **CLAUDE.md rules 2 and 5 were reworded** to the user's two decisions: rule 2 lets an additive agentic feature
+  default on when it is gated per project and changes no existing behaviour; rule 5 lets test-account secrets be
+  stored sealed with the key outside the database, never returned or logged.
+
+**Rejected.** An env flag for the binding (the user cannot change Azure settings; a per-project row is the gate).
+Reusing `projects.credentials_ref` (unused, untyped, and a credential column is the wrong home for a connection id).
+Returning `200` with blocked cases from `/api/replay` itself (changes what existing callers see). A new status value
+for "needs attention" (`app.js`, `htmlReport.ts`, `xlsxReport.ts` branch on the five statuses). Restoring the
+connection on PUT to "validate" it (fires a refresh grant outside a run). Storing a password, TOTP seed or saved
+session now (allowed by the user, but this step needs none).
+
+**Cost.** `/api/replay/unattended` has no caller yet (no scheduler), and the UI shows `needsAttention` only as an
+ordinary blocked case (TD-213). `restoreConnection` returns null for a passing network fault too, so an unattended
+run may say "expired" when it was not, and a trial start page that redirects to another host of the org still waits
+for a hand sign-in (TD-214). Proven only against a stand-in frontdoor on 127.0.0.1, not on a real org.
+
+## D-88 (agent loop). Skills live at top-level `skills/`, are selected by code, and run in one generic loop
+
+**Context.** The live agent was one hard-wired task: `salesforcePdfTrial.ts runPdfTrial` mixed the turn loop, the
+guards and everything about uploading a PDF. More tasks (create a record, heal a step) would each have copied it. Design:
+"Multi-purpose agent design" (D-88 draft), sections 2 and 3, slice S1. (Another branch may add D-87.)
+
+**Decision.** `src/agent/loop.ts runAgentTask` is the generic loop; `guards.ts` holds the deterministic checks;
+`actions.ts` is the one zod union of action kinds; a skill is `skills/<name>/SKILL.md` (frontmatter read by a zod
+schema, body a short playbook whose every rule ends "(Backed by: X)" or "(No deterministic check.)") plus a code
+handler (`src/agent/skills/uploadFile.ts`). Skills sit at the top level because `.dockerignore` excludes `docs/`.
+Selection is code: `skillFor(taskKind)`; the model never picks a skill, and an action kind the skill does not list is
+refused. `tests/agentSkills.test.ts` fails when a `verifiers` entry is not registered, a `tools` entry is not an action
+kind, or a "Backed by" name exists nowhere in code. `runPdfTrial` stays, same signature and events, as a wrapper.
+
+**Rejected.** Letting the model choose or write skills (a prompt is a preference, not a constraint). Keeping the
+playbook text in TypeScript strings (not reviewable beside its checks). Putting skills under `docs/` (not shipped).
+
+**Cost.** The upload prompt is now assembled from SKILL.md; a reworded playbook line changes the prompt, which tests pin
+by substring only.
+
+## D-88 (agent loop), amendment: shared loop changes that also reach the upload skill
+
+**Decision.** Fixing the form agent changed `loop.ts` for every skill, on purpose: one settle budget of 6 s a turn (the
+wait for a first control inside `<main>` is skipped when the last snapshot already had controls on the same URL), skip
+links hidden from the model, an uninteractable control refused, a timeout reported to the model as feedback, and a plain
+`click` on a submit button guarded like a submit (a skill without a `submit` action is refused with feedback; fill-form
+checks the target origin, `formaction` included). `tests/livePdfTrial.test.ts` still pins the upload skill's behaviour.
+
+**Cost.** The upload skill no longer clicks a submit-type button in a form; it never needed to.
+
+## D-89. Per-project site map: hints, not evidence; verdict-affecting facts need approval; agent settings default on per project
+
+**Context.** The live agent starts every run knowing nothing about the app (design "Multi-purpose live agent" section 5).
+
+**Decision.** A per-project map (entries, facts, org meta) in four tables scoped by organisation + project, written only by the server. It is hints, never evidence (D-54): grounding still needs the live page. A fact the agent notes is `proposed`; code (not the caller) sets `affects_verdict` from its kind, and a verdict-affecting fact is ignored until a tester approves it (any tester; who and when are recorded). An org setup change marks `org_api` entries stale and re-opens approved verdict-affecting facts; nothing is deleted automatically, and a deleted entry is a tombstone so a crawl does not bring it back. `project_agent_settings` gates the agent, heal, the map and cleanup per project; a missing row means all on.
+
+**Cost.** `staleCheck` re-opens every approved verdict-affecting fact on any org change, even ones it did not touch. Stored `data` is names only, so a renamed field is a new entry beside a stale one until someone deletes the old.
+
+
+## D-90. One case that cannot run never ends the run
+
+A case whose spec the generator refuses for a vacuous assertion (`VacuousAssertionError` only; every other generator error keeps the old path: failed, error emitted), or whose outcome is a sign-in only a person can complete (SMS code, `auth.otpLogin`), is reported `blocked` with a plain reason in the existing `blockedBy` field, and the run, its other cases and its report continue. No new status value; `generateSpec` still refuses vacuous assertions. A value-less `{ text }` assertion is NOT folded into a value (that could turn "Order total <missing>" into "Order total is visible", or pass on text already on the page): it is vacuous, goes through the vacuous retry, and if a grounding truncation ships it anyway `finalize` drops it and marks the case truncated. Rejected: blocking cases before IR from quoted control names in the case text (a regex over model prose, and it blocked controls grounding would have recovered); a prompt rule asking for a value. `finalize` also strips the trailing assertions when a dropped check was among them, so the case has no terminal assertion and cannot count as passed.
+
+## D-91. The agent never places a real order or payment by itself (purchase guard, on by default, no flag)
+
+**Context.** A live agent run on a real grocery store clicked "Confirm order · ₹336". `unsafeName` did not know order words, and the submit guard only checked the form's origin.
+
+**Decision.** `src/agent/purchaseGuard.ts` decides in code, from the page's own DOM and URL: a control named like a purchase (English or Hindi, whole words), a currency amount with an action verb, a form with card fields or a payment-provider iframe, or a form submit on a checkout/payment/pay path. It runs before click, submit, upload, search+Enter, pick, navigate, the demo store loop, and `uploadFile`'s own submit click. A hit pauses the run (`needs_input`, kind `purchase`, options Take control / Stop the run); Stop ends it Inconclusive, "Stopped before a real order". A replay of a saved test on a non-sandbox host is `blocked`, "real order step needs a person". Exempt: localhost, `*.test`, `*.localhost`, testbench-store.invalid, saucedemo.com, Salesforce scratch/sandbox/Developer Edition orgs.
+
+**Rejected.** An env flag defaulting off (CLAUDE.md rule 2): this is a safety fix that removes a capability, not a new one. Reading the model's text for intent (a prompt is a preference). A per-project test-shop switch: later, TD-216.
+
+**D-91 amendment (Test site switch).** A project admin may tick "Test site: orders and payments here are not real". The run then treats the start host and its subdomains like a sandbox for name, amount and checkout-path rules, and a replay of that project's saved tests may place orders there. Any other host still stops, and so do card fields and payment iframes (the gateway's test mode cannot be detected). Default stays off. Stored in a new table whose migration is written, not applied; memory fallback meanwhile (TD-216).
+
+## D-92. Agent runs may run with sign-in on (AGENT_RUNS_WITH_SIGN_IN), for a shared server
+
+**Context.** Explore and goal runs start through the PDF-trial switch (`livePdfEnabled`), which since 1756703 (2026-12-01) was on only with `AUTH_ENABLED` off, and then bound the server to 127.0.0.1. Nothing recorded why beyond "a local trial". A merge to main deploys to the Azure Container App with sign-in on, where the agent pages would simply never appear.
+
+**Decision.** `src/server/liveAgentGate.ts`: with sign-in on, agent runs need `AGENT_RUNS_WITH_SIGN_IN=true` (default off, rule 2), and the loopback bind applies only while sign-in is off. Every `/api/recordings` route already checks the signed-in user and organisation, explore runs are filed under their project (now in the same write as the run row: two separate writes could land in either order, and a run with no project is refused to its own tester; a plausible race closed, not one seen happen), and the recording browser's network guard blocks private addresses. So the gate refuses when `RECORDER_ALLOW_PRIVATE_NETWORK=true`. With it: TD-217's secret answers are hidden, and the image builds the React app (`Dockerfile`), which it never did.
+
+**Rejected.** Dropping the auth condition from `LIVE_PDF_TRIAL` (would turn agent runs on for anyone who already had both set). Keeping the loopback bind with the flag on (the cloud ingress could not reach the container).
+
+**Not done.** Sessions live in one server's memory (one replica or sticky sessions); a redeploy ends live runs; DNS rebinding is narrowed, not closed (an egress proxy is the full fix). Verified with route tests under a mocked sign-in (`tests/projectSignIn.test.ts`), not yet on a real signed-in server.
+
+## D-93. The site map is a hint, never evidence (goal runs, AGENT_SITE_MAP)
+
+**Context.** The stored site model (explore maps kept per project and login) was read by the Site map tab, suggested cases and Explore again, but never by a goal run: the agent rediscovered "where is the cart" on every run, at the cost of turns.
+
+**Decision.** With `AGENT_SITE_MAP=true` (default off), a `general` goal run gets prompt lines made by pure code (`src/agent/siteHints.ts`): the known active screens (name, path, a few control names), and for a screen picked on the form the known click path from `pathTo`, or a note that the path needs a step that changes data. The lines are copied onto `PdfRun.siteMap` and appended to the general skill's observed list, and nowhere else: not to a check, a verdict, `finish` or a report. The model is chosen by the server (a test login on the request means signed-in; else visitor; only a model of the start URL's origin). Typed values, `inputs`, `setup`, `signIn` and fields are never read, and a test proves a wrong map changes no verdict on a page and its broken twin. A person can switch it off per run (`siteMap:false`) and pick the screen (`siteMapTarget`; a stale one is dropped, not an error). A general run does not sign in today, so only the visitor model is used; a signed-in model alone gives no hint (its screens sit behind a sign-in the run would not do), and the screens list follows the same rule unless a login is named. The test shows a wrong map and a chooser that obeys it (says done at once) change no verdict: the checks and the live page decide. Routes always start with "Open <the map's start path>", names are quoted, shared navigation controls are left out and a long way is cut at 8 steps.
+
+**Rejected.** (1) A checkbox the person must remember to tick before the run: the common case is a map that exists, so on-by-default (when the flag is on and a map exists) with an opt-out is safer for cost, and the hint cannot change a verdict anyway. (2) Feeding map facts (expected screens, headings) into success checks or the verdict: a map from an earlier run is exactly what a regression makes wrong, so the agent's evidence must come from the live page (D-89 says the same for the project map). (3) A second graph walker for routes: `pathTo` is the one, and its blocked answer stays a reason, not a route. (4) A "Test this screen" button on the explore graph: that graph draws one run's map (no content keys), so it needs larger plumbing; left out.
+
+**Not done.** No saved test is built from the route; no measure yet of turns saved (the bench never sets a map, so it is unchanged). Hints from a signed-in model are not used for goal runs until a goal run can sign in. The goal is never sent to the server for ranking: the page ranks it against the listed screens (`src/agent/siteRank.ts`). The page asks for screens only when `/api/health` says `agentSiteMap`.
+
+## D-94. Sprint 4 merged behind four off-by-default flags
+
+**Context.** Branch `sprint4/merge` (18 commits on ef478e4) made the agent send less: a strict JSON-schema answer, reasoning effort per turn, a narrower page view with a "what changed" block, and an action cache (code fills planned fields; a known screen refills itself). Its last live measurement regressed (62/93 matched against a 78/93 baseline, tokens up). A fix round (f6d74d7: effort "low" not "minimal", the view keeps short text lines, one strict variant per kind) was never measured. The user deferred live testing to one final round. Meanwhile `Lakshya/agentic` moved on by 110 commits, including the explore skill, the one click/submit verdict by structure, the repeat guard and the purchase guard.
+
+**Decision.** Merge it, but each behaviour behind its own env flag, all default off (rule 2): `AGENT_STRICT_ANSWER`, `AGENT_TURN_EFFORT`, `AGENT_NARROW_VIEW`, `AGENT_ACTION_CACHE`. They are read when used, never at module load (`src/llm/agentFlags.ts`). With all four off the agent sends today's prompts and today's request body (`choose(prompt)` is called with no second argument; no extra line enters the prompt; the model's reply is not unwrapped). The shared click path is now one closure (`actOn` in `src/agent/loop.ts`) used by the model's action and by code fills, with `Lakshya/agentic`'s body unchanged. Cache keys: only the bench cassette fingerprint adds the flags that are on (nothing when none are), so a recording is never read by a run under other flags. `llmCacheDimension` is unchanged: agent turns have no disk cache, so a flag suffix there would only have cold-started the other stages' caches. When Azure refuses a strict part (`json_schema` for one schema name, or the effort), that reason alone is dropped for the rest of the process (keyed on the schema name plus a hash of its content, since every skill's schema is named `agent_action`; the effort key carries the effort value). The memory is process-wide on purpose: the Azure deployment is fixed by env, so a refusal holds for every run until a restart. The bench cassette stamp names the configured flags only, never these run-time refusals. A refill (`reuse`) after a submit or any accepted same-origin write needs a remembered field the page marks `aria-invalid`; page alerts are not read, since a success banner is one too. A refusal is recorded per turn in `state.modelTurns[].strictFallback`, and `flagsKey()` names it `strict-refused` / `effort-refused`. What the fingerprint hashes is unchanged (the agent files), so it still moves whenever `src/agent` source does: the committed cassettes were already stale on `Lakshya/agentic` (3 failures in `tests/bench.test.ts` there too) and stay so until re-recorded in the final live round. The flag-off prompts are pinned to golden prompts captured from `Lakshya/agentic` (`tests/fixtures/sprint4Golden.json`). Tests of Sprint 4's behaviour switch their flags on inside the test (`tests/sprint4Flags.ts`); the tests Sprint 4 had edited keep `Lakshya/agentic`'s original expectations.
+
+**Rejected.** Merging unflagged (a measured regression would ship with no way back but a revert). Leaving it parked (110 commits of drift grow with every day; the conflicts were the cost, and they are paid once now). A config framework (four env reads need none).
+
+**Not done.** No live run: the combined flag-on behaviour is unmeasured. The strict schema is sent on explore turns too (the reply wrapper is opened before explore reads it); explore's `plan.need` object (a string before the merge) is untested live. The strict schema has no `ref` key except on `inspect`, so a strict explore turn must name controls by role and name even where the explore prompt offers `ref`; whether that costs accuracy is unmeasured. The action cache never runs in explore or general: only form runs code-fill or refill. Turn on one flag at a time in the final live round.
+
+## D-95. A test can check a browser alert (`alert_contains`, code-only)
+
+**Context.** Explore maps observe native alerts ("Alert: Product added", "Alert: Please fill out Name and Creditcard." on demoblaze), but no saved test could check one: an alert's text is never on the page, so a page-text check can never pass (decision 2026-12-09), and suggested cases were left with "click X, see a heading".
+
+**Decision.** A new targetless assertion `alert_contains`: it checks the `window.alert` raised by the nearest earlier step that is neither an assert nor a wait. Only a spec that contains one gets the watch: before that step, `armAlertWatch` removes any earlier watch, waits until none of the page's fetch/XHR requests is in flight (3 s cap) and a 500 ms quiet window in which any dialog is answered and discarded, then records alerts. Dialogs are answered as Playwright's default does (alert accepted, beforeunload accepted, confirm and prompt dismissed); a confirm or prompt fails the check. The model cannot emit it (`codeOnlyAssertionIds`, compile retries with a correction); a heal that loses one is refused. Run for real on synthetic pages in headless Chromium (D-19): sync alert, late alert, none, wrong text, stale alert, alert after a 1.2 s fetch of the earlier step, confirm(), two alerts, wait between action and check. Specs of 227 stored IRs without it are byte-identical.
+
+**Rejected.** A global `page.on("dialog")` in every spec (changes confirm() results of existing saved tests). Arming at the start of the action that raises it without the quiet window (an earlier step's late alert passed the check: a review probe).
+
+**Not done.** (Fixed 2026-12-12, TD-219.) The first version waited for `networkidle`, which Playwright fires once per document, so after page load only the quiet window protected and an alert after a 2.5 s fetch passed a later check. Now the spec counts the page's in-flight fetch/XHR requests itself (tracked from page creation; ones open over 3 s or to a stream URL ignored, as `networkSettle.ts` does) and waits for none; the e2e test pins the 2.5 s case. Still open: a bare `setTimeout` alert later than the 500 ms quiet window. Cases that use the check are built by D-96.
+
+## D-96. Suggested cases say only what the map proves
+
+**Context.** On demoblaze the 8 suggestions were "click X, see a heading", plus a case whose only step was filling a field named `How do I get past "Close"? (a hint, or "skip")`, a cart named "Products · Total", and "Laptops shows MacBook air" (a stock item).
+
+**Decision.** In `src/explore/suggest.ts` (pure, no model): a stuck question is never a case (`FrontierItem.stuck`, and for stored maps `unlock === stuckQuestion(i)`, never a regex over `why`); one shared screen name (`screenName.ts`, also used by the agent's site-map hint and the saved case's `feature`); a change whose fresh item is one of 2+ added links to the same page template (id-like path segments count as one) is "<trigger> changes the list" with no item check, so the person supplies the expected text; the saved-case key is built from the case's own screens, not merged evidence (an old key is still found and rewritten). The Run-cases panel keeps one value per case (optional `caseInputs` on `POST /api/explore/:runId/cases`). Checked free over the 36 stored maps: 424 -> 409 suggestions, every change tagged to a fix.
+
+**Rejected.** Regex over the stuck `why` text (prose); asserting one item of a list (goes out of stock); one request per case for per-case inputs (starts N runs).
+
+**Not done.** ~~Field names like "Total: 360 Name:" come from the accessible name the aria snapshot gives a step target~~ Done (TD-223 F5): the plan's fill loop in `src/agent/skills/explore.ts` now sets `ctx.identity` with `controlIdentity` for each planned field, as the loop does for a model's action, so the joined label gets its own address. Journey titles can still reach ~140 characters. The explorer still writes a duplicate setup entry (harmless: only the last valid setup is used).
+
+**Item 3 (2026-12-12): cases from alerts the map already holds** (`suggest.ts`, still pure). `Transition.alerts` (optional) records the texts of window.alerts a move raised (`[]` when a confirm or prompt was shown); a stored map falls back to the `Alert: ` lines of `observed`. (a) A move that raised an alert becomes `<trigger> confirms: <alert>` when it is the map's recorded setup (the move that grew the header count), `<trigger> is refused: <alert>` when it submitted a form item with nothing filled, else `<trigger> shows the alert: <alert>`, only when the record says it was a window.alert. The choice never reads the alert's words. (b) A journey whose last move raised an alert ends with an `alert_contains` check. (c) `<setup>, then <screen> shows <control>`: a main-region control that first appeared on a screen in a move recorded after the setup and not added by that move itself. (a) and (b) end in `{type:"alert_contains"}` (new, additive `Suggestion.expect`) which `caseIr` turns into the `alert_contains` step; (c) ends in an `element_visible` check. A journey takes the alert only from the structured record. Cases are one per (screen, trigger, alert text). Over the 36 stored maps: 409 -> 422 suggestions, 10 alert cases and 3 setup cases (13 of 13 build through `caseIr`), none removed or changed; reading the `Alert: ` prefix of stored maps for every move would have added 25 alert cases, but 15 of them are confirm or prompt texts of the-internet and similar pages, so only setup and form-submit moves are taken from a stored map. Run for real: the generated demoblaze-style case passes on a page that alerts and its twin without the alert fails (`tests/exploreAlertCases.test.ts`). **Not done:** `web/src/pages/agentic/components/ExploreCases.tsx` and the `expectText` in `src/explore/testPlan.ts` still need an `alert_contains` branch; a stored map cannot tell a confirm from an alert, so only setup and form-submit moves make cases from one and no stored-map journey ends on an alert; `suggestionKey` (`src/server/siteCases.ts`) gives every `alert:` case on one screen the same key, so it needs `prefix === "alert" ? [s.title]` in `extra` or the second alert case of a screen is dropped; the refusal check proves an alert appeared, not that the data was left unchanged.
+
+## D-97. The model test plan proposes ids; code rebuilds and checks (EXPLORE_TEST_PLAN)
+
+**Context.** The deterministic suggestions (D-96) are "open a screen, see its heading" plus what the map proves. They cannot say which cases matter most, cannot combine moves the map recorded separately ("add to cart, then open the cart"), and cannot say in words what the map is missing ("Delete was refused: allow it on a test site to test removing items").
+
+**Decision.** Flag `EXPLORE_TEST_PLAN` (default off; off means the route answers 404 and no model is called). New route `POST /api/projects/:projectId/site-model/test-plan` (tester role; the project is checked first), never called from `suggest()` or the GET suggestions route, and `/api/health` gains the optional `exploreTestPlan`. `src/explore/testPlan.ts` makes ONE model call over a digest of the map (screen names, routes, button and field names, state texts, move triggers, what the explorer could not do, the suggestion keys and titles). The digest never reads a fill value, an input value, the sign-in or the setup steps. Secrets are already redacted in the stored map; beyond that, a value any step typed is scrubbed (case-insensitive, scrub then clip, also as an 8+ character prefix because a screen name can arrive clipped) from every line where it appears (`typedValues`). Text the page shows back that is NOT a recorded typed value (a `?q=` route, an observed line, a state text) is not scrubbed. The reply is zod-checked (one retry, then a clean 502) and holds ranked cases, each either `use` an existing suggestion key or `compose` an ordered list of move ids ending in at most one state id, plus `gaps`. Code validates it: an unknown id is dropped with a reason; a composition must be a connected path (each move starts on the screen, and in the pop-up, the last one ended; the first is reached by the map's own recorded chain; no sign-in, no form-sending move, no move with a typed value); every step is the map's recorded step, the model's prose is kept only as the displayed `purpose`; a composed case must also build with `caseIr`. A composed case's check is the arrival heading of the last move (observed right after it, so confirmed) or the text of a state of that screen (confirmed only when the last move produced that state, else `unconfirmed`). An unconfirmed case is saved with `meta.source.unconfirmed: true` and has no run status, so the library shows no "passed" until a replay passes. Saving is the existing `POST .../site-model/cases`: a pick may carry optional `compose` (the server rebuilds the case from the ids and refuses a key that does not match) and `fromPlan`. The reply is cached in `runs/_cache/testplan` under project, login, map revision, model, org key fingerprint, prompt version, system text, digest hash and `LLM_CACHE_VERSION`. The route enters the organisation's own model settings (`llmConfigForOrg`) so the call bills them and the cache key carries their fingerprint. With the flag off the save route ignores a pick's `compose` and `fromPlan`; an unconfirmed re-save over an existing row clears its `last_run_status`; a composed chain must end at the map's start screen. Also fixed (TD-220): `caseInputs` and `inputs` on `POST /api/explore/:runId/cases` are schema-checked (a non-string is a 400).
+
+**Rejected.** Letting the model write step text (it would be a model-authored change with no check: rule 6); saving the plan automatically (the person picks); a new "plan" table (the cache plus the existing save path are enough); trusting an expectation the model names (an expectation is only ever one the map observed); giving the model the typed values so it could "fill sensibly" (never a value).
+
+**Not done.** The `unconfirmed` mark is not cleared by a passing replay (a passing replay shows in the library status; the IR flag stays until the case is saved again). Gaps are the model's notes and are shown as notes, not checked. A composition cannot include a form-sending move, so "fill the coupon, then see the total" still comes only from the deterministic list. Needs a live check with a real model on a real map in the testing round.
+
+
+## D-98. The test-site switch also allows the explorer to remove its own cart rows (EXPLORE_TEST_SITE_REMOVE)
+
+**Decision.** Behind `EXPLORE_TEST_SITE_REMOVE` (default off), on a page inside the host saved on the project's Test site switch, the explorer may press the Remove/Delete button of ONE list row that its own setup move put there. Everything the click guards refuse today stays refused unless every structural check holds (`src/agent/ownRemove.ts`): (1) the name starts with remove or delete and names nothing page-wide ("all", "account", "selected", "cart"...), is not a purchase phrase and carries no currency amount; (2) the control is in a row element (list item, table row, article, listitem/row role) and does not submit a form; (3) the screen was recorded BEFORE the run's first setup move, with zero rows then, and a later move recorded a "change" state that added this control (a screen first found after the setup proves nothing: address books and team lists are found later); (4) rows are counted by structure, never by a control's name: rows now plus the removes already allowed on that screen must not exceed the DISTINCT setup moves the run made (adding one item twice is one row). The remove is then an ordinary recorded move.
+
+**Why code, not the model.** Remove buttons are `code: true` explore items, so code clicks them without asking the model: the hook `allowOwnRemove` is the only gate.
+
+**Consent.** The switch is a server-wide opt-in by env flag. It is NOT a separate per-project consent for deletes (rejected for now: there is no consent UI). Native `confirm` dialogs are accepted without being read (`explore/page.ts` dialog handler), so a site's "Are you sure?" is no second gate.
+
+**Rejected.** Counting removable rows by name (misses title, aria-labelledby, shadow DOM); trusting a screen first reached after the setup; one pooled setup budget for any header-count-growing move.
+
+**Not done.** The budget is still pooled across setup moves (each counted, not distinct, TD-223 F7) on any screen (a wishlist add widens it by one); a form-submit remove button stays refused. See TD-222.
+
+## D-92. Salesforce API tests: their own format, and every expected result names its source (API_TESTS_ENABLED)
+
+**Context.** The user asked for API testing, Salesforce first, with the option of giving the expected result by hand. The known failure of AI-written API tests is that they assert whatever the API answered today, so a bug becomes the expected result.
+
+**Decision.** `src/apiTest/` is a separate small format run through the org connection, with three kinds: lifecycle, saved, refused. An expected result comes from a person, from an active validation rule copied at approval, from a field's own setting (required, length, digits, email), or from what the test itself sent. The model proposes field values and a rule's name; code writes the rule's message, drops any expected value that is not in the person's own text, and removes a field from what is sent when that field is what the test must prove. A refusal passes only when ONE error of the reply matches every expected part. Only approved tests are stored (D-27). The rule's message is never re-read at run time, so switching the rule off makes the test fail. A connection, limit or request problem is `error`, never passed or failed. A created record's id is stored before the next call, and it is deleted whatever happens, unless the person chose before the run to keep the records; those are listed, no later run touches them, and only a rollback the person asks for deletes them. Production orgs are refused even with `SALESFORCE_PRODUCTION_ORGS_ENABLED`.
+
+**Rejected.** An `api` step in the IR (it would touch the generator, the live walk, the step editor and replay, and these tests open no browser). Running Postman collections with Newman (executes uploaded code). Saving today's answer as the expected one.
+
+## D-93. API tests for any website: the person expects, secrets stay in memory, writes need a marked host (HTTP_API_TESTS_ENABLED)
+
+**Context.** The user asked for API testing beyond Salesforce. Unlike an org connection, the address is typed by a person, there is no describe to know the fields from, and a collection or a cURL command usually carries a live token.
+
+**Decision.** `src/apiTest/http/`, its own flag and format. (1) An expected result is picked or typed by a person, converted from a recognised Postman assertion, or a named HTTP convention (401 without a token); nothing is asserted because the API answered it today. (2) A secret is a `{{variable}}`: stored by name only, its value sent with each run and kept in memory. cURL and Postman files are parsed in the browser, saving refuses a literal secret, and what is stored comes from the template with secret-named fields of the answer hidden. (3) `send.ts` checks the address it really connects to (custom lookup, IP literals in every spelling), follows no redirect and uses no proxy. (4) POST, PUT, PATCH and DELETE go only to hosts an admin marked as test systems.
+
+**Rejected.** Newman or any execution of `pm.*` scripts (uploaded code). Storing sealed secrets (allowed by rule 5, but not asked for). Reusing the recorder's `isBlockedAddress` (TD-220).
+
+**D-92 amendment (scenarios).** A fourth kind, `scenario`: up to 25 steps (create, update, delete, check, approval) over records that point to each other by name, for linked records, triggers, flows and approvals. Expected results keep their sources; `org-flow` is new: `flows.ts` reads an active flow's definition without a model and drafts only a flow it understands completely (just over the edge, exactly on it, reached by an update), and saving believes the label only if the generator makes the same steps again. What a trigger should do comes from the person only: Apex code is never read into a prompt, because a test made from the code calls its bugs correct. Everything a scenario made is deleted newest first, and an approval that locks a record is withdrawn first.
+
+*D-94, D-95 and D-96 were numbered D-86, D-87 and D-88 on `main` before it was merged into `feat/qa-all-features` (2026-12-11), where those numbers were already taken. TD-223 was TD-204. Journal entries from before that date use the old numbers.*
+
+## D-94. "Create Jira bug": a person files a failed case as a Jira issue, from a form built from that project's own fields
 
 **Context.** The user wants a failed test to become a Jira issue: the user picks the issue type and any project, only the
 screenshot is attached, a person always presses Create, and the form lets them add or remove fields. Every Atlassian
@@ -2691,9 +2926,9 @@ user's choice; screenshots are small. *A person picker* — searching users need
 **Not verified yet.** Never run against a real Atlassian site — Atlassian was faked in tests and in the browser check
 (a real server, Atlassian stubbed in-process, Chromium clicking through connect, project, type, add/remove fields, a
 refused Create, create, and "already reported"). The Atlassian app in the console must also have `write:jira-work`
-added before anyone can consent to it. See TECH_DEBT.md TD-204.
+added before anyone can consent to it. See TECH_DEBT.md TD-223.
 
-## D-87. "Browse Jira": pick a Jira project, tick up to 10 tickets, run one test per ticket with review on
+## D-95. "Browse Jira": pick a Jira project, tick up to 10 tickets, run one test per ticket with review on
 
 **Context.** The user wants to start tests from Jira without typing ticket keys: see their Jira projects, open one,
 tick tickets, and run them. Their choices: all ticket types, review before each run, at most 10 per batch, one
@@ -2731,7 +2966,7 @@ the ticket* — that would change what the AI sees. *Ticket counts per project* 
 "start a run" with fake run ids (no AI, no cost). A run that needs a login still asks for it on its own run screen;
 the batch list then says "Running" until it is answered.
 
-## D-88. The Jira sign-in renews itself with a refresh token, in memory only, for every user (no setting)
+## D-96. The Jira sign-in renews itself with a refresh token, in memory only, for every user (no setting)
 
 **Context.** A Jira sign-in ended after about an hour (D-71 asked for no `offline_access`, so there was no refresh
 token). The user chose the smallest fix: keep the refresh token in memory only (so a server restart still means
@@ -2760,3 +2995,11 @@ annoyance. *A setting to turn it off* — the user asked for none.
 
 **Not verified yet.** Never run against a real Atlassian site; Atlassian was faked in `tests/jiraRefresh.test.ts`
 (renewal body, rotation, one shared renewal, refusal, outage, no token, disconnect, nothing in logs).
+
+**D-92 amendment (many records, 2026-12-11).** A scenario step `createMany` saves 2 to 200 records of one object in ONE
+sObject Collections call with `allOrNone`, as a data load does, so a trigger or flow sees them together; every record must be
+saved. `{{n}}` in a value is the record's number. Its records cannot be named by a later step (a step is about one record);
+a check on a parent (a roll-up, a count) is how a person states the expected result. Clean-up deletes them 200 to a call
+before the single records, and the store is written once per batch (`onCreatedMany`, `onDeletedMany`, `onKeptMany`):
+200 single writes would take minutes. Rejected: a model drafting bulk tests from Apex code (the code's own behaviour
+would become the expected result, the D-92 rule).

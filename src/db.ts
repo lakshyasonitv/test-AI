@@ -161,6 +161,8 @@ export function diffRuns(diskRuns: RunSummary[], dbRows: DbRunRow[]): string[] {
 export interface NewRunRow {
   id: string;
   organisation_id: string;
+  /** Set in the same write when the project is known up front (explore runs). */
+  project_id?: string;
   started_by: string | null;
   prompt: string | null;
   url: string | null;

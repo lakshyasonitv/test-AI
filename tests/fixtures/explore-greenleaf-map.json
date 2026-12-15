@@ -1,0 +1,46 @@
+{
+  "version": 1, "runId": "fixture", "startUrl": "https://greenleaf.test/shop",
+  "scope": { "origin": "https://greenleaf.test", "pathPrefix": "/" },
+  "role": "Visitor", "model": "none",
+  "budget": { "turns": 40, "minutes": 10, "calls": 40 },
+  "used": { "turns": 0, "calls": 0, "tokens": 0, "ms": 0 },
+  "signIn": { "loginUrl": "https://greenleaf.test/account", "steps": [] },
+  "setup": [{ "steps": [], "at": "s1" }],
+  "inputs": [],
+  "entries": [
+    { "id": "s1", "label": "Shop", "route": "https://greenleaf.test/shop", "heads": ["Shop"], "kind": "page", "instances": [], "fields": [], "controls": [], "states": [], "reach": { "url": "https://greenleaf.test/shop", "steps": [] }, "from": null, "requiresSignIn": false, "shot": "shots/s1.png", "depth": 0 },
+    { "id": "s2", "label": "Orders", "route": "https://greenleaf.test/orders", "heads": ["Your orders"], "kind": "page", "instances": [], "fields": [], "controls": [], "states": [], "reach": { "url": "https://greenleaf.test/shop", "steps": [] }, "from": "t1", "requiresSignIn": true, "shot": "shots/s2.png", "depth": 1 },
+    { "id": "s3", "label": "Checkout", "route": "https://greenleaf.test/checkout", "heads": ["Checkout"], "kind": "page", "instances": [],
+      "fields": [
+        { "role": "textbox", "name": "Full name", "required": true, "filled": false },
+        { "role": "textbox", "name": "Coupon code", "required": false, "filled": false },
+        { "role": "textbox", "name": "Delivery address", "required": false, "filled": false, "revealedBy": "s3.1" }
+      ],
+      "controls": [
+        { "role": "button", "name": "Apply", "region": "main" },
+        { "role": "button", "name": "Place order", "region": "main" }
+      ],
+      "states": [
+        { "id": "s3.1", "kind": "reveal", "by": "t3", "added": ["Delivery address"], "removed": [], "errors": [] },
+        { "id": "s3.2", "kind": "validation", "by": "t4", "added": [], "removed": [], "errors": ["Full name is required"] },
+        { "id": "s3.3", "kind": "validation", "by": "t5", "added": [], "removed": [], "errors": ["Invalid code"] }
+      ],
+      "reach": { "url": "https://greenleaf.test/checkout", "steps": [] }, "from": "t2", "requiresSignIn": true, "shot": "shots/s3.png", "depth": 2 },
+    { "id": "s4", "label": "Payment", "route": "https://greenleaf.test/payment", "heads": ["Payment"], "kind": "step", "instances": [], "fields": [{ "role": "textbox", "name": "Card number", "required": true, "filled": false }], "controls": [], "states": [], "reach": { "url": "https://greenleaf.test/checkout", "steps": [] }, "from": "t6", "requiresSignIn": true, "shot": "shots/s4.png", "depth": 3 },
+    { "id": "s5", "label": "Confirmation", "route": "https://greenleaf.test/confirmation", "heads": ["Order confirmed"], "kind": "page", "instances": [], "fields": [], "controls": [], "states": [], "reach": { "url": "https://greenleaf.test/checkout", "steps": [] }, "from": "t7", "requiresSignIn": true, "shot": "shots/s5.png", "depth": 3 }
+  ],
+  "transitions": [
+    { "id": "t1", "from": "s1", "to": "s2", "item": "i1", "actions": ["Open Account menu", "Click Orders"], "steps": [], "stepText": [], "observed": [], "turns": [], "commits": false, "signIn": false },
+    { "id": "t2", "from": "s1", "to": "s3", "item": "i2", "actions": ["Click Checkout"], "steps": [], "stepText": [], "observed": [], "turns": [], "commits": false },
+    { "id": "t3", "from": "s3", "to": "s3", "item": "i3", "actions": ["Choose Delivery"], "steps": [], "stepText": [], "observed": [], "turns": [], "commits": false },
+    { "id": "t4", "from": "s3", "to": "s3", "item": "i4", "actions": ["Click Place order"], "steps": [], "stepText": [], "observed": [], "turns": [], "commits": false },
+    { "id": "t5", "from": "s3", "to": "s3", "item": "i5", "actions": ["Fill Coupon code", "Click Apply"], "steps": [], "stepText": [], "observed": [], "turns": [], "commits": false },
+    { "id": "t6", "from": "s3", "to": "s4", "item": "i6", "actions": ["Click Pay by card"], "steps": [], "stepText": [], "observed": [], "turns": [], "commits": false },
+    { "id": "t7", "from": "s3", "to": "s5", "item": "i7", "actions": ["Click Cash on delivery", "Click Place order"], "steps": [], "stepText": [], "observed": [], "turns": [], "commits": true }
+  ],
+  "frontier": [
+    { "id": "i1", "key": "C|orders", "entry": "s1", "kind": "control", "via": [{ "action": "click", "role": "button", "name": "Account" }], "status": "done", "code": true, "tries": 1, "turns": 0 },
+    { "id": "i2", "key": "L|checkout", "entry": "s1", "kind": "link", "via": [], "status": "done", "code": true, "tries": 1, "turns": 0 },
+    { "id": "i8", "key": "C|s4|main|place order", "entry": "s4", "kind": "control", "control": { "role": "button", "name": "Place order", "region": "main" }, "via": [], "status": "blocked", "why": "needs a card to pay", "unlock": "card number", "into": "s5", "code": false, "tries": 1, "turns": 1 }
+  ]
+}

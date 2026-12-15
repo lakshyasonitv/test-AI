@@ -96,11 +96,11 @@ describe("safeClick — executed in a real browser (D-19)", () => {
 
   it("still navigates a REAL href", async () => {
     const safeClick = buildSafeClick();
-    const page = await pageWith(`<a href="https://example.com/landed">Go</a>`);
-    // about:blank content can't resolve a relative URL, so an absolute one keeps this hermetic:
-    // the assertion is that navigation was ATTEMPTED, not that the network answered.
-    await safeClick(page, "link", "Go").catch(() => {});
-    expect(page.url()).not.toBe("about:blank");
+    const destination = "https://example.test/landed";
+    const page = await pageWith(`<a href="${destination}">Go</a>`);
+    await page.route(destination, (route) => route.fulfill({ body: "Landed" }));
+    await safeClick(page, "link", "Go");
+    expect(page.url()).toBe(destination);
     await page.close();
   }, 60_000);
 

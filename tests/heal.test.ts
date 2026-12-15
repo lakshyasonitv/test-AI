@@ -113,6 +113,23 @@ describe("attemptHeal", () => {
     expect(call[4]).toEqual({ fresh: true });
   });
 
+  it("rejects a regenerated IR that dropped an alert_contains from the middle of the case", async () => {
+    const withAlert = ir([
+      { id: "s1", action: "navigate", target: { url: "/" } },
+      { id: "s2", action: "click", target: { role: "button", name: "Go" } },
+      { id: "s3", action: "assert", assertion: "alert_contains", value: "Product added" },
+      { id: "s4", action: "assert", target: { role: "button", name: "Go" }, assertion: "hidden" },
+    ]);
+    toIRMock.mockResolvedValue({ ir: baseIr }); // same final assertion, no alert check
+    runSpecMock.mockResolvedValue({ passed: true, exitCode: 0, artifactsDir: "a", resultsJsonPath: "r", raw: {} });
+    runSpecMock.mockClear();
+    expect(await attemptHeal(args({ ir: withAlert }))).toBeNull();
+    expect(runSpecMock).not.toHaveBeenCalled();
+    // Control: a heal that keeps it is accepted.
+    toIRMock.mockResolvedValue({ ir: withAlert });
+    expect(await attemptHeal(args({ ir: withAlert }))).not.toBeNull();
+  });
+
   // A heal repairs how a step reaches its control. The regenerated IR must still conclude the same
   // thing: a new final assertion is a different test, and how a hollow pass gets in.
   it("rejects a regenerated IR whose final assertion differs from the original's", async () => {

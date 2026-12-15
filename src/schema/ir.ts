@@ -52,9 +52,24 @@ export type Target = z.infer<typeof Target>;
 
 export const Step = z.object({
   id: z.string(),
-  action: z.enum(["navigate", "click", "fill", "select", "check", "press", "wait", "assert"]),
+  action: z.enum(["navigate", "click", "fill", "select", "check", "press", "wait", "upload", "assert"]),
   target: Target.optional(),
   value: z.string().optional(),
+  asset: z.object({
+    ref: z.string().regex(/^[0-9a-f]{32}$/),
+    fileName: z.string().min(1).max(180),
+    mimeType: z.string().max(160),
+    size: z.number().int().positive(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  }).optional(),
+  assets: z.array(z.object({
+    ref: z.string().regex(/^[0-9a-f]{32}$/),
+    fileName: z.string().min(1).max(180),
+    mimeType: z.string().max(160),
+    size: z.number().int().positive(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  })).min(1).max(20).optional(),
+  uploadMode: z.enum(["input", "drop"]).optional(),
   // title_contains/title_equals assert against the page's <title> metadata, NOT body text.
   // Added because there was no way to express "verify the page title is X" at all: the model
   // degraded such a step to text_equals/text_contains against a {text} target, which compiles
@@ -70,13 +85,35 @@ export const Step = z.object({
     // A link or button that opens a page: clicks it and checks the address it opens (a new tab or
     // this one) contains `value`. Salesforce custom links (SALESFORCE_CUSTOM_LINKS_ENABLED).
     "opens_url_contains",
+    // The number of VISIBLE elements with this role and exact name equals `value` (an agent run's count check).
+    "count_equals",
+    // The step BEFORE this one (the nearest non-assert step) made the browser show a native
+    // window.alert whose message contains `value`. Page-level (no target): an alert's text is never
+    // on the page, so a page-text check could not express it. Set by code only (the model may not
+    // emit it: ir.ts rejects it); the generator arms the listener before that earlier action.
+    "alert_contains",
   ]).optional(),
   preAction: z.object({
     action: z.enum(["hover", "click"]),
     target: Target,
   }).optional(),
+  /**
+   * PERSONAS_ENABLED: the user who performs this step ("Admin", "Learner"). Absent means the
+   * default user, so every existing IR parses and runs unchanged. Wherever it changes from one
+   * step to the next, the spec clears the session and runs that persona's login block
+   * (`meta.personas`) before the step — written in code (src/stages/personas.ts), checked by
+   * `personaProblems`, never trusted from a model on its own.
+   */
+  persona: z.string().regex(/^[A-Za-z][A-Za-z0-9 _-]{0,29}$/).optional(),
 });
 export type Step = z.infer<typeof Step>;
+
+/** One persona of a test: its name and the steps that sign it in (credentials only as references). */
+export const PersonaDef = z.object({
+  name: z.string().regex(/^[A-Za-z][A-Za-z0-9 _-]{0,29}$/),
+  login: z.array(Step).max(30),
+});
+export type PersonaDef = z.infer<typeof PersonaDef>;
 
 // Models sometimes ignore the requested lowercase casing (e.g. "High") — normalize
 // before validating rather than rejecting an otherwise-valid IR.
@@ -127,12 +164,33 @@ export const IR = z.object({
      */
     truncationKind: z.string().optional(),
     /**
+     * ASSERTION_LIVE_VERIFY_ENABLED: checks `toIR` removed because the real page, walked live up to
+     * that point, never showed what they expect (assertionVerify.ts). Set by code, never the model.
+     */
+    assertionsDropped: z.array(z.object({ stepId: z.string(), assertion: z.string(), expected: z.string() })).optional(),
+    /**
      * D-65: set by `toIR` (never by the model — it strips any it is given) on a ticked Salesforce
      * run with SALESFORCE_FIXED_LOGIN on, when the IR starts with the recorded login (`auth-*`).
      * `generateSpec` then runs that login block as ONE fixed Salesforce login routine. Absent
      * everywhere else, so every other IR and every other spec is unchanged.
      */
     fixedLogin: z.literal("salesforce").optional(),
+    /** PERSONAS_ENABLED: the users this test acts as, each with its login block. Additive. */
+    // No cap on how many: a flow may need as many users as the business process has roles.
+    personas: z.array(PersonaDef).optional(),
+    /** Set on a case saved from a site model: where it came from. `secretInput` is the NAME of the secret need, never a value. */
+    source: z.object({
+      kind: z.literal("explore"),
+      key: z.string().max(80),
+      screen: z.string().max(40),
+      revision: z.string().max(40),
+      login: z.enum(["visitor", "signed-in"]),
+      secretInput: z.string().max(120).optional(),
+      /** 1-based IR step numbers of the sign-in block (navigate .. the check that the password field is gone). */
+      signIn: z.object({ from: z.number().int().min(1), to: z.number().int().min(1) }).optional(),
+      /** From the model test plan (D-97): an expectation the map did not observe right after the last move. Cleared by nobody: the library shows it until a replay has passed. */
+      unconfirmed: z.literal(true).optional(),
+    }).optional(),
   }),
   steps: z.array(Step).min(1),
 });

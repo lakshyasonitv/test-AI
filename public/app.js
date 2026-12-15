@@ -965,8 +965,9 @@ function summarize(stage, data) {
         const extra = data.reactive ? ` (${data.reactive} reactive)` : "";
         return `Generated ${count} test scenarios${extra}`;
       }
-      case "ir": return `Worked out the exact steps: ${data.meta?.title ?? ""}`;
-      case "generate": return "Test script ready";
+      case "ir": if (data?.skipped && data.reason) return data.reason;
+      return (data?.ir?.meta?.title ?? data?.meta?.title) ? `Worked out the exact steps: ${data?.ir?.meta?.title ?? data.meta.title}` : "";
+      case "generate": return data?.skipped ? "No test script was built for this case, so nothing was run" : "Test script ready";
       case "execute": return data.passed ? "The test ran and everything it checked was correct" : "The test ran and something didn’t match what was expected";
       case "heal": return data.healed
         ? data.deterministicHeal
@@ -1037,7 +1038,9 @@ function setPhaseFromStage(stage, status, data) {
       }
       const summary = interrupted
         ? "Skipped — the run aborted before reaching this step"
-        : "Nothing failed, so there was nothing to explain";
+        : (data && data.replay === true && data.passed === false)
+          ? "Skipped — saved-test replays are not diagnosed; open the failing case below."
+          : "Nothing failed, so there was nothing to explain";
       applyPhaseUI(p.key, interrupted ? "failed" : "completed", summary);
     });
     return;
@@ -1237,7 +1240,7 @@ function renderCaseCard(c, runId, index) {
         <span class="case-expand-icon">${icon("chevron-down", { size: 14 })}</span>
       </div>
       <div class="case-card-body">
-        ${c.blockedBy ? `<p class="blocked-note">Couldn't finish: ${escapeHtml(c.blockedBy)}. The screenshot below is where it stopped.</p>` : ""}
+        ${c.blockedBy ? `<p class="blocked-note">Couldn't finish: ${escapeHtml(c.blockedBy)}.${screenshotUrl ? " The screenshot below is where it stopped." : ""}</p>` : ""}
         ${renderCaseErrorBlock(c, screenshotUrl)}
         <div class="case-narrative hidden"></div>
         <div class="case-diagnosis-block hidden"></div>
@@ -1332,7 +1335,7 @@ function setupCaseCardListeners() {
     });
   });
 
-  addJiraBugButtons(); // D-86: only when /api/health said jiraBugs; otherwise it does nothing
+  addJiraBugButtons(); // D-94: only when /api/health said jiraBugs; otherwise it does nothing
 
   // Cards that rendered already-expanded (failed/blocked) never fire the click/keydown
   // handler above, so their detail fetch — including the diagnosis block — has to be kicked
@@ -1740,7 +1743,7 @@ function verdictFor(data, stage, error) {
   }
   if (status === "blocked") {
     return { cls: "blocked", ic: "slash-circle", head: "Couldn’t finish — the site needs something a test can’t provide",
-             detail: `${data?.blockedBy ?? "The flow hit a step automation can’t pass."} The screenshot below is where it stopped.` };
+             detail: `${data?.blockedBy ?? "The flow hit a step automation can’t pass."}${data?.screenshotUrl ? " The screenshot below is where it stopped." : ""}` };
   }
   if (status === "truncated_no_assertion") {
     return { cls: "incomplete", ic: "minus-circle", head: "Ran, but couldn’t confirm everything",
@@ -1853,6 +1856,8 @@ function readableStep(step, tokens) {
 
 function formatIrStep(step) {
   if (!step || typeof step !== "object") return String(step);
+  // PERSONAS_ENABLED: "As Learner: Click on …" — identical to the server's formatter.
+  if (step.persona) return `As ${step.persona}: ${formatIrStep({ ...step, persona: undefined })}`;
   const action = step.action;
   const target = step.target;
   const targetDesc = target?.name
@@ -1882,8 +1887,10 @@ function formatIrStep(step) {
       return `Click on ${targetDesc}`;
     case "select":
       return `Choose "${step.value ?? ""}" from ${targetDesc}`;
+    case "upload":
+      return `Upload "${(step.assets ?? (step.asset ? [step.asset] : [])).map((a) => a.fileName).join(", ") || "file"}" to ${targetDesc}${step.uploadMode === "drop" ? " by drag and drop" : ""}`;
     case "check":
-      return `Check ${targetDesc}`;
+      return `${step.value === "false" ? "Uncheck" : "Check"} ${targetDesc}`;
     case "press":
       return `Press the ${step.value ?? ""} key`;
     case "wait":
@@ -1892,6 +1899,8 @@ function formatIrStep(step) {
       const assertion = step.assertion || "visible";
       if (assertion === "visible") return `Check that ${targetDesc} appears on the page`;
       if (assertion === "hidden") return `Check that ${targetDesc} is not shown`;
+      if (assertion === "count_equals") return `Check that there ${step.value === "1" ? "is" : "are"} ${step.value || "0"} of ${targetDesc} on the page`;
+      if (assertion === "alert_contains") return `Check an alert says "${step.value || ""}"`;
       if (assertion === "url_contains") return `Check the page address contains "${step.value || target?.url || ""}"`;
       // A record field's value (Target.field): read inside that field on the record page, not anywhere.
       if (target?.field && (assertion === "text_contains" || assertion === "text_equals")) return `Check that the "${target.field}" field shows "${step.value || ""}"`;
@@ -1935,7 +1944,9 @@ function describeScreenshot(steps) {
   const assertion = last.assertion || "visible";
   if (assertion === "visible") return `The page showing ${targetDesc}, confirming it appeared as expected.`;
   if (assertion === "hidden") return `The page after confirming ${targetDesc} was not shown.`;
+  if (assertion === "count_equals") return `The page showing the expected number of ${targetDesc}.`;
   if (assertion === "url_contains") return "The page at the address the test expected to land on.";
+  if (assertion === "alert_contains") return "The page after the browser showed the alert the test expected.";
   if (assertion === "text_contains" || assertion === "text_equals") return "The page showing the text the test was checking for.";
   return "The page in its final, confirmed state.";
 }
@@ -2579,7 +2590,11 @@ function showCredentialPrompt(runId, data, postUrl) {
   credRunId = runId;
   credPostUrl = postUrl ?? `/api/runs/${runId}/credentials`;
   const host = (() => { try { return new URL(data?.url).host; } catch { return data?.url ?? "this site"; } })();
-  credWhyEl.textContent = data?.caseEdit
+  // PERSONAS_ENABLED: one prompt per persona the test acts as (data.persona, additive).
+  credWhyEl.textContent = typeof data?.persona === "string"
+    ? `This test acts as ${data.persona} on ${host}. Enter ${data.persona}'s login — it is used for this run only. ` +
+      `Skip, and the steps done as ${data.persona} run without signing in.`
+    : data?.caseEdit
     // Editing says something different on purpose: nothing is being tested yet, and skipping here
     // does not "test less" — it fails the check outright, because the walk cannot reach the step.
     ? `Checking this edit means signing in to ${host} first — the step you changed is behind the login. ` +
@@ -4267,7 +4282,7 @@ async function api(path, init) {
   if (!res.ok) {
     const err = new Error(body.error || `That didn't work (${res.status}).`);
     err.code = body.code;   // a machine-readable reason, when the server gives one
-    err.body = body;        // the whole reply, for callers that read more (D-86: fieldErrors, reconnect)
+    err.body = body;        // the whole reply, for callers that read more (D-94: fieldErrors, reconnect)
     throw err;
   }
   return body;
@@ -4353,22 +4368,28 @@ async function paintSuiteRuns(suiteId, cases) {
     }
   }));
 
-  const candidates = [...byRun.values()].sort((a, b) => String(b.ranAt).localeCompare(String(a.ranAt)));
-  const rows = [];
-  for (const e of candidates) {
-    if (rows.length >= 15) break;
+  const candidates = [...byRun.values()].sort((a, b) => String(b.ranAt).localeCompare(String(a.ranAt))).slice(0, 60);
+  // All at once, not one after another (each could wait on a storage restore).
+  const judged = await Promise.all(candidates.map(async (e) => {
     const input = await fetch(`/runs/${encodeURIComponent(e.runId)}/00-input.json`)
       .then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    if (!input) continue;
+    if (!input) return null;
     const total = Number(input.caseCount) || e.results.length;
     const mine = input.suiteId
       ? input.suiteId === suiteId
       : e.results.length === total && total === cases.length && total >= 2;
-    if (!mine) continue;
-    rows.push({ ...e, total, passed: e.results.filter((s) => s === "passed").length });
+    return mine ? { ...e, total, passed: e.results.filter((s) => s === "passed").length } : null;
+  }));
+  renderSuiteRunRows(el, judged.filter(Boolean).slice(0, 15));
+}
+
+/** The "Previous runs" rows: each run with Open run, Report (PDF) and Report (Excel). */
+function renderSuiteRunRows(el, rows) {
+  if (!el || !el.isConnected) return;
+  if (!rows.length) {
+    el.innerHTML = `<div class="tree-empty" style="padding:24px 16px;text-align:center">${escapeHtml("No runs of this suite yet. Use ▸ Run all, then its report appears here.")}</div>`;
+    return;
   }
-  if (!el.isConnected) return;
-  if (!rows.length) return empty("No runs of this suite yet. Use ▸ Run all, then its report appears here.");
 
   el.innerHTML = rows.map((r) => {
     const ok = r.passed === r.total;
@@ -4466,33 +4487,45 @@ async function renderSuiteView(suiteId) {
         </div>
       </div>`).join("");
 
-    // Each case's final screenshot from its latest run, filled in as it arrives so the list never
-    // waits on it. Same lookup as the case page (finalShotForRun); a case never run, or whose last
-    // run's files are gone, simply shows no image.
-    cases.forEach(async (c, i) => {
-      const slot = rows.querySelector(`[data-case-shot="${i}"]`);
-      if (!slot) return;
-      let shot = "";
-      let when = "";
-      try {
-        const last = ((await api(`/api/cases/${encodeURIComponent(c.id)}/runs?limit=1`)).runs ?? [])[0];
-        if (last) {
-          shot = await finalShotForRun(last);
-          when = last.ranAt ? formatWhen(last.ranAt) : last.runId;
-        }
-      } catch { /* no image */ }
-      if (!shot || !slot.isConnected) return;
-      const label = `${c.title} · ${when} · final screenshot`;
-      slot.innerHTML = `<img class="cd-shot-img" src="${escapeHtml(shot)}" alt="${escapeHtml(label)}"
-        loading="lazy" style="max-width:200px;margin-top:8px;cursor:zoom-in" />`;
-      slot.querySelector("img").addEventListener("click", (e) => {
-        e.stopPropagation();
-        openScreenshotModal(shot, label);
-      });
-    });
   }
 
-  void paintSuiteRuns(suiteId, cases);
+  // Each case's final screenshot and the suite's previous runs. One call to
+  // /api/suites/:id/overview gives both; if it fails (an older server, a network blip) the page
+  // falls back to asking per case, exactly as before. A case never run, or whose last run's files
+  // are gone, simply shows no image.
+  const putShot = (i, c, shot, when) => {
+    const slot = rows.querySelector(`[data-case-shot="${i}"]`);
+    if (!shot || !slot || !slot.isConnected) return;
+    const label = `${c.title} · ${when} · final screenshot`;
+    slot.innerHTML = `<img class="cd-shot-img" src="${escapeHtml(shot)}" alt="${escapeHtml(label)}"
+      loading="lazy" style="max-width:200px;margin-top:8px;cursor:zoom-in" />`;
+    slot.querySelector("img").addEventListener("click", (e) => {
+      e.stopPropagation();
+      openScreenshotModal(shot, label);
+    });
+  };
+  const runsEl = document.getElementById("suiteRunRows");
+  void (async () => {
+    if (!cases.length) { renderSuiteRunRows(runsEl, []); return; }
+    let overview = null;
+    try { overview = await api(`/api/suites/${encodeURIComponent(suiteId)}/overview`); } catch { /* fall back */ }
+    if (overview && Array.isArray(overview.cases)) {
+      const byId = new Map(overview.cases.map((x) => [x.caseId, x.lastRun]));
+      cases.forEach((c, i) => {
+        const last = byId.get(c.id);
+        if (last) putShot(i, c, last.screenshotUrl, last.ranAt ? formatWhen(last.ranAt) : last.runId);
+      });
+      renderSuiteRunRows(runsEl, overview.runs ?? []);
+      return;
+    }
+    cases.forEach(async (c, i) => {
+      try {
+        const last = ((await api(`/api/cases/${encodeURIComponent(c.id)}/runs?limit=1`)).runs ?? [])[0];
+        if (last) putShot(i, c, await finalShotForRun(last), last.ranAt ? formatWhen(last.ranAt) : last.runId);
+      } catch { /* no image */ }
+    });
+    void paintSuiteRuns(suiteId, cases);
+  })();
 
   const feedback = (msg, isError) => {
     document.getElementById("suiteFeedback").innerHTML =
@@ -5555,13 +5588,28 @@ async function renderCaseView(caseId, routeProjectId) {
       metaEl.textContent =
         `${last.ranAt ? formatWhen(last.ranAt) : ""} · v${caseEditor.currentVersion} · ${last.runId}`;
     }
-    try {
-      const shot = await finalShotForRun(last);
-      if (!shot) return;
-      el.innerHTML = `<img class="cd-shot-img" src="${escapeHtml(shot)}" alt="case ${last.caseIndex} · final screenshot" />`;
-      el.querySelector("img").addEventListener("click", () =>
-        openScreenshotModal(shot, `case ${last.caseIndex} · final screenshot`));
-    } catch { /* the hatched placeholder is already correct */ }
+    // The newest run whose screenshot still exists, up to 5 back: a run whose files were lost (a
+    // production run from before screenshots were kept in storage) falls back to an older picture,
+    // labelled with that older run so it is never mistaken for the latest.
+    let shot = "";
+    let shown = null;
+    for (const r of runs.slice(0, 5)) {
+      try { shot = await finalShotForRun(r); } catch { shot = ""; }
+      if (shot) { shown = r; break; }
+    }
+    if (!el.isConnected) return;
+    if (!shot || !shown) {
+      el.innerHTML = `<div class="cd-shot"><span class="cd-shot-label">${escapeHtml(
+        "No screenshot kept for this run (it ran before screenshots were stored). Run the case again to get one.")}</span></div>`;
+      return;
+    }
+    const label = shown === last
+      ? `case ${shown.caseIndex} · final screenshot`
+      : `from an earlier run, ${shown.ranAt ? formatWhen(shown.ranAt) : shown.runId} · final screenshot`;
+    el.innerHTML = `<img class="cd-shot-img" src="${escapeHtml(shot)}" alt="${escapeHtml(label)}" />` +
+      (shown === last ? "" : `<p class="hrow-meta" style="margin:6px 0 0">${escapeHtml(
+        `The latest run's screenshot was not kept; this one is from ${shown.ranAt ? formatWhen(shown.ranAt) : shown.runId}.`)}</p>`);
+    el.querySelector("img").addEventListener("click", () => openScreenshotModal(shot, label));
   }
 
   // --------------------------------------------------------------- script tab
@@ -6756,7 +6804,7 @@ function onJiraClick(e) {
   if (what === "connect") connectJira();
   else if (what === "fetch") fetchJiraStory();
   else if (what === "disconnect") disconnectJira();
-  else if (what === "browse") openJiraBrowse(); // D-87, only drawn when /api/health says jiraBrowse
+  else if (what === "browse") openJiraBrowse(); // D-95, only drawn when /api/health says jiraBrowse
 }
 
 async function connectJira() {
@@ -6809,7 +6857,7 @@ async function fetchJiraStory() {
     promptEl.dispatchEvent(new Event("input", { bubbles: true }));
     const link = /^https:\/\//.test(story.link || "")
       ? ` <a href="${escapeHtml(story.link)}" target="_blank" rel="noopener noreferrer">Open in Jira</a>` : "";
-    jira.lastStory = { key: story.key, promptText: story.promptText }; // D-86: the bug form offers to link it
+    jira.lastStory = { key: story.key, promptText: story.promptText }; // D-94: the bug form offers to link it
     jira.note = `Prompt filled from ${escapeHtml(story.key)}${story.truncated ? " (long story — only the first part was used)" : ""}. Check it, add the URL, then Run.${link}`;
   } catch (err) {
     jira.notice = err.message;
@@ -6840,6 +6888,7 @@ fetch("/api/health")
     if (h && h.jiraBrowse === true) enableJiraBrowse(h.jiraBatchMax);
     if (h && h.projectDiscovery === true) renderProjectFreshBox();
     if (h && typeof h.landingUrl === "string") renderLandingLink(h.landingUrl);
+    renderNewUiLinks(h);
     if (h && h.platformAdmins === true) { platformModel = true; renderProjectPicker(); }
     if (!h || !h.defaults) return;
     Object.assign(optionDefaults, h.defaults);
@@ -6849,7 +6898,7 @@ fetch("/api/health")
   .catch(() => { /* health is a diagnostic; the toggles still work without it */ });
 
 // -----------------------------------------------------------------------------
-// "Create Jira bug" (D-86): a button on every failed, blocked or cut-short case card. It opens an
+// "Create Jira bug" (D-94): a button on every failed, blocked or cut-short case card. It opens an
 // inline panel (like "Save case" above it): choose the Jira project and issue type, then a form
 // built from that project's own fields, prefilled from the failed test. The person edits it, adds or
 // removes fields, and presses Create — nothing is ever filed without that click.
@@ -7199,7 +7248,7 @@ function paintJiraBugPanel(panel, st) {
 }
 
 // -----------------------------------------------------------------------------
-// "Browse Jira" (D-87): from the Jira row, pick a Jira project, tick up to 10 tickets, choose the
+// "Browse Jira" (D-95): from the Jira row, pick a Jira project, tick up to 10 tickets, choose the
 // Testbench project to test in, and start one run per ticket. Each run pauses for review, as asked.
 //
 // Kept deliberately small, and kept out of every other feature's way:
@@ -7232,7 +7281,7 @@ const jb = {
   project: null, type: "", status: "", text: "", tickets: [], nextToken: null,
   peek: "", stories: {}, selected: new Map(),
   tbProjects: [], tbProjectId: "", salesforce: false,
-  newProj: null, // D-87: { name, url, error } while an admin/owner fills "+ New project"
+  newProj: null, // D-95: { name, url, error } while an admin/owner fills "+ New project"
   batch: [], poll: null,
 };
 
@@ -7680,6 +7729,22 @@ function renderDashboardLink() {
   // the two health-driven links happen to be created.
   const settings = link("navSettings", "#/settings", "Settings");
   actions.insertBefore(settings, actions.querySelector(".hdr-menu-wrap"));
+}
+
+/** Record and Agentic testing open the new interface (/app/, a different path, so a plain
+ *  navigation). Same gates as web/src/components/Header.tsx. Created, never .hidden (rule 4);
+ *  reuses .topbar-btn (rule 3). Appended to #appNav after History; no nav yet means no links. */
+function renderNewUiLinks(h) {
+  const nav = document.getElementById("appNav");
+  if (!nav || !h || document.getElementById("navRecord")) return;
+  const add = (id, href, text) => {
+    const a = document.createElement("a");
+    a.id = id; a.className = "topbar-btn"; a.href = href; a.textContent = text;
+    a.style.cssText = "display:inline-flex;align-items:center;text-decoration:none";
+    nav.appendChild(a);
+  };
+  if (h.recorder === true) add("navRecord", "/app/#/record", "Record");
+  if (h.salesforcePdfTrial === true || h.liveStoreTrial === true) add("navAgentic", "/app/#/agentic", "Agentic testing");
 }
 
 /** The dashboard's "New test" does exactly what the sidebar's New run button does (clear the

@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Page } from "playwright";
+import type { ApiSend } from "../apiTest/schema.js";
 
 /**
  * The Salesforce org connection a run signs in with (SALESFORCE_OAUTH_ENABLED, D-63).
@@ -46,8 +47,20 @@ export interface FrontdoorSession {
    * Throws a sentence with the HTTP status.
    */
   apiPost?(path: string, body: unknown): Promise<any>;
+  /**
+   * API_TESTS_ENABLED: any of GET/POST/PATCH/DELETE, answering {status, body} for EVERY HTTP answer
+   * (4xx/5xx included: a test judges the refusal). Rejects only with no answer (network, 30 s timeout)
+   * or a path that is not under the API root. Used by src/apiTest only.
+   */
+  apiSend?: ApiSend;
   /** Phase C: a second user of the same org (the approver), signed in by SECOND_USER_REF. */
   second?: FrontdoorSession;
+  /**
+   * PERSONAS_ENABLED on an org-connection run: each persona's OWN connection to the same org, by
+   * persona slug (`MANAGER`). A persona's login block is one navigate to personaFrontdoorRef(slug), so
+   * every persona signs in through Salesforce's frontdoor — no password, no verification code.
+   */
+  personas?: Record<string, FrontdoorSession>;
 }
 
 /** The env name the generated spec reads the frontdoor URL from. */
@@ -69,6 +82,20 @@ export const SECOND_USER_ENV = "SF_FRONTDOOR_URL_2";
 export const SECOND_USER_REF = "${env:SF_FRONTDOOR_URL_2}";
 export function isSecondUserRef(u: unknown): boolean {
   return u === SECOND_USER_REF;
+}
+
+/**
+ * A persona's sign-in through its own org connection: `${env:SF_FRONTDOOR_URL__MANAGER}`. A CLOSED
+ * pattern (an upper-case slug of at most 30 characters, as persona credentials use), so a reference can
+ * never name any other environment variable. Minted per run by executor.ts; never written anywhere.
+ */
+export const PERSONA_FRONTDOOR_PREFIX = "SF_FRONTDOOR_URL__";
+export function personaFrontdoorEnv(slug: string): string { return `${PERSONA_FRONTDOOR_PREFIX}${slug}`; }
+export function personaFrontdoorRef(slug: string): string { return `\${env:${PERSONA_FRONTDOOR_PREFIX}${slug}}`; }
+/** The persona slug a navigate URL signs in as, or null. */
+export function personaFrontdoorSlug(u: unknown): string | null {
+  const m = /^\$\{env:SF_FRONTDOOR_URL__([A-Z][A-Z0-9_]{0,29})\}$/.exec(String(u ?? ""));
+  return m ? m[1] : null;
 }
 
 /**
@@ -172,6 +199,32 @@ export const SF_DUPLICATE_CLOSE = "Close error dialog";
 
 export const SF_LOGIN_FORM ='input[type="password"], input#username, input[name="username"], #Login';
 
+/** What a refused frontdoor sign-in says: thrown by openFrontdoor, and inlined (as text) into the
+ *  generated spec, which cannot import it (generator.ts). One string, so replay can recognise it. */
+export const SF_LOGIN_ERROR = "The Salesforce org connection did not sign in: Salesforce showed its login page. The connection has expired or was revoked (another Testbench server refreshing the same connection does this). Click Connect org and run again.";
+
+/**
+ * The `blockedBy` sentences of a saved test whose sign-in failed (D-87). Fixed words, never the
+ * Playwright error (a failed goto prints the frontdoor URL, which carries the session id).
+ */
+export const SIGN_IN_BLOCKED = {
+  refused: "sign-in: Salesforce refused the org connection (it expired or was revoked) — reconnect the org and bind it to the project again",
+  expired: "sign-in: the Salesforce connection expired — reconnect the org and bind it to the project again",
+  missing: "sign-in: this project has no Salesforce connection for saved tests — bind one on the project page",
+  wrongOrg: "sign-in: the project's Salesforce connection is for a different org than this test — bind the right org's connection",
+  failed: "sign-in: the first step, signing in through the Salesforce connection, did not complete",
+} as const;
+
+type NavStep = { action: string; target?: { url?: string } };
+/**
+ * True when a saved test signs in through the org connection (a navigate to FRONTDOOR_REF), or, with
+ * `personas` (ir.meta.personas), when a persona's login block navigates to its own frontdoor reference.
+ */
+export function signsInThroughConnection(steps: ReadonlyArray<NavStep>, personas?: ReadonlyArray<{ login: ReadonlyArray<NavStep> }>): boolean {
+  return steps.some((s) => s.action === "navigate" && isFrontdoorRef(s.target?.url))
+    || !!personas?.some((p) => p.login.some((s) => s.action === "navigate" && personaFrontdoorSlug(s.target?.url) !== null));
+}
+
 /**
  * Sign `page` in through the org connection and wait until Salesforce has left frontdoor.
  * Returns where it landed, origin + path only (a query can carry a session id).
@@ -204,7 +257,7 @@ export async function openFrontdoor(page: Page, session: FrontdoorSession | null
   const loginShown = (landed.searchParams.has("ec") && landed.searchParams.has("startURL"))
     || await loginForm.isVisible().catch(() => false);
   if (loginShown) {
-    throw new Error("The Salesforce org connection did not sign in: Salesforce showed its login page. The connection has expired or was revoked (another Testbench server refreshing the same connection does this). Click Connect org and run again.");
+    throw new Error(SF_LOGIN_ERROR);
   }
   return landed.origin + landed.pathname;
 }

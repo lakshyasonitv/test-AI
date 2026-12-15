@@ -9,17 +9,20 @@ import type { SpecModel } from "./schema/spec.js";
 import { generateCases, generatorFor } from "./stages/caseGeneration.js";
 import { runSpecComparison } from "./stages/specIntake.js";
 import { generateCasesForNewPages, finalizeCaseSelection, budgetFor, NoTestCasesError, type TestCase } from "./stages/testCases.js";
-import { toIR } from "./stages/ir.js";
+import { buildLoginPrefix, toIR } from "./stages/ir.js";
+import { enterWithRunPersonas } from "./runPersonas.js";
+import { personaLoginFromPrefix, personaSlug } from "./stages/personas.js";
 import { LlmBudget, enterWithBudget, type LlmUsageSnapshot } from "./llm/llmBudget.js";
 import { enterWithLlmConfig, type LlmConfig } from "./llm/llmContext.js";
 import { enterWithRunLocale } from "./browserLaunch.js";
 import { enterWithTargetApp, type TargetApp } from "./runTarget.js";
 import { orgWarning } from "./stages/salesforceOrgLogin.js";
-import { enterWithFrontdoor, currentFrontdoor, type FrontdoorSession } from "./stages/salesforceFrontdoor.js";
-import { cleanupByTypedName, cleanupEnabled, cleanupRecords, cleanupSeeded, replayMade, runRecords, runStartedAt, screenFlowMade } from "./stages/salesforceCleanup.js";
+import { enterWithFrontdoor, currentFrontdoor, personaFrontdoorRef, type FrontdoorSession } from "./stages/salesforceFrontdoor.js";
+import { cleanupEnabled, runStartedAt } from "./stages/salesforceCleanup.js";
 import { takeReplayCodes } from "./stages/replayCodes.js";
 import { publishRequestedEvents, seedEnabled, seedExistingRecords, withoutPublishSteps, type Published } from "./stages/salesforceSeed.js";
-import { apiChecks, apiChecksEnabled, approvalChecks, calculatedChecks, caseRunFacts, toastCreated, withFlowNote, flowRecordChecks, leadConvertChecks, flowSetChecks, runCases, typedValues, type ApiCheck } from "./stages/salesforceOracles.js";
+import { apiChecksEnabled, withFlowNote } from "./stages/salesforceOracles.js";
+import { applyApiVerdicts, checkRunCases, cleanRun } from "./stages/salesforcePostRun.js";
 import { enterWithRunId } from "./runContext.js";
 import { extendedLoggingEnabled } from "./logging.js";
 import {
@@ -29,9 +32,14 @@ import {
 import { cacheModelDimension } from "./llm/client.js";
 import {
   credentialFieldsNeeded, promptCarriesCredentials, credentialEnvVars, redactCredentials,
-  extractCredentialsFromPrompt,
+  extractCredentialsFromPrompt, personaCredentialsFromEnv,
   type Credentials, type CredentialKind,
 } from "./stages/credentials.js";
+import { withOtpLogin, otpWallOutcome, otpGateBeforeFailure, OTP_BLOCKED_MESSAGE, unbuildableReason } from "./stages/otpLogin.js";
+import { VacuousAssertionError } from "./stages/vacuousAssertionError.js";
+import { NothingGroundedError } from "./stages/ir.js";
+import type { IR } from "./schema/ir.js";
+import type { AppModel } from "./schema/appModel.js";
 import { generateSpec } from "./stages/generator.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, extractFailureDetail } from "./stages/executor.js";
 import { analyzeFailure } from "./stages/failureAnalysis.js";
@@ -46,6 +54,8 @@ import { proStoryPromptEnabled } from "./stages/storyPrompt.js";
 export type StageName =
   | "input" | "plan" | "discovery" | "testcases" | "credentials" | "ir"
   | "generate" | "execute" | "failure_analysis" | "heal"
+  // OTP_PAUSE_ENABLED: the run is paused for a verification code (otpPrompts.ts).
+  | "otp"
   | "suite" | "done" | "error";
 
 export interface StageEvent {
@@ -78,6 +88,13 @@ export type Coverage = "minimal" | "standard" | "full";
  * existing env behaviour when a caller omits them (the CLI does).
  */
 export interface RunOptions {
+  /**
+   * PERSONAS_ENABLED: the users this test acts as ("Admin", "Learner", …), validated by the run route.
+   * Each is asked for its login once, the site is explored as the first, and the model assigns every
+   * step to one of them; each persona signs itself in with the site's recorded login. Absent: one
+   * user, exactly as before.
+   */
+  personas?: string[];
   /** Pause after generating cases so a human can accept/reject them. */
   gateReview?: boolean;
   /** Allow one re-snapshot + regenerate + re-run on a selector-drift failure. */
@@ -334,7 +351,7 @@ export async function runPipeline(
     const promptCreds = extractCredentialsFromPrompt(prompt);
     rememberRunSecrets(runId, promptCreds); // so no later event or saved case can carry them (TD-154)
     const safePrompt = redactCredentials(prompt, promptCreds);
-    save("00-input.json", { prompt: safePrompt, url: resolvedUrls[0], urls: resolvedUrls, coverage });
+    save("00-input.json", { prompt: safePrompt, url: resolvedUrls[0], urls: resolvedUrls, coverage, ...(options?.personas?.length ? { personas: options.personas } : {}) });
     emit("input", "completed", { prompt: safePrompt, url: resolvedUrls[0], urls: resolvedUrls, coverage });
 
     // PRO_STORY_PROMPT: a Pro run's planner also reads the confirmed story, so a vague prompt
@@ -360,8 +377,29 @@ export async function runPipeline(
     // the full CREDENTIAL_WAIT_MS against a UI that never offered anywhere to type — which is
     // exactly what "stuck on asking for credentials, but there is no option to provide them"
     // looks like. `completed` clears the form again, on every path including a skip.
-    let discoveredCreds: Credentials | undefined = promptCreds;
-    const askForDiscovery = askCredentials
+    // PERSONAS_ENABLED: each persona's login, asked once each before anything else needs it. The
+    // first persona's is the one discovery signs in with. Values stay in this process's memory
+    // (the run rail below) and are registered as this run's secrets so nothing served can carry them.
+    const personaNames = options?.personas?.length ? options.personas : [];
+    const personaCreds = new Map<string, Credentials>();
+    // An org-connection run's personas sign in through their own connections: nothing to ask.
+    const personasByConnection = !!options?.sfFrontdoor?.personas;
+    if (personaNames.length && askCredentials && !personasByConnection) {
+      for (const name of personaNames) {
+        const fields: CredentialKind[] = ["username", "password"];
+        let supplied: Credentials | null | undefined = personaCredentialsFromEnv(personaSlug(name));
+        if (!supplied) {
+          emit("credentials", "started", { fields, url: resolvedUrls[0], persona: name });
+          supplied = await askCredentials({ runId, url: resolvedUrls[0], fields });
+          emit("credentials", "completed", { provided: !!supplied, persona: name });
+        }
+        if (supplied) { personaCreds.set(name, supplied); rememberRunSecrets(runId, supplied); }
+      }
+    }
+    const firstPersonaCreds = personaNames.length ? personaCreds.get(personaNames[0]) : undefined;
+
+    let discoveredCreds: Credentials | undefined = personaNames.length ? firstPersonaCreds : promptCreds;
+    const askForDiscovery = askCredentials && !personaNames.length
       ? async (): Promise<Credentials | null> => {
         const fields: CredentialKind[] = ["username", "password"];
         emit("credentials", "started", { fields, url: resolvedUrls[0] });
@@ -379,13 +417,15 @@ export async function runPipeline(
       : null;
     const appModel = await step("discovery", "02-appmodel.json", async () => {
       const discovered = resolvedUrls.length === 1
-        ? await discoverSiteHybrid(resolvedUrls[0], promptCreds, askForDiscovery, prompt, options?.freshDiscovery === true, options?.discoveryScope)
+        ? await discoverSiteHybrid(resolvedUrls[0], personaNames.length ? firstPersonaCreds : promptCreds, askForDiscovery, prompt, options?.freshDiscovery === true, options?.discoveryScope)
         : await discoverPagesHybrid(resolvedUrls);
       // Discovery upgrade Phase 5 (BUTTON_EXPLORER_ENABLED, default off): safe clicks that reveal
       // screens discovery cannot reach by URL. Inside the step, so 02-appmodel.json holds what it
       // found; it never throws, so a failed exploration leaves discovery's model as it was.
-      if (!buttonExplorerEnabled()) return discovered;
-      return (await exploreButtons(discovered, { runDir, creds: discoveredCreds })).model;
+      // A site that signs in by SMS code is recorded on the model (auth.otpLogin) so cases that need
+      // that sign-in are reported as blocked instead of failing to ground.
+      if (!buttonExplorerEnabled()) return withOtpLogin(discovered);
+      return withOtpLogin((await exploreButtons(discovered, { runDir, creds: discoveredCreds })).model);
     },
       // The full model still goes to 02-appmodel.json; only the EVENT is narrowed. `data.pages`
       // stays an array of objects carrying `url` and `concepts`, which is everything app.js reads
@@ -412,6 +452,33 @@ export async function runPipeline(
       }),
     );
     console.log("1. Discovery completed");
+
+    // PERSONAS_ENABLED: every persona signs in with the login discovery recorded, under its own
+    // credential references — built in code, never by the model. No recorded login means there is
+    // nothing to sign the personas in with, which is said plainly rather than guessed around.
+    if (personaNames.length && personasByConnection) {
+      // Salesforce org connections, one per persona: each persona's login is one navigate through ITS
+      // connection (resolved where it runs: the walk, and the spec's own env), never a password.
+      enterWithRunPersonas({
+        defs: personaNames.map((name) => ({
+          name, login: [{ id: "auth-0", action: "navigate" as const, target: { url: personaFrontdoorRef(personaSlug(name)) } }],
+        })),
+        creds: new Map(),
+      });
+      console.log(`[personas] ${personaNames.join(", ")} — each signs in through its own Salesforce org connection`);
+    } else if (personaNames.length) {
+      const prefix = buildLoginPrefix(appModel.auth);
+      if (!prefix.length || appModel.auth?.frontdoor) {
+        throw new Error(
+          `Personas need the site's own sign-in form, and discovery could not record one ` +
+          `(sign-in status: ${appModel.auth?.status ?? "none"}). Check ${personaNames[0]}'s login, or run without personas.`);
+      }
+      enterWithRunPersonas({
+        defs: personaNames.map((name) => ({ name, login: personaLoginFromPrefix(prefix, name) })),
+        creds: personaCreds,
+      });
+      console.log(`[personas] ${personaNames.join(", ")} — each signs in with the recorded login (${prefix.length} steps)`);
+    }
     if (insightsEnabled()) {
       let pages: ReturnType<typeof pageInsights> = [];
       try { pages = pageInsights(appModel); } catch { /* logging never breaks a run */ }
@@ -527,9 +594,11 @@ export async function runPipeline(
     // Whatever discovery ended up with — from the prompt, or from the ask it triggered itself.
     // Carrying it here is what stops the user being prompted a second time: the guard below is
     // `!runCreds`, so a credential already supplied during discovery suppresses the ask.
-    let runCreds: Credentials | undefined = discoveredCreds;
+    // With personas, no step types the default user's credentials (every login is a persona's), so
+    // the default pair is neither carried nor asked for.
+    let runCreds: Credentials | undefined = personaNames.length ? undefined : discoveredCreds;
     // D-63: a run signed in through an org connection never asks for a password.
-    if (askCredentials && !runCreds && !promptCarriesCredentials(prompt) && !options?.sfFrontdoor) {
+    if (askCredentials && !runCreds && !personaNames.length && !promptCarriesCredentials(prompt) && !options?.sfFrontdoor) {
       const fields = credentialFieldsNeeded(appModel, cases);
       if (fields.length) {
         emit("credentials", "started", { fields, url: resolvedUrls[0] });
@@ -541,31 +610,83 @@ export async function runPipeline(
       }
     }
 
-    console.log("Generating IR for primary case:", primary.title);
-    const { ir, updatedAppModel } = await step("ir", "04-ir.json", () => toIR(primary, appModel, prompt, resolvedUrls[0], llmBudget, runCreds));
-    console.log("IR generated");
-    insight("ir", () => ({
-      case: "primary",
-      ...irInsights(ir, llmBudget.snapshot().retries.filter((r) => r.caseTitle === primary.title)),
-      appModelPagesAfter: updatedAppModel.pages.length,
-    }));
-
-    console.log("Generating spec...");
     // Per-step screenshots must land inside THIS run's directory. A shared relative path
     // meant concurrent runs overwrote each other's step images.
     const stepShots = path.join(runDir, "artifacts");
-    const spec = await step("generate", null, async () => generateSpec(ir, stepShots));
-    console.log("Spec generated");
-    insight("spec", () => ({ case: "primary", ...specInsights(spec) }));
-    writeFileSync(path.join(runDir, "generated.spec.ts"), spec);
+    // Set when the primary case cannot be run: its test could not be built, or it is stopped by a sign-in
+    // only a person can complete (an SMS code). It is reported `blocked` with this reason; the run goes on.
+    let notRun: string | undefined;
+    // Placeholder for the (rare) case where no IR was compiled at all. Deliberately no steps: nothing ran.
+    let ir: IR = {
+      meta: { feature: primary.feature, title: primary.title, priority: "medium", sourcePrompt: prompt, baseUrl: resolvedUrls[0] },
+      steps: [],
+    };
+    let updatedAppModel: AppModel = appModel;
+    let spec = "";
+    console.log("Generating IR for primary case:", primary.title);
+    let compiledOk = true;
+    // `step("ir")` would report a technical "ir failed" for the one case that is really the sign-in wall,
+    // so the callback hands back a marker for it and the event carries the plain reason instead.
+    const compiled = await step("ir", null, async () => {
+      try {
+        return await toIR(primary, appModel, prompt, resolvedUrls[0], llmBudget, runCreds);
+      } catch (irErr) {
+        // ONLY "no step could be grounded", and only on a site that signs in by SMS code. A provider error,
+        // a timeout, a parse failure or a bug keeps the old path (the run fails at this stage).
+        if (irErr instanceof NothingGroundedError && otpGateBeforeFailure(appModel, irErr)) return null;
+        throw irErr;
+      }
+    }, (r) => r ?? { skipped: true, reason: OTP_BLOCKED_MESSAGE });
+    if (compiled) {
+      ({ ir, updatedAppModel } = compiled);
+      save("04-ir.json", compiled);
+    } else {
+      compiledOk = false;
+      notRun = OTP_BLOCKED_MESSAGE;
+    }
+    if (compiledOk) {
+      console.log("IR generated");
+      insight("ir", () => ({
+        case: "primary",
+        ...irInsights(ir, llmBudget.snapshot().retries.filter((r) => r.caseTitle === primary.title)),
+        appModelPagesAfter: updatedAppModel.pages.length,
+      }));
+      // Cut short at a control that never grounded, on a site that signs in by SMS code. Not run: its
+      // prefix would send a real SMS. Decided from the grounding outcome plus the flag, not the case text.
+      if (otpWallOutcome(appModel, { ir })) notRun = OTP_BLOCKED_MESSAGE;
+    }
+    if (!notRun) {
+      console.log("Generating spec...");
+      emit("generate", "started");
+      try {
+        spec = generateSpec(ir, stepShots);
+        emit("generate", "completed", spec);
+        console.log("Spec generated");
+        insight("spec", () => ({ case: "primary", ...specInsights(spec) }));
+        writeFileSync(path.join(runDir, "generated.spec.ts"), spec);
+      } catch (genErr) {
+        // Only a vacuous assertion is reported as one blocked case. Anything else is a real error and
+        // keeps the old path: the generate stage fails and the run ends with it.
+        if (!(genErr instanceof VacuousAssertionError)) {
+          emit("generate", "failed", undefined, (genErr as Error)?.message ?? String(genErr));
+          throw genErr;
+        }
+        console.warn(`[orchestrator] primary spec not built: ${genErr.message}`);
+        notRun = unbuildableReason(genErr);
+        // A verdict of blocked is not a failed stage.
+        emit("generate", "completed", { skipped: true, reason: notRun });
+      }
+    }
 
     let finalSpecCode = spec;
 
     console.log("Running Playwright for primary case...");
-    const result = await step("execute", "05-result.json", async () => {
-      const r = await runSpec(spec, runDir, credentialEnvVars(runCreds));
-      return { passed: r.passed, exitCode: r.exitCode, artifactsDir: r.artifactsDir, resultsJsonPath: r.resultsJsonPath, raw: r.raw };
-    });
+    const result = notRun
+      ? { passed: false, exitCode: -1, artifactsDir: stepShots, resultsJsonPath: "", raw: null as any }
+      : await step("execute", "05-result.json", async () => {
+        const r = await runSpec(spec, runDir, credentialEnvVars(runCreds));
+        return { passed: r.passed, exitCode: r.exitCode, artifactsDir: r.artifactsDir, resultsJsonPath: r.resultsJsonPath, raw: r.raw };
+      });
     // `passed` is `exitCode === 0` (executor.ts), which is NOT the same as "a test ran and
     // passed": a crash, a SIGKILL on timeout, or a browser that never launched each produce a
     // non-zero exit with no report, and a clean exit with no report is just as unverified.
@@ -574,7 +695,7 @@ export async function runPipeline(
     // two differ: the `truncatedNoAssertion` check below and `detectBlocked` after it both exist
     // to stop a bare exit code being read as a verdict.
     console.log("Playwright finished:", playwrightOutcomeLine(result.passed, !!result.raw));
-    insight("execute", () => ({
+    if (!notRun) insight("execute", () => ({
       case: "primary", passed: result.passed, exitCode: result.exitCode, report: !!result.raw,
       ...execInsights(result.raw, extractFailureDetail(result.raw)),
       ...artifactInsights(result.artifactsDir),
@@ -584,7 +705,7 @@ export async function runPipeline(
     // "passed" — the dropped tail may have contained the only assertion, so Playwright's
     // passing verdict is a false positive. This check is independent of the real-failure
     // diagnosis path below (which only triggers on actual Playwright failures).
-    const truncatedNoAssertion = !!(ir.meta.truncated && !ir.meta.hasTerminalAssertion);
+    const truncatedNoAssertion = !notRun && !!(ir.meta.truncated && !ir.meta.hasTerminalAssertion);
 
     let diagnosis = null;
     let finalResult = result;
@@ -592,7 +713,7 @@ export async function runPipeline(
     let healed = false;
     let deterministicHeal = false;
 
-    if (!result.passed) {
+    if (!notRun && !result.passed) {
       const callsBeforeDiagnosis = llmBudget.snapshot().calls;
       diagnosis = await step("failure_analysis", "06-diagnosis.json", async () => {
         // An org flow that sets the checked field says why it shows another value (deterministic, no model call).
@@ -611,8 +732,10 @@ export async function runPipeline(
       // shared with suiteRunner.ts's non-primary cases, see that module's own doc comment.
       // isHealable is the same gate attemptHeal applies internally — checked here too only so
       // "heal started" isn't emitted for a category that was never going to attempt anything.
+      // It ran and a control was missing, on a site that signs in by SMS code: blocked by that sign-in.
+      if (otpWallOutcome(appModel, { ir, failed: true, category: diagnosis?.category, failingStepId: diagnosis?.failingStepId })) notRun = OTP_BLOCKED_MESSAGE;
       const failure = extractFailureDetail(result.raw);
-      if (selfHealEnabled && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
+      if (!notRun && selfHealEnabled && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
         try {
           emit("heal", "started");
           const healedOutcome = await attemptHeal({
@@ -717,7 +840,7 @@ export async function runPipeline(
     // Single selection authority over the merged list — see finalizeCaseSelection's own doc
     // comment for why this branches on gateUsed.
     const scopedCases = [
-      ...finalizeCaseSelection(allCases, scope, thePlan.coverage, gateUsed, appModel.auth?.loginUrl),
+      ...finalizeCaseSelection(allCases, scope, thePlan.coverage, gateUsed, appModel.auth?.loginUrl, { model: appModel, request: prompt }),
       ...(dataRows ? rowCases(primary, dataRows) : []),
     ];
     insight("case-selection", () => ({
@@ -748,6 +871,7 @@ export async function runPipeline(
       // The primary's diagnosis, so the suite files it for case-0 instead of asking the model again.
       ...(diagnosis && !healed ? { diagnosis } : {}),
       ...(deterministicHeal ? { deterministicHeal: true } : {}),
+      ...(notRun ? { notRun } : {}),
     };
     console.log("3. Running suite...");
     await runSuite(scopedCases, updatedAppModel, runDir, prompt, resolvedUrls[0], onEvent, primaryCaseResult, llmBudget, runCreds, selfHealEnabled);
@@ -783,66 +907,21 @@ export async function runPipeline(
     // the API and compared with what its form typed. Before cleanup, which deletes those records.
     const sfOrg = appModel.salesforceOrg;
     if (apiChecksEnabled() && fd?.apiGet && sfOrg) {
-      const checks: { case: string; checks: ApiCheck[] }[] = [];
-      for (const c of runCases(runDir)) {
-        const facts = caseRunFacts(c.results);
-        const typed = [...typedValues(c.ir, sfOrg), ...calculatedChecks(c.ir, sfOrg, facts?.shown), ...flowSetChecks(c.ir, sfOrg)];
-        if (!facts) continue;
-        if (facts.toasts.length) facts.created = await toastCreated(fd.apiGet, sfOrg, facts.toasts, facts.created);
-        const all = [
-          ...(typed.length ? await apiChecks(fd.apiGet, typed, facts.created, facts.ctx) : []),
-          // What a flow made on the record (and must not have made on this branch).
-          ...await flowRecordChecks(fd.apiGet, c.ir, sfOrg, facts.created, facts.ctx.now),
-          // Phase C: where the approval the case drove stands in the org.
-          ...await approvalChecks(fd.apiGet, c.ir, sfOrg.approvals, facts.created),
-          ...await leadConvertChecks(fd.apiGet, c.ir, facts.created),
-        ];
-        if (all.length) checks.push({ case: path.basename(c.caseDir), checks: all });
-      }
+      const checks = await checkRunCases(runDir, fd.apiGet, sfOrg);
       save("11-api-checks.json", checks);
-      const all = checks.flatMap((c) => c.checks);
+      const all = checks.flatMap((c) => c.checks).filter((x) => !x.notChecked);
       console.log(`[api-checks] ${runId}: ${all.filter((x) => x.ok).length}/${all.length} field values match the org`);
-      // A case the org contradicts did not pass, whatever the screen showed (run
-      // 2026-11-12T09-57-37-571Z-94237239 "passed" with its Lead not converted). Its status and the totals
-      // follow; the first mismatch is its error.
+      // A case the org contradicts did not pass, whatever the screen showed: its status and the totals follow.
       const s = suite as { cases?: any[]; [k: string]: any } | undefined;
-      let changed = false;
-      for (const c of checks) {
-        const bad = c.checks.find((x) => !x.ok);
-        const row = s?.cases?.find((x: any) => x?.caseId === c.case);
-        if (!bad || !row || row.status !== "passed") continue;
-        row.status = "failed";
-        row.error = `API check: ${bad.object} ${bad.field} expected "${bad.expected}", the org has "${bad.actual ?? bad.note ?? "nothing"}"`;
-        row.failedStepTitle = "API check";
-        changed = true;
-      }
-      if (s && changed) {
-        s.passed = (s.cases ?? []).filter((x: any) => x?.status === "passed").length;
-        s.failed = (s.cases ?? []).filter((x: any) => x?.status === "failed").length;
-        writeFileSync(summaryPath, JSON.stringify(s, null, 2));
-        if (s.passed === 0) finalResult = { ...finalResult, passed: false };
-      }
+      if (s && applyApiVerdicts(s, checks, summaryPath) && s.passed === 0) finalResult = { ...finalResult, passed: false };
     }
     if (cleanupEnabled() && fd?.apiGet && fd.apiDelete && since) {
-      const cleanup = await cleanupRecords({ apiGet: fd.apiGet, apiDelete: fd.apiDelete },
-        // Seeded parents first, so the reverse order deletes them after what the test made under them.
-        [...seededRecords.filter((r) => r.id).map((r) => ({ object: r.object, id: r.id! })), ...runRecords(runDir)], since);
-      // What a published event's flow made (owned by the Automated Process user), by its run-unique name.
-      const seeded = await cleanupSeeded({ apiGet: fd.apiGet, apiDelete: fd.apiDelete }, published.flatMap((p) => p.creates ?? []), since);
-      cleanup.deleted.push(...seeded.deleted);
-      cleanup.failed.push(...seeded.failed);
-      // What a screen flow made, by the value the case typed with the run's unique code.
-      const flowMade = runCases(runDir).flatMap((c) => {
-        const facts = caseRunFacts(c.results);
-        return facts ? screenFlowMade(c.ir.steps, appModel.salesforceOrg?.flows, facts.ctx) : [];
+      const cleanup = await cleanRun({ apiGet: fd.apiGet, apiDelete: fd.apiDelete }, runDir, since, {
+        seeded: seededRecords.filter((r) => r.id).map((r) => ({ object: r.object, id: r.id! })),
+        published: published.flatMap((p) => p.creates ?? []),
+        org: appModel.salesforceOrg,
+        replayCodes: takeReplayCodes(runId),
       });
-      // What the grounding replays saved, by the exact codes they used (run 2026-11-13T16-00-53-324Z-9f8e022d
-      // left two Contacts, and its own Save then met the duplicate rule).
-      const codes = takeReplayCodes(runId);
-      for (const c of runCases(runDir)) flowMade.push(...replayMade(c.ir.steps, codes, appModel.salesforceOrg));
-      const byFlow = await cleanupByTypedName({ apiGet: fd.apiGet, apiDelete: fd.apiDelete }, flowMade, since);
-      cleanup.deleted.push(...byFlow.deleted);
-      cleanup.failed.push(...byFlow.failed);
       save("10-cleanup.json", cleanup);
       console.log(`[cleanup] ${runId}: deleted ${cleanup.deleted.length}, left ${cleanup.skipped.length}, failed ${cleanup.failed.length}`
         + (cleanup.reason ? ` (${cleanup.reason})` : ""));
@@ -874,8 +953,8 @@ export async function runPipeline(
       videoUnavailable: (finalResult as any).videoUnavailable,
       partial: finalIr.meta.truncated ?? false, healed,
       deterministicHeal,
-      status: blocked ? "blocked" : (finalResult as any).status,
-      blockedBy: blocked?.reason,
+      status: blocked || notRun ? "blocked" : (finalResult as any).status,
+      blockedBy: blocked?.reason ?? notRun,
       truncationNote: finalIr.meta.truncationNote,
       // The STRUCTURED counterpart, so the UI never has to pattern-match the note above. It is
       // reachable via `ir.meta` already; lifting it here keeps the two beside each other and

@@ -30,7 +30,7 @@ export function jiraEnabled(): boolean {
 }
 
 /**
- * "Create Jira bug" (D-86). Needs Jira itself on; off by default. Off, the sign-in asks for exactly
+ * "Create Jira bug" (D-94). Needs Jira itself on; off by default. Off, the sign-in asks for exactly
  * the read-only scope it always did, so nobody is asked to consent to writing.
  */
 export function jiraBugsEnabled(): boolean {
@@ -38,7 +38,7 @@ export function jiraBugsEnabled(): boolean {
 }
 
 /**
- * D-88: asks Atlassian for a refresh token, so a connection renews itself when its hour is up instead
+ * D-96: asks Atlassian for a refresh token, so a connection renews itself when its hour is up instead
  * of ending. Atlassian: "add `offline_access` to the scope parameter of the authorization URL" — it is
  * not a permission chosen in the developer console. Not a Jira data scope: it reads and writes nothing.
  */
@@ -149,7 +149,7 @@ function refreshOf(token: unknown): { refreshToken?: string } {
 }
 
 /**
- * D-88: trade the refresh token for a new access token (Atlassian's documented body: grant_type
+ * D-96: trade the refresh token for a new access token (Atlassian's documented body: grant_type
  * refresh_token, client_id, client_secret, refresh_token). Atlassian rotates: the reply carries a NEW
  * refresh token and the one sent is disabled, so the caller must keep the new one. The sites are the
  * sign-in's own; renewing does not change what the user granted.
@@ -196,7 +196,7 @@ async function readableSites(token: string): Promise<JiraSite[]> {
     .filter((r) => r && typeof r.id === "string" && Array.isArray(r.scopes) && r.scopes.includes("read:jira-work"))
     .map((r) => ({
       id: r.id as string, name: String(r.name ?? ""), url: String(r.url ?? ""),
-      // Whether this sign-in may create issues here (D-86). A sign-in made before write was asked
+      // Whether this sign-in may create issues here (D-94). A sign-in made before write was asked
       // for does not carry it, and the bug form then asks the user to reconnect.
       ...(r.scopes.includes(JIRA_WRITE_SCOPE) ? { canWrite: true } : {}),
     }));

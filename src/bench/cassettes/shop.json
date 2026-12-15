@@ -1,0 +1,108 @@
+{
+ "task": "shop",
+ "hash": "4e4dcd9590efed7e",
+ "agent": "4c333587af2ae4d2",
+ "model": "azure:main",
+ "recordedAt": "2026-12-14T06:02:48.661Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\"}",
+   "tokens": 1551,
+   "in": 1079,
+   "out": 472,
+   "cacheRead": 0,
+   "ms": 6104,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Add to cart\",\"nth\":1}",
+   "tokens": 1429,
+   "in": 1145,
+   "out": 284,
+   "cacheRead": 0,
+   "ms": 3253,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"link\",\"name\":\"Cart 1\"}",
+   "tokens": 1412,
+   "in": 1132,
+   "out": 280,
+   "cacheRead": 0,
+   "ms": 3581,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Checkout\"}",
+   "tokens": 1149,
+   "in": 1063,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 1923,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Log in\",\"Add backpack\",\"Checkout\",\"See thank you\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"First name\",\"purpose\":\"Customer first name for order/shipping\"},{\"role\":\"textbox\",\"name\":\"Last name\",\"purpose\":\"Customer last name for order/shipping\"},{\"role\":\"textbox\",\"name\":\"Zip code\",\"purpose\":\"Postal code for shipping/payment address\"}]}",
+   "tokens": 1443,
+   "in": 1098,
+   "out": 345,
+   "cacheRead": 0,
+   "ms": 4210,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"First name\"}",
+   "tokens": 1245,
+   "in": 1158,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 2285,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Last name\"}",
+   "tokens": 1246,
+   "in": 1159,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 2256,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Zip code\"}",
+   "tokens": 1189,
+   "in": 1166,
+   "out": 23,
+   "cacheRead": 0,
+   "ms": 2088,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Continue\"}",
+   "tokens": 1269,
+   "in": 1183,
+   "out": 86,
+   "cacheRead": 1024,
+   "ms": 1933,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Finish\"}",
+   "tokens": 1204,
+   "in": 1118,
+   "out": 86,
+   "cacheRead": 1024,
+   "ms": 2135,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1192,
+   "in": 1114,
+   "out": 78,
+   "cacheRead": 0,
+   "ms": 2517,
+   "finish": "stop"
+  }
+ ]
+}

@@ -1,0 +1,90 @@
+{
+ "task": "booking-missing",
+ "hash": "9707f6673bdc2314",
+ "agent": "4c333587af2ae4d2",
+ "model": "azure:main",
+ "recordedAt": "2026-12-14T06:33:10.614Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"choose country\",\"choose plan\",\"submit booking\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country to book the stay in\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan for the booking\"}]}",
+   "tokens": 1481,
+   "in": 1094,
+   "out": 387,
+   "cacheRead": 0,
+   "ms": 4222,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
+   "tokens": 1290,
+   "in": 1139,
+   "out": 151,
+   "cacheRead": 0,
+   "ms": 2677,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
+   "tokens": 1217,
+   "in": 1131,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 2120,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1237,
+   "in": 1151,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 2640,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
+   "tokens": 1227,
+   "in": 1140,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 2858,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Choose country\",\"Choose plan\",\"Set start date\",\"Book\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country for the stay\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"select the Basic plan\"},{\"role\":\"textbox\",\"name\":\"Start date\",\"purpose\":\"booking start date\"}]}",
+   "tokens": 1612,
+   "in": 1148,
+   "out": 464,
+   "cacheRead": 1024,
+   "ms": 5178,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Start date\"}",
+   "tokens": 1192,
+   "in": 1169,
+   "out": 23,
+   "cacheRead": 0,
+   "ms": 2302,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1271,
+   "in": 1185,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 3855,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1410,
+   "in": 1204,
+   "out": 206,
+   "cacheRead": 0,
+   "ms": 3457,
+   "finish": "stop"
+  }
+ ]
+}

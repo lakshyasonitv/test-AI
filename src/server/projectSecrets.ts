@@ -1,0 +1,157 @@
+import { z } from "zod";
+import { getServiceClient } from "../db.js";
+import { testSiteSetting } from "../kb/projectMap.js";
+import { AccessError, roleAtLeast, type Role } from "./authz.js";
+import { missingTable } from "./library.js";
+import { assertProjectVisible } from "./projects.js";
+import { custodyFromEnv, decryptSecret, encryptSecret, type SealedSecret } from "./secretStore.js";
+
+/**
+ * A project's sealed test secrets: the test login and secret test inputs, sealed TOGETHER as one
+ * AES-256-GCM value in `project_signin.sealed` (AC25-AC27, AC32, AC33, AC35). The page and every route
+ * answer with status objects only (when saved, which names); the one function that returns values,
+ * `openProjectSecrets`, is for server code and is never put behind a route that returns its result.
+ */
+export interface ProjectSecrets {
+  login?: { username: string; password: string; savedAt: string };
+  inputs?: Record<string, { value: string; savedAt: string }>;
+}
+
+export interface SecretsStatus {
+  available: boolean;
+  sealing: boolean;
+  login: { savedAt: string } | null;
+  inputs: { name: string; savedAt: string }[];
+  testSite: boolean;
+  salesforce: boolean;
+}
+
+const NO_KEY = "Sealed logins are not set up on this server.";
+const NO_MIGRATION = "Not available yet: the database update for saved test logins is not applied.";
+const NOT_TEST_SITE = "Secret test inputs can only be saved on a project marked as a Test site.";
+
+const LoginBody = z.object({ username: z.string().min(1).max(200), password: z.string().min(1).max(200) });
+const InputName = z.string().min(1).max(120);
+const InputValue = z.string().min(1).max(500);
+
+type Row = { kind: string; sealed: SealedSecret | null };
+/** `null` row = no row; "unavailable" = the table or column is missing (migration not applied). */
+type Read = { row: Row | null } | "unavailable";
+
+async function readRow(orgId: string, projectId: string): Promise<Read> {
+  const client = getServiceClient();
+  if (!client) return "unavailable";
+  try {
+    const { data, error } = await client.from("project_signin").select("kind, sealed")
+      .eq("project_id", projectId).eq("organisation_id", orgId).maybeSingle();
+    if (error) {
+      if (missingTable(error) || error.code === "42703") return "unavailable";
+      throw new AccessError(500, `could not read the project's test login: ${error.message}`);
+    }
+    return { row: (data as Row | null) ?? null };
+  } catch (err) {
+    if (err instanceof AccessError || !missingTable(err as Error)) throw err;
+    return "unavailable";
+  }
+}
+
+/** The sealed JSON, or null when there is none or it cannot be opened (logged without values). */
+function open(row: Row | null): { secrets: ProjectSecrets } | { unavailable: "no-key" | "unreadable" } {
+  if (!row?.sealed) return { secrets: {} };
+  const custody = custodyFromEnv();
+  if (!custody) return { unavailable: "no-key" };
+  try {
+    return { secrets: JSON.parse(decryptSecret(row.sealed, custody)) as ProjectSecrets };
+  } catch {
+    console.warn("[project-secrets] a saved test login could not be opened with this server's key.");
+    return { unavailable: "unreadable" };
+  }
+}
+
+/** Server only, never routed: the saved values, or why they cannot be had. `null` = nothing saved. */
+export async function openProjectSecrets(orgId: string, projectId: string):
+  Promise<{ secrets: ProjectSecrets } | { unavailable: "no-key" | "no-migration" | "unreadable" } | null> {
+  const read = await readRow(orgId, projectId);
+  if (read === "unavailable") return { unavailable: "no-migration" };
+  if (!read.row?.sealed) return null;
+  return open(read.row);
+}
+
+export async function testSecretsStatus(orgId: string, projectId: string): Promise<SecretsStatus> {
+  const read = await readRow(orgId, projectId);
+  const testSite = (await testSiteSetting(orgId, projectId)).enabled;
+  const sealing = custodyFromEnv() !== null;
+  if (read === "unavailable") return { available: false, sealing, login: null, inputs: [], testSite, salesforce: false };
+  const opened = open(read.row);
+  const secrets = "secrets" in opened ? opened.secrets : {};
+  return {
+    available: true, sealing, testSite, salesforce: read.row?.kind === "salesforce-connection",
+    login: secrets.login ? { savedAt: secrets.login.savedAt } : null,
+    inputs: Object.entries(secrets.inputs ?? {}).map(([name, v]) => ({ name, savedAt: v.savedAt })),
+  };
+}
+
+/** Open (if any), change one part, seal all, write. An emptied credentials-form row is deleted; a Salesforce row keeps its kind. */
+async function change(
+  userId: string, orgId: string, role: Role, projectId: string,
+  edit: (secrets: ProjectSecrets, row: Row | null) => void,
+  needsTestSite = false,
+): Promise<SecretsStatus> {
+  if (!roleAtLeast(role, "admin")) throw new AccessError(403, "changing a project's test login requires the admin role or higher");
+  await assertProjectVisible(userId, orgId, role, projectId);
+  if (needsTestSite && !(await testSiteSetting(orgId, projectId)).enabled) throw new AccessError(400, NOT_TEST_SITE);
+  const read = await readRow(orgId, projectId);
+  if (read === "unavailable") throw new AccessError(503, NO_MIGRATION);
+  const custody = custodyFromEnv();
+  if (!custody) throw new AccessError(503, NO_KEY);
+  const opened = open(read.row);
+  // An unreadable value is replaced, never half kept.
+  const secrets: ProjectSecrets = "secrets" in opened ? opened.secrets : {};
+  edit(secrets, read.row);
+  const empty = !secrets.login && !Object.keys(secrets.inputs ?? {}).length;
+  if (secrets.inputs && !Object.keys(secrets.inputs).length) delete secrets.inputs;
+  const client = getServiceClient()!;
+  const at = new Date().toISOString();
+  const key = { project_id: projectId, organisation_id: orgId };
+  let res;
+  if (empty && (!read.row || read.row.kind === "credentials-form")) {
+    res = await client.from("project_signin").delete().eq("project_id", projectId).eq("organisation_id", orgId);
+  } else {
+    const sealed = empty ? null : encryptSecret(JSON.stringify(secrets), custody);
+    res = read.row
+      ? await client.from("project_signin").update({ sealed, updated_by: userId, updated_at: at })
+        .eq("project_id", projectId).eq("organisation_id", orgId)
+      : await client.from("project_signin").upsert(
+        { ...key, kind: "credentials-form", sealed, updated_by: userId, updated_at: at }, { onConflict: "project_id" });
+  }
+  if (res.error) {
+    if (missingTable(res.error) || res.error.code === "42703") throw new AccessError(503, NO_MIGRATION);
+    throw new AccessError(500, `could not save the project's test login: ${res.error.message}`);
+  }
+  return testSecretsStatus(orgId, projectId);
+}
+
+export function saveTestLogin(userId: string, orgId: string, role: Role, projectId: string, body: unknown): Promise<SecretsStatus> {
+  const parsed = LoginBody.safeParse(body);
+  if (!parsed.success) throw new AccessError(400, "send a username and a password (up to 200 characters each)");
+  return change(userId, orgId, role, projectId, (s, row) => {
+    if (row?.kind === "salesforce-connection") throw new AccessError(400, "This project signs in with its Salesforce connection.");
+    s.login = { ...parsed.data, savedAt: new Date().toISOString() };
+  });
+}
+
+export async function removeTestLogin(userId: string, orgId: string, role: Role, projectId: string): Promise<void> {
+  await change(userId, orgId, role, projectId, (s) => { delete s.login; });
+}
+
+export async function saveTestInput(userId: string, orgId: string, role: Role, projectId: string, name: unknown, value: unknown): Promise<SecretsStatus> {
+  const n = InputName.safeParse(name), v = InputValue.safeParse(value);
+  if (!n.success || !v.success) throw new AccessError(400, "send a name (up to 120 characters) and a value (up to 500 characters)");
+  return change(userId, orgId, role, projectId, (s) => {
+    (s.inputs ??= {})[n.data] = { value: v.data, savedAt: new Date().toISOString() };
+  }, true);
+}
+
+export async function removeTestInput(userId: string, orgId: string, role: Role, projectId: string, name: string): Promise<void> {
+  await change(userId, orgId, role, projectId, (s) => { if (s.inputs) delete s.inputs[name]; });
+}
