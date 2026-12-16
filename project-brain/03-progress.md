@@ -1,5 +1,7 @@
 # Progress - where we are
 
+*Update 2026-12-16: traced the Agentic saved-case replay credential gap and added the run-page sign-in prompt behind EXPLORE_REPLAY_LOGIN_ENABLED. Work is local on lakshya/release-agentic-api-react. See journal/2026-12-16.md.*
+
 *Update 2026-12-15: combined Lakshya/agentic (b88af88) and feat/qa-all-features (b583350) in codex/agentic-qa-integration. The merge is uncommitted pending approval. See journal/2026-12-15.md.*
 
 *Update 2026-12-14: round 1 committed on Lakshya/agentic (case-quality score, F11/F12 behind AGENT_GOAL_CLICKS + AGENT_GOAL_LITERALS, 27 cassettes re-recorded, bench.test 37/37). Baselines: Greenleaf 5/12 breakages caught, Northwind (held out) 2/12. Round 2 (setup bug behind the 5 false alarms, EXPLORE_STRONG_CHECKS) is being built, uncommitted. Start here: journal/2026-12-13.md Session 4.*

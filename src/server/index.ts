@@ -3629,6 +3629,16 @@ const exploreCases = (replay: boolean): express.RequestHandler => async (req, re
     const out = await runExploreCases({
       exploreRunId, replay, secret: typeof secret === "string" ? secret : undefined, ids: Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : [], inputs: inputs && typeof inputs === "object" ? inputs : {}, caseInputs: caseInputs && typeof caseInputs === "object" ? caseInputs : undefined,
       creds: creds?.username && creds?.password ? { username: String(creds.username), password: String(creds.password), secret: true } : undefined,
+      askLogin: replay && process.env.EXPLORE_REPLAY_LOGIN_ENABLED === "true"
+        ? (runId, origin, fields) => resolveCredentialsVia(runId, origin, fields, (status, data) => {
+          const event = {
+            runId, stage: "credentials" as const, status, ts: Date.now(),
+            data: status === "started" ? { url: data.url, fields: data.fields } : { provided: !!data.supplied },
+          };
+          store.append(event);
+          record(event);
+        }, "prompt-only")
+        : undefined,
       ...(projectId ? await testSiteHostFor(req.organisationId!, projectId, JSON.parse(readFileSync(path.join(RUNS_DIR, exploreRunId, "explore", "map.json"), "utf8")).startUrl) : {}),
       onEvent: (event) => {
         record(event);
@@ -4037,6 +4047,7 @@ export const BOOLEAN_ENV_FLAGS = [
   "FOCUSED_CASES_ENABLED",
   "OTP_PAUSE_ENABLED",
   "SITE_MODEL_ENABLED",
+  "EXPLORE_REPLAY_LOGIN_ENABLED",
   "OTP_WALL_ENABLED",
   "ASSERTION_LIVE_VERIFY_ENABLED",
   "ACTION_SETTLE_ENABLED",

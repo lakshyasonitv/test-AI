@@ -1,5 +1,11 @@
 # Open tasks
 
+## Saved-case replay and site map generation
+
+- [x] Reproduce Agentic replay launching without credentials after a reload and implement the missing prompt.
+- [ ] Confirm the affected Azure request path if a failing run ID is available.
+- [ ] Design reuse of the encrypted project account for ordinary replay before beginning multi-step generation from the saved site map.
+
 ## Harness round (2026-12-13)
 - [x] Case-quality score in bench (--cases): built, reviewed, Greenleaf baseline 5/12 (2026-12-14, uncommitted)
 - [x] Northwind held-out baseline: 2 of 12 (2026-12-14)

@@ -193,6 +193,8 @@ export async function runReplay(
     secretInputs?: Record<string, string>;
     /** Why a case cannot run (no saved login, no input value, another project): it ends `blocked` + needs attention before any browser. Decided by the caller. */
     blockedFor?: (c: ReplayCase, index: number) => string | undefined;
+    /** Playwright traces can capture the strings entered into login fields. */
+    omitCredentialTrace?: boolean;
     /** REPLAY_SALESFORCE_CHECKS: false = the checks run but nothing is deleted (a project's cleanup setting is off). Absent = allowed. */
     cleanupAllowed?: boolean;
   },
@@ -331,6 +333,7 @@ export async function runReplay(
         // One env for the first run and the heal re-run: login, persona logins, the secret input, video.
         const runEnv = {
           ...credentialEnvVars(creds), ...(personaEnv ?? {}),
+          ...(opts.omitCredentialTrace && creds ? { PLAYWRIGHT_TRACE: "off" } : {}),
           ...(inputValue ? { TEST_SECRET_INPUT: inputValue } : {}),
           ...(videoOnPass ? { PLAYWRIGHT_VIDEO: "on" } : {}),
         };

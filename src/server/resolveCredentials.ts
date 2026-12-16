@@ -40,12 +40,15 @@ import { askCredentials } from "./pendingCredentials.js";
  * server-wide environment variable is not necessarily THEIR account. A credential someone types
  * must beat one the server happens to be holding.
  *
+ * `"prompt-only"` — use only the answer for this run. A skipped or timed-out Agentic replay
+ * prompt leaves protected cases blocked.
+ *
  * The cost of `"prompt-first"`, stated because it is not free: a replay of a login case now always
  * prompts, and an unanswered prompt parks for the full `CREDENTIAL_WAIT_MS` while holding one of
  * the `MAX_CONCURRENT_RUNS` slots. With `"env-first"` and the variables set, it never prompted and
  * never waited.
  */
-export type CredentialOrder = "env-first" | "prompt-first";
+export type CredentialOrder = "env-first" | "prompt-first" | "prompt-only";
 
 export async function resolveCredentialsVia(
   waiterId: string,

@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
-import { rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
@@ -213,6 +215,76 @@ const idxOf = (evs: any[], stage: string, status: string) =>
 
 beforeEach(() => { reset(); invalidateMemberships(); runSpecCalls.length = 0; });
 afterAll(cleanup);
+
+describe("Agentic replay after reloading the page", () => {
+  it.each([true, false])("asks for a fresh login and executes only when supplied (%s)", async (supply) => {
+    vi.stubEnv("SITE_MODEL_ENABLED", "true");
+    vi.stubEnv("EXPLORE_REPLAY_LOGIN_ENABLED", "true");
+    if (!supply) {
+      vi.stubEnv("TEST_USERNAME", "other-account@example.test");
+      vi.stubEnv("TEST_PASSWORD", "unused-fixture-password");
+    }
+    const sourceId = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`;
+    const dir = path.join("runs", sourceId, "explore");
+    created.push(sourceId);
+    const fixture = createServer((_req, res) => {
+      res.setHeader("content-type", "text/html");
+      res.end(`<form><input aria-label="Email"><input aria-label="Password"><button>Sign In</button></form>
+        <script>
+          document.querySelector("form").onsubmit = (event) => {
+            event.preventDefault();
+            const [user, password] = document.querySelectorAll("input");
+            if (user.value === "learner@example.test" && password.value === "synthetic-canary")
+              document.body.innerHTML = "<h1>Assignments</h1>";
+          };
+        </script>`);
+    });
+    try {
+      const ir = loginIr();
+      if (supply) {
+        await new Promise<void>((resolve) => fixture.listen(0, "127.0.0.1", resolve));
+        ir.meta.baseUrl = `http://127.0.0.1:${(fixture.address() as AddressInfo).port}`;
+        ir.steps.push({ id: "s2", action: "assert", target: { role: "heading", name: "Assignments" }, assertion: "visible" });
+        const generator = await vi.importActual<typeof import("../src/stages/generator.js")>("../src/stages/generator.js");
+        const executor = await vi.importActual<typeof import("../src/stages/executor.js")>("../src/stages/executor.js");
+        generateSpec.mockImplementationOnce(generator.generateSpec as typeof generateSpec);
+        runSpec.mockImplementationOnce(async (spec, dir, secretEnv = {}) => {
+          runSpecCalls.push({ secretEnv });
+          return await executor.runSpec(spec, dir, secretEnv) as Awaited<ReturnType<typeof runSpec>>;
+        });
+      }
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "map.json"), JSON.stringify({ startUrl: ir.meta.baseUrl }));
+      writeFileSync(path.join(dir, "cases.json"), JSON.stringify([{ id: CASE_LOGIN, title: "Protected", ir }]));
+      db.runs.push({ id: sourceId, organisation_id: ORG, project_id: PROJ, started_by: OWNER });
+      const res = await request(app).post(`/api/explore/${sourceId}/cases/replay`).set(as(OWNER)).send({});
+      expect(res.status).toBe(202);
+      const runId: string = res.body.runId;
+      created.push(runId);
+      const waiting = await waitFor(runId, (e) => idxOf(e, "credentials", "started") >= 0 || idxOf(e, "done", "completed") >= 0);
+      expect(idxOf(waiting, "credentials", "started")).toBeGreaterThanOrEqual(0);
+      expect(runSpecCalls).toHaveLength(0);
+      const answer = supply ? { username: "learner@example.test", password: "synthetic-canary" } : { skip: true };
+      expect((await request(app).post(`/api/runs/${runId}/credentials`).set(as(OWNER)).send(answer)).status).toBe(204);
+      const done = await waitFor(runId, (e) => idxOf(e, "done", "completed") >= 0, 60_000);
+      expect(idxOf(done, "done", "completed")).toBeGreaterThanOrEqual(0);
+      if (supply) {
+        expect(runSpecCalls[0]?.secretEnv).toMatchObject({
+          TEST_USERNAME: "learner@example.test", TEST_PASSWORD: "synthetic-canary", PLAYWRIGHT_TRACE: "off",
+        });
+        expect(done).toContainEqual(expect.objectContaining({ stage: "execute", status: "completed", data: expect.objectContaining({ passed: true }) }));
+        expect(readFileSync(path.join("runs", runId, "generated.spec.ts"), "utf8")).not.toContain("synthetic-canary");
+      } else {
+        expect(runSpecCalls).toHaveLength(0);
+        expect(done).toContainEqual(expect.objectContaining({ stage: "suite", data: expect.objectContaining({ status: "blocked" }) }));
+      }
+      expect(JSON.stringify(done)).not.toContain("synthetic-canary");
+    } finally {
+      if (fixture.listening) await new Promise<void>((resolve) => fixture.close(() => resolve()));
+      vi.unstubAllEnvs();
+    }
+  }, 90_000);
+});
 
 describe("POST /api/replay — credentials are collected before anything executes (TD-66)", () => {
   it("emits `credentials started` with both fields, BEFORE `execute started`", async () => {
