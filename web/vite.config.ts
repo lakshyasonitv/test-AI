@@ -1,11 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// The React UI is built into web/dist and served by Express at /app/ (see src/server/index.ts),
-// next to the classic UI at /. In `npm run web:dev`, API and run-file calls go to the local server.
+// Express serves the React build from web/dist. In web:dev, API and run-file calls go to Express.
 export default defineConfig({
   root: __dirname,
-  base: "/app/",
+  base: "/",
   plugins: [react()],
   build: { outDir: "dist", emptyOutDir: true, sourcemap: true },
   server: {

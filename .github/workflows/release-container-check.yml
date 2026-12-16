@@ -22,7 +22,7 @@ jobs:
         run: |
           docker run --detach --name testbench-release-check --network none \
             -e PORT=3000 -e AUTH_ENABLED=false -e DB_ENABLED=false \
-            -e REACT_UI_ONLY=true -e SALESFORCE_ENABLED=true \
+            -e SALESFORCE_ENABLED=true \
             -e SALESFORCE_OAUTH_ENABLED=true -e API_TESTS_ENABLED=true \
             -e HTTP_API_TESTS_ENABLED=true -e RECORDER_ENABLED=true \
             -e LIVE_PDF_TRIAL=true -e SITE_MODEL_ENABLED=true \
@@ -54,22 +54,23 @@ jobs:
           }
           assert.ok(health, "The production container did not become healthy");
           for (const flag of [
-            "reactUiOnly", "apiTests", "httpApiTests", "salesforcePdfTrial",
+            "apiTests", "httpApiTests", "salesforcePdfTrial",
             "siteModel", "siteMapGraph", "exploreRecovery", "agentSiteMap",
           ]) {
             assert.equal(health[flag], true, `Expected health flag ${flag} to be enabled`);
           }
 
           const root = await fetch(origin + "/", { redirect: "manual" });
-          assert.equal(root.status, 302);
-          assert.equal(root.headers.get("location"), "/app/");
+          assert.equal(root.status, 200);
+          assert.match(await root.text(), /<div id="root"><\/div>/);
           assert.equal((await fetch(origin + "/classic/")).status, 200);
 
           const browser = await chromium.launch();
           try {
             const page = await browser.newPage();
-            const response = await page.goto(origin + "/app/");
+            const response = await page.goto(origin + "/app/#/agentic");
             assert.equal(response?.status(), 200);
+            assert.equal(page.url(), origin + "/#/agentic");
             await page.getByRole("link", { name: "API testing", exact: true }).waitFor();
             await page.getByRole("link", { name: "Agentic testing", exact: true }).waitFor();
           } finally {

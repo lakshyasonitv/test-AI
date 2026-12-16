@@ -1,35 +1,40 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import request from "supertest";
 import { app } from "../src/server/index.js";
 
 /**
- * REACT_UI_ONLY: "/" opens the React app, the classic UI stays at /classic/. Off: "/" is the classic UI and
- * /api/health has no new field.
+ * React is served at the root. REACT_UI_ONLY controls links to the classic UI.
  */
 const read = (p: string) => readFileSync(p, "utf8").replace(/\r\n/g, "\n");
 afterEach(() => { delete process.env.REACT_UI_ONLY; });
 
 describe("REACT_UI_ONLY off (default)", () => {
-  it("serves the classic page at / and leaves /api/health and /dashboard as they were", async () => {
-    const root = await request(app).get("/");
-    expect(root.status).toBe(200);
-    expect(root.text).toContain('<script src="/app.js"></script>');
+  it("omits the health flag and redirects /dashboard to the root hash route", async () => {
     const health = await request(app).get("/api/health");
     expect("reactUiOnly" in health.body).toBe(false);
     expect((await request(app).get("/dashboard")).headers.location).toBe("/#/dashboard");
   });
 });
 
-describe("REACT_UI_ONLY on", () => {
-  it("sends / and /index.html to /app/, keeping a query string", async () => {
-    process.env.REACT_UI_ONLY = "true";
-    for (const [from, to] of [["/", "/app/"], ["/index.html", "/app/"], ["/?a=1", "/app/?a=1"]]) {
+describe("React routing without a flag", () => {
+  it("serves the React entry at the root without redirecting", async () => {
+    const built = existsSync("web/dist/index.html");
+    for (const path of ["/", "/index.html", "/?a=1"]) {
+      const res = await request(app).get(path);
+      expect(res.status, path).toBe(built ? 200 : 404);
+      expect(res.headers.location).toBeUndefined();
+      expect(res.text).toContain(built ? '<div id="root"></div>' : "Run: npm run web:build");
+    }
+  });
+
+  it("redirects old app entry URLs to the root, keeping the query string", async () => {
+    for (const [from, to] of [["/app", "/"], ["/app/", "/"], ["/app/index.html?a=1", "/?a=1"]]) {
       const res = await request(app).get(from);
       expect(res.status, from).toBe(302);
       expect(res.headers.location, from).toBe(to);
     }
-    expect((await request(app).get("/dashboard")).headers.location).toBe("/app/#/dashboard");
+    expect((await request(app).get("/dashboard")).headers.location).toBe("/#/dashboard");
   });
 
   it("says so in /api/health", async () => {

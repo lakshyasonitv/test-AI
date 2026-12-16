@@ -212,30 +212,25 @@ const runLimit = new Semaphore(Number(process.env.MAX_CONCURRENT_RUNS ?? 3));
 
 const app = express();
 app.use(express.json());
-// REACT_UI_ONLY (default off): the React app is the only UI anyone lands on. "/" sends the browser to /app/ (a
-// redirect keeps the #/... part, and the React app uses the classic UI's own hash routes, so an old link opens the
-// same page). The classic UI stays reachable at /classic/ as a back-up while the switch settles.
-// Registered BEFORE express.static, which would otherwise answer "/" with public/index.html. Off: exactly as before.
+// Register the React entry before the classic static files.
 const reactUiOnly = () => process.env.REACT_UI_ONLY === "true";
-app.get(["/", "/index.html"], (req, res, next) => {
-  if (!reactUiOnly()) return next();
-  const q = req.originalUrl.indexOf("?");
-  res.redirect(302, "/app/" + (q >= 0 ? req.originalUrl.slice(q) : ""));
-});
-// A NEW address for the classic UI, always on (it is the same page "/" serves with the flag off; its assets are
-// absolute paths, so it works from here). The React app's remaining "open in the classic UI" links use it, so
-// they still land on the classic page when "/" sends everyone to /app/.
-app.get(["/classic", "/classic/"], (_req, res) => res.sendFile(path.resolve("public/index.html")));
-app.use(express.static("public"));
-// The React UI (web/, built with `npm run web:build`), served next to the classic UI at /app/.
-// Same origin, so it shares the classic UI's session. Absent until built: /app/ then 404s and
-// nothing else changes.
 const WEB_DIST = path.resolve("web", "dist");
-app.use("/app", express.static(WEB_DIST));
-app.get(["/app", "/app/*"], (_req, res) => {
+const sendReactIndex: express.RequestHandler = (_req, res) => {
   const index = path.join(WEB_DIST, "index.html");
   if (existsSync(index)) res.sendFile(index); else res.status(404).send("The React UI is not built. Run: npm run web:build");
+};
+app.get(["/", "/index.html"], sendReactIndex);
+// A redirect without a fragment lets browsers retain the hash route from an old bookmark.
+app.get(["/app", "/app/", "/app/index.html"], (req, res) => {
+  const q = req.originalUrl.indexOf("?");
+  res.redirect(302, "/" + (q >= 0 ? req.originalUrl.slice(q) : ""));
 });
+// The classic UI uses absolute asset paths and can always be opened at /classic/.
+app.get(["/classic", "/classic/"], (_req, res) => res.sendFile(path.resolve("public/index.html")));
+app.use(express.static("public"));
+app.use("/assets", express.static(path.join(WEB_DIST, "assets"), { index: false }));
+app.use("/app", express.static(WEB_DIST));
+app.get(["/app", "/app/*"], sendReactIndex);
 
 // Identity for every /api/* route (implentationplan.md Step 2.1). With AUTH_ENABLED off this is a
 // pass-through that just attaches the synthetic LOCAL_USER, so behavior is unchanged — see
@@ -3928,7 +3923,7 @@ app.get("/", (_req, res) => {
 // routes by hash, so this is a redirect rather than a second copy of the page. A NEW route; no
 // existing route changes (rule 1). Always on, like the dashboard itself (D-83).
 app.get("/dashboard", (_req, res) => {
-  res.redirect(302, reactUiOnly() ? "/app/#/dashboard" : "/#/dashboard");
+  res.redirect(302, "/#/dashboard");
 });
 
 const port = Number(process.env.PORT ?? 3000);
@@ -4060,7 +4055,7 @@ export const BOOLEAN_ENV_FLAGS = [
   "SAVED_TEST_HEAL",
   // Explore recovery (src/explore/recovery.ts): plain-div pop-ups, backtracking, asking the person. Off: the earlier explore behaviour.
   "EXPLORE_RECOVERY_ENABLED",
-  // "/" opens the React app (/app/); the classic UI stays, unlinked, at /classic/. Off: "/" is the classic UI.
+  // Hide links to the classic UI when enabled.
   "REACT_UI_ONLY",
 ] as const;
 
