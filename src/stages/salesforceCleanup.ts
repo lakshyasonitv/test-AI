@@ -81,7 +81,11 @@ type ApiSession = Required<Pick<FrontdoorSession, "apiGet" | "apiDelete">>;
  * Delete `records` that the org confirms this user created at or after `since`. Never throws: a
  * cleanup that cannot run reports why and deletes nothing.
  */
-export async function cleanupRecords(session: ApiSession, records: RecordRef[], since: Date): Promise<CleanupReport> {
+export async function cleanupRecords(
+  session: ApiSession, records: RecordRef[], since: Date,
+  /** confirmedOnly (replay): children and converted records are looked for only under a record the org confirms this user created since `since`. Default: under every listed record, as the orchestrator always did. */
+  opts: { confirmedOnly?: boolean } = {},
+): Promise<CleanupReport> {
   const report: CleanupReport = { deleted: [], skipped: [], failed: [] };
   if (!records.length) return report;
   let me: string | undefined;
@@ -94,10 +98,23 @@ export async function cleanupRecords(session: ApiSession, records: RecordRef[], 
   // 2026-11-10T14-18-09-285Z-5df7a7ee), a Case a flow made on it (2026-11-10T14-03-50-411Z-95d5ec39). Found under the run's own
   // parents, by the same rule (this user, since the run began), and added last so they go first.
   records = [...records];
+  const sure = new Set<string>();
+  if (opts.confirmedOnly) {
+    for (const object of new Set(records.map((r) => r.object))) {
+      if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(object)) continue;
+      const ids = records.filter((r) => r.object === object && /^[A-Za-z0-9]{15,18}$/.test(r.id)).map((r) => `'${r.id}'`).join(",");
+      if (!ids) continue;
+      try {
+        const q = `SELECT Id FROM ${object} WHERE Id IN (${ids}) AND CreatedById = '${me}' AND CreatedDate >= ${sinceIso}`;
+        for (const x of (await session.apiGet(`/query?q=${encodeURIComponent(q)}`))?.records ?? []) sure.add(`${object}/${String(x?.Id).slice(0, 15)}`);
+      } catch { /* unconfirmed: no children are looked for under it */ }
+    }
+  }
+  const parentOk = (r: RecordRef) => !opts.confirmedOnly || sure.has(`${r.object}/${r.id.slice(0, 15)}`);
   // A converted Lead became an Account, a Contact and maybe an Opportunity (run
   // 2026-11-10T19-47-57-184Z-b4313d16 deleted only the Lead). Added Account first so the reverse order deletes
   // the Opportunity, then the Contact, then the Account; each is still confirmed below like any other.
-  const leads = records.filter((r) => r.object === "Lead" && /^[A-Za-z0-9]{15,18}$/.test(r.id)).map((r) => `'${r.id}'`).join(",");
+  const leads = records.filter((r) => parentOk(r) && r.object === "Lead" && /^[A-Za-z0-9]{15,18}$/.test(r.id)).map((r) => `'${r.id}'`).join(",");
   if (leads) {
     try {
       const q = `SELECT ConvertedAccountId, ConvertedContactId, ConvertedOpportunityId FROM Lead WHERE Id IN (${leads}) AND IsConverted = true`;
@@ -109,7 +126,7 @@ export async function cleanupRecords(session: ApiSession, records: RecordRef[], 
     } catch { /* the org will not say: the converted records stay, reported nowhere */ }
   }
   for (const parent of [...new Set(records.map((r) => r.object))]) {
-    const ids = records.filter((r) => r.object === parent).map((r) => `'${r.id}'`).join(",");
+    const ids = records.filter((r) => r.object === parent && parentOk(r)).map((r) => `'${r.id}'`).join(",");
     if (!ids || !/^[A-Za-z][A-Za-z0-9_]*$/.test(parent)) continue;
     // The standard children above, plus the parent's CUSTOM children the org does not delete with it
     // (its describe's childRelationships, cascadeDelete false).

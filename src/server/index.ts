@@ -4,18 +4,26 @@ import { rmSync, existsSync, readFileSync, mkdirSync, writeFileSync } from "node
 import { buildRunReportHtml, loadRunReport, renderReportPdf } from "../stages/htmlReport.js";
 import { buildRunReportXlsx } from "../stages/xlsxReport.js";
 import { ensureRunLocal, uploadRunArtifactsSoon } from "../artifactStore.js";
+import { loadSiteModel, siteModelEnabled, siteModelGate, siteModelOn } from "./siteModelStore.js";
+import { modelsFor, siteMapFor, siteMapOn } from "./siteMapHint.js";
+import { pickLogin, routeTo, screensOf } from "../agent/siteHints.js";
+import { seedFrom, type SiteSeed } from "../explore/siteModel.js";
+import { SaveBody, saveSuggestions, staleCaseIds, suggestionsFor } from "./siteCases.js";
+import { planTests, TestPlanError } from "../explore/testPlan.js";
 import { fileURLToPath } from "node:url";
 import { runPipeline, makeRunId } from "../orchestrator.js";
 import { record, subscribe, getEvents } from "./runRegistry.js";
 import { allRunIds, listRuns, store, summariseMissingRun } from "../runStore.js";
 import { warnIfNoVideo } from "../stages/executor.js";
 import { selfHealDefault } from "../stages/heal.js";
+import { applyHealProposal, replayHealEnabled, type ReplayHealProposal } from "../stages/replayHeal.js";
 import { llmCacheClear } from "../kb/llmCache.js";
 import { isSupportedRunLocale, SUPPORTED_RUN_LOCALES } from "../browserLaunch.js";
 import { hasTerminalAssertion } from "../stages/ir.js";
 import { WALK_CACHE_NS } from "../stages/liveExtend.js";
 import { Semaphore } from "./concurrency.js";
 import { askCredentials, settle } from "./pendingCredentials.js";
+import { cleanOtp, otpPauseEnabled, runIdForOtpToken, settleOtp, startOtpWait } from "../otpPrompts.js";
 import { CaseSelectionDecisionSchema } from "../schema/caseSelection.js";
 import { resolveCaseSelection, getPendingSelection } from "./pendingCaseSelection.js";
 import { getAllAcceptedCases, remainingCapacity, MAX_ACCUMULATED_CASES } from "./caseAccumulator.js";
@@ -78,9 +86,14 @@ import {
   deleteSuite,
   duplicateCase,
   getCase,
+  boundProjectSignIn,
+  getProjectSignIn,
+  setProjectSignIn,
+  clearProjectSignIn,
   getCaseScript,
   getCaseVersion,
   listCaseRuns,
+  suiteRunHistory,
   listCases,
   listSuiteCases,
   listSuites,
@@ -91,10 +104,12 @@ import {
   renameSuite,
   reorderSuite,
   saveCaseFromRun,
+  saveCaseFromIr,
   scriptOverrideEnabled,
   setScriptOverride,
   updateCase,
 } from "./library.js";
+import { suiteZip } from "./suiteZip.js";
 import { runReplay, originOf } from "../stages/replay.js";
 import {
   describeOrgLlmConfig, llmConfigForOrg, maxCallsForOrg, orgLlmConfigEnabled, setOrgLlmConfig,
@@ -109,26 +124,28 @@ import { insight } from "../insights.js";
 import { withRunId } from "../runContext.js";
 import { regroundEditedIr } from "../stages/caseEdit.js";
 import {
-  credentialKindsNeeded, restoreCredentialRefs, isEnvValueRef,
+  credentialKindsNeeded, credentialsFromEnv, restoreCredentialRefs, isEnvValueRef, SECRET_INPUT_ENV,
   type Credentials,
 } from "../stages/credentials.js";
-import { resolveCredentialsVia } from "./resolveCredentials.js";
+import { resolveCredentialsVia, resolvePersonaCredentialsVia } from "./resolveCredentials.js";
+import { PERSONA_NAME, personaProblems, personaSlug, personasNeedingCredentials } from "../stages/personas.js";
 import { toElementIndex } from "../schema/appModel.js";
 import { proposeRewrite, proposeStepTranslation, consumeRewriteAttempt, nlStepsEnabled,
          proposeGateRewrite, gateRewriteEnabled } from "./rewrite.js";
 import {
   cancelJob, createJob, emitJobEvent, getJob, isCancelled, jobEvents, subscribeJob,
 } from "./regroundJobs.js";
-import { deleteRunRow, fetchRunsFromDb, getServiceClient, isDbEnabled, recordRunCases, recordRunProject, recordRunStarted, recordRunStatus } from "../db.js";
+import { deleteRunRow, fetchRunScopes, fetchRunsFromDb, getServiceClient, isDbEnabled, recordRunCases, recordRunProject, recordRunStarted, recordRunStatus } from "../db.js";
+import { listenHost, liveAgentEnabled } from "./liveAgentGate.js";
 import { summariseRun } from "../runStore.js";
 
 import { isAllowedEntryUrl, orgDiscoveryCacheEnabled, savedDiscoveriesFor } from "../stages/hybridDiscovery.js";
 import { isTargetApp, salesforceEnabled, TARGET_APPS, withTargetApp, type TargetApp } from "../runTarget.js";
 import {
   salesforceOAuthEnabled, startAuthorization, completeAuthorization, connectionMatchesUrl,
-  frontdoorSessionFor, appOrigin, replaySessionFor, restoreConnection, listConnections, forgetConnection, identifyConnection,
+  frontdoorSessionFor, isSalesforceHost, appOrigin, replaySessionFor, restoreConnection, listConnections, forgetConnection, identifyConnection,
 } from "./salesforceOAuth.js";
-import { withFrontdoor } from "../stages/salesforceFrontdoor.js";
+import { SIGN_IN_BLOCKED, signsInThroughConnection, withFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
 import {
   checkSpecUpload, distillSpec, getRunSpecWarnings, specIntakeEnabled, DISTILL_FAILED_WARNING,
 } from "../stages/specIntake.js";
@@ -142,6 +159,30 @@ import { beginSignIn, dropConnection, finishSignIn, saveConnection } from "../ji
 import { liveConnection } from "../jira/refresh.js";
 import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
+import {
+  assertUploadRoom, closeRecording, currentSteps, finalSteps, finishPersonaLogin, getRecording, handleInput, handleUpload, latestFrame, recordedPersonas, recordingStartUrl, switchPersona,
+  answerTrial, personFillsOf, approveChecks, pauseTrial, recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyExploreInputs, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
+} from "./recorderSessions.js";
+import { chooseTaskKind, isFormKind, isPdf, maxPdfBytes, pdfTask } from "../stages/salesforcePdfTrial.js";
+import { supportedFileType } from "../agent/skills/fillForm.js";
+import { storeUrl } from "../stages/liveStoreTrial.js";
+import { normaliseStartUrl, recordingIr } from "../stages/recorder.js";
+import { generateSpec } from "../stages/generator.js";
+import { IR as IRSchema } from "../schema/ir.js";
+import { deleteTestAsset, saveTestAsset, testAssetEnabled, testAssetMaxBytes } from "../testAssetStore.js";
+import { registerMapRoutes } from "./mapRoutes.js";
+import { registerBenchRoutes } from "./benchRoutes.js";
+import { registerHealRoutes } from "./healRoutes.js";
+import { runExploreCases } from "../explore/cases.js";
+import { agentSettings, testSiteHostFor, testSiteSetting } from "../kb/projectMap.js";
+import { replaySalesforceChecksEnabled } from "../stages/salesforcePostRun.js";
+import { openProjectSecrets, removeTestInput, removeTestLogin, saveTestInput, saveTestLogin, testSecretsStatus } from "./projectSecrets.js";
+import { registerApiTestRoutes } from "./apiTestRoutes.js";
+import { registerHttpTestRoutes, httpApiTestsEnabled } from "./httpTestRoutes.js";
+import { apiTestsEnabled } from "../apiTest/schema.js";
+import { rememberRunSecrets, rememberRunSecretStrings } from "../runSecrets.js";
+import { z } from "zod";
+import type { Role } from "./authz.js";
 
 /** runId shape from makeRunId(). No "/", "." or ".." so it can never escape runs/. */
 const RUN_ID = /^[\dT-]+Z-[0-9a-f]{8}$/;
@@ -171,7 +212,25 @@ const runLimit = new Semaphore(Number(process.env.MAX_CONCURRENT_RUNS ?? 3));
 
 const app = express();
 app.use(express.json());
+// Register the React entry before the classic static files.
+const reactUiOnly = () => process.env.REACT_UI_ONLY === "true";
+const WEB_DIST = path.resolve("web", "dist");
+const sendReactIndex: express.RequestHandler = (_req, res) => {
+  const index = path.join(WEB_DIST, "index.html");
+  if (existsSync(index)) res.sendFile(index); else res.status(404).send("The React UI is not built. Run: npm run web:build");
+};
+app.get(["/", "/index.html"], sendReactIndex);
+// A redirect without a fragment lets browsers retain the hash route from an old bookmark.
+app.get(["/app", "/app/", "/app/index.html"], (req, res) => {
+  const q = req.originalUrl.indexOf("?");
+  res.redirect(302, "/" + (q >= 0 ? req.originalUrl.slice(q) : ""));
+});
+// The classic UI uses absolute asset paths and can always be opened at /classic/.
+app.get(["/classic", "/classic/"], (_req, res) => res.sendFile(path.resolve("public/index.html")));
 app.use(express.static("public"));
+app.use("/assets", express.static(path.join(WEB_DIST, "assets"), { index: false }));
+app.use("/app", express.static(WEB_DIST));
+app.get(["/app", "/app/*"], sendReactIndex);
 
 // Identity for every /api/* route (implentationplan.md Step 2.1). With AUTH_ENABLED off this is a
 // pass-through that just attaches the synthetic LOCAL_USER, so behavior is unchanged — see
@@ -190,7 +249,10 @@ app.use(express.static("public"));
 // in to their org: a top-level redirect from salesforce.com, which cannot carry a Testbench token.
 // What protects it is the one-time, 10-minute `state` bound to the organisation that started it;
 // it answers 403 unless SALESFORCE_OAUTH_ENABLED is on.
-const PUBLIC_API_PATHS = new Set(["/health", "/auth/config", "/auth/signup", "/salesforce/callback", "/jira/callback"]);
+// /otp/wait (OTP_PAUSE_ENABLED) is called by a run's own Playwright child, which has no user session: it
+// is protected instead by a one-time token only that run's spec holds (otpPrompts.ts), and answers 404
+// with the flag off.
+const PUBLIC_API_PATHS = new Set(["/health", "/auth/config", "/auth/signup", "/salesforce/callback", "/jira/callback", "/otp/wait"]);
 
 app.use("/api", (req, res, next) => {
   if (PUBLIC_API_PATHS.has(req.path)) return next();
@@ -344,10 +406,48 @@ app.post("/api/runs", requireRole("tester"), async (req, res) => {
     }
   }
 
+  // PERSONAS_ENABLED: `options.personas`, the users this test acts as. Ignored while the flag is off
+  // (a flag-off server answers every request exactly as before); checked, not trusted, when on —
+  // names in the persona pattern, two names may not share a credentials name, and an org-connection
+  // run (one Salesforce sign-in) cannot have personas.
+  const rawPersonas = personasEnabled() && options && typeof options === "object" ? options.personas : undefined;
+  let personas: string[] | undefined;
+  if (rawPersonas !== undefined && rawPersonas !== null) {
+    if (!Array.isArray(rawPersonas) || !rawPersonas.every((n) => typeof n === "string" && PERSONA_NAME.test(n.trim()))) {
+      return res.status(400).json({ error: "`personas` is a list of names: letters, digits, spaces, _ or -, starting with a letter, up to 30 characters" });
+    }
+    const names = [...new Set((rawPersonas as string[]).map((n) => n.trim()))];
+    const slugs = new Set(names.map(personaSlug));
+    if (slugs.size !== names.length) return res.status(400).json({ error: "two personas have names that differ only in case or punctuation — rename one" });
+    if (names.length && sfFrontdoor) {
+      // An org-connection run: each persona signs in through ITS OWN connection to the same org
+      // (`options.sfPersonaConnections`: { "<persona name>": "<connection id>" }) — no password, no
+      // verification code. Checked like the run's own connection; a missing or foreign one is refused
+      // rather than ignored, since the test would act as the wrong person.
+      const rawMap = options.sfPersonaConnections;
+      if (!rawMap || typeof rawMap !== "object" || Array.isArray(rawMap)) {
+        return res.status(400).json({ error: "On a Salesforce org-connection run, each persona needs its own org connection: connect each user and pick it for that persona." });
+      }
+      const byPersona: Record<string, ReturnType<typeof frontdoorSessionFor>> = {};
+      for (const name of names) {
+        const id = (rawMap as Record<string, unknown>)[name];
+        if (typeof id !== "string" || !id) return res.status(400).json({ error: `Persona "${name}" has no org connection. Connect that user and pick it for "${name}".` });
+        const c = await restoreConnection(id, req.organisationId ?? null);
+        if (!c || new URL(c.instanceUrl).hostname !== sfFrontdoor.instanceHost) {
+          return res.status(400).json({ code: "sf-connection-expired", error: `Persona "${name}"'s org connection is unknown, expired, or for another org. Connect that user to the same org.` });
+        }
+        byPersona[personaSlug(name)] = frontdoorSessionFor(c);
+      }
+      sfFrontdoor = { ...sfFrontdoor, personas: byPersona };
+    }
+    if (names.length) personas = names;
+  }
+
   // Only the known keys are forwarded — the body is untrusted input, and
   // spreading it straight into runPipeline would let a caller set anything.
   const runOptions = options && typeof options === "object"
     ? {
+      ...(personas ? { personas } : {}),
       ...(typeof options.gateReview === "boolean" ? { gateReview: options.gateReview } : {}),
       ...(typeof options.selfHeal === "boolean" ? { selfHeal: options.selfHeal } : {}),
       // Org-connection runs: true = crawl again even when a saved discovery matches the org setup.
@@ -538,6 +638,39 @@ app.post("/api/runs/:runId/credentials", requireRunRole("tester"), (req, res) =>
   res.status(204).end();
 });
 
+// OTP_PAUSE_ENABLED: a run's Playwright child reached a verification-code screen and asks for the code.
+// Authorised by the run's one-time token (x-otp-token), not a user session. Held open until the person
+// answers on the run page, skips, or the wait runs out; then {code} or 204. The code is never logged.
+app.post("/api/otp/wait", async (req, res) => {
+  if (!otpPauseEnabled()) return res.status(404).json({ error: "not found" });
+  const runId = runIdForOtpToken(req.header("x-otp-token") ?? undefined);
+  if (!runId) return res.status(403).json({ error: "unknown or expired token" });
+  const body = req.body ?? {};
+  const wait = startOtpWait(runId, {
+    host: typeof body.host === "string" ? body.host : undefined,
+    prompt: typeof body.prompt === "string" ? body.prompt : undefined,
+    caseTitle: typeof body.caseTitle === "string" ? body.caseTitle : undefined,
+  }, req.header("x-otp-token") ?? undefined);
+  // The spec went away (killed, timed out its fetch) before an answer: its wait must not take the next code.
+  res.on("close", () => { if (!res.writableEnded) wait.cancel(); });
+  const code = await wait.promise;
+  if (!code) return res.status(204).end();
+  res.json({ code });
+});
+
+// OTP_PAUSE_ENABLED: the person's answer to a paused run's "Enter the code" prompt. `{ skip: true }` or a
+// malformed code carries on without one. Like the credentials, the body is never logged or saved.
+app.post("/api/runs/:runId/otp", requireRunRole("tester"), (req, res) => {
+  if (!otpPauseEnabled()) return res.status(404).json({ error: "not found" });
+  const { runId } = req.params;
+  if (!RUN_ID.test(runId)) return res.status(400).json({ error: "invalid runId" });
+  const code = req.body?.skip ? null : cleanOtp(req.body?.code);
+  if (!req.body?.skip && !code) return res.status(400).json({ error: "type the code as it was sent: 3 to 12 letters or digits" });
+  const waiterId = typeof req.body?.waiterId === "string" ? req.body.waiterId : undefined;
+  if (!settleOtp(runId, code, waiterId)) return res.status(409).json({ error: "this run is not waiting for a code" });
+  res.status(204).end();
+});
+
 // Submit the user's pick for a paused run's case-selection round. `done` with no picks is
 // rejected when nothing was accumulated yet, so an accidental click can't end the round with
 // an empty pool. Like the credential prompt, the decision goes straight into the waiting
@@ -675,7 +808,7 @@ function runReport(runId: string) {
 }
 
 app.get("/api/runs/:runId/report.html", requireRunRole("viewer"), async (req, res) => {
-  await ensureRunLocal(req.params.runId);
+  await ensureRunLocal(req.params.runId, undefined, { images: true }); // the report embeds screenshots
   const report = runReport(req.params.runId);
   if (!report) return res.status(404).send("no cases recorded for this run");
   res.type("html").send(buildRunReportHtml(report, { everyStepScreenshot: true }));
@@ -683,7 +816,7 @@ app.get("/api/runs/:runId/report.html", requireRunRole("viewer"), async (req, re
 
 /** The same report as a PDF, for sending to managers and clients and for keeping on file. */
 app.get("/api/runs/:runId/report.pdf", requireRunRole("viewer"), async (req, res) => {
-  await ensureRunLocal(req.params.runId);
+  await ensureRunLocal(req.params.runId, undefined, { images: true }); // the report embeds screenshots
   const report = runReport(req.params.runId);
   if (!report) return res.status(404).send("no cases recorded for this run");
   try {
@@ -983,6 +1116,30 @@ app.get("/api/health", (_req, res) => {
     // ADDITIVE, only with PLATFORM_ADMIN_ENABLED (D-84): app.js then shows the New user form, the
     // company roles, and (for an admin) the Admin page and the organisation picker.
     ...(platformAdminEnabled() ? { platformAdmins: true } : {}),
+    // ADDITIVE, only with RECORDER_ENABLED (docs/phases/PLAN_RECORD_ONCE.md): the React app then
+    // offers "Record a flow" on a project. Off: the body is unchanged.
+    ...(recorderEnabled() ? { recorder: true } : {}),
+    // ADDITIVE, only with PERSONAS_ENABLED: the recorder offers "Recording as", New test offers personas.
+    ...(personasEnabled() ? { personas: true } : {}),
+    // ADDITIVE, only with SITE_MODEL_ENABLED: the web app then shows the Site map tab, Explore again, case suggestions and the stale-case chip.
+    ...(siteModelEnabled() ? { siteModel: true } : {}),
+    // ADDITIVE, only with API_TESTS_ENABLED and org connections on: the web app then shows the Salesforce API tests tab.
+    ...(apiTestsEnabled() && salesforceOAuthEnabled() ? { apiTests: true } : {}),
+    // ADDITIVE, only with HTTP_API_TESTS_ENABLED: the web app then shows the HTTP API tests tab (any website).
+    ...(httpApiTestsEnabled() ? { httpApiTests: true } : {}),
+    ...(liveStoreEnabled() ? {liveStoreTrial:true} : {}),
+    ...(livePdfEnabled() ? {salesforcePdfTrial:true} : {}),
+    // ADDITIVE, only with SITE_MAP_GRAPH_ENABLED: the React app then draws the site map as a connected picture (SiteMapGraph).
+    // Off: the body is unchanged and the site map is the route list it always was.
+    ...(process.env.SITE_MAP_GRAPH_ENABLED === "true" ? { siteMapGraph: true } : {}),
+    // ADDITIVE, only with AGENT_SITE_MAP: the goal form then offers the site map hint. Off: the body is unchanged and the form never asks.
+    ...(siteMapOn() ? { agentSiteMap: true } : {}),
+    // ADDITIVE, only with EXPLORE_TEST_PLAN (D-97): the Site map tab then offers "Plan tests with AI". Off: the body is unchanged.
+    ...(testPlanOn() ? { exploreTestPlan: true } : {}),
+    // ADDITIVE, only with EXPLORE_RECOVERY_ENABLED: the coverage panel then words an early stop as "Stopped early, before finishing".
+    ...(process.env.EXPLORE_RECOVERY_ENABLED === "true" ? { exploreRecovery: true } : {}),
+    // ADDITIVE, only with REACT_UI_ONLY: the React app then drops its links into the classic UI.
+    ...(reactUiOnly() ? { reactUiOnly: true } : {}),
   });
 });
 
@@ -1191,14 +1348,14 @@ function sendJiraError(res: express.Response, err: unknown): void {
 app.get("/api/jira/status", requireRole("tester"), async (req, res) => {
   if (!jiraEnabled()) return res.status(404).json(JIRA_OFF);
   const cfg = jiraConfig();
-  // D-88: renews an expired sign-in with its refresh token; Jira briefly unreachable reads as connected
+  // D-96: renews an expired sign-in with its refresh token; Jira briefly unreachable reads as connected
   // = false for this one answer, never as a lost sign-in.
   const conn = await liveConnection(req.user!.id).catch(() => null);
   res.json({
     configured: "config" in cfg,
     ...("missing" in cfg ? { missing: cfg.missing } : {}),
     connected: !!conn,
-    // D-86: `canWrite` only while "Create Jira bug" is on, so the flag-off reply is exactly as before.
+    // D-94: `canWrite` only while "Create Jira bug" is on, so the flag-off reply is exactly as before.
     sites: conn ? conn.sites.map((x) => ({ id: x.id, name: x.name, url: x.url, ...(jiraBugsEnabled() ? { canWrite: !!x.canWrite } : {}) })) : [],
   });
 });
@@ -1256,7 +1413,7 @@ app.get("/api/jira/issue/:issueKey", requireRole("tester"), async (req, res) => 
   const key = parseIssueKey(req.params.issueKey);
   if (!key) return res.status(400).json({ error: "That isn't a Jira story key. Use the form TBS-1." });
   try {
-    const conn = await liveConnection(req.user!.id); // D-88: renewed if its hour is up
+    const conn = await liveConnection(req.user!.id); // D-96: renewed if its hour is up
     if (!conn) return res.status(401).json({ error: "Jira isn't connected. Click \"Connect Jira\" first.", signedOut: true });
     const site = typeof req.query.site === "string" ? conn.sites.find((s) => s.id === req.query.site) : conn.sites[0];
     if (!site) return res.status(400).json({ error: "That Jira site isn't one this sign-in can read." });
@@ -1276,7 +1433,7 @@ app.post("/api/jira/disconnect", requireRole("tester"), (req, res) => {
 });
 
 // --------------------------------------------------------------------------
-// "Create Jira bug" (D-86), behind JIRA_BUGS_ENABLED (and JIRA_ENABLED). Off, every route below is
+// "Create Jira bug" (D-94), behind JIRA_BUGS_ENABLED (and JIRA_ENABLED). Off, every route below is
 // 404 and nothing else in the app changes. A person always presses Create: nothing here files an
 // issue on its own. The browser's form is a proposal — the create route re-reads the field list
 // from Jira and checks every value against it (src/jira/bugs.ts, buildIssueFields).
@@ -1290,7 +1447,7 @@ const JIRA_NUMERIC_ID = /^\d{1,18}$/;
 async function jiraSiteFor(req: express.Request, res: express.Response, siteParam: unknown, needWrite = false) {
   let conn;
   try {
-    conn = await liveConnection(req.user!.id); // D-88: renewed if its hour is up
+    conn = await liveConnection(req.user!.id); // D-96: renewed if its hour is up
   } catch (err) {
     sendJiraError(res, err); // Jira unreachable while renewing: try again, still connected
     return null;
@@ -1416,7 +1573,7 @@ app.post("/api/runs/:runId/cases/:caseId/jira-bug", requireRunRole("tester"), as
 });
 
 // --------------------------------------------------------------------------
-// "Browse Jira" (D-87), behind JIRA_BROWSE_ENABLED (and JIRA_ENABLED). Off, every route below is 404.
+// "Browse Jira" (D-95), behind JIRA_BROWSE_ENABLED (and JIRA_ENABLED). Off, every route below is 404.
 // Read-only towards Jira. Running the chosen tickets is NOT a route of its own: the browser starts
 // each one through the ordinary POST /api/runs, so every check a run already has still applies.
 // --------------------------------------------------------------------------
@@ -1656,6 +1813,11 @@ app.post("/api/organisations", async (req, res) => {
 // derives from the *session* — never from the body or the query, per the plan's rule.
 // --------------------------------------------------------------------------
 
+registerMapRoutes(app);
+registerBenchRoutes(app);
+registerApiTestRoutes(app);
+registerHttpTestRoutes(app);
+
 app.get("/api/projects", requireRole("viewer"), async (req, res) => {
   try {
     const userId = req.user?.id ?? LOCAL_USER_ID;
@@ -1773,6 +1935,202 @@ app.post("/api/projects/:projectId/members", requireRole("admin"), async (req, r
 app.delete("/api/projects/:projectId/members/:userId", requireRole("admin"), async (req, res) => {
   try {
     await removeProjectMember(req.organisationId!, req.params.projectId, req.params.userId);
+    res.status(204).end();
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// D-87: how a project's saved tests sign in when nobody is there. NEW routes (rule 1); the gate is
+// this per-project setting, stored in Supabase (project_signin), not an env flag. A project with no
+// binding behaves exactly as before. Only an opaque connection id is stored or returned, never a token.
+//
+// GET (tester, project visible) -> { signIn: { projectId, kind, salesforceConnectionId, ... } | null }
+// PUT (admin, as PATCH /api/projects) { salesforceConnectionId } -> { signIn }; the connection must be
+//     one of the caller's organisation's own (listConnections), and is NOT refreshed here.
+// DELETE (admin) -> 204.
+app.get("/api/projects/:projectId/signin", requireRole("tester"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    res.json({ signIn: await getProjectSignIn(userId, req.organisationId!, req.organisationRole!, req.params.projectId) });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// The stored site model of a project (Phase 1): one model per login, kept across runs. `login` picks one
+// (visitor | signed-in); without it the first that exists, visitor first. Off or none: { model: null }, still 200.
+app.get("/api/projects/:projectId/site-model", siteModelGate, requireRole("viewer"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    const want = req.query.login;
+    if (want !== undefined && want !== "visitor" && want !== "signed-in") return res.status(400).json({ error: "login must be visitor or signed-in" });
+    if (!siteModelOn(orgId, projectId)) return res.json({ model: null, logins: [] });
+    const all = ["visitor", "signed-in"] as const;
+    const found = await Promise.all(all.map((l) => loadSiteModel(orgId, projectId, l)));
+    const logins = all.filter((_, i) => found[i]);
+    const pick = want ?? logins[0];
+    res.json({ model: pick ? found[all.indexOf(pick)] : null, logins });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// The screens of the stored model for the goal form (AGENT_SITE_MAP): a list to pick from (the page ranks the goal against it; no goal is sent). Read only.
+// `login` picks a model (visitor | signed-in), else the first that exists, visitor first; `origin` keeps only a model of that site.
+const loginParam = (v: unknown): "visitor" | "signed-in" | null | undefined => (v === undefined || v === "" ? null : v === "visitor" || v === "signed-in" ? v : undefined);
+app.get("/api/projects/:projectId/site-model/screens", requireRole("viewer"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    const want = loginParam(req.query.login);
+    if (want === undefined) return res.status(400).json({ error: "login must be visitor or signed-in" });
+    const origin = typeof req.query.origin === "string" && req.query.origin ? req.query.origin : undefined;
+    const empty = { enabled: siteMapOn(), revision: null, updatedAt: null, login: null, logins: [] as string[], screens: [] };
+    const models = await modelsFor(orgId, projectId, origin);
+    const logins = (["visitor", "signed-in"] as const).filter((l) => models[l]);
+    const pick = want && models[want] ? want : pickLogin({ hasTestLogin: false, logins });
+    const model = pick && models[pick];
+    if (!model) return res.json({ ...empty, logins });
+    res.json({ enabled: true, revision: model.revision, updatedAt: model.updatedAt, login: pick, logins,
+      // heads and via are what the page ranks the goal against; the goal text itself never comes here.
+      screens: screensOf(model).map(({ id, name, route, reachable, heads, via }) => ({ id, name, route, reachable, heads, via })) });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// The known way to one screen, as readable steps (never a value), or why there is none. Read only.
+app.get("/api/projects/:projectId/site-model/route", requireRole("viewer"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    const want = loginParam(req.query.login);
+    if (want === undefined) return res.status(400).json({ error: "login must be visitor or signed-in" });
+    const screen = typeof req.query.screen === "string" ? req.query.screen : "";
+    const models = await modelsFor(orgId, projectId, typeof req.query.origin === "string" && req.query.origin ? req.query.origin : undefined);
+    const pick = want && models[want] ? want : pickLogin({ hasTestLogin: false, logins: (["visitor", "signed-in"] as const).filter((l) => models[l]) });
+    const model = pick && models[pick];
+    res.json(model ? routeTo(model, screen) : { blocked: "There is no site map for this project." });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// Cases suggested from the stored model (no model call, no browser, no test_cases query), and saving picked ones to the library.
+app.get("/api/projects/:projectId/site-model/suggestions", siteModelGate, requireRole("viewer"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    const login = req.query.login;
+    if (login !== "visitor" && login !== "signed-in") return res.status(400).json({ error: "login must be visitor or signed-in" });
+    const model = await loadSiteModel(orgId, projectId, login);
+    res.json(model ? { revision: model.revision, suggestions: suggestionsFor(model) } : { revision: null, suggestions: [] });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// Explored cases whose screen is stale in the stored model ("check this case"). Read only.
+app.get("/api/projects/:projectId/site-model/stale-cases", siteModelGate, requireRole("viewer"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    res.json({ caseIds: siteModelOn(orgId, projectId) ? await staleCaseIds(orgId, projectId) : [] });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+/** EXPLORE_TEST_PLAN (D-97): the model test plan. Off: its route answers 404 and no model is called. */
+const testPlanOn = (): boolean => process.env.EXPLORE_TEST_PLAN === "true";
+const TestPlanBody = z.object({ login: z.enum(["visitor", "signed-in"]).optional(), origin: z.string().max(300).optional(), prompt: z.string().trim().max(500).optional() });
+// One model call over the redacted site map and the deterministic list: a ranked plan, new cases as move ids, and gaps. It saves nothing: the person picks, and saving is the route below.
+app.post("/api/projects/:projectId/site-model/test-plan", siteModelGate, requireRole("tester"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    // The project is checked first, so another organisation's project is refused for being another one whatever the flag says.
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    if (!testPlanOn()) return res.status(404).json({ error: "The model test plan is not enabled on this server (EXPLORE_TEST_PLAN is off)." });
+    const parsed = TestPlanBody.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: `invalid request: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}` });
+    const { login: want, origin, prompt } = parsed.data;
+    const logins = want ? [want] : (["visitor", "signed-in"] as const);
+    let model = null;
+    for (const l of logins) {
+      const m = await loadSiteModel(orgId, projectId, l);
+      if (m && (!origin || m.map.scope.origin === origin)) { model = m; break; }
+    }
+    if (!model) return res.status(404).json({ error: "there is no site map for this project yet" });
+    // Bill the organisation's own model settings, and key the cache by them (as a replay does).
+    const orgConfig = await llmConfigForOrg(orgId);
+    if (orgConfig) enterWithLlmConfig(orgConfig);
+    res.json(await planTests(model, suggestionsFor(model), projectId, prompt ? { prompt } : {}));
+  } catch (err) {
+    if (err instanceof TestPlanError) return res.status(err.status).json({ error: err.message });
+    sendAccessError(res, err);
+  }
+});
+
+// Sealed test login and secret test inputs (site-model slice 10). Status objects only: no route returns a value.
+const secretsRoute = (role: "tester" | "admin", fn: (a: [string, string, Role, string], req: express.Request, res: express.Response) => Promise<unknown>) =>
+  [requireRole(role), async (req: express.Request, res: express.Response) => {
+    try {
+      await fn([req.user?.id ?? LOCAL_USER_ID, req.organisationId!, req.organisationRole!, req.params.projectId], req, res);
+    } catch (err) {
+      sendAccessError(res, err);
+    }
+  }] as const;
+const SECRETS = "/api/projects/:projectId/test-secrets";
+app.get(SECRETS, ...secretsRoute("tester", async ([uid, org, role, pid], _q, res) => {
+  await assertProjectVisible(uid, org, role, pid);
+  res.json(await testSecretsStatus(org, pid));
+}));
+app.put(`${SECRETS}/login`, ...secretsRoute("admin", async (a, req, res) => { res.json(await saveTestLogin(...a, req.body)); }));
+app.delete(`${SECRETS}/login`, ...secretsRoute("admin", async (a, _q, res) => { await removeTestLogin(...a); res.status(204).end(); }));
+app.put(`${SECRETS}/inputs/:name`, ...secretsRoute("admin", async (a, req, res) => { res.json(await saveTestInput(...a, req.params.name, req.body?.value)); }));
+app.delete(`${SECRETS}/inputs/:name`, ...secretsRoute("admin", async (a, req, res) => { await removeTestInput(...a, req.params.name); res.status(204).end(); }));
+
+app.post("/api/projects/:projectId/site-model/cases", siteModelGate, requireRole("tester"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const parsed = SaveBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: `invalid request: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}` });
+    // With EXPLORE_TEST_PLAN off a pick's `compose` and `fromPlan` are ignored, exactly as before they existed (a plan: key is then "no longer in the site map").
+    const body = testPlanOn() ? parsed.data : { ...parsed.data, picks: parsed.data.picks.map(({ key, inputs }) => ({ key, inputs })) };
+    res.json(await saveSuggestions(userId, req.organisationId!, req.organisationRole!, req.params.projectId, body));
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+app.put("/api/projects/:projectId/signin", requireRole("admin"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    if (!salesforceEnabled() || !salesforceOAuthEnabled()) {
+      // The project is checked first, so another organisation is refused for being another one.
+      await getProjectSignIn(userId, req.organisationId!, req.organisationRole!, req.params.projectId);
+      return salesforceOAuthOff(res);
+    }
+    res.json({
+      signIn: await setProjectSignIn(userId, req.organisationId!, req.organisationRole!, req.params.projectId, req.body?.salesforceConnectionId),
+    });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+app.delete("/api/projects/:projectId/signin", requireRole("admin"), async (req, res) => {
+  try {
+    await clearProjectSignIn(req.user?.id ?? LOCAL_USER_ID, req.organisationId!, req.organisationRole!, req.params.projectId);
     res.status(204).end();
   } catch (err) {
     sendAccessError(res, err);
@@ -2020,6 +2378,75 @@ app.delete("/api/suites/:suiteId", requireRole("admin"), async (req, res) => {
 app.get("/api/suites/:suiteId/cases", requireRole("viewer"), async (req, res) => {
   try {
     res.json({ cases: await listSuiteCases(...libraryCtx(req), req.params.suiteId) });
+  } catch (err) { sendAccessError(res, err); }
+});
+
+/**
+ * Everything the suite page shows beyond the case list, in one call (it used to make ~100):
+ * each case's latest run with its final screenshot, and the suite's previous runs.
+ *
+ * NEW route, read-only (rule 1). Screenshot and run facts are read from the run files on disk, the
+ * same files the page used to fetch one by one; a run not on disk is restored from storage first
+ * (artifactStore), except runs from before uploads existed, which are skipped at once.
+ * Previous runs follow the page's own rule: a run that recorded this suite's id, or an older run
+ * that ran exactly this suite's current cases.
+ */
+app.get("/api/suites/:suiteId/overview", requireRole("viewer"), async (req, res) => {
+  try {
+    const suiteId = req.params.suiteId;
+    const { cases, runs } = await suiteRunHistory(...libraryCtx(req), suiteId);
+    const readRunJson = (runId: string, ...seg: string[]): any | null => {
+      try { return JSON.parse(readFileSync(path.join(RUNS_DIR, runId, ...seg), "utf8")); } catch { return null; }
+    };
+    const shotFor = async (runId: string, caseIndex: number): Promise<string> => {
+      await ensureRunLocal(runId);
+      const direct = readRunJson(runId, "cases", `case-${caseIndex}`, "05-result.json")?.screenshotUrl;
+      if (direct) return String(direct);
+      const row = readRunJson(runId, "07-suite-summary.json")?.cases?.find?.((x: any) => x?.caseId === `case-${caseIndex}`);
+      return row?.screenshotUrl ? String(row.screenshotUrl) : "";
+    };
+
+    // Each case's newest run that still has a screenshot (runs arrive newest first). A run whose files
+    // are gone (production before uploads existed) is skipped for an older one, up to 5 deep, so the
+    // card shows the latest picture that exists, dated by its own run.
+    const perCase = new Map<string, (typeof runs)[number][]>();
+    for (const r of runs) {
+      const list = perCase.get(r.caseId) ?? [];
+      if (list.length < 5) list.push(r);
+      perCase.set(r.caseId, list);
+    }
+    const caseOut = await Promise.all(cases.map(async (c) => {
+      const list = perCase.get(c.id) ?? [];
+      if (!list.length) return { caseId: c.id, lastRun: null };
+      for (const r of list) {
+        let screenshotUrl = "";
+        try { screenshotUrl = await shotFor(r.runId, r.caseIndex); } catch { /* no image */ }
+        if (screenshotUrl) return { caseId: c.id, lastRun: { runId: r.runId, ranAt: r.ranAt, status: r.status, screenshotUrl } };
+      }
+      const r = list[0];
+      return { caseId: c.id, lastRun: { runId: r.runId, ranAt: r.ranAt, status: r.status, screenshotUrl: "" } };
+    }));
+
+    // The suite's previous runs.
+    const byRun = new Map<string, { runId: string; ranAt: string | null; results: (string | null)[] }>();
+    for (const r of runs) {
+      const e = byRun.get(r.runId) ?? { runId: r.runId, ranAt: r.ranAt, results: [] };
+      if (r.ranAt && (!e.ranAt || r.ranAt < e.ranAt)) e.ranAt = r.ranAt;
+      e.results.push(r.status);
+      byRun.set(r.runId, e);
+    }
+    const candidates = [...byRun.values()].sort((a, b) => String(b.ranAt).localeCompare(String(a.ranAt))).slice(0, 60);
+    const judged = await Promise.all(candidates.map(async (e) => {
+      await ensureRunLocal(e.runId);
+      const input = readRunJson(e.runId, "00-input.json");
+      if (!input) return null;
+      const total = Number(input.caseCount) || e.results.length;
+      const mine = input.suiteId
+        ? input.suiteId === suiteId
+        : e.results.length === total && total === cases.length && total >= 2;
+      return mine ? { runId: e.runId, ranAt: e.ranAt, total, passed: e.results.filter((s) => s === "passed").length } : null;
+    }));
+    res.json({ cases: caseOut, runs: judged.filter(Boolean).slice(0, 15) });
   } catch (err) { sendAccessError(res, err); }
 });
 
@@ -2685,6 +3112,486 @@ app.post("/api/runs/:runId/cases/:caseId/save", requireRunRole("tester"), async 
   } catch (err) { sendAccessError(res, err); }
 });
 
+// ---------------------------------------------------------------------------------------------
+// Replay self-heal proposals (REPLAY_HEAL_ENABLED, default off). A healed replay never counts as a
+// pass: the case stays failed and `heal-proposal.json` waits for a person (D-27). NEW routes only.
+//   GET  .../heal-proposal          viewer  the proposal (+ any decision), or 404
+//   POST .../heal-proposal/approve  tester  saves the `after` target to the library as a new version
+//   POST .../heal-proposal/reject   tester  records a dismissal (heal-decision.json); changes nothing else
+// All 404 with the flag off.
+// ---------------------------------------------------------------------------------------------
+
+function healProposalFor(req: express.Request, res: express.Response):
+  { proposal: ReplayHealProposal; dir: string; decision: Record<string, unknown> | null } | null {
+  if (!replayHealEnabled()) { res.status(404).json({ error: "self-heal suggestions are turned off on this server" }); return null; }
+  if (!RUN_CASE_ID.test(req.params.caseId)) { res.status(404).json({ error: "no such case in this run" }); return null; }
+  const dir = path.join("runs", req.params.runId, "cases", req.params.caseId);
+  const file = path.join(dir, "heal-proposal.json");
+  if (!existsSync(file)) { res.status(404).json({ error: "no self-heal suggestion for this case" }); return null; }
+  try {
+    const proposal = JSON.parse(readFileSync(file, "utf8")) as ReplayHealProposal;
+    const decisionFile = path.join(dir, "heal-decision.json");
+    const decision = existsSync(decisionFile) ? JSON.parse(readFileSync(decisionFile, "utf8")) : null;
+    return { proposal, dir, decision };
+  } catch {
+    res.status(404).json({ error: "the self-heal suggestion could not be read" });
+    return null;
+  }
+}
+
+// The two heal modes share the public routes. Dispatch an automatic proposal only
+// when this case has that proposal; otherwise the saved-test handler owns the request.
+const hasAutomaticHeal: express.RequestHandler = (req, _res, next) => {
+  const { runId, caseId } = req.params;
+  if (replayHealEnabled() && RUN_ID.test(runId) && RUN_CASE_ID.test(caseId)
+      && existsSync(path.join("runs", runId, "cases", caseId, "heal-proposal.json"))) return next();
+  next("route");
+};
+
+app.get("/api/runs/:runId/cases/:caseId/heal-proposal", hasAutomaticHeal, requireRunRole("viewer"), (req, res) => {
+  const found = healProposalFor(req, res);
+  if (!found) return;
+  res.json({ ...found.proposal, ...(found.decision ? { decision: found.decision } : {}) });
+});
+
+app.post("/api/runs/:runId/cases/:caseId/heal-proposal/approve", hasAutomaticHeal, requireRunRole("tester"), async (req, res) => {
+  const found = healProposalFor(req, res);
+  if (!found) return;
+  const { proposal, dir } = found;
+  if (found.decision) return res.status(409).json({ error: "this suggestion has already been decided" });
+  if (proposal.healedRunPassed !== true) {
+    return res.status(409).json({ error: "the suggested fix did not pass when it was tried, so it cannot be approved" });
+  }
+  if (!LIBRARY_CASE_ID.test(String(proposal.savedCaseId ?? ""))) {
+    return res.status(409).json({ error: "this run was not a replay of a saved test, so there is nothing to update" });
+  }
+  try {
+    const ctx = libraryCtx(req);
+    const saved = await getCase(...ctx, proposal.savedCaseId);
+    if (saved.scriptOverridden) {
+      return res.status(409).json({ error: "this test runs a hand-written script, so a step change would not take effect" });
+    }
+    const applied = applyHealProposal(saved.ir, proposal);
+    if ("refused" in applied) return res.status(409).json({ error: applied.refused });
+    const updated = await updateCase(...ctx, proposal.savedCaseId, {
+      ir: applied.ir,
+      changeNote: "self-heal approved",
+      expectedVersion: saved.currentVersion,
+    });
+    const decision = { decision: "approved", by: req.user?.id ?? LOCAL_USER_ID, at: new Date().toISOString(), newVersion: updated.currentVersion };
+    writeFileSync(path.join(dir, "heal-decision.json"), JSON.stringify(decision, null, 2));
+    res.json({ approved: true, case: updated, decision });
+  } catch (err) { sendAccessError(res, err); }
+});
+
+app.post("/api/runs/:runId/cases/:caseId/heal-proposal/reject", hasAutomaticHeal, requireRunRole("tester"), (req, res) => {
+  const found = healProposalFor(req, res);
+  if (!found) return;
+  if (found.decision) return res.status(409).json({ error: "this suggestion has already been decided" });
+  const decision = { decision: "rejected", by: req.user?.id ?? LOCAL_USER_ID, at: new Date().toISOString() };
+  writeFileSync(path.join(found.dir, "heal-decision.json"), JSON.stringify(decision, null, 2));
+  res.json({ rejected: true, decision });
+});
+
+registerHealRoutes(app, { sendAccessError, runLimit }); // S9-3: SAVED_TEST_HEAL, off -> 404 after the run guard
+
+// ---------------------------------------------------------------------------------------------
+// Record a flow in a live browser (docs/phases/PLAN_RECORD_ONCE.md option C, RECORDER_ENABLED,
+// default off). All NEW routes; nothing above changes shape (rule 1). A session belongs to the user
+// and organisation that started it — every route re-checks both (recorderSessions.getRecording).
+// ---------------------------------------------------------------------------------------------
+
+const liveStoreEnabled = () => recorderEnabled() && process.env.LIVE_STORE_TRIAL === "true";
+// Agent runs (explore, goal): sign-in off on a local laptop, or sign-in on with AGENT_RUNS_WITH_SIGN_IN (liveAgentGate.ts).
+const livePdfEnabled = () => liveAgentEnabled();
+function recorderEnabled(): boolean {
+  return process.env.RECORDER_ENABLED === "true";
+}
+const RECORDING_ID = /^[0-9a-f]{32}$/;
+
+/** The caller's own recording, or null after the response was already sent. */
+function recordingFor(req: express.Request, res: express.Response) {
+  if (!recorderEnabled()) { res.status(404).json({ error: "recording is turned off on this server" }); return null; }
+  if (!RECORDING_ID.test(req.params.id)) { res.status(404).json({ error: "no such recording" }); return null; }
+  try {
+    const session = getRecording(req.params.id, req.user?.id ?? LOCAL_USER_ID, req.organisationId!);
+    // A live PDF trial that passed with a replayable path may be saved as a test (trialSaveRefusal).
+    if (session.trial && req.method === "POST" && req.path.endsWith("/save")) {
+      const refusal = trialSaveRefusal(session);
+      if (refusal) { res.status(409).json({ error: refusal }); return null; }
+      return session;
+    }
+    if (session.trial && req.method === "POST" && !((session.pdfRun ? ["/continue", "/pdf", "/pause", "/handback", "/answer", "/checks", "/explore/inputs"] : ["/pause", "/handback"]).some(p => req.path.endsWith(p)) || (req.path.endsWith("/input") && ["waiting", "paused"].includes(session.trial.status)))) { res.status(409).json({error:"Demo browser is controlled by the worker."}); return null; }
+    return session;
+  } catch (err) { sendAccessError(res, err); return null; }
+}
+
+/** Only well-formed input reaches the browser: known types, fractions in 0..1, bounded text. */
+function cleanRecorderInput(raw: unknown): RecorderInput[] | null {
+  if (!Array.isArray(raw) || raw.length > 100) return null;
+  const out: RecorderInput[] = [];
+  const frac = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+  for (const e of raw as Record<string, unknown>[]) {
+    if (!e || typeof e !== "object") return null;
+    if (e.type === "click" && frac(e.x) && frac(e.y)) out.push({ type: "click", x: e.x as number, y: e.y as number });
+    else if (e.type === "text" && typeof e.text === "string" && e.text.length <= 2000) out.push({ type: "text", text: e.text });
+    else if (e.type === "key" && typeof e.key === "string" && /^[A-Za-z0-9+]{1,40}$/.test(e.key)) out.push({ type: "key", key: e.key });
+    else if (e.type === "scroll" && typeof e.dy === "number" && Math.abs(e.dy) <= 5000) {
+      out.push({
+        type: "scroll", dy: e.dy, dx: typeof e.dx === "number" && Math.abs(e.dx) <= 5000 ? e.dx : 0,
+        ...(frac(e.x) && frac(e.y) ? { x: e.x as number, y: e.y as number } : {}),
+      });
+    }
+    else if (e.type === "navigate") {
+      const url = normaliseStartUrl(e.url);
+      if (!url) return null;
+      out.push({ type: "navigate", url });
+    }
+    else if (e.type === "back") out.push({ type: "back" });
+    else if (e.type === "select" && typeof e.value === "string" && e.value.length <= 500) out.push({ type: "select", value: e.value });
+    else return null;
+  }
+  return out;
+}
+
+app.post("/api/recordings", requireRole("tester"), async (req, res) => {
+  if (!recorderEnabled()) return res.status(404).json({ error: "recording is turned off on this server" });
+  const { projectId, url } = req.body ?? {};
+  if (typeof projectId !== "string" || !projectId) return res.status(400).json({ error: "projectId is required" });
+  const demo = req.body?.demo === true;
+  if (demo && req.body?.pdfTask !== undefined) return res.status(400).json({error:"Choose one trial."});
+  if (demo && !liveStoreEnabled()) return res.status(404).json({error:"Store trial is disabled"});
+  const wantsPdf = req.body?.pdfTask !== undefined;
+  if (wantsPdf && !livePdfEnabled()) return res.status(404).json({error:"Live PDF trial is disabled"});
+  const task = wantsPdf ? pdfTask.safeParse(req.body.pdfTask) : undefined;
+  // One goal box: kind "auto" is chosen here, in code, from the goal and the address.
+  if (task?.success && task.data.kind === "auto") {
+    const host = (() => { try { return new URL(normaliseStartUrl(url) ?? "").hostname; } catch { return ""; } })();
+    task.data.kind = chooseTaskKind(task.data.goal, isSalesforceHost(host));
+  }
+  if (task && (!task.success || (!isFormKind(task.data.kind) && task.data.kind !== "explore" && (task.data.verification ?? "record") === "record" && !task.data.record))) {
+    return res.status(400).json({error:"Enter a goal and a visible record identifier for record tests."});
+  }
+  const start = demo ? storeUrl : normaliseStartUrl(url);
+  if (!start) return res.status(400).json({ error: "send the address to start on as `url` (http or https)" });
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const role = await assertOrgAccess(userId, req.organisationId!, "tester");
+    await assertProjectVisible(userId, req.organisationId!, role, projectId);
+    // An agent trial (PDF or demo) is the agent: refused when a project admin turned it off.
+    if ((demo || task) && !(await agentSettings(req.organisationId!, projectId)).agentEnabled) {
+      return res.status(403).json({ error: "The AI agent is turned off for this project. A project admin can turn it on." });
+    }
+    // D-87: a live PDF trial on a project bound to a Salesforce connection of the SAME org as the
+    // start address opens the org through the server-minted frontdoor instead of waiting for a hand
+    // sign-in. Restored (and refreshed only when old) through restoreConnection, the one refresh path.
+    // No binding: exactly as before. Another org, or a connection that cannot be restored: today's
+    // hand sign-in, with a notice saying why.
+    let signIn: FrontdoorSession | undefined;
+    let signInNotice: string | undefined;
+    let seed: SiteSeed | undefined;
+    // Only a record test on a Salesforce address signs in this way (acceptance and round-trip tests do not).
+    const startHost = (() => { try { return new URL(start).hostname; } catch { return ""; } })();
+    if (task?.success && !isFormKind(task.data.kind) && task.data.kind !== "explore" && (task.data.verification ?? "record") === "record" && isSalesforceHost(startHost) && salesforceOAuthEnabled()) {
+      const bound = await boundProjectSignIn(req.organisationId!, projectId);
+      if (bound) {
+        const conn = await restoreConnection(bound.salesforceConnectionId, req.organisationId ?? null);
+        if (!conn) signInNotice = "The project's Salesforce connection has expired, so sign in by hand (reconnect the org and bind it to the project again to skip this).";
+        else if (!connectionMatchesUrl(conn, start)) signInNotice = "The project's Salesforce connection is for another org than this address, so sign in by hand.";
+        else signIn = frontdoorSessionFor(conn);
+      }
+    }
+    // An explore run is a first-class run: its id is made here (never by the client) so /runs/:runId/explore/* is served under the run guard.
+    if (task?.success && task.data.kind === "explore") {
+      const exploreRunId = makeRunId();
+      // Resume: the earlier run's own map, only when this person may view that run.
+      const resume = task.data.explore?.resumeRunId;
+      // Explore again: the seed map comes only from the stored model, loaded here; the client names the login.
+      const wantSeed = task.data.explore?.seed;
+      if (wantSeed && resume) return res.status(400).json({error:"Explore again cannot resume a run."});
+      if (wantSeed) {
+        const model = await loadSiteModel(req.organisationId!, projectId, wantSeed);
+        if (model && model.map.scope.origin === new URL(start).origin) seed = seedFrom(model);
+        else signInNotice = "No stored site map for this site, so this is a fresh explore.";
+      }
+      if (resume && (!RUN_ID.test(resume) || !(await canViewRun(userId, resume)))) return res.status(400).json({error:"That run cannot be resumed."});
+      task.data.explore = { ...task.data.explore, runId: resume ?? exploreRunId };
+      // The project in the same write: a separate update can land before the row exists, and a run with no
+      // project is refused to every non-admin (canViewRun), its own tester included.
+      if (!resume) recordRunStarted({ id: exploreRunId, organisation_id: req.organisationId!, project_id: projectId, started_by: userId, prompt: "Explore " + start, url: start, status: "incomplete", started_at: new Date().toISOString() });
+    }
+    const siteMap = await siteMapFor({ orgId: req.organisationId!, projectId, startUrl: start, task: task?.data });
+    const recordingId = await startRecording({
+      userId, orgId: req.organisationId!, projectId, url: start, demo: demo && !task, pdfTask: task?.data,
+      ...(task ? await testSiteHostFor(req.organisationId!, projectId, start) : {}),
+      ...(signIn ? { signIn } : {}), ...(signInNotice ? { signInNotice } : {}), ...(seed ? { seed } : {}),
+      ...(siteMap ? { siteMap } : {}),
+    });
+    res.status(201).json({ recordingId });
+  } catch (err) { sendAccessError(res, err); }
+});
+
+app.get("/api/recordings/:id", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  res.json(await recordingState(s));
+});
+
+/** The latest screen as a JPEG; 204 when nothing newer than `?after=<seq>` has arrived. */
+app.get("/api/recordings/:id/frame", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  const after = Number(req.query.after ?? -1);
+  const f = await latestFrame(s, Number.isFinite(after) ? after : -1);
+  res.set("Cache-Control", "no-store");
+  if (!f) return res.status(204).end();
+  res.set("X-Frame-Seq", String(f.seq)).type("image/jpeg").send(f.jpeg);
+});
+
+app.post("/api/recordings/:id/input", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  const events = cleanRecorderInput(req.body?.events);
+  if (!events) return res.status(400).json({ error: "send `events`: a list of click / text / key / scroll / navigate / back / select" });
+  try {
+    await handleInput(s, events);
+    res.json(await recordingState(s));
+  } catch (err) {
+    // Never echo the input back: it may be a password being typed.
+    res.status(500).json({ error: `the browser could not do that: ${(err as Error)?.message?.split("\n")[0] ?? "unknown error"}` });
+  }
+});
+
+app.post("/api/recordings/:id/pdf", requireRole("tester"), express.raw({type:["application/pdf","application/octet-stream"],limit:maxPdfBytes}), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  if (!s.pdfRun) return res.status(404).json({error:"No PDF trial in this session."});
+  const filename = req.query.name;
+  // A form trial takes any file its form may ask for; every other trial takes a PDF only.
+  const form = isFormKind(s.pdfRun.task.kind);
+  if (typeof filename !== "string" || !/^[\p{L}\p{N} _.-]{1,100}\.[a-z]{3,4}$/iu.test(filename) || !Buffer.isBuffer(req.body)
+      || !(form ? supportedFileType(filename, req.body) : /\.pdf$/i.test(filename) && isPdf(req.body))) {
+    return res.status(400).json({error: form ? "Choose a PDF, DOC, DOCX, PNG or JPG file (up to 10 MB) with a simple filename." : "Choose a PDF (up to 10 MB) with a simple filename."});
+  }
+  try {
+    await supplyTrialPdf(s, {name: filename, bytes: req.body});
+    res.json(await recordingState(s));
+  } catch (err) { sendAccessError(res, err); }
+});
+
+app.post("/api/recordings/:id/continue", requireRole("tester"), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  if (!s.pdfRun) return res.status(404).json({error:"No PDF trial in this session."});
+  await resumePdfTrial(s);
+  res.json(await recordingState(s));
+});
+
+/** Take control: the agent stops after its current action and the live screen takes the person's input. */
+app.post("/api/recordings/:id/pause", requireRole("tester"), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  try { await pauseTrial(s); res.json(await recordingState(s)); } catch (err) { sendAccessError(res, err); }
+});
+
+/** Hand back: the agent reads the page again and carries on from where the person left it. */
+app.post("/api/recordings/:id/handback", requireRole("tester"), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  if (!s.trial) return res.status(404).json({error:"No agent run in this session."});
+  await resumePdfTrial(s);
+  res.json(await recordingState(s));
+});
+
+/** The person approved (and maybe edited) the success checks the agent proposed. 400 names a bad check; 409 when none are pending. */
+app.post("/api/recordings/:id/checks", requireRole("tester"), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  try { await approveChecks(s, req.body?.checks); res.json(await recordingState(s)); } catch (err) { sendAccessError(res, err); }
+});
+
+/** The person's answer to the agent's question. `remember` stores it as a proposed fact for the site. */
+// The test inputs an explore run was blocked on (a card number). Values are never logged or echoed: only a count is.
+app.post("/api/recordings/:id/explore/inputs", requireRole("tester"), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  const given = req.body?.inputs;
+  const entries = given && typeof given === "object" && !Array.isArray(given) ? Object.entries(given) : [];
+  if (!entries.length || entries.length > 10 || !entries.every(([k, v]) => k.length > 0 && k.length <= 100 && typeof v === "string" && v.length > 0 && v.length <= 200)) return res.status(400).json({error:"Send `inputs`: 1 to 10 names, each with a value of up to 200 characters."});
+  try { await supplyExploreInputs(s, Object.fromEntries(entries) as Record<string, string>); console.log(`[explore-inputs] recording ${req.params.id}: ${entries.length} input(s) supplied`); res.json(await recordingState(s)); } catch (err) { sendAccessError(res, err); }
+});
+
+app.post("/api/recordings/:id/answer", requireRole("tester"), async (req,res) => {
+  const { answer, remember, ticked } = req.body ?? {};
+  const log = (result: string, id?: string) => console.log(`[answer] recording ${id ?? "unvalidated"}: ${Array.isArray(ticked) ? ticked.length : 0} ticked ids received, ${result}`); // counts only, no values
+  const s = recordingFor(req,res);
+  if (!s) { log("rejected by recordingFor"); return; }
+  const id = req.params.id; // validated by recordingFor
+  const logged = (result: string) => log(result, id);
+  if (typeof answer !== "string" || !answer.trim() || answer.length > 500) { logged("rejected: no short `answer` text"); return res.status(400).json({error:"Send `answer`: a short piece of text."}); }
+  if (ticked !== undefined && !(Array.isArray(ticked) && ticked.length <= 4 && ticked.every(id => typeof id === "string" && /^c\d$/.test(id)))) { logged("rejected: bad `ticked` ids"); return res.status(400).json({error:"Send `ticked` as up to 4 ids like c1."}); }
+  try { await answerTrial(s, answer, remember === true, undefined, ticked); logged("accepted"); res.json(await recordingState(s)); } catch (err) { logged("rejected, status " + (err instanceof AccessError ? err.status : "error")); sendAccessError(res, err); }
+});
+
+/**
+ * Upload one file for the file control currently selected in the recorder. Raw bytes keep local
+ * paths and base64 out of the request and IR. The recording session already carries the project,
+ * organisation and user ownership checked by recordingFor().
+ */
+app.post(
+  "/api/recordings/:id/upload",
+  requireRole("tester"),
+  // Flag check BEFORE the body is read, and the body limit is the configured maximum, not 100 MB.
+  (_req, res, next) => {
+    if (!testAssetEnabled()) return res.status(404).json({ error: "test asset upload is turned off on this server" });
+    next();
+  },
+  (req, res, next) => express.raw({ type: "application/octet-stream", limit: testAssetMaxBytes() })(req, res, (err?: unknown) => {
+    // Keep the route's JSON 413 (body-parser would answer with an HTML page).
+    if (err && (err as { type?: string }).type === "entity.too.large") {
+      return res.status(413).json({ error: `file exceeds the ${Math.round(testAssetMaxBytes() / 1024 / 1024)} MB project limit` });
+    }
+    next(err);
+  }),
+  async (req, res) => {
+    const s = recordingFor(req, res);
+    if (!s) return;
+    const rawName = req.header("x-file-name") ?? "upload.bin";
+    let fileName = rawName;
+    try { fileName = decodeURIComponent(rawName); } catch { /* keep the bounded header text */ }
+    if (fileName.length > 500) return res.status(400).json({ error: "file name is too long" });
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (body.length > testAssetMaxBytes()) {
+      return res.status(413).json({ error: `file exceeds the ${Math.round(testAssetMaxBytes() / 1024 / 1024)} MB project limit` });
+    }
+    let asset: ReturnType<typeof saveTestAsset> | null = null;
+    try {
+      assertUploadRoom(s); // nothing is written to disk unless an upload is pending and has room
+      asset = saveTestAsset(body, fileName, req.header("x-file-type") ?? "application/octet-stream");
+      await handleUpload(s, asset, req.header("x-upload-final") !== "false");
+      asset = null; // a step (or the pending list) now references the file: never clean it up
+      res.status(201).json(await recordingState(s));
+    } catch (err) {
+      if (asset) deleteTestAsset(asset.ref); // refused after saving: leave no orphan file
+      sendAccessError(res, err);
+    }
+  },
+);
+
+app.post("/api/recordings/:id/upload-mode", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  if (!testAssetEnabled()) return res.status(404).json({ error: "test asset upload is turned off on this server" });
+  setUploadMode(s, req.body?.on === true);
+  res.json(await recordingState(s));
+});
+
+app.post("/api/recordings/:id/check-mode", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  setCheckMode(s, req.body?.on === true);
+  res.json(await recordingState(s));
+});
+
+/**
+ * PERSONAS_ENABLED: who the next recorded steps are done by. `{ name }` signs the browser out and
+ * that persona in (a new persona's login is recorded first); `{ name: null }` goes back to the
+ * default user. New routes only; 404 while the flag is off.
+ */
+function personasEnabled(): boolean { return process.env.PERSONAS_ENABLED === "true"; }
+
+app.post("/api/recordings/:id/persona", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  if (!personasEnabled()) return res.status(404).json({ error: "personas are turned off on this server" });
+  const name = req.body?.name;
+  if (name !== null && typeof name !== "string") return res.status(400).json({ error: "send `name`: a persona name, or null for the default user" });
+  try {
+    await switchPersona(s, typeof name === "string" ? name.trim() : null);
+    res.json(await recordingState(s));
+  } catch (err) { sendAccessError(res, err); }
+});
+
+app.post("/api/recordings/:id/persona/done", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  if (!personasEnabled()) return res.status(404).json({ error: "personas are turned off on this server" });
+  await finishPersonaLogin(s);
+  res.json(await recordingState(s));
+});
+
+app.post("/api/recordings/:id/undo", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  await undoLastStep(s);
+  res.json(await recordingState(s));
+});
+
+/**
+ * Save the recording as a new case. `steps` (optional) is the step list as the person edited it;
+ * it is read back with the real parser onto what was recorded (`parseIrSteps`, the editor's own
+ * contract), so an untouched line keeps the target the recorder resolved on the live page.
+ */
+app.post("/api/recordings/:id/save", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  const { title, suiteId, steps: texts } = req.body ?? {};
+  try {
+    const recorded = await finalSteps(s);
+    let steps = recorded;
+    if (Array.isArray(texts)) {
+      if (!texts.every((t) => typeof t === "string")) return res.status(400).json({ error: "`steps` must be a list of sentences" });
+      const parsed = parseIrSteps(texts as string[], recorded);
+      if (!parsed.ok) return res.status(400).json({ error: `step ${parsed.index + 1}: ${parsed.error}`, index: parsed.index });
+      steps = parsed.result.steps;
+    }
+    if (!steps.some((step) => step.action === "assert")) {
+      return res.status(400).json({
+        error: "Add a result check before saving: turn on Capture result and click the success message, heading or control.",
+      });
+    }
+    const ir = recordingIr(steps, recordingStartUrl(s), typeof title === "string" ? title : undefined, personFillsOf(s), recordedPersonas(s));
+    // PERSONAS_ENABLED: a step on an unknown persona, or a login typing another persona's password,
+    // would run as the wrong user — refused before anything is saved.
+    const personaProblem = personaProblems(ir);
+    if (personaProblem) return res.status(400).json({ error: personaProblem });
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const role = await assertOrgAccess(userId, req.organisationId!, "tester");
+    const saved = await saveCaseFromIr(userId, req.organisationId!, role, s.projectId, ir, {
+      title: ir.meta.title,
+      suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined,
+      changeNote: "Recorded in the browser",
+    });
+    await closeRecording(s);
+    res.status(201).json(saved);
+  } catch (err) { sendAccessError(res, err); }
+});
+
+/**
+ * The Playwright script the recording would save as, right now — the same pure generator a saved
+ * case uses (DECISIONS.md D-06, no LLM). Login values appear only as process.env references.
+ */
+app.get("/api/recordings/:id/script", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  try {
+    const ir = IRSchema.parse(recordingIr(await currentSteps(s), recordingStartUrl(s),
+      typeof req.query.title === "string" ? req.query.title : undefined, personFillsOf(s), recordedPersonas(s)));
+    const personaProblem = personaProblems(ir);
+    if (personaProblem) return res.status(400).json({ error: personaProblem });
+    res.json({ spec: generateSpec(ir, "artifacts") });
+  } catch (err) {
+    res.status(500).json({ error: `could not build the script: ${(err as Error)?.message?.split("\n")[0]}` });
+  }
+});
+
+app.delete("/api/recordings/:id", requireRole("tester"), async (req, res) => {
+  const s = recordingFor(req, res);
+  if (!s) return;
+  await closeRecording(s);
+  res.status(204).end();
+});
+
 /**
  * Replay saved cases — Step 5.3, and the reason the library exists.
  *
@@ -2697,11 +3604,114 @@ app.post("/api/runs/:runId/cases/:caseId/save", requireRunRole("tester"), async 
  * is the line a read-only viewer should not cross. It spends no tokens, but it is not free of
  * consequence.
  */
-app.post("/api/replay", requireRole("tester"), async (req, res) => {
-  const { suiteId, caseIds, label, sfConnectionId } = req.body ?? {};
+app.get("/api/suites/:suiteId/download", requireRole("viewer"), async (req, res) => {
+  try {
+    const { name, zip } = await suiteZip(...libraryCtx(req), req.params.suiteId);
+    res.type("application/zip").set("Content-Disposition", `attachment; filename="${name}.zip"`).send(zip);
+  } catch (err) { sendAccessError(res, err); }
+});
+
+app.post("/api/replay", requireRole("tester"), (req, res) => startReplay(req, res));
+app.post("/api/replay/unattended", requireRole("tester"), (req, res) => startReplay(req, res, true));
+
+/** Run the picked suggestions (or, with /replay, the saved cases.json as saved) in the background: a new run, 0 model calls. */
+const exploreCases = (replay: boolean): express.RequestHandler => async (req, res) => {
+  const exploreRunId = req.params.runId;
+  if (!RUN_ID.test(exploreRunId) || !(await canAccessRun(req, exploreRunId))) return res.sendStatus(403);
+  const { ids, inputs, creds, secret, caseInputs } = req.body ?? {};
+  // A value that is not a string would throw inside unmetNeeds outside the per-case try: a 400 here, not a 500 (TD-220).
+  const badInputs = (inputs && typeof inputs === "object" && !z.record(z.string().max(500)).safeParse(inputs).success)
+    || (caseInputs && typeof caseInputs === "object" && !z.record(z.record(z.string().max(500))).safeParse(caseInputs).success);
+  if (badInputs) return res.status(400).json({ error: "inputs and caseInputs must hold text values of at most 500 characters" });
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const projectId = (await fetchRunScopes([exploreRunId]))?.get(exploreRunId)?.projectId ?? undefined;
+    const out = await runExploreCases({
+      exploreRunId, replay, secret: typeof secret === "string" ? secret : undefined, ids: Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : [], inputs: inputs && typeof inputs === "object" ? inputs : {}, caseInputs: caseInputs && typeof caseInputs === "object" ? caseInputs : undefined,
+      creds: creds?.username && creds?.password ? { username: String(creds.username), password: String(creds.password), secret: true } : undefined,
+      ...(projectId ? await testSiteHostFor(req.organisationId!, projectId, JSON.parse(readFileSync(path.join(RUNS_DIR, exploreRunId, "explore", "map.json"), "utf8")).startUrl) : {}),
+      onEvent: (event) => {
+        record(event);
+        if (event.stage === "done" || event.stage === "error") {
+          recordRunStatus(event.runId, summariseRun(event.runId).status);
+          uploadRunArtifactsSoon(event.runId);
+        }
+      },
+    });
+    if (out.runId) {
+      recordRunStarted({ id: out.runId, organisation_id: req.organisationId!, ...(projectId ? { project_id: projectId } : {}), started_by: userId, prompt: (replay ? "Replayed" : "Ran") + " explored cases", url: null, status: "incomplete", started_at: new Date().toISOString() });
+      out.done.catch((err) => console.error("[explore] case run failed:", err?.message ?? err));
+    }
+    res.status(202).json({ runId: out.runId, blocked: out.blocked });
+  } catch (err) { sendAccessError(res, err); }
+};
+app.post("/api/explore/:runId/cases", siteModelGate, requireRole("tester"), exploreCases(false));
+app.post("/api/explore/:runId/cases/replay", siteModelGate, requireRole("tester"), exploreCases(true));
+
+const NO_KEY_REASON = "Sealed logins are not set up on this server.";
+const NO_LOGIN = "No test login saved for this project.";
+const ONE_PROJECT = "Run one project's cases at a time to use its secret input.";
+const SecretInputsBody = z.record(z.string().max(500)).refine((o) => Object.keys(o).length <= 20);
+
+/**
+ * What a replay may type for secret test inputs: ONLY what the request body supplied, held in memory for
+ * this run and registered for scrubbing. Nothing is stored. A case that needs a secret input the request
+ * did not supply is blocked before any browser starts (it never types the literal ${env:...} reference).
+ */
+export function replaySecrets(runId: string, cases: { projectId: string; ir: { steps: { value?: string }[]; meta: { source?: { secretInput?: string } } } }[], bodyInputs: Record<string, string>) {
+  const needsInput = (c: (typeof cases)[number]) => c.ir.steps.some((st) => isEnvValueRef(st.value) === SECRET_INPUT_ENV);
+  const nameOf = (c: (typeof cases)[number]) => c.ir.meta.source?.secretInput ?? "";
+  const first = cases[0]?.projectId;
+  const secretInputs: Record<string, string> = { ...bodyInputs };
+  rememberRunSecrets(runId, undefined);
+  rememberRunSecretStrings(runId, Object.values(secretInputs));
+  const blockedFor = (_: unknown, i: number): string | undefined => {
+    const c = cases[i];
+    if (!needsInput(c)) return undefined;
+    if (c.projectId !== first) return ONE_PROJECT;
+    if (!secretInputs[nameOf(c)]) return `Blocked, needs input: ${nameOf(c) || "secret input"}.`;
+    return undefined;
+  };
+  return { secretInputs, blockedFor };
+}
+
+async function replayProjectSecrets(runId: string, orgId: string, cases: { projectId: string; ir: { steps: { value?: string }[]; meta: { source?: { secretInput?: string } } } }[], unattended: boolean, bodyInputs: Record<string, string>) {
+  const needsInput = (c: (typeof cases)[number]) => c.ir.steps.some((st) => isEnvValueRef(st.value) === SECRET_INPUT_ENV);
+  const needsLogin = (c: (typeof cases)[number]) => credentialKindsNeeded(c.ir.steps).length > 0;
+  const nameOf = (c: (typeof cases)[number]) => c.ir.meta.source?.secretInput ?? "";
+  const first = cases[0]?.projectId;
+  const opened = first && (unattended || cases.some(needsInput))
+    ? await openProjectSecrets(orgId, first).catch(() => ({ unavailable: "unreadable" as const }))
+    : null;
+  const sealed = opened && "secrets" in opened ? opened.secrets : undefined;
+  const sealedLogin: Credentials | undefined = sealed?.login ? { username: sealed.login.username, password: sealed.login.password, secret: true } : undefined;
+  const login = unattended ? sealedLogin ?? credentialsFromEnv() : undefined;
+  const secretInputs: Record<string, string> = { ...bodyInputs };
+  for (const [name, v] of Object.entries(sealed?.inputs ?? {})) secretInputs[name] = v.value;
+  rememberRunSecrets(runId, login);
+  rememberRunSecretStrings(runId, [login?.username, login?.password, ...Object.values(secretInputs)]);
+  const blockedFor = (_: unknown, i: number): string | undefined => {
+    const c = cases[i];
+    const other = c.projectId !== first;
+    if (needsInput(c)) {
+      if (other) return ONE_PROJECT;
+      if (!secretInputs[nameOf(c)]) return `Blocked, needs input: ${nameOf(c) || "secret input"}.`;
+    }
+    if (!unattended || !needsLogin(c)) return undefined;
+    if (login) return other && sealedLogin ? "Run one project's cases at a time to use its saved login." : undefined;
+    return opened && "unavailable" in opened && opened.unavailable === "no-key" ? NO_KEY_REASON : NO_LOGIN;
+  };
+  return { login, secretInputs, blockedFor };
+}
+
+async function startReplay(req: express.Request, res: express.Response, unattended = false) {
+  const { suiteId, caseIds, label } = req.body ?? {};
+  const sfConnectionId = unattended ? undefined : req.body?.sfConnectionId;
   if (typeof suiteId !== "string" && !Array.isArray(caseIds)) {
     return res.status(400).json({ error: "send a suiteId, caseIds, or both" });
   }
+  const bodyInputs = req.body?.secretInputs === undefined ? { success: true as const, data: {} } : SecretInputsBody.safeParse(req.body.secretInputs);
+  if (!bodyInputs.success) return res.status(400).json({ error: "secretInputs must be an object of up to 20 text values (500 characters each)" });
 
   try {
     const userId = req.user?.id ?? LOCAL_USER_ID;
@@ -2724,11 +3734,29 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
     // across as many sites as it likes and never pays for the origin scan.
     // Session 102 (TD-166): cases saved from an org-connection run sign in through the connection,
     // so the replay needs one — checked here, before anything starts, like a fresh run's.
-    if (salesforceOAuthEnabled() && sfConnectionId) await restoreConnection(sfConnectionId, req.organisationId ?? null);
-    const sfReplay = salesforceOAuthEnabled()
-      ? replaySessionFor(cases, sfConnectionId, req.organisationId ?? null)
+    //
+    // D-87: a request that names no connection, for cases that sign in through one, uses the
+    // project's bound connection (project_signin). Looked up only then, so every other replay is
+    // exactly what it was: no extra read, no restore.
+    // Cases may span projects, so the binding comes from the first case that signs in.
+    let connectionId: unknown = sfConnectionId;
+    const signingCase = cases.find((c) => signsInThroughConnection(c.ir.steps, c.ir.meta.personas));
+    if (salesforceOAuthEnabled() && (connectionId === undefined || connectionId === null || connectionId === "") && signingCase) {
+      const bound = await boundProjectSignIn(req.organisationId!, signingCase.projectId);
+      if (bound) connectionId = bound.salesforceConnectionId;
+    }
+    if (salesforceOAuthEnabled() && connectionId) await restoreConnection(connectionId, req.organisationId ?? null);
+    const sfChecked = salesforceOAuthEnabled()
+      ? replaySessionFor(cases, connectionId, req.organisationId ?? null)
       : { session: null };
-    if ("error" in sfReplay) return res.status(400).json({ code: sfReplay.code, error: sfReplay.error });
+    let signInBlocked: string | undefined;
+    if ("error" in sfChecked) {
+      if (!unattended) return res.status(400).json({ code: sfChecked.code, error: sfChecked.error });
+      signInBlocked = sfChecked.code === "sf-connection-required" ? SIGN_IN_BLOCKED.missing
+        : sfChecked.code === "sf-connection-wrong-org" ? SIGN_IN_BLOCKED.wrongOrg
+        : SIGN_IN_BLOCKED.expired;
+    }
+    const sfReplay = "error" in sfChecked ? { session: null } : sfChecked;
 
     const credentialFields = credentialKindsNeeded(cases.flatMap((c) => c.ir.steps));
     if (credentialFields.length > 0) {
@@ -2753,6 +3781,8 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
     const runLabel = typeof label === "string" && label.trim()
       ? label.trim()
       : `Replayed ${cases.length} saved case${cases.length === 1 ? "" : "s"}`;
+    // Opened in memory, registered for scrubbing before anything runs (AC26-AC29).
+    const secrets = await replayProjectSecrets(runId, req.organisationId!, cases, unattended, bodyInputs.data);
 
     // Same dual-write as a normal run, so the replay is a first-class run: it appears in history,
     // is scoped to its organisation, and its artifacts are guarded exactly like any other.
@@ -2765,8 +3795,8 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
       status: "incomplete",
       started_at: new Date().toISOString(),
     });
-    // Every case in a replay shares one project (loadCasesForReplay proves it), so the run files
-    // under that project rather than being inferred from a URL.
+    // Cases can span projects; the run files under its first case's project rather than being
+    // inferred from a URL.
     if (cases[0]) recordRunProject(runId, cases[0].projectId);
 
     const onEvent = (event: Parameters<typeof record>[0]) => {
@@ -2798,6 +3828,7 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
         // No case in this replay signs in. Nothing is asked, no event is emitted, and the run is
         // byte-for-byte the one that ran before this change.
         ? undefined
+        : unattended ? secrets.login
         : await resolveCredentialsVia(runId, cases[0]?.ir.meta.baseUrl ?? "", fields,
           // The same event shape a run emits, so app.js draws the same prompt with no change:
           // its postUrl already defaults to /api/runs/<runId>/credentials, and a replay's runId
@@ -2825,6 +3856,23 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
           // TEST_USERNAME/TEST_PASSWORD may belong to someone else entirely, so what they type
           // must win. The environment is the fallback for a skipped or timed-out prompt.
           "prompt-first");
+      // PERSONAS_ENABLED: one prompt per persona the cases sign in as (none when no case uses a
+      // persona, so every other replay is unchanged). Same event, plus the persona's name.
+      const personasToAsk = personasNeedingCredentials(cases.map((c) => c.ir));
+      const personaEnv = unattended || personasToAsk.length === 0 ? {} : await resolvePersonaCredentialsVia(
+        runId, cases[0]?.ir.meta.baseUrl ?? "", personasToAsk,
+        (status, data) => {
+          const ev = {
+            runId, stage: "credentials", status,
+            data: status === "started"
+              ? { url: data.url, fields: data.fields, persona: data.persona }
+              : { provided: !!data.supplied, persona: data.persona },
+            ts: Date.now(),
+          } as Parameters<typeof record>[0];
+          store.append(ev);
+          onEvent(ev);
+        },
+        "prompt-first");
       // A replay can spend real LLM calls (REPLAY_REGROUND), so it bills to the same organisation
       // a fresh run would. Entered here because runReplay is not runPipeline and has no options
       // object of its own; the ambient config covers everything downstream of this point.
@@ -2834,8 +3882,17 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
       // must use: the run id, so the minted frontdoor URL is registered as this run's secret and
       // scrubbed; the target app and the session, so the executor mints the sign-in for
       // `${env:SF_FRONTDOOR_URL}`. Null on an ordinary replay.
+      // REPLAY_SALESFORCE_CHECKS: a project whose cleanup setting is off keeps its records (the checks still run). A setting that cannot be read means no deletes.
+      let cleanupAllowed: boolean | undefined;
+      if (replaySalesforceChecksEnabled() && sfReplay.session) {
+        try {
+          const projects = [...new Set(cases.map((c) => c.projectId).filter((p): p is string => !!p))];
+          cleanupAllowed = (await Promise.all(projects.map((pid) => agentSettings(req.organisationId!, pid)))).every((x) => x.cleanupEnabled);
+        } catch { cleanupAllowed = false; }
+      }
       return withRunId(runId, () => withTargetApp(sfReplay.session ? "salesforce" : null, () =>
-        withFrontdoor(sfReplay.session, () => runReplay({ runId, cases, label: runLabel, creds, suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined }, onEvent))));
+        // D-87: `signInBlocked` only on an unattended replay whose connection is unusable.
+        withFrontdoor(sfReplay.session, async () => runReplay({ runId, cases, label: runLabel, creds, personaEnv, ...(await replayTestSiteHost(req.organisationId ?? null, cases)), suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}), secretInputs: secrets.secretInputs, blockedFor: secrets.blockedFor, ...(cleanupAllowed === false ? { cleanupAllowed } : {}) }, onEvent))));
     })
       .then((outcome) => {
         // Surface each case's latest verdict on the library row, so the Suite screen can show a
@@ -2856,7 +3913,7 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
 
     res.status(202).json({ runId, caseCount: cases.length });
   } catch (err) { sendAccessError(res, err); }
-});
+}
 
 app.get("/", (_req, res) => {
   res.sendFile(path.resolve("public/index.html"));
@@ -2896,6 +3953,7 @@ export const BOOLEAN_ENV_FLAGS = [
   "NL_STEPS_ENABLED",
   "ORG_LLM_CONFIG_ENABLED",
   "REPLAY_REGROUND",
+  "REPLAY_SALESFORCE_CHECKS",
   // D-50: the "This URL is a Salesforce org" box and every Salesforce-only path behind it.
   "SALESFORCE_ENABLED",
   // D-65: the fixed Salesforce login for generated tests (src/stages/salesforceOrgLogin.ts). Off:
@@ -2928,6 +3986,12 @@ export const BOOLEAN_ENV_FLAGS = [
   "SALESFORCE_OAUTH_ENABLED",
   "TEST_DATA_ENABLED",
   "SALESFORCE_PRODUCTION_ORGS_ENABLED",
+  // Salesforce API tests (src/apiTest/): create, read, update, delete and refused saves through the org's REST API. Off: routes answer 404.
+  "API_TESTS_ENABLED",
+  // HTTP API tests of any website (src/apiTest/http/): typed, cURL or Postman requests with checks. Off: routes answer 404.
+  "HTTP_API_TESTS_ENABLED",
+  // Lets HTTP API tests call localhost and private addresses. A local development server only. Off: those are refused.
+  "API_TESTS_ALLOW_PRIVATE_NETWORK",
   // Phase D (src/stages/salesforceCleanup.ts): delete what a run created in the org. Off: nothing deleted.
   "SALESFORCE_CLEANUP_ENABLED",
   // Phase D (src/stages/salesforceOracles.ts): read each created record through the API after a case. Off: no reads.
@@ -2946,15 +4010,55 @@ export const BOOLEAN_ENV_FLAGS = [
   // D-71: Jira Phase 1 — "Connect Jira" and read a story into the prompt box. Off: no Jira row on
   // the home view, and every /api/jira/* route answers 404.
   "JIRA_ENABLED",
-  // D-86: "Create Jira bug" on failed cases (needs JIRA_ENABLED). Off: no button, the sign-in asks
+  // D-94: "Create Jira bug" on failed cases (needs JIRA_ENABLED). Off: no button, the sign-in asks
   // for read only, and every /api/jira/bug/* and .../jira-bug route answers 404.
   "JIRA_BUGS_ENABLED",
-  // D-87: "Browse Jira" — pick a Jira project, tick up to 10 tickets, run each one (needs JIRA_ENABLED).
+  // D-95: "Browse Jira" — pick a Jira project, tick up to 10 tickets, run each one (needs JIRA_ENABLED).
   // Off: no button, and every /api/jira/browse/* and .../jira-ticket route answers 404.
   "JIRA_BROWSE_ENABLED",
   // D-72: a project's discovery is saved for 7 days and shared by every run of that project with the
   // same URL and login; one discovery at a time per project. Off: the global 30-minute cache as before.
   "PROJECT_DISCOVERY_SHARING",
+  // docs/phases/PLAN_RECORD_ONCE.md: record a flow in a live browser inside the app. Off: every
+  // /api/recordings route answers 404 and /api/health has no `recorder` field.
+  "RECORDER_ENABLED",
+  // Project test assets and recorder upload steps. Off: no file bytes are accepted or recorded.
+  "TEST_ASSET_UPLOAD_ENABLED",
+  // Local development only: let the recording browser reach private/loopback addresses.
+  "RECORDER_ALLOW_PRIVATE_NETWORK",
+  // Agent runs with sign-in on (shared server). Off: they need AUTH_ENABLED off, as before.
+  "AGENT_RUNS_WITH_SIGN_IN",
+  // Goal runs get a hint from the stored site map (screens, routes, the known way to a screen), prompt only. Off: no model is read for a run.
+  "AGENT_SITE_MAP",
+  // ASSIGNED_WORK_CHECKLIST section 15: steps assigned to personas, each signed in by its own login
+  // block. Off: no persona routes, no `personas` health field; a test without personas never changes.
+  "PERSONAS_ENABLED",
+  "REPLAY_HEAL_ENABLED",
+  "LOGIN_BY_CODE_ENABLED",
+  "HIDDEN_ACTION_CHECK_ENABLED",
+  "FOCUSED_CASES_ENABLED",
+  "OTP_PAUSE_ENABLED",
+  "SITE_MODEL_ENABLED",
+  "OTP_WALL_ENABLED",
+  "ASSERTION_LIVE_VERIFY_ENABLED",
+  "ACTION_SETTLE_ENABLED",
+  "LIVE_STORE_TRIAL",
+  "LIVE_PDF_TRIAL",
+  // The site map drawn as a connected picture in the React app (SiteMapGraph). Off: /api/health has no
+  // `siteMapGraph` field and the site map is the route list.
+  "SITE_MAP_GRAPH_ENABLED",
+  // D-97: the model test plan on a project's Site map tab (POST .../site-model/test-plan). Off: that route answers 404, no model is called and /api/health has no `exploreTestPlan` field.
+  "EXPLORE_TEST_PLAN",
+  "EXPLORE_DEEP_DOM",
+  "EXPLORE_STRONG_CHECKS",
+  // Sprint 8 item 5: on a project's test site the explorer may remove a cart row its own add-to-cart made (src/agent/ownRemove.ts).
+  "EXPLORE_TEST_SITE_REMOVE",
+  // Sprint 9: heal a saved test whose control was renamed (src/stages/savedTestHeal.ts). Off: no heal runs and nothing is written.
+  "SAVED_TEST_HEAL",
+  // Explore recovery (src/explore/recovery.ts): plain-div pop-ups, backtracking, asking the person. Off: the earlier explore behaviour.
+  "EXPLORE_RECOVERY_ENABLED",
+  // Hide links to the classic UI when enabled.
+  "REACT_UI_ONLY",
 ] as const;
 
 /** One malformed flag: the variable, and the value actually found (quoted, so empty is visible). */
@@ -3212,7 +4316,10 @@ if (isMain) {
     console.log(`  resolved provider — main: ${resolvedProvider("main")}, lite: ${resolvedProvider("lite")}`);
   }
 
-  app.listen(port, () => console.log(`AI Test Platform UI: http://localhost:${port}`));
+  const onListen = () => console.log(`AI Test Platform UI: http://localhost:${port}`);
+  const host = listenHost();
+  if (host) app.listen(port, host, onListen);
+  else app.listen(port, onListen);
 
   // No-op unless RUN_RETENTION_DAYS is set (TECH_DEBT.md TD-16) — see src/server/retention.ts.
   startRetentionJob();
@@ -3220,4 +4327,12 @@ if (isMain) {
   // Silent unless Playwright's ffmpeg is missing, in which case say so ONCE at startup rather
   // than letting every run discover it as a mystery "test failure" (TECH_DEBT.md TD-71).
   warnIfNoVideo();
+}
+
+/** A replay of a test-site project's saved tests may place orders on the saved host only (purchaseGuard.ts matches each address against it). */
+async function replayTestSiteHost(orgId: string | null, cases: { projectId: string }[]): Promise<{ testSiteHost?: string }> {
+  const first = cases[0];
+  if (!orgId || !first) return {};
+  const t = await testSiteSetting(orgId, first.projectId);
+  return t.enabled && t.host ? { testSiteHost: t.host } : {};
 }

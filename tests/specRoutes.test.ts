@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import request from "supertest";
-import { readFileSync, readdirSync, statSync, rmSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, statSync, rmSync, existsSync, mkdtempSync } from "node:fs";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -196,9 +197,14 @@ describe("the uploaded document is not stored anywhere under runs/ (test 15)", (
   function filesUnder(dir: string): string[] {
     if (!existsSync(dir)) return [];
     const out: string[] = [];
-    for (const name of readdirSync(dir)) {
+    // TD-212: listRunsRace / specScanRace create and delete folders under runs/ at the same time,
+    // so an entry can vanish between readdir and stat. A vanished entry holds nothing to check.
+    let names: string[] = [];
+    try { names = readdirSync(dir); } catch { return out; }
+    for (const name of names) {
       const p = path.join(dir, name);
-      const st = statSync(p);
+      let st;
+      try { st = statSync(p); } catch { continue; }
       if (st.isDirectory()) out.push(...filesUnder(p));
       else out.push(p);
     }
@@ -207,27 +213,27 @@ describe("the uploaded document is not stored anywhere under runs/ (test 15)", (
 
   it("after a real upload, no file under runs/ contains the document's bytes", async () => {
     flagOn();
-    const before = new Set(filesUnder("runs"));
-    // A marker that appears ONLY in the document — the model's answer below does not repeat it,
-    // so finding it anywhere on disk can only mean the document itself was written.
+    // Vitest forks isolate cwd. Use an empty runs tree so parallel replays cannot
+    // pollute the scan and large local artifact histories do not dominate this test.
+    const originalDir = process.cwd();
+    const isolatedDir = mkdtempSync(path.join(tmpdir(), "testbench-spec-upload-"));
     const marker = `DOC-ONLY-${randomUUID()}`;
-    geminiMock.mockResolvedValueOnce(modelAnswer({ rules: ["A Lead needs a phone number."] }));
-    const res = await upload(Buffer.from(`# Spec ${marker}\nA Lead needs a phone number.\n`), "spec.md");
-    expect(res.body.ok).toBe(true);
-
-    const created = filesUnder("runs").filter((f) => !before.has(f));
     try {
-      // The only thing intake may write is the distilled spec, in the cache's "spec" namespace.
-      for (const f of created) expect(f.split(path.sep).slice(0, 3)).toEqual(["runs", "_cache", "spec"]);
-      for (const f of filesUnder("runs")) {
+      process.chdir(isolatedDir);
+      geminiMock.mockResolvedValueOnce(modelAnswer({ rules: ["A Lead needs a phone number."] }));
+      const res = await upload(Buffer.from(`# Spec ${marker}\nA Lead needs a phone number.\n`), "spec.md");
+      expect(res.body.ok).toBe(true);
+      const created = filesUnder("runs");
+      expect(created.length).toBeGreaterThan(0);
+      for (const f of created) {
+        expect(f.split(path.sep).slice(0, 3)).toEqual(["runs", "_cache", "spec"]);
         expect(readFileSync(f).includes(marker), `document bytes found in ${f}`).toBe(false);
       }
     } finally {
-      // Only what intake itself may write. Anything else appeared because a live server was writing
-      // its own run at the same moment (00-input.json, events.ndjson); deleting it broke that run.
-      for (const f of created) if (f.split(path.sep).slice(0, 3).join("/") === "runs/_cache/spec") rmSync(f, { force: true });
+      process.chdir(originalDir);
+      rmSync(isolatedDir, { recursive: true, force: true });
     }
-  });
+  }, 90_000);
 });
 
 describe("flag ON — POST /api/spec/confirm", () => {

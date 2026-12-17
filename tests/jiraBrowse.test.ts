@@ -9,13 +9,14 @@ import { buildTicketJql, MAX_BATCH_TICKETS } from "../src/jira/browse.js";
 import { summariseRun } from "../src/runStore.js";
 
 /**
- * D-87 — "Browse Jira". Atlassian is faked by stubbing global fetch: no network, no cost. URLs and
+ * D-95 — "Browse Jira". Atlassian is faked by stubbing global fetch: no network, no cost. URLs and
  * reply shapes are the ones in the REST v3 OpenAPI spec.
  */
 
 const CLOUD = "11111111-2222-3333-4444-555555555555";
 const API = `https://api.atlassian.com/ex/jira/${CLOUD}/rest/api/3`;
-const RUN_ID = "2026-12-01T00-00-00-000Z-d87d87d8";
+// Dated far ahead: History lists the newest 20 runs, and a machine with real runs would push an older one out.
+const RUN_ID = "2099-12-01T00-00-00-000Z-d87d87d8";
 const RUN_DIR = path.resolve("runs", RUN_ID);
 
 type Call = { url: string; init?: RequestInit };

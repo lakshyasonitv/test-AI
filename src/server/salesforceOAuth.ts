@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { isFrontdoorRef, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
+import { signsInThroughConnection, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
 import { rememberRunSecretStrings } from "../runSecrets.js";
 import { currentRunId } from "../runContext.js";
 import { getServiceClient } from "../db.js";
@@ -71,7 +71,7 @@ export function productionOrgsEnabled(): boolean {
   return process.env.SALESFORCE_PRODUCTION_ORGS_ENABLED === "true";
 }
 
-function isSalesforceHost(host: string): boolean {
+export function isSalesforceHost(host: string): boolean {
   const h = host.toLowerCase();
   // `.salesforce-setup.com` is Setup's own domain (<org>.my.salesforce-setup.com): the same org.
   return h.endsWith(".salesforce.com") || h.endsWith(".force.com") || h.endsWith(".salesforce-setup.com");
@@ -434,7 +434,7 @@ export function replaySessionFor(
   cases: ReadonlyArray<{ ir: { meta: { baseUrl?: string }; steps: ReadonlyArray<{ action: string; target?: { url?: string } }> } }>,
   rawConnectionId: unknown, orgId: string | null,
 ): { session: FrontdoorSession | null } | { code: "sf-connection-required" | "sf-connection-expired" | "sf-connection-wrong-org"; error: string } {
-  const signsIn = cases.some((c) => c.ir.steps.some((s) => s.action === "navigate" && isFrontdoorRef(s.target?.url)));
+  const signsIn = cases.some((c) => signsInThroughConnection(c.ir.steps));
   if (!signsIn) return { session: null };
   if (rawConnectionId === undefined || rawConnectionId === null || rawConnectionId === "") {
     return { code: "sf-connection-required", error: "These saved cases sign in through a Salesforce org connection. Connect the org, then replay." };
@@ -533,6 +533,26 @@ export function frontdoorSessionFor(
       });
       if (!res.ok) throw new Error(`Salesforce API POST ${path.split("?")[0]} answered HTTP ${res.status}`);
       return res.json();
+    },
+    apiSend: async (method, path, body) => {
+      if (!path.startsWith("/") || path.includes("://") || path.includes("..") || path.includes("//")) {
+        throw new Error("Salesforce API path is not allowed");
+      }
+      await refreshIfOld(c, cfg, fetchImpl);
+      const runId = currentRunId();
+      if (runId) rememberRunSecretStrings(runId, [c.accessToken]);
+      const res = await fetchImpl(`${c.instanceUrl}/services/data/${SF_API_VERSION}${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${c.accessToken}`, accept: "application/json",
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      // 204 and non-JSON answers have no body to parse.
+      const parsed = await res.json().then((b: any) => b, () => null).catch(() => null);
+      return { status: res.status, body: parsed ?? null };
     },
   };
 }

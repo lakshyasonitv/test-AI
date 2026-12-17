@@ -1,0 +1,90 @@
+{
+ "task": "intake-reworded",
+ "hash": "ffe5f64520257591",
+ "agent": "4c333587af2ae4d2",
+ "model": "azure:main",
+ "recordedAt": "2026-12-14T06:31:54.292Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Fill applicant fields\",\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
+   "tokens": 1384,
+   "in": 1053,
+   "out": 331,
+   "cacheRead": 0,
+   "ms": 6825,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
+   "tokens": 1200,
+   "in": 1113,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 2462,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Email address\"}",
+   "tokens": 1203,
+   "in": 1116,
+   "out": 87,
+   "cacheRead": 1024,
+   "ms": 2738,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
+   "tokens": 1215,
+   "in": 1128,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 2289,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
+   "tokens": 1233,
+   "in": 1147,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 2009,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Upload file\",\"Submit application\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"description or name of the supporting file\"}],\"expect\":[\"Native file input with id \\\"file-1\\\" will be used to attach the supplied file before submitting\"]}",
+   "tokens": 1574,
+   "in": 1120,
+   "out": 454,
+   "cacheRead": 0,
+   "ms": 5274,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Fill in application\",\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"file to attach (path of the uploaded supporting document)\"}]}",
+   "tokens": 1630,
+   "in": 1129,
+   "out": 501,
+   "cacheRead": 0,
+   "ms": 5903,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
+   "tokens": 1244,
+   "in": 1158,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 2138,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1138,
+   "in": 1124,
+   "out": 14,
+   "cacheRead": 0,
+   "ms": 2108,
+   "finish": "stop"
+  }
+ ]
+}

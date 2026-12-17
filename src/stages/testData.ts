@@ -58,6 +58,39 @@ export function valueFor(f: OrgField, locale = "en-US"): string | undefined {
   return v === undefined ? undefined : fitToField(v, f, locale);
 }
 
+/**
+ * What the agent's fill-form skill types into an ordinary web form field: chosen by CODE from the input's
+ * type, then its label words, never by the model. The value keeps run tokens ({{uid}}, {{phone}}), so the
+ * trial and every replay of the saved test each type fresh, unique data (resolveRunTokens, text.ts).
+ */
+export function formFieldValue(f: { type?: string; label: string; purpose?: string; maxLength?: number; min?: string; max?: string }): string {
+  const type = (f.type ?? "text").toLowerCase();
+  const words = (f.label + " " + (f.purpose ?? "")).toLowerCase();
+  const first = pick(FIRST, "first"), last = pick(LAST, "last");
+  let v: string;
+  if (type === "email" || /e-?mail/.test(words)) v = "qa+" + UNIQUE_TOKEN + "@example.com";
+  else if (type === "tel" || /phone|mobile|telephone/.test(words)) v = (f.maxLength && f.maxLength < 12) || /\b10\s*digits?\b/.test(words) ? PHONE_TOKEN : "+1" + PHONE_TOKEN;
+  else if (type === "url") v = "https://example.com";
+  else if (type === "date") v = "2030-06-15";
+  else if (type === "time") v = "10:30";
+  else if (type === "number" || type === "range" || type === "spinbutton") {
+    const lo = Number(f.min), hi = Number(f.max);
+    v = String(Math.min(Number.isFinite(hi) ? hi : 5, Math.max(Number.isFinite(lo) ? lo : 5, 5)));
+  }
+  else if (/zip|postal/.test(words)) v = "94105";
+  else if (/company|organi[sz]ation|employer|business/.test(words)) v = pick(FIRM, "firm") + " " + pick(FIRM_KIND, "kind");
+  else if (/first name|given name/.test(words)) v = first;
+  else if (/last name|surname|family name/.test(words)) v = last;
+  else if (/job title|position|occupation/.test(words)) v = pick(TITLE, "title");
+  else if (/city|town/.test(words)) v = "San Francisco";
+  else if (/address|street/.test(words)) v = "1 Market Street";
+  else if (/country/.test(words)) v = "United States";
+  else if (type === "textarea" || /description|message|comment|details|notes?|reason|feedback/.test(words)) v = "Automated test submission " + UNIQUE_TOKEN + ".";
+  else if (/name|applicant/.test(words)) v = first + " " + last;
+  else v = "Test entry";
+  return fitToField(v, { type: "String", length: f.maxLength } as Parameters<typeof fitToField>[1]);
+}
+
 /** How long a run token is once typed ({{uid}} is a 6-character code, {{phone}} 10 digits). */
 const typedLength = (v: string) => v.replace(/\{\{uid\}\}/g, "xxxxxx").replace(/\{\{phone\}\}/g, "0000000000").replace(/\{\{date:[^}]*\}\}/g, "00/00/0000").length;
 

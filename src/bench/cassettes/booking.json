@@ -1,0 +1,54 @@
+{
+ "task": "booking",
+ "hash": "d29ed9bf7c5567fa",
+ "agent": "4c333587af2ae4d2",
+ "model": "azure:main",
+ "recordedAt": "2026-12-14T06:32:18.429Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"select country\",\"choose plan\",\"submit booking\"],\"fields\":[{\"role\":\"combobox\",\"name\":\"Country\",\"purpose\":\"destination country\"},{\"role\":\"radio\",\"name\":\"Basic\",\"purpose\":\"selected plan option\"}]}",
+   "tokens": 1600,
+   "in": 1094,
+   "out": 506,
+   "cacheRead": 0,
+   "ms": 5492,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"select\",\"role\":\"combobox\",\"name\":\"Country\"}",
+   "tokens": 1226,
+   "in": 1139,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 2283,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"check\",\"role\":\"radio\",\"name\":\"Basic\"}",
+   "tokens": 1217,
+   "in": 1131,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 2359,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Book\"}",
+   "tokens": 1237,
+   "in": 1151,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 2283,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1096,
+   "in": 1082,
+   "out": 14,
+   "cacheRead": 0,
+   "ms": 2818,
+   "finish": "stop"
+  }
+ ]
+}

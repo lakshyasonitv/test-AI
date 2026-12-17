@@ -2,14 +2,14 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 
 /**
- * D-87 — the "Browse Jira" panel in public/app.js keeps the platform's UI rules (CLAUDE.md rules 3
+ * D-95 — the "Browse Jira" panel in public/app.js keeps the platform's UI rules (CLAUDE.md rules 3
  * and 4), and starts runs only through the ordinary POST /api/runs.
  */
 
-const APP = readFileSync("public/app.js", "utf8");
-const CSS = readFileSync("public/style.css", "utf8");
+const APP = readFileSync("public/app.js", "utf8").replace(/\r\n/g, "\n"); // Windows checkouts have CRLF
+const CSS = readFileSync("public/style.css", "utf8").replace(/\r\n/g, "\n");
 
-const START = '// "Browse Jira" (D-87)';
+const START = '// "Browse Jira" (D-95)';
 const s = APP.indexOf(START);
 const e = APP.indexOf("\n}\n", APP.indexOf("function paintJiraBrowse"));
 const BLOCK = APP.slice(s, e);
@@ -45,9 +45,17 @@ describe("the Browse Jira panel in app.js", () => {
     expect(CODE).toContain('api("/api/runs", {');
     expect(CODE).toContain("gateReview: true");
     expect(CODE).toMatch(/JSON\.stringify\(\{ prompt: story\.promptText, url, coverage, options, projectId: project\.id \}\)/);
-    // The only other write is noting the ticket on the run, for History.
-    expect(CODE.match(/method: "POST"/g)).toHaveLength(2);
+    // The only other writes: noting the ticket on the run (History), and "+ New project".
+    expect(CODE.match(/method: "POST"/g)).toHaveLength(3);
     expect(CODE).toContain("/jira-ticket`");
+    expect(CODE).toContain('api("/api/projects", {');
+  });
+
+  it('"+ New project" is drawn only for admins and owners, and asks for just a name and a website', () => {
+    expect(CODE).toMatch(/function jbCanCreateProject\(\) \{\s*return !auth\.required \|\| \(!!auth\.role && roleAtLeast\(auth\.role, "admin"\)\);/);
+    expect(CODE).toContain("${jbCanCreateProject() ? (jb.newProj ?");
+    expect(CODE).toContain("JSON.stringify({ name, baseUrl: url })");
+    expect(CODE.match(/data-jbr="np[a-z]+"/g)?.sort()).toEqual(['data-jbr="npname"', 'data-jbr="npurl"']);
   });
 
   it("can't select more than the batch limit", () => {

@@ -335,6 +335,15 @@ export async function attemptHeal(args: HealArgs): Promise<HealResult | null> {
     return null;
   }
 
+  // A code-only check (alert_contains) in the middle of the case is not "the conclusion", but a heal
+  // regenerates the IR through the model, which may not write one (ir.ts refuses it). A heal that
+  // lost one would pass a test that no longer checks the alert: reject it, as for the final assertion.
+  const codeOnlyChecks = (x: IR) => JSON.stringify(x.steps.filter((s) => s.action === "assert" && s.assertion === "alert_contains").map((s) => s.value ?? ""));
+  if (codeOnlyChecks(healedIr) !== codeOnlyChecks(ir)) {
+    console.log("[heal] rejected: the regenerated test lost or changed an alert check the original had");
+    return null;
+  }
+
   // A heal that truncates isn't a heal: it means the failing step still can't be grounded even
   // against a fresh snapshot (genuinely gone, not just renamed), and toIR silently fell back to
   // the safe prefix. Running just that prefix would "pass" without ever exercising the thing

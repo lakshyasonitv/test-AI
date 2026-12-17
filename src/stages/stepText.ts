@@ -59,7 +59,9 @@ export const STEP_VOCABULARY: readonly string[] = [
   `Click on button "Name"`,
   `Type "value" into textbox "Name"`,
   `Choose "option" from combobox "Name"`,
+  `Upload "file.pdf" to button "Upload"`,
   `Check checkbox "Name"`,
+  `Uncheck checkbox "Name"`,
   `Press the Enter key`,
   `Wait briefly`,
   `Check that button "Name" appears on the page`,
@@ -75,6 +77,9 @@ export const STEP_VOCABULARY: readonly string[] = [
 /** Mirror of `formatIrStep` in public/app.js. Kept identical by tests/stepText.test.ts. */
 export function formatIrStep(step: Step | null | undefined): string {
   if (!step || typeof step !== "object") return String(step);
+  // PERSONAS_ENABLED: a step assigned to a persona reads "As Learner: Click on …". parseIrStep
+  // reads the prefix back, so the assignment survives editing. No persona, no prefix: unchanged.
+  if (step.persona) return `As ${step.persona}: ${formatIrStep({ ...step, persona: undefined })}`;
   const action = step.action;
   const target = step.target;
   const targetDesc = target?.name
@@ -104,8 +109,10 @@ export function formatIrStep(step: Step | null | undefined): string {
       return `Click on ${targetDesc}`;
     case "select":
       return `Choose "${step.value ?? ""}" from ${targetDesc}`;
+    case "upload":
+      return `Upload "${(step.assets ?? (step.asset ? [step.asset] : [])).map((a) => a.fileName).join(", ") || "file"}" to ${targetDesc}${step.uploadMode === "drop" ? " by drag and drop" : ""}`;
     case "check":
-      return `Check ${targetDesc}`;
+      return `${step.value === "false" ? "Uncheck" : "Check"} ${targetDesc}`;
     case "press":
       return `Press the ${step.value ?? ""} key`;
     case "wait":
@@ -117,6 +124,9 @@ export function formatIrStep(step: Step | null | undefined): string {
       if (assertion === "hidden") return `Check that ${targetDesc} is not shown`;
       if (assertion === "url_contains") return `Check the page address contains "${step.value || target?.url || ""}"`;
       if (assertion === "opens_url_contains") return `Check that ${targetDesc} opens an address containing "${step.value || ""}"`;
+      // Page-level: the alert the step before this one raised (generator.ts, ALERT_WATCH_HELPER).
+      if (assertion === "alert_contains") return `Check an alert says "${step.value || ""}"`;
+      if (assertion === "count_equals") return `Check that there ${step.value === "1" ? "is" : "are"} ${step.value || "0"} of ${targetDesc} on the page`;
       // A record field's value (Target.field): read inside that field on the record page, not anywhere.
       if (target?.field && (assertion === "text_contains" || assertion === "text_equals")) return `Check that the "${target.field}" field shows "${step.value || ""}"`;      if (assertion === "text_contains") return `Check that the text "${step.value || ""}" is displayed`;
       if (assertion === "text_equals") return `Check that the text "${step.value || ""}" is displayed`;
@@ -218,6 +228,23 @@ function mergeTarget(parsed: Target, base: Target | undefined): { target: Target
  */
 export function parseIrStep(text: string, base?: Step, idHint?: string): ParseResult {
   const raw = String(text ?? "").trim();
+  if (base && raw === formatIrStep(base).trim()) return { ok: true, step: base, changed: false, targetChanged: false };
+  // PERSONAS_ENABLED: "As Learner: <sentence>" assigns the step; the sentence itself is read exactly
+  // as before. Removing the prefix moves the step back to the default user. Which personas exist is
+  // checked where the IR is saved and run (personas.ts personaProblems), not here.
+  const m = /^As\s+([A-Za-z][A-Za-z0-9 _-]{0,29}):\s+([\s\S]+)$/.exec(raw);
+  const persona = m ? m[1].trim() : undefined;
+  let bareBase: Step | undefined;
+  if (base) { const { persona: _p, ...b } = base; bareBase = b; }
+  const r = parseIrStepBare(m ? m[2] : raw, bareBase, idHint);
+  if (!r.ok) return r;
+  const { persona: _q, ...rest } = r.step;
+  const step: Step = persona ? { ...rest, persona } : rest;
+  return { ...r, step, changed: r.changed || (base?.persona ?? "") !== (persona ?? "") };
+}
+
+function parseIrStepBare(text: string, base?: Step, idHint?: string): ParseResult {
+  const raw = String(text ?? "").trim();
   if (!raw) return { ok: false, error: "a step cannot be blank" };
 
   // Fast path, and the guarantee: an unedited sentence is the step it came from. Nothing is
@@ -249,6 +276,12 @@ export function parseIrStep(text: string, base?: Step, idHint?: string): ParseRe
     const changed = !base || base.assertion !== "url_contains" || (base.value || base.target?.url || "") !== value;
     return { ok: true, step: { ...(base ?? { id, action: "assert" }), id, action: "assert", assertion: "url_contains", value, target: undefined }, changed, targetChanged: false };
   }
+  if ((m = /^Check an alert says\s+"([\s\S]*)"$/i.exec(raw))) {
+    // Page-level like the address check: no target. Reading it onto the base keeps every other field.
+    const value = m[1];
+    const changed = !base || base.assertion !== "alert_contains" || (base.value ?? "") !== value;
+    return { ok: true, step: { ...(base ?? { id, action: "assert" }), id, action: "assert", assertion: "alert_contains", value, target: undefined }, changed, targetChanged: false };
+  }
   if ((m = /^Check that the text\s+"([\s\S]*)"\s+is displayed$/i.exec(raw))) {
     const value = m[1];
     // text_contains and text_equals render identically. Preserve whichever the base used;
@@ -265,6 +298,13 @@ export function parseIrStep(text: string, base?: Step, idHint?: string): ParseRe
     const same = base?.target?.field === field;
     const changed = !base || !same || (base.value ?? "") !== value || base.action !== "assert" || (base.assertion !== "text_contains" && base.assertion !== "text_equals");
     return { ok: true, step: { ...(base ?? { id, action: "assert" }), id, action: "assert", assertion, value, target: same ? base!.target : { field } }, changed, targetChanged: false };
+  }
+  if ((m = /^Check that there (?:is|are)\s+(\d+) of\s+([\s\S]+?)\s+on the page$/i.exec(raw))) {
+    const parsed = parseTargetDesc(m[2]);
+    if (!parsed) return { ok: false, error: `step ${id}: could not read "${m[2]}" — write it as role "name"` };
+    const { target, changed: tChanged } = mergeTarget(parsed, base?.target);
+    const changed = tChanged || !base || base.assertion !== "count_equals" || base.value !== m[1];
+    return { ok: true, step: { ...(base ?? { id, action: "assert" }), id, action: "assert", assertion: "count_equals", target, value: m[1] }, changed, targetChanged: tChanged };
   }
   const ASSERT_FORMS: [RegExp, Step["assertion"]][] = [
     [/^Check that\s+([\s\S]+?)\s+appears on the page$/i, "visible"],
@@ -298,6 +338,21 @@ export function parseIrStep(text: string, base?: Step, idHint?: string): ParseRe
     const changed = tChanged || !base || base.action !== "click";
     return { ok: true, step: { ...(base ?? { id, action: "click" }), id, action: "click", target, value: keep(base?.value, undefined) }, changed, targetChanged: tChanged };
   }
+  if ((m = /^Upload\s+"([\s\S]*)"\s+to\s+([\s\S]+?)(?:\s+by drag and drop)?$/i.exec(raw))) {
+    const baseAssets = base?.assets ?? (base?.asset ? [base.asset] : []);
+    if (!baseAssets.length || base?.action !== "upload") {
+      return { ok: false, error: `step ${id}: choose files through the recorder so Testbench can store the asset securely` };
+    }
+    const parsed = parseTargetDesc(m[2]);
+    if (!parsed) return { ok: false, error: `step ${id}: could not read "${m[2]}" — write it as role "name"` };
+    const { target, changed: tChanged } = mergeTarget(parsed, base.target);
+    const names = baseAssets.map((a) => a.fileName).join(", ");
+    const changed = tChanged || m[1] !== names;
+    if (m[1] !== names) {
+      return { ok: false, error: `step ${id}: replace the file through the recorder instead of renaming its metadata` };
+    }
+    return { ok: true, step: { ...base, id, action: "upload", target }, changed, targetChanged: tChanged };
+  }
   if ((m = /^Choose\s+"([\s\S]*)"\s+from\s+([\s\S]+)$/i.exec(raw))) {
     const value = m[1];
     const parsed = parseTargetDesc(m[2]);
@@ -319,12 +374,20 @@ export function parseIrStep(text: string, base?: Step, idHint?: string): ParseRe
     return { ok: true, step: { ...(base ?? { id, action: "wait" }), id, action: "wait", target: keep(base?.target, undefined), value: keep(base?.value, undefined) }, changed, targetChanged: false };
   }
   // Last, so every `Check that ...` assert form above wins over it.
+  if ((m = /^Uncheck\s+([\s\S]+)$/i.exec(raw))) {
+    const parsed = parseTargetDesc(m[1]);
+    if (parsed) {
+      const { target, changed: tChanged } = mergeTarget(parsed, base?.target);
+      const changed = tChanged || !base || base.action !== "check" || base.value !== "false";
+      return { ok: true, step: { ...(base ?? { id, action: "check" }), id, action: "check", target, value: "false" }, changed, targetChanged: tChanged };
+    }
+  }
   if ((m = /^Check\s+([\s\S]+)$/i.exec(raw))) {
     const parsed = parseTargetDesc(m[1]);
     if (parsed) {
       const { target, changed: tChanged } = mergeTarget(parsed, base?.target);
-      const changed = tChanged || !base || base.action !== "check";
-      return { ok: true, step: { ...(base ?? { id, action: "check" }), id, action: "check", target, value: keep(base?.value, undefined) }, changed, targetChanged: tChanged };
+      const changed = tChanged || !base || base.action !== "check" || base.value === "false";
+      return { ok: true, step: { ...(base ?? { id, action: "check" }), id, action: "check", target, value: undefined }, changed, targetChanged: tChanged };
     }
   }
 
@@ -333,7 +396,7 @@ export function parseIrStep(text: string, base?: Step, idHint?: string): ParseRe
     error:
       `step ${id}: could not read "${raw}". Write one of: ` +
       `Go to /path · Click on button "Name" · Type "value" into textbox "Name" · ` +
-      `Choose "option" from combobox "Name" · Check checkbox "Name" · Press the Enter key · ` +
+      `Choose "option" from combobox "Name" · Upload "file.pdf" to button "Upload" · Check checkbox "Name" · Uncheck checkbox "Name" · Press the Enter key · ` +
       `Check that button "Name" appears on the page · Check that the text "..." is displayed · ` +
       `Check the page address contains "/path"`,
   };

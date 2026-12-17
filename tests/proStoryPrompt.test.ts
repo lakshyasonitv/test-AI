@@ -129,7 +129,7 @@ describe("the planner reads the story", () => {
 // ------------------------------------------------------------------------------------------------
 // The browser half, evaluated from public/app.js.
 
-const APP = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const APP = readFileSync(new URL("../public/app.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 function slice(from: string, to: string): string {
   const s = APP.indexOf(from);
   const e = APP.indexOf(to, s);

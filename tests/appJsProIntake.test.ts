@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
  * toggling `.hidden` or by calling showView.
  */
 
-const APP = readFileSync("public/app.js", "utf8");
+const APP = readFileSync("public/app.js", "utf8").replace(/\r\n/g, "\n");
 const CSS = readFileSync("public/style.css", "utf8");
 
 const START = "// Pro document intake (SPEC_INTAKE_ENABLED)";

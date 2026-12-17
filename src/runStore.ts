@@ -183,7 +183,7 @@ export interface RunSummary {
    */
   artifactsAvailable?: false;
   /**
-   * ADDITIVE (D-87): the Jira ticket this run was started from by "Browse Jira", present only when
+   * ADDITIVE (D-95): the Jira ticket this run was started from by "Browse Jira", present only when
    * that run wrote `jira-ticket.json`. Absent on every other run, so their rows keep their shape.
    */
   jiraKey?: string;
@@ -257,7 +257,7 @@ export function summariseRun(runId: string): RunSummary {
 
   // Read suite summary if available
   const suiteSummary = readJson(runId, "07-suite-summary.json") as RunSummary["suite"] | undefined;
-  // D-87: only "Browse Jira" writes this file; a malformed one is ignored, never a failed listing.
+  // D-95: only "Browse Jira" writes this file; a malformed one is ignored, never a failed listing.
   let jiraKey: string | undefined;
   try {
     const t = readJson(runId, "jira-ticket.json") as { key?: unknown } | undefined;
@@ -332,16 +332,17 @@ export function summariseMissingRun(row: {
 export function listRuns(ids: string[] = allRunIds()): RunSummary[] {
   // A folder deleted after `ids` was read (DELETE /api/runs/:runId, retention, another process) is
   // skipped, and the next id takes its slot. It used to throw ENOENT out of summariseRun and turn the
-  // whole History list into a 500 (TD-186). Only ENOENT is skipped: every read in summariseRun is
-  // existsSync-guarded or names a folder allRunIds just saw, so a run that is not being deleted
-  // cannot raise it. Any other error (a corrupt events.ndjson, say) still throws, as before.
+  // whole History list into a 500 (TD-186). Windows can report EPERM while opening a file
+  // pending deletion. Omit that inaccessible entry from this listing. Parsing errors still surface.
   const diskRuns: RunSummary[] = [];
   for (const id of ids) {
     if (diskRuns.length === 20) break;
     try {
       diskRuns.push(summariseRun(id));
     } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
+      const { code, syscall } = err as NodeJS.ErrnoException;
+      if (code === "ENOENT" || (process.platform === "win32" && code === "EPERM" && syscall === "open")) continue;
+      throw err;
     }
   }
   shadowCompareRuns(diskRuns); // no await: never blocks or alters the response

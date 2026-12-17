@@ -90,6 +90,8 @@ export const DomForm = z.object({
   name: z.string().default(""),
   fields: z.array(FormField).default([]),
   ariaLabel: z.string().default(""),
+  /** Labels of the buttons inside this form (optional; never sent to a prompt, see toLiteModel). */
+  buttons: z.array(z.string()).optional(),
 });
 export type DomForm = z.infer<typeof DomForm>;
 
@@ -328,6 +330,13 @@ export const AuthOutcome = z.object({
    * every other run, so their AppModel and every key built from it are unchanged.
    */
   frontdoor: z.boolean().optional(),
+  /**
+   * True when the site signs in with a one-time code sent by SMS: a login form whose only entry
+   * is a phone number, with an OTP/verification-code button and no password box anywhere (see
+   * `detectOtpLogin`, otpLogin.ts). A person has to type the code, so the run cannot pass that
+   * login. ABSENT on every other run, so their AppModel and every cache key are unchanged.
+   */
+  otpLogin: z.boolean().optional(),
 });
 export type AuthOutcome = z.infer<typeof AuthOutcome>;
 
@@ -623,7 +632,7 @@ export function toLiteModel(model: AppModel): AppModel {
       elements: capElements(p.elements, caps.elements).map(({ role, name, concept }) => ({ role, name, concept })),
       // Preserve DOM summary fields even in lite model — they're small and useful
       ...(p.forms && p.forms.length > 0 ? {
-        forms: p.forms.slice(0, caps.forms).map((f) => ({ ...f, fields: promptFormFields(f, caps.formFields) as typeof f.fields })),
+        forms: p.forms.slice(0, caps.forms).map(({ buttons: _buttons, ...f }) => ({ ...f, fields: promptFormFields(f, caps.formFields) as typeof f.fields })),
       } : {}),
       ...(p.navigation && p.navigation.length > 0 ? {
         navigation: capNavTree(p.navigation, 0, caps.navDepth, { remaining: caps.navNodes }),
@@ -712,7 +721,7 @@ export function toMicroModel(
       elements: capped.map(({ role, name, concept, compressed: c, count }) =>
         ({ role, name, concept, ...(c ? { compressed: c, count } : {}) })),
       ...(targetPage.forms && targetPage.forms.length > 0 ? {
-        forms: targetPage.forms.slice(0, 2).map(f => ({
+        forms: targetPage.forms.slice(0, 2).map(({ buttons: _buttons, ...f }) => ({
           ...f, fields: promptFormFields(f, 20) as typeof f.fields,
         })),
       } : {}),

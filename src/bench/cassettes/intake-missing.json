@@ -1,0 +1,81 @@
+{
+ "task": "intake-missing",
+ "hash": "ae7ab096350811c9",
+ "agent": "4c333587af2ae4d2",
+ "model": "azure:main",
+ "recordedAt": "2026-12-14T05:53:18.943Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill application\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
+   "tokens": 1338,
+   "in": 1072,
+   "out": 266,
+   "cacheRead": 1024,
+   "ms": 4715,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
+   "tokens": 1219,
+   "in": 1132,
+   "out": 87,
+   "cacheRead": 1024,
+   "ms": 2567,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Email address\"}",
+   "tokens": 1222,
+   "in": 1135,
+   "out": 87,
+   "cacheRead": 1024,
+   "ms": 3115,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
+   "tokens": 1171,
+   "in": 1148,
+   "out": 23,
+   "cacheRead": 0,
+   "ms": 1861,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
+   "tokens": 1253,
+   "in": 1167,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 1809,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"display or enter the filename of the supporting document to attach\"}]}",
+   "tokens": 1828,
+   "in": 1139,
+   "out": 689,
+   "cacheRead": 0,
+   "ms": 6412,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
+   "tokens": 1365,
+   "in": 1151,
+   "out": 214,
+   "cacheRead": 1024,
+   "ms": 3253,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"done\"}",
+   "tokens": 1205,
+   "in": 1191,
+   "out": 14,
+   "cacheRead": 1024,
+   "ms": 2505,
+   "finish": "stop"
+  }
+ ]
+}

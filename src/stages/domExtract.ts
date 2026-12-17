@@ -35,6 +35,8 @@ export interface CrawlResponse {
   cleaned_html: string;
   forms: Array<{
     action: string; method: string; id: string; name: string; aria_label: string;
+    /** Labels of the buttons/submit controls INSIDE this form. Omitted when it has none. */
+    buttons?: string[];
     fields: Array<{
       tag: string; input_type: string; name: string; placeholder: string; label: string;
       required: boolean; value: string; options: string[]; id: string; aria_label: string;
@@ -286,9 +288,23 @@ function extractForms($: CQ, baseUrl: string): CrawlResponse["forms"] {
         options, id: fieldId, aria_label: attr($in, "aria-label"),
       });
     });
+    // Which controls belong to THIS form: the model otherwise cannot tell that a "Send OTP" button sits in
+    // the form with the phone box rather than in some other form on the page (otpLogin.ts).
+    // Recorded only for a form that could be a phone-number sign-in (one entry box, a phone, no password),
+    // so every other form serialises exactly as before.
+    const entries = fields.filter((f) => ["text", "email", "tel", "number", "search", "url", "password", "textarea"].includes(f.tag === "textarea" ? "textarea" : f.input_type));
+    const phoneOnly = entries.length === 1 && (entries[0].input_type === "tel"
+      || (entries[0].input_type === "text" && /phone|mobile|मोबाइल|फ़ोन|फोन/i.test(`${entries[0].name} ${entries[0].label} ${entries[0].placeholder} ${entries[0].id}`)));
+    const buttons: string[] = [];
+    if (phoneOnly) $form.find("button, input[type=submit], input[type=button], [role=button]").each((__, b) => {
+      const $b = $(b);
+      const label = text($b) || attr($b, "value") || attr($b, "aria-label");
+      if (label && buttons.length < 8) buttons.push(label);
+    });
     forms.push({
       action: absUrl(attr($form, "action"), baseUrl), method: attr($form, "method", "GET").toUpperCase(),
       id: attr($form, "id"), name: attr($form, "name"), fields, aria_label: attr($form, "aria-label"),
+      ...(buttons.length ? { buttons } : {}),
     });
   });
   return forms;

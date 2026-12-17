@@ -6,7 +6,7 @@ import type { AppModel } from "../schema/appModel.js";
 import type { IR, Step } from "../schema/ir.js";
 import { runStepLive, prepareReplayPage } from "./liveExtend.js";
 import { resolveLive, resolveScope } from "./targetResolver.js";
-import { credentialFieldMap, credentialKindForStep, lastFillIndexByKind, redactCredentials, credentialEnvVars, type Credentials, type CredentialKind } from "./credentials.js";
+import { credentialFieldMap, credentialKindForStep, lastFillIndexByKind, redactCredentials, credentialEnvVars, type Credentials, type CredentialFieldMap } from "./credentials.js";
 import { isAuthTriggeringStep, waitForAuthSettle } from "./authSettle.js";
 import { trackNetwork, waitForNetworkSettle } from "./networkSettle.js";
 import { stepLabel, generateSpec } from "./generator.js";
@@ -288,7 +288,7 @@ const OPPOSITE_ACTION = /\b(cancel|delete|remove|discard|reset|logout|log out|si
 const UTILITY_DECOY = /\b(privacy|terms|conditions|help|support|cookie|feedback|sign in|log in|register|create account|skip to)\b/i;
 const UTILITY_URL = /\/(signin|login|help|privacy|terms|cookie)/i;
 
-export function repairable(step: Step, fieldMap?: Map<string, CredentialKind>): boolean {
+export function repairable(step: Step, fieldMap?: CredentialFieldMap): boolean {
   return !!ROLES_FOR[step.action] && !!step.target && !credentialKindForStep(step, fieldMap);
 }
 

@@ -34,6 +34,7 @@ const ALL_STEPS: Step[] = SAVED.flatMap((c) => c.ir.steps);
 /** Steps the fixture cannot cover, because no saved case happens to use them yet. */
 const SYNTHETIC: Step[] = [
   { id: "y1", action: "check", target: { role: "checkbox", name: "Remember me" } },
+  { id: "y1b", action: "check", target: { role: "checkbox", name: "Remember me" }, value: "false" },
   { id: "y2", action: "press", target: { role: "textbox", name: "Search" }, value: "Enter" },
   { id: "y3", action: "assert", assertion: "hidden", target: { role: "button", name: "Sign In" } },
   { id: "y4", action: "assert", assertion: "enabled", target: { role: "button", name: "Save" } },
@@ -50,6 +51,11 @@ const SYNTHETIC: Step[] = [
   { id: "y14", action: "assert", assertion: "text_equals", target: { field: "Zq Heat" }, value: "Zq Hot" },
   // Back to a record the test created (salesforceFrontdoor.recordRef): edited like any "Go to".
   { id: "y15", action: "navigate", target: { url: "${record:Zq_Parent__c:1}" } },
+  // A native alert the step before raised (alert_contains, page-level: no target).
+  { id: "y16", action: "assert", assertion: "alert_contains", value: "Product added" },
+  // PERSONAS_ENABLED: steps assigned to a persona ("As Learner: …").
+  { id: "y16", action: "click", target: { role: "button", name: "Submit" }, persona: "Learner" },
+  { id: "y17", action: "fill", target: { role: "textbox", name: "Password" }, value: "${env:TEST_PASSWORD__SALES_MANAGER}", persona: "Sales Manager" },
 ];
 
 const CORPUS: Step[] = [...ALL_STEPS, ...SYNTHETIC];

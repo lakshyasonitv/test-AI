@@ -1,0 +1,81 @@
+{
+ "task": "intake",
+ "hash": "a5073922ae612519",
+ "agent": "4c333587af2ae4d2",
+ "model": "azure:main",
+ "recordedAt": "2026-12-14T05:52:27.155Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"applicant details\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant's full legal name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant contact email for correspondence and success check\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant contact phone number\"}]}",
+   "tokens": 1414,
+   "in": 1072,
+   "out": 342,
+   "cacheRead": 0,
+   "ms": 4775,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
+   "tokens": 1219,
+   "in": 1132,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 2354,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Email address\"}",
+   "tokens": 1222,
+   "in": 1135,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 2220,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
+   "tokens": 1236,
+   "in": 1149,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 1989,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
+   "tokens": 1254,
+   "in": 1168,
+   "out": 86,
+   "cacheRead": 0,
+   "ms": 2956,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit application\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"attach the required supporting document for the application (file placeholder)\"}]}",
+   "tokens": 1574,
+   "in": 1139,
+   "out": 435,
+   "cacheRead": 0,
+   "ms": 4975,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"file path for the supporting document to attach\"}]}",
+   "tokens": 1520,
+   "in": 1154,
+   "out": 366,
+   "cacheRead": 1024,
+   "ms": 4632,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
+   "tokens": 1333,
+   "in": 1183,
+   "out": 150,
+   "cacheRead": 1024,
+   "ms": 2261,
+   "finish": "stop"
+  }
+ ]
+}

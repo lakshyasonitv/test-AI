@@ -6638,11 +6638,202 @@ its screenshots without an Azure setting change. **Still open:** videos and trac
 with every run (no retention yet; free plan is 1 GB); mounting Azure Files at /app/runs remains the full fix.
 The History list still marks a run "artifacts no longer available" until one of its files is opened.
 
+### TD-204. A live trial that scrolled to reveal a section cannot be saved — Medium / Strategic — **Open**
+
+A record page can render a section (Salesforce related lists, the synthetic "Supporting documents" panel in
+`tests/livePdfTrial.test.ts`) only when it scrolls into view. The trial scrolls (`action: "scroll"`), but the IR has
+no scroll or reveal step, so the trial reports it as `unrecorded` and the run lands in `trial.replayGaps`: it passes,
+and Save is refused. A replay of such a path without the scroll would wait on a control that never renders. Needs a
+step kind that a generated spec and the live replay (`liveExtend.ts`) both execute; being researched, deliberately
+not added with D-86.
+
+### TD-205. A trial that needed a hand sign-in cannot be saved — High → Medium / Strategic — **Partly fixed (D-87)**
+
+While a trial waits for sign-in the person drives the browser; those clicks and keys are deliberately not recorded
+(rule 5, `handleInput` returns early for a PDF trial), so the saved steps would start on a signed-in page a replay
+does not have. `resumePdfTrial` adds a gap whenever it resumes from `waiting`. A fresh trial context has no cookies,
+so every real Salesforce trial hit this. **Fixed for a project bound to a Salesforce org connection (D-87):** the
+trial opens the org through the server-minted frontdoor, records a navigate to `FRONTDOOR_REF` as its first step,
+adds no gap, and the saved test signs in the same way on replay (`tests/trialSignIn.test.ts`, a stand-in frontdoor
+on 127.0.0.1). **Still open:** a project without a binding, or any non-Salesforce app, still needs a hand sign-in
+and stays unsaveable — the next kinds (a stored `${env:...}` credentials form with an optional TOTP, a saved
+session) are the user-approved follow-up, with secrets sealed (CLAUDE.md rule 5). Not yet proven on a real org.
+
+### TD-206. A round-trip trial's download comparison cannot be saved — Medium / Strategic — **Open**
+
+`verification: "round_trip"` passes only when the downloaded PDF's SHA-256 matches the submitted bytes
+(`nativePdfForm.ts compareDownloadedPdf`), and ticks the form's re-download checkbox in `prepareNativeUpload` without
+reporting it. The IR cannot express "download this and compare its bytes", so the trial reports the comparison as
+`unrecorded` and the run cannot be saved.
+
+### TD-207. A replayed upload does not check the stored file's SHA-256 — Medium / Accidental — **Open**
+
+An upload step's asset carries `size` and `sha256`, but the spec's `resolveTestAsset` (`generator.ts`) and the live
+`readTestAsset` read the bytes by reference and never compare them, so a file changed or truncated on disk is
+uploaded as if it were the recorded one. Being researched; not added with D-86.
+
+### TD-208. Test assets live on one machine's disk, and a trial's PDF is stored even when it is never saved — Medium / Infrastructure — **Open**
+
+`testAssetStore.ts` writes to `TESTBENCH_ASSET_DIR` (default `.testbench-assets`) on the server's local disk. A
+saved test whose asset is on another machine, or on a container revision that has since been replaced, fails with
+"Test file ... is unavailable on this runner" (the same class of loss as TD-203). The executor now forwards the
+folder to the Playwright child as an absolute path, so a custom folder works on one machine. Since D-86 a live
+trial also writes its PDF there the moment it is attached (`recordTrialEvent`), whether or not the run is saved,
+and nothing removes unreferenced assets.
+
+### TD-209. A saved trial's check is weaker than the evidence the trial itself required — Medium / Strategic — **Open**
+
+On a record, the trial passes only when `attachment()` finds the run's exact file title in a list row, link or
+button that is visible and not inside navigation, a dialog or an alert. The saved step is a plain "the text
+`QA-proof-{{uid}}` is displayed" check (`getByText(...).and(':visible')`, a substring match anywhere on the page).
+The run-unique name and the reload before the check keep a false pass unlikely, but a toast or error banner that
+named the file after the reload would satisfy it. For a native form the trial also required HTTP 2xx and no matched
+rejection; the saved steps check the name and the accepted confirmation line only.
+
+### TD-210. A saved "reopen" step stores the record's absolute URL — Low / Strategic — **Open**
+
+The trial reopens the record by reloading it, saved as `Go to <recordUrl>`: an absolute address of one record in one
+org. The replay reopens that same record, which is what the trial proved, but the test cannot move to another org
+or sandbox without editing the step, and a deleted record breaks it.
+
+### TD-211. The live-trial save gate is tested as a function, not through the HTTP route — Low / Accidental — **Open**
+
+`POST /api/recordings/:id/save` on a trial session is allowed only when `trialSaveRefusal` returns null (passed, no
+replay gaps); `index.ts recordingFor` makes that call. `tests/trialReplay.test.ts` checks `trialSaveRefusal` on real
+passed, gapped and unstarted trials, but no test drives the route itself, because saving needs the database
+(`saveCaseFromIr`). Before this gate the route refused every trial session with 409, which no test noticed either.
+
+### TD-212. `specRoutes.test.ts` "nothing under runs/" can fail when `listRunsRace.test.ts` runs at the same time — Low / Accidental — **Fixed 2026-12-01 (race scoped, timeout raised)**
+
+Seen 2026-12-01 in one full `npx vitest run` (1 failed of 3409): the test lists every file created under `runs/`
+during its upload and expects only `runs/_cache/spec/...`, but `listRunsRace.test.ts` was concurrently creating
+`runs/0000-listrace-*` folders. The file passed alone and the next full run was green (3386 passed, 23 skipped).
+The check should scope itself to files it could have caused (or the race test should use its own root), without
+dropping the assertion that the uploaded document's bytes never reach `runs/`. Seen again three times later that day
+(full runs of 3445 tests), with `specScanRace.test.ts` (`runs/0000-scanrace-*`) and the replay runs that the library
+and project sign-in route tests start (`runs/<run id>/`) as further racers. **Fix:** the "only `runs/_cache/spec`"
+check skips `runs/0000-*` (test fixtures) and `runs/<run id>/` (intake starts no run), and the walk and the byte check
+skip an entry that vanished mid-walk. The test reads every file under `runs/` (about 3,000, mostly
+`_cache`), which took 14-22 s on 2026-12-01 on a busy machine; that test now has a 90 s timeout. A cap or cleanup for `runs/_cache` would remove the cause. The byte check still reads every file that exists
+under `runs/`, so the assertion that the document never reaches disk is unchanged.
+
+### TD-213. Unattended replay has no caller, and `needsAttention` is not shown as its own thing — Medium / Strategic — **Open**
+
+`POST /api/replay/unattended` (D-87) records a run whose signing-in cases are `blocked` + `needsAttention` when the
+project's Salesforce connection is missing, expired or for another org — but nothing calls it yet (no scheduler or CI
+hook; deliberately out of scope). The flag travels on the case result and the suite summary only: `app.js`, the React
+run page, `htmlReport.ts` and `xlsxReport.ts` show such a case as an ordinary blocked one with its `blockedBy`
+sentence, and no list says "these projects need someone to reconnect the org". Needs a scheduler that calls the
+route, and a run/project-level "needs attention" view.
+
+### TD-214. Sign-in edge cases the binding does not cover yet — Low / Accidental — **Open**
+
+(1) `restoreConnection` returns null both when Salesforce refused the refresh token and for a passing network fault
+or missing key file, so `/api/replay/unattended` reports "the Salesforce connection expired" in both cases, and a
+live trial falls back to a hand sign-in. (2) The live trial treats any page on another origin than the start address
+as "needs sign-in" (`runPdfTrial`); a start address on the org's `my.salesforce.com` host that Salesforce redirects to
+its `lightning.force.com` host still waits for a person, and resuming adds the "by hand" gap even though nobody signed
+in. Start a bound trial on the Lightning host. (3) Binding a connection does not check it still works (doing so would
+fire a refresh grant outside a run, D-63); the first replay finds out.
+
+### TD-215. SMS-code sign-in is recognised structurally; the wall is decided by outcome — Low / Strategic — **Open**
+A site that signs in with a phone number plus an SMS code cannot be signed in by a run. Discovery marks `auth.otpLogin` (`otpLogin.ts`) when ONE form has a lone phone box, no password box, and a button inside that same form whose label is a whole OTP term (OTP, one-time code/password, verification code). Forms now record their own button labels (`DomForm.buttons`, never sent to a prompt); an AppModel saved before that field cannot be detected until it is re-discovered. A case is then `blocked` (not failed) when its OUTCOME is the wall AND comes after the step that fills that form's phone box or clicks its send-code button: its IR was cut short there by a grounding truncation (kinds `role-name`, `screen-uncaptured`, `disabled-target`, `navigate-url`, `text-target`; not run, so no real SMS is sent), or it ran and the failure analysis says the control missing is a later step. A missing public control before that step stays failed and still heals. `toIR` throws `NothingGroundedError` when no step grounded at all, and only that is blocked on such a site (a case that never reaches the form is judged by the same rule, so this one case can hide a public regression). Not covered: a site with both a password login and an SMS one (a password box anywhere rules the flag out), and a case that fails some other way behind the sign-in.
+
+### TD-216. The "Test site" switch is held in memory until its migration is applied — Medium / Strategic — **Open**
+The purchase guard (`src/agent/purchaseGuard.ts`) stops the agent before any real order or payment except on a sandbox allowlist, or on a project's start host (and subdomains) when an admin ticks "Test site: orders and payments here are not real" (`PUT /api/projects/:id/test-site`, admin only; who and when are recorded; shown on the run page). The setting lives in `project_test_site` (migration `20261203120000_project_test_site.sql`, WRITTEN BUT NOT APPLIED) and always in memory: until the migration is applied, a server restart turns every switch off again (the safe direction). Card fields and payment iframes still stop even on a test site, because a gateway's test mode cannot be detected. Also not covered yet: Enter pressed in a replayed (saved) test is not read from the steps (a replay blocks on the named purchase click, an address that completes an order, or a purchase click line in a hand-written script), and a purchase button inside a cross-origin iframe is outside the page's own DOM (only the provider-iframe signal reaches it), and a link whose href would complete an order is not checked on click. The guard covers the agent and saved-test replay only: the main pipeline (`orchestrator.ts`, `suiteRunner.ts`, `heal.ts` `runSpec`) still runs model-generated specs on any URL, so a generated test can click "Confirm order" on a real site. The replay block is also stricter than the brief: it applies to every saved test, not only agent-saved ones, and cannot be lifted until the switch exists.
+
+### TD-217. The model's own 'ask' can collect a PIN or OTP in plain text — Medium / Security — **Partly fixed 2026-12-10**
+**2026-12-10:** an `ask` whose question reads like a secret (`SECRET_QUESTION` in `src/agent/secrets.ts`: PIN, OTP, one-time, password, CVV, card, verification code) has its answer registered with `rememberSecret`, so every prompt, poll and report shows `[hidden]`; the action reads `Answered: [hidden]` and it is never proposed as a fact (`tests/interactiveAgent.test.ts`). **Still open:** the check is the question's wording, since an ask names no box; a secret asked in other words is still in plain text until it is typed into a password box.
+Found 2026-12-03 by G3 on Sprint 3a slice 3 (predates the slice). When the agent's model chooses the `ask` action and the person types a PIN/OTP, the answer is logged as 'Answered: <value>' (recorderSessions.ts:1014-1022), goes into the next prompt, and can be proposed as a fact. Slice 3's whole-word answer reuse can then type it into a non-secret 'PIN' box. Fix: for secret-worded questions (PIN, OTP, password, CVV, card), call rememberSecret, log 'Answered: [hidden]', skip proposeFact. Small follow-up after Sprint 3a merges; check with Garvit since recorderSessions.ts is shared.
+
+### TD-218. One explore's error stopped the whole server — High / Reliability — **Fixed 2026-12-10**
+Found 2026-12-10 in the first signed-in explore (demoblaze, run 856cc918). After the Cart link the page had no web address (a failed load: the route read "null/"); the sign-in check took the off-site page for a sign-in wall, `atWall` recorded it, `segs` in `src/explore/map.ts` threw `Invalid URL`, and `startTrialRun` (`src/server/recorderSessions.ts`) had no `.catch`, so the unhandled rejection exited the Node process and every person's run with it. Fixed three ways: `startTrialRun` catches any run error and ends that run Inconclusive with the reason; `segs` returns no segments for a route that is not an address; a page that is not http(s) while the run waits is "the page did not load" (the item is stuck, the run backtracks), never a sign-in wall (`src/explore/run.ts`). `tests/trialNeverCrashesServer.test.ts`. **Still open:** why that load failed; the same Cart click loaded normally on a re-run and in a script with the network guard on.
+
+### TD-219. An earlier step's late alert can still pass an `alert_contains` check — High / Correctness — **Fixed 2026-12-12**
+**2026-12-12:** `armAlertWatch` no longer uses `networkidle`. The spec tracks the page's fetch/XHR requests from page creation (`trackAlertRequests`, a `test.beforeEach`, only in a spec that has `alert_contains`), ignores ones open over 3 s or to a stream URL (as `networkSettle.ts` does), waits until none is in flight (cap 3 s), then the 500 ms quiet window, then arms. `tests/alertAssertion.e2e.test.ts` case j (an earlier step's alert after a 2.5 s fetch) fails the later check as it should; the specs of every stored IR without `alert_contains` are byte-identical (261 generated, hashes compared before and after). **Still open:** a bare `setTimeout` alert later than the 500 ms quiet window (no request to wait for) still lands in the next step's watch; a request the earlier step starts after its own settle is not seen.
+Found 2026-12-12 by the Opus review of Sprint 8 round 2. `armAlertWatch` (`src/stages/generator.ts`) waits for `networkidle` before arming, but Playwright 1.49 fires `networkidle` once per document and never clears it (`playwright-core/lib/server/frames.js`), so after page load the wait returns at once. Only the 500 ms quiet window protects. Probe: an earlier step's `fetch('/slow')` then `alert(...)`: at 1200 ms the check fails (right), at 2500 ms it passes (false pass). Not reachable from the model (`codeOnlyAssertionIds`) and nothing builds such cases yet; a person can type one in the step editor. Fix before Sprint 8 item 3 emits it: count the page's in-flight requests (`request` / `requestfinished` / `requestfailed`), ignore ones open longer than ~3 s as `networkSettle.ts` does, wait for quiet up to a cap; drop the `"network" + "idle"` string trick (on Salesforce it costs a flat 2 s per watched step); add the 2500 ms test.
+
+### TD-220. Small leftovers from the Sprint 8 round-2 review — Low — **Open**
+Found 2026-12-12. Items 1 and 2 done 2026-12-12 (D-97); 3 to 5 still open. Also open from the D-97 review: (A4) a composed move that fills a literal value and then clicks passes when `commits` is false (a cross-origin POST sets `wrote`, not `commits`), the same gap the deterministic `chainOk` has; (A7) the 500-character cap on `SaveBody` inputs rejects longer values HEAD accepted; (A6) `POST /api/cases/:caseId/rewrite` (index.ts) never enters the organisation's model settings (`llmConfigForOrg` + `enterWithLlmConfig`), so it bills the server key; the test-plan route now does. (1) **Done:** `caseInputs` on `POST /api/explore/:runId/cases` (`src/server/index.ts`) is not schema-checked: a non-string value makes `unmetNeeds`' `.trim()` throw outside the per-case try, a 500 for the whole request (`inputs` had the same gap); validate with `z.record(z.record(z.string().max(500)))` as `SaveBody` does (now a 400 for both, `tests/testPlan.test.ts`). (2) **Done** (`tests/siteCases.test.ts`, old-key test): no test seeded a row saved under the old `suggestionKey` and checks one row, `created:false` and the key rewritten (`src/server/siteCases.ts` saveSuggestions). (3) The new key has no trigger in it: two dialog groups on one screen that open the same dialog from different triggers now share a key and `suggestionsFor` drops the second; add the click name to the hash. (4) `screenNames` can still give two screens one name (a click-named screen and a screen headed the same word); names are display-only (routing uses `contentKey`). (5) A secret input must now be typed once per case in the Run-cases panel.
+
+### TD-221. An authoring run's Salesforce cleanup can delete records it only visited — High / Data safety — **Open**
+cleanupRecords (src/stages/salesforceCleanup.ts ~113-127) treats every record page the browser reached (sf-records) as a
+candidate, and queries children under every such id before the parent is confirmed as created by this run. So an authoring run that
+opens an existing Account deletes any Contact, Opportunity or Case the same connected user made under it since since; a visited
+top-level record that user (or a concurrent run) created inside the window is deleted too. since comes from the runId, minted
+before the queue and credential waits. Found by the Sprint 7 slice 2 review (offline probe, 2026-12-12). The replay path (flag
+REPLAY_SALESFORCE_CHECKS) takes only sf-created ids, expands children only under confirmed parents and starts since when the
+replay starts; the authoring path is unchanged (rule 7). Remediation: give the orchestrator the same option behind a flag, then
+make it the default. Also: the project's cleanup_enabled setting (src/kb/projectMap.ts, mapRoutes SETTING_KEYS) is read by
+nothing on the authoring path, so a project that turned cleanup off still gets deletes when SALESFORCE_CLEANUP_ENABLED=true; the
+replay path honours it.
+
+### TD-222. The Test site switch now also enables real server-side deletes — Medium / Data safety — **Open**
+The switch was given for "orders and payments are not real" (TD-216). With `EXPLORE_TEST_SITE_REMOVE=true` it also lets the explorer press a row's Remove/Delete button (D-98), which can be a real delete on the site. Related: `isTestSiteUrl` matches the saved host AND every subdomain; native confirm dialogs are accepted unread; the setup budget is pooled across distinct setup moves on any screen, so a wishlist add or a follow can widen it by one. Remediation: a separate per-project "allow deletes" consent (setting + UI), exact-host matching for it, and a budget tied to the screen whose rows grew. Since TD-223 F7 the budget counts every setup move, not distinct ones: a site that merges equal items into one row can then let the explorer delete a foreign row that appeared after the empty cart was recorded, and repeat passes of the same setup inflate the budget (test-site, flag-only path).
+
+### TD-223. Live testing round 2026-12-12: what broke with the new flags on — High / Correctness — **Open**
+Found in the final live testing round (demoblaze, a local practice page; flags of Sprints 4, 7, 8, 9 on). Causes checked offline against the saved run `runs/2026-12-12T10-30-53-971Z-86fe9002` (map.json, turns). (F15, High) "Try to heal" blanks the run page (React #31): `SavedHealProposal.lines` (`src/stages/savedTestHeal.ts` ~140) is one object, `web/src/lib/healReview.ts` `healLines` expects an array, falls back to `before`/`after` (Target objects) and React renders an object. The unit tests mocked an array. The server path is fine (proposal, approve with stale/again 409s, v2 replay green). (F7, High) The explorer's own cart-row remove (D-98) never fires on demoblaze: Delete was first observed with the order dialog open, and `src/explore/map.ts` ~221 records no "change" state for new controls while `facts.dialog` is set, so `addedAfterSetup` is false and prescreen refuses the item for good; also `setupKeys` (explore.ts ~413) counts distinct setup keys, so two adds of one product (two rows on demoblaze) refuse again. (F6, Medium) The empty Purchase alert is titled "confirms": `isSetupMove` (explore.ts ~48-53, ~407) records a form item's submit as a setup when `env.wrote` is set, and `wrote` is polluted by code's own walk back (reset at ~511 before the walk at ~529-537); the fake setup also hides the cart from the `after:` cases (`suggest.ts` ~459). (F5, Low) A planned fill keeps the joined accessible name ("Total: 360 Name:") and no css: the plan loop (explore.ts ~717-723) never sets `ctx.identity`, so `multiLabelIdentity` never runs (D-96 Not done). (F4, Low) The cart shows as "Products · Total" in the graph and live views: `siteGraph.ts`, `ExploreView.tsx`, `ExploreCoverage.tsx`, the explorer's goal line read `entry.label`, not `screenNames`. (F8, Low) One wasted model call: a plan's goal `steps` over 60 characters fails `src/agent/actions.ts` ~29 for the whole reply. (F9, Low) The AI test plan scrubs "Monitors" to "[value]": an old run recorded "Monitors" as a typed value and `typedValues`/the scrubber (`src/explore/testPlan.ts` ~85-102) removes it from every name. (F10, Low) Old stuck-question cases ("Credit card (ref e4) needed on Cart", agent prose as a field name) still sit in merged maps. (F1, Medium) A goal run's proof list does not offer the cart row's text, only the address, headings and the table header. (F2, Low) The goal report's "expected" says "the form was submitted" for a cart goal. (F11, Medium, pre-existing) A goal run refuses a click on a script "Save" button outside a form (`src/agent/loop.ts` ~460 `clickRefused`, `unsafeName` has "save") and the submit path needs a form submit, so such a button can never be pressed; the model repeats the click until the repeat guard stops it. (F12, Medium, by design so far) A literal value in the goal ("Type Asha") is ignored; code picks the value. (F13, Low) Goal plan steps stay "To do" after a pass, and the stuck note names a step already done. (F14, Low) A failed replay's stage 4 says "Nothing failed, so there was nothing to explain". Not tested: REPLAY_SALESFORCE_CHECKS (no stored org connection could be unsealed on this machine).
+Fixed since (2026-12-12, same session, offline tests): F15 fixed: `healLines` accepts the server's one line object or an array and never renders a Target object (`web/src/lib/healReview.ts`, tested with the real server shape). F7 fixed: `map.ts` records a "change" state (marked `behind`) for new main-region controls while a dialog is open (a menu keeps the old rule), and the own-remove budget counts every setup move (`env.setupMoves`), not distinct ones. F6 fixed: a form item's move is never recorded as a setup, the walk back no longer leaves `wrote`/`committed` set, and `lastSetup`/`suggest` ignore a stored setup that is a form item's move (an older map gives "is refused" and the `after:` case). F5 fixed: the plan's fill loop sets `ctx.identity` (`tests/explorePlanIdentity.test.ts`: the base's `act` sees the strict address for a field two labels name). F4 fixed: `siteGraph`, the summary (optional `name` per entry), `ExploreView`, `ExploreCoverage` and the explorer's goal line use `screenNames`; ids and routing keys are unchanged. F8 fixed: a plan step over 60 characters is cut, a malformed steps list is dropped. F9 fixed: a typed value equal to a recorded control name, heading, entry label or screen name is not scrubbed from the test-plan digest. Still open: F11, F12 (F1, F2, F10, F13, F14 fixed in the next paragraph). Review follow-ups: a dialog-open change is stored with `behind: true` and skipped by the `change:` and `submit:` cases (the `after:` case and own-remove read it); `item.kind !== "form"` in `explore.ts` means a quantity field plus Add to cart folded into one form item that writes cross-origin or to localStorage loses its counts-grew setup; the "stayed in the same state is refused" rule was dropped because it would mislabel a page-level form's real "Saved!" alert.
+Fixed later (2026-12-12, offline tests): F1 fixed: `resultCandidates` (`src/agent/checks.ts`) dropped any candidate holding a digit, and the cart row's text ("Samsung galaxy s6 360 Delete") has one; it now offers a new table body cell (role `cell`, never a column header, never a cell holding a button or a link that repeats across rows or goes nowhere; a product name linked to its own page stays) as an `element_visible` check of the new candidate kind `"element"` (so ticking the row alone passes the existing "heading or address" gates in the UI, the route and `resolveConfirm`) ahead of plain text lines, a digit allowed in the name ("s6") unless one word holds three or more (an id such as "SM1042", whatever earlier screens showed); filtered before the cap of two (`tests/agentProofCells.test.ts`). Known limit: an `element_visible` cell proves that such a row exists, not that this action added it. F2 fixed: the general skill's report `expected` named fillForm's "the form was submitted" default; it now names the run's checks plus the proofs the person ticked (`run.ticked`), else the form's own expectation, else "The goal's result is showing on the page." F10 fixed by renaming and collapsing, never dropping: `canonicalNeeds` (`src/explore/map.ts`, with `needNorm` shared with `resolveNeed`) gives a need-made blocked item (key `B|`) the recorded name of any field or control anywhere in the map whose normalised name matches (case, punctuation and "(ref eN)" ignored: "Credit card (ref e4)", "Credit card" and "Credit card:" become the one "Credit card:"; "Card number" matches "Card number *"), then collapses identical needs on one screen to the first. A need that matches nothing (a later wizard step not recorded yet) is kept as it is. `suggest.ts` and `mergeRun` (`siteModel.ts`, which also points moves of a collapsed item at the kept one) both use it; old stored items are canonicalised at suggestion time. Only `B|` need items are touched: the explore run's own `leave("blocked", ..., need)` question path (`src/explore/run.ts` ~558) still stores a prose input name. F13 fixed without auto-ticking (a pass must not mark steps that never ran, such as a "Pay" the purchase guard stopped; per-step ticking stays only for new-screen clicks): the stuck note no longer names a "next goal step" once any action was taken (`stuckStepLine`; its existing "Last actions" line stays), the Steps panel shows "Done" or nothing (no "To do": explore runs never tick), and a step over 60 characters is cut at a word boundary with an ellipsis (`actions.ts`). F14 fixed: a failed replay's stage 4 says "Skipped — saved-test replays are not diagnosed; open the failing case below." (`web/src/pages/run/model.ts` and the classic `public/app.js`, read from the `done` event's `replay`/`passed`). Still open: none of these (F11, F12 fixed in the next paragraph, behind flags).
+F11 fixed behind `AGENT_GOAL_CLICKS` (default off, in `flagsKey`): a goal run's click on a button that submits no form is judged by `goalClickPath` (`src/agent/guards.ts`, the structure rule `controlPath` gives explore), so a script Save, Submit, New, Create or Edit is clicked; the purchase guard still runs first and a form-owned submit still goes down the submit path with its own guard. Still refused: delete, remove, publish, sign out, log out, clear, reset, archive, cancel, unsubscribe, deactivate, send, pay, approve, reject, merge, and any role that is not button, link, tab, menuitem or option; a dropdown option the goal names (an option "New") is no longer filtered by the old unsafe list in `general.ts`, only by that refused list, while the `pick` tool (`customDropdown.ts`, shared with explore) and the dropdown's own name keep the old filter. F12 fixed behind `AGENT_GOAL_LITERALS` (default off, in `flagsKey`; purely code, no new prompt tokens): the cause was that `fieldValue` only reads a value AFTER a label, so "Type Asha in the Name box and save" typed the noun "box" (the words after "Name") and "Enter 42 as the quantity" and "Type Asha" fell to test data. `goalLiteral` (`src/agent/skills/fillForm.ts`) now reads "type/enter/... X in/into/as/for the <label>" and, on a page with one planned field, the goal's single "type X"; the value must be cut from the goal's own words, a secret box never takes it, it must pass the field's digit/email/number/url checks, two fields claiming the same words make the run ask, and the noun "box/field/input" after a label is no longer taken as a value. Not covered: a label given only in part ("the Email box" for "Email address"), a value the goal states that fits no field is dropped quietly (today's order). Explore runs are unchanged. Tests: `tests/goalClicks.test.ts`, `tests/goalLiterals.test.ts`.
+
+### TD-224. Suggested cases: wrong setup, a lost submit, and one-assert cases that miss breakages — Medium / Correctness — **Partly fixed 2026-12-14**
+Measured with `npm run bench -- --cases --site greenleaf` (zero model calls; the working fixture shop, then 12 broken copies). Baseline: 24 cases, 19 passing (5 false alarms), 5/12 breakages caught. Causes: (1) `caseIr` (`src/explore/cases.ts`) gave a case a setup only when it touched the setup's own screen or a descendant of it, so the delivery and payment screens (reached by the Cart -> Continue path, never under the product page) ran with an empty cart and timed out, while a case on a child of the product page carried a needless add-to-cart. (2) `required:` (`suggest.ts`) built its move with `via(by)`, which is empty for a validation state no transition recorded (`by` is ""), so the case asserted the error with no submit. (3) `hopSteps` (the journey's own part of a move) cut off the step that ticked the box revealing the recipient fields, so journey:t34 filled a hidden field. (4) Every case ended with one assert, and a heading assert goes through the spec's `locate()`, which falls back to ANY link, button or text with those words, so "Dairy" was satisfied by the nav link on a page headed "Milk".
+Fixed (no flag): the setup is now chosen by ORDER (a screen whose arrival move comes after the setup move in `map.transitions` was seen with it; a map where the setup move is not found keeps the old rule); `required:` replays the state's own recorded steps and is not offered with neither a move nor steps; `hopSteps` prepends the steps of the state that revealed a field the move fills. Behind `EXPLORE_STRONG_CHECKS` (default off): several asserts per case (`also`, journeys carry them in `recorded`): every heading of the arrival screen as a strict `heading_exact` check (an exact `getByRole` count of 1, no `locate()` fallback) plus its address prefix; a reach case per other link into a template page (4 at most, heading = link name, only when the first link's name is that screen's recorded heading); every recorded error (4) and the origin's headings still showing; up to 3 stable controls/texts the map saw after a move (a name needs a letter and no word with 3+ digits, no amount or percentage; the rule of `resultCandidates`, restated in `suggest.ts` because it is not exported). Greenleaf, flag off (fixes only): 24 cases, 24 passing, 6/12 caught (delivery errors removed is new). Flag on: 28 cases, 28 passing, 9/12 caught (PIN not required, Dairy link wrong, Dairy page heading wrong are new).
+Still open: (a) the order rule gives a needless, harmless add-to-cart to cases on screens that merely came later (orders, addresses): the map holds nothing that tells them from a cart-dependent screen; `testPlan.ts` still restates the old screen rule. (b) Not caught, because the map holds no text for it: the order confirmation shown although the order API failed (the confirmation page records only its heading), the cart total (volatile, stays out) and the cart row's product name (the map saw the cart empty). A fix needs the explorer to record the cart after a setup move (`src/explore/run.ts`), not a change here. (c) 3b infers "page heading = link name" from one recorded sample. (d) In the flag-on run some catches by a case unrelated to the breakage (reach:s9, reach:s7) are probably load timeouts on a slow machine, not real catches.
+
+### TD-218. Personas (PERSONAS_ENABLED): built end to end; the editor's re-ground walk and replay-time healing do not have personas yet — Medium / Incomplete — **Open**
+
+Branch `feat/personas` (ASSIGNED_WORK_CHECKLIST section 15): `Step.persona`, `meta.personas` login blocks,
+`${env:TEST_USERNAME__<PERSONA>}` / `TEST_PASSWORD__<PERSONA>` references (a closed pattern — `isEnvValueRef`),
+`personaProblems`, one browser context per persona in the spec, the recorder and the grounding walk (so it is
+correct whatever a site keeps its login in — `tests/personasSites.test.ts`, with a control proving a shared
+browser fails), one login prompt per persona on replay and on a generated run, and **AI generation**: New test
+takes `options.personas`, asks each persona's login, explores as the first, builds every persona's login block
+from the recorded login (`personaLoginFromPrefix`, never the model), tells the case and IR prompts, removes a
+login the model wrote (`stripModelLogin`), assigns/validates every step (`assignPersonas`, `personaProblems`,
+reject-and-retry), keys the IR and walk caches on the personas and a fingerprint of their accounts, and the
+executor reads persona credentials from the run rail (`src/runPersonas.ts`) and scrubs them from served files.
+**Still open:** (1) editing a saved persona case — the editor's re-ground walk does not enter the persona rail
+or ask each persona's login, so a change that needs a walk is grounded as the default user; (2) a replay with
+`REPLAY_REGROUND` / healing during replay, same reason; (3) only the first persona's page is in the video and
+trace (later personas: screenshots only); (4) a login with MFA or CAPTCHA cannot be replayed (TOTP / auth
+profile work); (5) an org-connection Salesforce run cannot use personas (refused by the run route); (6) not yet
+confirmed by a real AI run on a real site. Do not enable the flag in production until (1)–(2) and (6).
+
+### TD-219. Salesforce API tests (API_TESTS_ENABLED): limits of the first version — Medium / Incomplete — **Open**
+
+(1) The one-run-per-project lock and the list of runs being executed live in one server process. With several replicas, two runs can start in one project, their writes to the one JSON document can overwrite each other, and another replica shows a live run as stopped. Keep it to one replica until the store has a real lock. (2) Lookups work in scenarios only, not in the one-record kinds; a flow with decisions, formulas, loops or scheduled paths gets a note and no test; duplicate rules are not covered. 200 records at once work (`createMany`, 2026-12-11), but a step cannot expect them to be refused, and more than 200 (a second trigger chunk in one call) is not offered. (3) No per-role tests yet, although personas already have their own connections. (4) When a create gets no answer, the record may exist and is not looked for; the summary names its unique token. (5) Deleting a project leaves its stored document behind. (6) A validation-rule test proves the rule still works, not that the rule is what the business wanted.
+
+### TD-220. The recorder's address guard misses IPv4-mapped IPv6 in hex — Medium / Security — **Open**
+
+`isBlockedAddress` (`src/stages/recorder.ts`) unwraps `::ffff:127.0.0.1` only in dotted form, but `new URL` rewrites it to `[::ffff:7f00:1]`, which the function calls allowed. It also knows no NAT64 (`64:ff9b::/96`), 6to4, `192.0.0.0/24` or `198.18.0.0/15`. Read in code, not tried in the recording browser. Fix: use `isPublicAddress` from `src/apiTest/http/send.ts`, which allows global unicast only.
+
+### TD-221. API tests for any website (HTTP_API_TESTS_ENABLED): limits of the first version — Medium / Incomplete — **Open**
+
+(1) One server process only, like TD-219 (1): same document, same in-memory lock. (2) No OpenAPI import, no form-data or file bodies, no OAuth or digest sign-in, no XML paths. (3) Records a test creates are not cleaned up: add a DELETE test after it. (4) A GET that changes data cannot be recognised. (5) Secret fields of an answer are recognised by name; an unnamed or oddly named one is stored in the latest 3 runs. (6) The "certificate is not valid" answer has no test.
+
+### TD-222. The real password could go into a form that is not the login — High / Security — **Fixed 2026-12-10; limits open**
+
+`lastFillIndexByKind` (`credentials.ts`) gave the real password to the LAST fill whose name held "pass", on any page: a
+"Password hint", a "New password", or the Password of an "Add user" form after the login. The login then kept the
+model's invented value. The live walk used the same function, so it did the same. None of the saved runs on the dev
+laptop had hit it.
+**Fix:** the login is picked by the steps' structure (a fill that already holds the reference; else the first form with
+exactly one password box, preferring one that asks only for credentials; then its repeat, for wrong-then-right cases).
+A field the DOM says is not `type=password` is no password on a site that uses that type. The IR and walk cache keys
+gained `login-fields:1` for runs with an account. `tests/credentialLeak.test.ts` (with a real browser); old and new code
+choose the same fields on all 386 saved IRs compared.
+**Still open:** (1) a case with NO login step whose only form has one password box (an "Add user" form, a sign-up at an
+address that does not say so) still counts that form as the login. (2) With no password fill at all, the last
+email-like field still gets the real username. (3) The fix applies when a test is compiled: a test saved with the
+reference in a wrong box keeps it until it is edited.
+
 ---
 
-### TD-204. "Create Jira bug" leaves some fields to Jira and keeps its record in runs/ — Low / Deliberate — **Open**
+### TD-223. "Create Jira bug" leaves some fields to Jira and keeps its record in runs/ — Low / Deliberate — **Open**
 
-D-86, version one. (1) Person fields (assignee, a user picker) and unusual field types cannot be filled from the
+D-94, version one. (1) Person fields (assignee, a user picker) and unusual field types cannot be filled from the
 form; a project that REQUIRES one cannot be filed from Testbench at all (the form says so). (2) The "already
 reported" record lives in `runs/<id>/cases/<case>/jira-bugs.json`, so it is lost wherever `runs/` is not on
 permanent storage (the Azure note of 2026-11-03), and a second issue can then be filed for the same case. (3) Never
