@@ -36,7 +36,7 @@ import { generateSpec } from "./stages/generator.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, extractFailureDetail } from "./stages/executor.js";
 import { analyzeFailure } from "./stages/failureAnalysis.js";
 import { attemptHeal, isHealable, isValueHealable, selfHealDefault } from "./stages/heal.js";
-import { recordTestDrive, trialVerdict } from "./stages/trialRun.js";
+import { repairOnFailure, trialVerdict } from "./stages/trialRun.js";
 import { runSuite, type PrimaryCaseResult } from "./stages/suiteRunner.js";
 import { store } from "./runStore.js";
 import { rememberRunSecrets, scrubRunSecrets } from "./runSecrets.js";
@@ -545,10 +545,7 @@ export async function runPipeline(
     console.log("Generating IR for primary case:", primary.title);
     const { ir: compiledIr, updatedAppModel } = await step("ir", "04-ir.json", () => toIR(primary, appModel, prompt, resolvedUrls[0], llmBudget, runCreds));
     console.log("IR generated");
-    // Plan D (TRIAL_RUN_ENABLED, default off): test-drive the steps. Returns the same IR unless
-    // TRIAL_FIX_CHECKS_ENABLED rebuilt its final check — then 04-ir.json holds what actually runs.
-    const ir = await recordTestDrive(compiledIr, updatedAppModel, runCreds, runDir, primary);
-    if (ir !== compiledIr) writeFileSync(path.join(runDir, "04-ir.json"), JSON.stringify(ir, null, 2));
+    let ir = compiledIr;
     insight("ir", () => ({
       case: "primary",
       ...irInsights(ir, llmBudget.snapshot().retries.filter((r) => r.caseTitle === primary.title)),
@@ -567,7 +564,7 @@ export async function runPipeline(
     let finalSpecCode = spec;
 
     console.log("Running Playwright for primary case...");
-    const result = await step("execute", "05-result.json", async () => {
+    let result = await step("execute", "05-result.json", async () => {
       const r = await runSpec(spec, runDir, credentialEnvVars(runCreds));
       return { passed: r.passed, exitCode: r.exitCode, artifactsDir: r.artifactsDir, resultsJsonPath: r.resultsJsonPath, raw: r.raw };
     });
@@ -584,6 +581,21 @@ export async function runPipeline(
       ...execInsights(result.raw, extractFailureDetail(result.raw)),
       ...artifactInsights(result.artifactsDir),
     }));
+
+    // Plan D Fail-First (TRIAL_RUN_ENABLED, default off): only test-drive when the real run fails.
+    if (!result.passed) {
+      const ff = await repairOnFailure({
+        ir, specCode: finalSpecCode, result: result as any, appModel: updatedAppModel, creds: runCreds,
+        dir: runDir, testCase: primary, irPath: path.join(runDir, "04-ir.json"),
+        specPath: path.join(runDir, "generated.spec.ts"), artifactsDir: stepShots,
+      });
+      if (ff.repaired) {
+        ir = ff.ir;
+        finalSpecCode = ff.specCode;
+        result = { passed: ff.result.passed, exitCode: ff.result.exitCode, artifactsDir: ff.result.artifactsDir, resultsJsonPath: ff.result.resultsJsonPath, raw: ff.result.raw };
+        save("05-result.json", result);
+      }
+    }
 
     // A truncated IR whose surviving prefix has no terminal assertion cannot report
     // "passed" — the dropped tail may have contained the only assertion, so Playwright's

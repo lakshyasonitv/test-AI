@@ -12,7 +12,7 @@ vi.mock("../src/llm/client.js", () => ({
 
 import { AppModel } from "../src/schema/appModel.js";
 import { IR } from "../src/schema/ir.js";
-import { testDrive, recordTestDrive, pageChanges, trailingChecksStart, lastActionBefore, controlsFromSnapshot, repairable, isBarePage, trialVerdict, honestStatus } from "../src/stages/trialRun.js";
+import { testDrive, recordTestDrive, pageChanges, trailingChecksStart, lastActionBefore, controlsFromSnapshot, controlsForRepair, isSafeRepairChoice, repairable, isBarePage, trialVerdict, honestStatus } from "../src/stages/trialRun.js";
 
 /**
  * Plan D, the test-drive (D-89 record only, D-90 final checks from what changed), EXECUTED in real
@@ -57,17 +57,31 @@ const DUP = `<!doctype html><title>Results</title><nav><a href="/">Home</a></nav
 const SHOP = `<!doctype html><title>Results</title><nav><a href="/">Home</a><a href="/help">Help</a></nav>
 <main><a href="/results?q=crocs">Crocs Women Capri Flip 40% off</a> <a href="/results?q=watch">Titan Women's Watch</a></main>`;
 
+// All main items carry prices/discounts (Option 3 volatile fallback).
+const SHOP_VOLATILE = `<!doctype html><title>Results</title><nav><a href="/">Home</a></nav>
+<main><a href="/results?q=watch">Titan Watch ₹1,299</a> <a href="/results?q=band">Fastrack Watch 40% off</a></main>`;
+
+// Clean-named main links whose destinations fail Guard 3 (bad /help landing, or /wrong dead-end).
+const SHOP_DECOYS = `<!doctype html><title>Results</title><nav><a href="/">Home</a></nav>
+<main><a href="/help">More Info</a> <a href="/wrong">Other Item</a></main>`;
+
+const WRONG_PAGE = `<!doctype html><title>Wrong</title><h1>No cart here</h1>`;
+
 let server: http.Server;
 let base = "";
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
     const u = new URL(req.url ?? "/", "http://x");
-    res.setHeader("content-type", "text/html");
+    res.setHeader("content-type", "text/html; charset=utf-8");
     if (u.pathname === "/busy") { res.statusCode = 503; res.end(HOME); return; }
     if (u.pathname === "/wall") { res.end(WALL); return; }
     if (u.pathname === "/dup") { res.end(DUP); return; }
     if (u.pathname === "/shop") { res.end(SHOP); return; }
+    if (u.pathname === "/shop-volatile") { res.end(SHOP_VOLATILE); return; }
+    if (u.pathname === "/shop-decoys") { res.end(SHOP_DECOYS); return; }
+    if (u.pathname === "/wrong") { res.end(WRONG_PAGE); return; }
+    if (u.pathname === "/help") { res.end(`<!doctype html><title>Help</title><h1>Help Center</h1>`); return; }
     if (u.pathname === "/captcha") { res.end(CAPTCHA); return; }
     res.end(u.pathname === "/results" ? results(u.searchParams.get("q") ?? "") : u.pathname === "/late" ? LATE : u.pathname === "/ro" ? READONLY : HOME);
   });
@@ -497,5 +511,86 @@ describe("recordTestDrive", () => {
     process.env.TRIAL_RUN_ENABLED = "true";
     const input = irOf(SEARCH);
     await expect(recordTestDrive(input, model(), undefined, "/nonexistent/dir/here")).resolves.toBe(input);
+  }, 60_000);
+});
+
+describe("Safety guards and Option 3 list targets", () => {
+  const on = () => { process.env.TRIAL_RUN_ENABLED = "true"; process.env.TRIAL_REPAIR_STEPS_ENABLED = "true"; };
+
+  it("controlsForRepair locks to dialog/main for content steps and falls back to volatile main links when needed", () => {
+    const snap = `- navigation:\n  - link "Home"\n  - link "Privacy"\n- main:\n  - link "Titan Watch"\n  - button "Add"\n- contentinfo:\n  - link "Help"`;
+    const step = irOf([{ id: "s1", action: "click", target: { role: "link", name: "Watch" } }]).steps[0];
+    expect(controlsForRepair(snap, step)).toEqual([
+      { role: "link", name: "Titan Watch" },
+      { role: "button", name: "Add" },
+    ]);
+
+    // Global controls (like "Search") still see header/nav controls if needed.
+    const searchStep = irOf([{ id: "s1", action: "click", target: { role: "link", name: "Search" } }]).steps[0];
+    expect(controlsForRepair(snap, searchStep).map((c) => c.name)).toEqual(["Titan Watch", "Add", "Home", "Privacy", "Help"]);
+
+    // When main only has volatile price/% off links, fall back to them rather than header/footer.
+    const volSnap = `- navigation:\n  - link "Home"\n- main:\n  - link "Titan Watch ₹1,299"\n- contentinfo:\n  - link "Help"`;
+    expect(controlsForRepair(volSnap, step)).toEqual([{ role: "link", name: "Titan Watch ₹1,299" }]);
+  });
+
+  it("isSafeRepairChoice blocks opposite/destructive actions and utility decoys unless asked for", () => {
+    const saveStep = irOf([{ id: "s1", action: "click", target: { role: "button", name: "Save" } }]).steps[0];
+    const tc = { title: "Save profile", expected: "Profile is saved" };
+    expect(isSafeRepairChoice(tc, saveStep, { role: "button", name: "Cancel" })).toContain("opposite");
+    expect(isSafeRepairChoice(tc, saveStep, { role: "button", name: "Delete Account" })).toContain("opposite");
+    expect(isSafeRepairChoice(tc, saveStep, { role: "link", name: "Privacy Policy" })).toContain("utility");
+    expect(isSafeRepairChoice(tc, saveStep, { role: "button", name: "Submit" })).toBeNull();
+
+    // Allowed when the test itself is about deleting or help.
+    const delTc = { title: "Delete item", expected: "Item removed" };
+    expect(isSafeRepairChoice(delTc, saveStep, { role: "button", name: "Delete" })).toBeNull();
+  });
+
+  it("rejects a repaired link that lands on an unrelated utility page like /help", async () => {
+    on();
+    // Choice 1 in SHOP_DECOYS's main is "More Info" -> /help; passes Guard 2, caught by Guard 3 (/help).
+    llmAnswer.content = JSON.stringify({ choice: 1 });
+    const watchCase = { title: "Open a watch", expected: "Watch details page opens" };
+    const input = irOf([
+      { id: "s1", action: "navigate", target: { url: "/shop-decoys" } },
+      { id: "s2", action: "click", target: { role: "link", name: "Women's Watch" } },
+    ]);
+    const { record: r, ir } = await testDrive(input, model(), undefined, { testCase: watchCase });
+    expect(r.outcome).toBe("broke");
+    expect(r.repairs?.[0].now).toBeUndefined();
+    expect(r.repairs?.[0].notApplied).toContain("unrelated utility or sign-in page");
+    expect(ir).toBe(input);
+  }, 60_000);
+
+  it("rolls back a repaired navigating click if the next step breaks (look-ahead guard)", async () => {
+    on();
+    // Choice 2 in SHOP_DECOYS's main is "Other Item" -> /wrong, where "Add to Cart" fails.
+    llmAnswer.content = JSON.stringify({ choice: 2 });
+    const watchCase = { title: "Add watch to cart", expected: "Watch added" };
+    const input = irOf([
+      { id: "s1", action: "navigate", target: { url: "/shop-decoys" } },
+      { id: "s2", action: "click", target: { role: "link", name: "Women's Watch" } },
+      { id: "s3", action: "click", target: { role: "button", name: "Add to Cart" } },
+    ]);
+    const { record: r, ir } = await testDrive(input, model(), undefined, { testCase: watchCase });
+    expect(r.outcome).toBe("broke");
+    expect(r.repairs?.[0].now).toBeUndefined();
+    expect(r.repairs?.[0].notApplied).toContain("did not lead to the next step working");
+    expect(ir).toBe(input);
+  }, 60_000);
+
+  it("Option 3: repairs onto a volatile-named main product link and attaches a structural css selector", async () => {
+    on();
+    llmAnswer.content = JSON.stringify({ choice: 1 });
+    const watchCase = { title: "Open watch", expected: "Results for watch" };
+    const { record: r, ir } = await testDrive(irOf([
+      { id: "s1", action: "navigate", target: { url: "/shop-volatile" } },
+      { id: "s2", action: "click", target: { role: "link", name: "Missing Watch" } },
+      { id: "s3", action: "assert", assertion: "visible", target: { text: "Results for watch" } },
+    ]), model(), undefined, { testCase: watchCase });
+    expect(r.outcome).toBe("reached-end");
+    expect(ir.steps[1].target?.name).toBe("Titan Watch ₹1,299");
+    expect(ir.steps[1].target?.css).toContain('a[href^="/results"]');
   }, 60_000);
 });

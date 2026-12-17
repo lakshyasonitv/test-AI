@@ -9,7 +9,7 @@ import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { analyzeFailure } from "./failureAnalysis.js";
 import { withFlowNote } from "./salesforceOracles.js";
 import { attemptHeal, isHealable, isValueHealable } from "./heal.js";
-import { recordTestDrive, trialVerdict, honestStatus } from "./trialRun.js";
+import { repairOnFailure, trialVerdict, honestStatus } from "./trialRun.js";
 import type { TestCase } from "./testCases.js";
 import type { AppModel } from "../schema/appModel.js";
 import type { OnEvent, StageEvent } from "../orchestrator.js";
@@ -483,9 +483,6 @@ export async function runSuite(
           ...irInsights(ir, (llmBudget?.snapshot().retries ?? []).filter((r) => r.caseTitle === tc.title)),
           llmCalls, tokens: llmTokens,
         }));
-        // Plan D (TRIAL_RUN_ENABLED, default off): test-drive the steps. Same IR back unless
-        // TRIAL_FIX_CHECKS_ENABLED rebuilt its final check.
-        ir = await recordTestDrive(ir, appModel, runCreds, caseDir, tc);
         const irPath = path.join(caseDir, "04-ir.json");
         writeFileSync(irPath, JSON.stringify(ir, null, 2));
 
@@ -505,6 +502,19 @@ export async function runSuite(
           ...execInsights(result.raw, extractFailureDetail(result.raw)),
           ...artifactInsights(result.artifactsDir),
         }));
+
+        // Plan D Fail-First (TRIAL_RUN_ENABLED, default off): only test-drive when the real run fails.
+        if (!result.passed) {
+          const ff = await repairOnFailure({
+            ir, specCode: spec, result, appModel, creds: runCreds,
+            dir: caseDir, testCase: tc, irPath, specPath, artifactsDir: path.join(caseDir, "artifacts"),
+          });
+          if (ff.repaired) {
+            ir = ff.ir;
+            spec = ff.specCode;
+            result = ff.result;
+          }
+        }
 
         console.log(result);
 

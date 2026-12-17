@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium, type Page } from "playwright";
 import { chromiumLaunchOptions, browserContextOptions } from "../browserLaunch.js";
@@ -6,14 +6,15 @@ import type { AppModel } from "../schema/appModel.js";
 import type { IR, Step } from "../schema/ir.js";
 import { runStepLive, prepareReplayPage } from "./liveExtend.js";
 import { resolveLive, resolveScope } from "./targetResolver.js";
-import { credentialFieldMap, credentialKindForStep, lastFillIndexByKind, redactCredentials, type Credentials, type CredentialKind } from "./credentials.js";
+import { credentialFieldMap, credentialKindForStep, lastFillIndexByKind, redactCredentials, credentialEnvVars, type Credentials, type CredentialKind } from "./credentials.js";
 import { isAuthTriggeringStep, waitForAuthSettle } from "./authSettle.js";
-import { stepLabel } from "./generator.js";
+import { trackNetwork, waitForNetworkSettle } from "./networkSettle.js";
+import { stepLabel, generateSpec } from "./generator.js";
 import { formatIrStep } from "./stepText.js";
 import { isPositiveCase } from "./hollowPassGuards.js";
 import { llm } from "../llm/client.js";
 import { parseJson } from "../llm/json.js";
-import { extractFailureDetail, type BlockedInfo } from "./executor.js";
+import { extractFailureDetail, runSpec, type BlockedInfo, type ExecResult } from "./executor.js";
 
 /**
  * Plan D: the TEST-DRIVE (DECISIONS.md D-89, D-90).
@@ -73,6 +74,8 @@ export function maxTrialRepairs(): number {
 
 /** How long one step may take in the test-drive. */
 const STEP_TIMEOUT_MS = 10_000;
+/** How long waitForTarget polls before failing early on a missing element. */
+const WAIT_TARGET_MS = 6_000;
 /** Most page changes offered to the model. */
 const MAX_CHANGES = 30;
 /** Most page controls offered to the model for one repair. */
@@ -161,25 +164,29 @@ function shortReason(err: unknown): string {
   return msg.split("\n")[0].slice(0, 300);
 }
 
-/** Wait for the page to finish loading after a step, as the real run effectively does (it waits for
- *  each step's screenshot). Without this the next step looked for its element on a half-loaded page
- *  (amazon.in run 2026-12-08T11-10-04-583Z-92cc0553: the search box "missing" 0.3 s after opening). */
+/** Wait for the page to finish loading after a step without hanging on background analytics
+ *  (unlike `networkidle`, which stalls 3s on sites with long-lived connections). */
 async function settle(page: Page): Promise<void> {
-  await page.waitForLoadState("load", { timeout: STEP_TIMEOUT_MS }).catch(() => {});
-  await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {});
+  await page.waitForLoadState("domcontentloaded", { timeout: STEP_TIMEOUT_MS }).catch(() => {});
+  await page.waitForLoadState("load", { timeout: 4000 }).catch(() => {});
+  await waitForNetworkSettle(page, 350, 1200).catch(() => {});
 }
 
-/** Before acting on an element, wait until it can be found and is visible. The live finder decides
- *  at once, so asked too early it can settle on the wrong element and then time out on it. */
+/** Before acting on an element, wait until it can be found and is visible. Fails fast if the
+ *  element never even exists in the DOM after WAIT_TARGET_MS, avoiding a second 10s wait inside
+ *  runStepLive. Skips pre-wait when `preAction` needs to hover/click to reveal the target. */
 async function waitForTarget(page: Page, step: Step): Promise<void> {
+  if (step.preAction) return;
   const t = step.target;
   if (!t || (t.url && !t.role && !t.name)) return;
-  const deadline = Date.now() + STEP_TIMEOUT_MS;
+  const deadline = Date.now() + WAIT_TARGET_MS;
   while (Date.now() < deadline) {
     const seen = await resolveLive(page, t, step.action).then((l) => l.isVisible()).catch(() => false);
     if (seen) return;
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(200);
   }
+  const present = await resolveLive(page, t, step.action).then((l) => l.count()).catch(() => 0);
+  if (present === 0) throw new Error(`Target element not found on the page (${formatIrStep(step)})`);
 }
 
 /**
@@ -238,11 +245,13 @@ interface PageState { path: string; title: string; lines: string[] }
 /** A line that changes from visit to visit (prices, counts, timers, ids) is never a check. */
 const CHANGES_EVERY_VISIT = /\d{2,}|[₹$€£¥]|\d:\d/;
 
-/** What is on screen now: address path, title, and the visible text lines worth checking. Read
- *  with innerText, no `page.evaluate` callback (TD-40). */
+/** What is on screen now: address path, title, and the visible text lines worth checking. Reads
+ *  main/heading/alert regions before full body so nav/header noise does not crowd out results. */
 async function pageState(page: Page): Promise<PageState> {
-  const text = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
-  const lines = [...new Set(text.split("\n").map((l) => l.replace(/\s+/g, " ").trim()))]
+  const mainText = await page.locator('main, [role="main"], [role="alert"], [role="status"], h1, h2, h3')
+    .allInnerTexts().then((a) => a.join("\n")).catch(() => "");
+  const bodyText = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
+  const lines = [...new Set(`${mainText}\n${bodyText}`.split("\n").map((l) => l.replace(/\s+/g, " ").trim()))]
     .filter((l) => l.length >= 3 && l.length <= 120 && !CHANGES_EVERY_VISIT.test(l));
   let p = "";
   try { p = new URL(page.url()).pathname; } catch { /* keep empty */ }
@@ -284,7 +293,7 @@ export function lastActionBefore(steps: Step[], end: number): number {
 const PICK_SYSTEM = `You compare what a web test expected with what really changed on the page after its last action.
 You get the test's title and expected outcome, the last action, and a numbered list of changes that were NOT on the page before that action.
 Return JSON only: { "choice": <number or null>, "siteDid": "<one short sentence: what the page showed after the action>", "rewrite": null or { "choice": <number>, "expected": "<the outcome the page really shows, one sentence>" } }
-- "choice": the number of the ONE change that best proves the expected outcome happened. Prefer a message or heading over an address. null if no change shows the expected outcome.
+- "choice": the number of the ONE change that best proves the expected outcome happened. Prefer a message, heading, or result line in the page body over a page title or address — only pick a title or address if no body change proves the outcome. null if no change shows the expected outcome.
 - "rewrite": only when "choice" is null and the page clearly handled the action in another reasonable way (for example it shows other results instead of a "no results" message). Pick the change that shows that. Otherwise null.
 Never invent a change that is not in the list.`;
 
@@ -329,7 +338,16 @@ async function fixFinalChecks(
     fix.rewritten = { originalExpected: tc.expected ?? "", newExpected: answer.rewrite.expected };
   }
   if (pick === null) { fix.notApplied = "none of the page's changes shows the expected outcome"; return { step: null, fix }; }
-  const step = checkFromChange(changes[pick - 1]);
+  const chosen = changes[pick - 1];
+  if (chosen.kind === "title" && isPositiveCase(tc) && tc.expected && changes.some((c) => c.kind === "text")) {
+    const words = `${tc.title} ${tc.expected}`.toLowerCase().match(/[a-z]{4,}/g) ?? [];
+    const lowTitle = chosen.value.toLowerCase();
+    if (words.length > 0 && !words.some((w) => lowTitle.includes(w))) {
+      fix.notApplied = "the chosen page title change did not match the expected outcome";
+      return { step: null, fix };
+    }
+  }
+  const step = checkFromChange(chosen);
   try {
     await checkLive(page, step);
   } catch (err) {
@@ -356,28 +374,82 @@ export function repairable(step: Step, fieldMap?: Map<string, CredentialKind>): 
   return !!ROLES_FOR[step.action] && !!step.target && !credentialKindForStep(step, fieldMap);
 }
 
-/** The named controls an aria snapshot lists with one of `roles`, once each: those inside the
- *  page's `main` area first (on a big page the menus and filters come first and filled the list),
- *  then the rest, in page order. Only what the page really shows (the snapshot leaves hidden
- *  elements out), and never a name that changes per visit (CHANGING_NAME). */
-export function controlsFromSnapshot(snapshot: string, roles: string[]): { role: string; name: string }[] {
+/** Named controls from an aria snapshot grouped into dialog, main, rest, plus raw main controls
+ *  (before CHANGING_NAME filtering) as a fallback for e-commerce result lists. */
+function parseSnapshotControls(snapshot: string, roles: string[]) {
+  const inDialog: { role: string; name: string }[] = [];
   const inMain: { role: string; name: string }[] = [];
+  const volatileInMain: { role: string; name: string }[] = [];
   const rest: { role: string; name: string }[] = [];
   const seen = new Set<string>();
+  let dialogIndent = -1;
   let mainIndent = -1;
   for (const line of snapshot.split("\n")) {
     const indent = line.length - line.trimStart().length;
+    if (dialogIndent >= 0 && line.trim() && indent <= dialogIndent) dialogIndent = -1;
     if (mainIndent >= 0 && line.trim() && indent <= mainIndent) mainIndent = -1;
+    if (dialogIndent < 0 && /^\s*-\s+dialog\b/.test(line)) { dialogIndent = indent; continue; }
     if (mainIndent < 0 && /^\s*-\s+main\b/.test(line)) { mainIndent = indent; continue; }
     const m = line.match(/^\s*-\s+([a-z]+)\s+"((?:[^"\\]|\\.)*)"/);
     if (!m || !roles.includes(m[1])) continue;
     const name = m[2].replace(/\\(.)/g, "$1").trim();
     const key = `${m[1]}|${name}`;
-    if (!name || seen.has(key) || CHANGING_NAME.test(name)) continue;
+    if (!name || seen.has(key)) continue;
     seen.add(key);
-    (mainIndent >= 0 ? inMain : rest).push({ role: m[1], name });
+    const ctrl = { role: m[1], name };
+    if (CHANGING_NAME.test(name)) {
+      if (mainIndent >= 0) volatileInMain.push(ctrl);
+      continue;
+    }
+    if (dialogIndent >= 0) inDialog.push(ctrl);
+    else if (mainIndent >= 0) inMain.push(ctrl);
+    else rest.push(ctrl);
   }
-  return [...inMain, ...rest].slice(0, MAX_CONTROLS);
+  return { inDialog, inMain, volatileInMain, rest };
+}
+
+/** The named controls an aria snapshot lists with one of `roles`, once each: those inside the
+ *  page's `main` area first (on a big page the menus and filters come first and filled the list),
+ *  then the rest, in page order. Only what the page really shows (the snapshot leaves hidden
+ *  elements out), and never a name that changes per visit (CHANGING_NAME). */
+export function controlsFromSnapshot(snapshot: string, roles: string[]): { role: string; name: string }[] {
+  const { inDialog, inMain, rest } = parseSnapshotControls(snapshot, roles);
+  return [...inMain, ...inDialog, ...rest].slice(0, MAX_CONTROLS);
+}
+
+const GLOBAL_CONTROL_HINT = /\b(search|cart|basket|sign in|log in|login|account|menu|home|language|country)\b/i;
+const OPPOSITE_ACTION = /\b(cancel|delete|remove|discard|reset|logout|log out|sign out|close|back|unsubscribe|clear)\b/i;
+const UTILITY_DECOY = /\b(privacy|terms|conditions|help|support|cookie|feedback|sign in|log in|register|create account|skip to)\b/i;
+const UTILITY_URL = /\/(signin|login|help|privacy|terms|cookie)/i;
+
+/** Scoped controls for Phase 2 repair: locks to dialog/main when available so header/nav/footer
+ *  decoys are excluded, and falls back to volatile main links only when main has no clean names. */
+export function controlsForRepair(snapshot: string, step: Step): { role: string; name: string }[] {
+  const roles = ROLES_FOR[step.action] ?? [];
+  const { inDialog, inMain, volatileInMain, rest } = parseSnapshotControls(snapshot, roles);
+  if (inDialog.length > 0) return inDialog.slice(0, MAX_CONTROLS);
+  const origName = step.target?.name ?? step.target?.label ?? step.target?.placeholder ?? "";
+  const isGlobal = GLOBAL_CONTROL_HINT.test(origName);
+  if (!isGlobal) {
+    if (inMain.length > 0) return inMain.slice(0, MAX_CONTROLS);
+    if (volatileInMain.length > 0) return volatileInMain.slice(0, MAX_CONTROLS);
+  }
+  const pool = [...inMain, ...rest];
+  return (pool.length > 0 ? pool : volatileInMain).slice(0, MAX_CONTROLS);
+}
+
+/** Guard 2: reject obviously opposite/destructive or unrelated utility-link replacements. */
+export function isSafeRepairChoice(tc: TrialCase, step: Step, control: { role: string; name: string }): string | null {
+  const context = `${formatIrStep(step)} ${tc.title} ${tc.expected ?? ""}`.toLowerCase();
+  const opp = control.name.match(OPPOSITE_ACTION);
+  if (opp && !context.includes(opp[1].toLowerCase())) {
+    return "the suggested control looks like an opposite or destructive action";
+  }
+  const util = control.name.match(UTILITY_DECOY);
+  if (util && !context.includes(util[1].toLowerCase())) {
+    return "the suggested control looks like an unrelated site utility link";
+  }
+  return null;
 }
 
 const REPAIR_SYSTEM = `A step of a web test could not be done on the page. You get the test's goal (its title and expected outcome), the step, why it failed, and a numbered list of the controls the page really shows.
@@ -401,21 +473,68 @@ async function pickControl(tc: TrialCase, step: Step, reason: string, controls: 
 }
 
 /** The step retargeted at a page control. Built in code: only the target changes, to role + name
- *  (+ nth when the name is on several elements); the action, value and id stay. */
-export function retarget(step: Step, control: { role: string; name: string }, nth?: number): Step {
-  return { ...step, target: { role: control.role, name: control.name, ...(nth !== undefined ? { nth } : {}) } };
+ *  (+ nth when the name is on several elements, + structural css when the name contains volatile text);
+ *  the action, value and id stay. */
+export function retarget(step: Step, control: { role: string; name: string }, nth?: number, css?: string): Step {
+  return {
+    ...step,
+    target: {
+      role: control.role,
+      name: control.name,
+      ...(nth !== undefined ? { nth } : {}),
+      ...(css ? { css } : {}),
+    },
+  };
 }
 
 /** When several elements share the control's role and name, the index of the first one the page
- *  SHOWS. The finder would take the first in the page, which can be a hidden copy (amazon.in run
- *  2026-12-09T12-45: a product link listed twice, the first copy hidden: the repaired click timed
- *  out). The generated spec's locate() honours the same nth. Undefined when there is one, or none shown. */
+ *  SHOWS in a single browser call (no TD-40 inner functions). Undefined when there is one, or none shown. */
 async function visibleCopy(page: Page, control: { role: string; name: string }): Promise<number | undefined> {
   const all = (await resolveScope(page)).getByRole(control.role as any, { name: control.name, exact: true });
   const n = await all.count().catch(() => 0);
   if (n <= 1) return undefined;
-  for (let k = 0; k < Math.min(n, 50); k++) if (await all.nth(k).isVisible().catch(() => false)) return k;
-  return undefined;
+  const idx = await all.evaluateAll((els) => {
+    for (let k = 0; k < Math.min(els.length, 50); k++) {
+      const el = els[k];
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && cs.display !== "none" && cs.visibility !== "hidden") return k;
+    }
+    return -1;
+  }).catch(() => -1);
+  return idx >= 0 ? idx : undefined;
+}
+
+/** Option 3 structural fallback when a picked main-area link/button has volatile text (price/% off):
+ *  returns a stable `main a` / `main button` CSS selector + nth index among visible main controls so
+ *  tomorrow's price change does not break the test. */
+async function structuralMainTarget(
+  page: Page, control: { role: string; name: string },
+): Promise<{ css: string; nth?: number } | undefined> {
+  if (!CHANGING_NAME.test(control.name)) return undefined;
+  const sel = control.role === "link" ? 'main a[href], [role="main"] a[href]'
+    : control.role === "button" ? 'main button, [role="main"] button' : "";
+  if (!sel) return undefined;
+  const loc = (await resolveScope(page)).getByRole(control.role as any, { name: control.name, exact: true });
+  const chosenHref = control.role === "link" ? await loc.first().getAttribute("href").catch(() => null) : null;
+  if (chosenHref && !/^(#|javascript:)/i.test(chosenHref)) {
+    const escaped = chosenHref.split("?")[0].replace(/"/g, '\\"');
+    if (escaped.length > 1) return { css: `main a[href^="${escaped}"], [role="main"] a[href^="${escaped}"]` };
+  }
+  const idx = await page.locator(sel).evaluateAll((els, wanted) => {
+    let visIdx = 0;
+    for (let k = 0; k < els.length; k++) {
+      const el = els[k];
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0 || cs.display === "none" || cs.visibility === "hidden") continue;
+      const txt = (el.getAttribute("aria-label") || el.textContent || "").replace(/\s+/g, " ").trim();
+      if (txt === wanted) return visIdx;
+      visIdx++;
+    }
+    return -1;
+  }, control.name).catch(() => -1);
+  return idx >= 0 ? { css: sel, nth: idx } : undefined;
 }
 
 // ---- Phase 4: honest results ---------------------------------------------------------------------
@@ -500,7 +619,10 @@ export async function testDrive(
   const lastAct = checksAt > 0 ? lastActionBefore(ir.steps, checksAt) : -1;
   let before: PageState | undefined;
   // Phase 2: the steps as walked. A repair replaces one entry; nothing else is ever changed.
+  const originalSteps = [...ir.steps];
   const steps = [...ir.steps];
+  const repairedClickNavIndices: number[] = [];
+  let blockedByBudget = false;
   const repairsOn = !!opts.testCase && trialRepairStepsEnabled();
   let repairsLeft = maxTrialRepairs();
   let browser;
@@ -510,6 +632,7 @@ export async function testDrive(
     // signed out again on a second page (TD-41 / D-23).
     const page = await browser.newPage(browserContextOptions());
     page.setDefaultTimeout(STEP_TIMEOUT_MS);
+    trackNetwork(page);
     prepareReplayPage(page, ir.steps);
     // Phase 4: the status of the last page the walk opened (redirects end on the final answer).
     let docStatus: number | undefined;
@@ -544,28 +667,50 @@ export async function testDrive(
         record.wall = await wallReason(page, docStatus, justOpened);
       }
       // Phase 2: a broken action gets one repair try, while the case has repairs left.
-      if (entry.result === "broke" && !record.wall && repairsOn && repairsLeft > 0 && repairable(step, fieldMap)) {
-        repairsLeft--;
-        const repair: StepRepair = { index: i, was: formatIrStep(step) };
-        (record.repairs ??= []).push(repair);
-        const snapshot = await page.locator("body").ariaSnapshot({ timeout: 5000 }).catch(() => "");
-        const controls = controlsFromSnapshot(snapshot, ROLES_FOR[step.action]!);
-        const pick = controls.length ? await pickControl(opts.testCase!, step, entry.reason!, controls) : null;
-        const fixed = pick === null ? null : retarget(step, controls[pick], await visibleCopy(page, controls[pick]));
-        const same = fixed && step.target?.role === fixed.target!.role && step.target?.name === fixed.target!.name;
-        if (!controls.length) repair.notApplied = "the page shows no control that can take this action";
-        else if (!fixed) repair.notApplied = "no control on the page clearly fits this step";
-        else if (same) repair.notApplied = "the only fitting control is the one that already failed";
-        else {
-          try {
-            await act(fixed, i);
-            steps[i] = fixed;
-            repair.now = formatIrStep(fixed);
-            entry.result = "repaired";
-            entry.label = stepLabel(fixed, i, baseUrl);
-          } catch (err) {
-            repair.tried = formatIrStep(fixed);
-            repair.notApplied = `the repaired step did not work either: ${shortReason(err)}`;
+      if (entry.result === "broke" && !record.wall && repairsOn && repairable(step, fieldMap)) {
+        if (repairsLeft <= 0) {
+          blockedByBudget = true;
+        } else {
+          repairsLeft--;
+          const repair: StepRepair = { index: i, was: formatIrStep(step) };
+          (record.repairs ??= []).push(repair);
+          const snapshot = await page.locator("body").ariaSnapshot({ timeout: 5000 }).catch(() => "");
+          const controls = controlsForRepair(snapshot, step);
+          const pick = controls.length ? await pickControl(opts.testCase!, step, entry.reason!, controls) : null;
+          const picked = pick === null ? null : controls[pick];
+          const guardReason = picked ? isSafeRepairChoice(opts.testCase!, step, picked) : null;
+          const struct = picked && !guardReason ? await structuralMainTarget(page, picked) : undefined;
+          const nth = picked && !guardReason && !struct ? await visibleCopy(page, picked) : struct?.nth;
+          const fixed = picked && !guardReason ? retarget(step, picked, nth, struct?.css) : null;
+          const same = fixed && step.target?.role === fixed.target!.role && step.target?.name === fixed.target!.name;
+          if (!controls.length) repair.notApplied = "the page shows no control that can take this action";
+          else if (!picked) repair.notApplied = "no control on the page clearly fits this step";
+          else if (guardReason) { repair.tried = `${picked.role} "${picked.name}"`; repair.notApplied = guardReason; }
+          else if (same || !fixed) repair.notApplied = "the only fitting control is the one that already failed";
+          else {
+            const urlBefore = plainUrl(page.url());
+            try {
+              await act(fixed, i);
+              const urlAfter = plainUrl(page.url());
+              const origCtx = `${formatIrStep(step)} ${opts.testCase!.title} ${opts.testCase!.expected ?? ""}`.toLowerCase();
+              const badLanding = fixed.action === "click" && fixed.target?.role === "link"
+                && urlAfter !== urlBefore && UTILITY_URL.test(urlAfter)
+                && !/(sign\s*in|login|help|privacy|terms|cookie)/i.test(origCtx);
+              if (badLanding) {
+                await page.goBack().catch(() => {});
+                repair.tried = formatIrStep(fixed);
+                repair.notApplied = "the clicked link led to an unrelated utility or sign-in page";
+              } else {
+                steps[i] = fixed;
+                repair.now = formatIrStep(fixed);
+                entry.result = "repaired";
+                entry.label = stepLabel(fixed, i, baseUrl);
+                if (fixed.action === "click" && urlAfter !== urlBefore) repairedClickNavIndices.push(i);
+              }
+            } catch (err) {
+              repair.tried = formatIrStep(fixed);
+              repair.notApplied = `the repaired step did not work either: ${shortReason(err)}`;
+            }
           }
         }
       }
@@ -597,6 +742,19 @@ export async function testDrive(
     record.error = shortReason(err);
   } finally {
     await browser?.close().catch(() => {});
+  }
+  // Guard 3 (look-ahead): if a repaired navigating click led directly to a subsequent unfixed break
+  // (not merely a budget cap on the next step), roll back that click so a wrong-page guess is not kept.
+  if (record.outcome === "broke" && !record.checkFix?.now && !blockedByBudget && repairedClickNavIndices.length > 0) {
+    for (const idx of repairedClickNavIndices) {
+      const r = record.repairs?.find((x) => x.index === idx);
+      if (!r?.now) continue;
+      r.tried = r.now;
+      r.now = undefined;
+      r.notApplied = "the repaired click did not lead to the next step working";
+      steps[idx] = originalSteps[idx];
+      if (record.steps[idx]) record.steps[idx].result = "broke";
+    }
   }
   const note = trialNote(record);
   if (note) outIr = { ...ir, meta: { ...ir.meta, trialNote: note }, steps };
@@ -652,4 +810,40 @@ export async function recordTestDrive(
     console.warn(`[trial] test-drive skipped: ${shortReason(err)}`);
     return ir;
   }
+}
+
+export interface FailFirstResult {
+  ir: IR;
+  specCode: string;
+  result: ExecResult;
+  repaired: boolean;
+}
+
+/**
+ * Fail-First repair (under TRIAL_RUN_ENABLED): called ONLY after a real Playwright run failed.
+ * Runs the test-drive once; if Phase 2 or Phase 3 repaired the IR, persists the updated IR,
+ * regenerates the spec, and re-runs Playwright once. No-op when TRIAL_RUN_ENABLED is off or passed.
+ */
+export async function repairOnFailure(opts: {
+  ir: IR;
+  specCode: string;
+  result: ExecResult;
+  appModel: AppModel;
+  creds?: Credentials;
+  dir: string;
+  testCase: TrialCase;
+  irPath: string;
+  specPath: string;
+  artifactsDir: string;
+}): Promise<FailFirstResult> {
+  const { ir, specCode, result, appModel, creds, dir, testCase, irPath, specPath, artifactsDir } = opts;
+  if (!trialRunEnabled() || result.passed) return { ir, specCode, result, repaired: false };
+  const nextIr = await recordTestDrive(ir, appModel, creds, dir, testCase);
+  if (nextIr === ir) return { ir, specCode, result, repaired: false };
+  writeFileSync(irPath, JSON.stringify(nextIr, null, 2));
+  mkdirSync(path.dirname(specPath), { recursive: true });
+  const nextSpec = generateSpec(nextIr, artifactsDir);
+  writeFileSync(specPath, nextSpec);
+  const nextResult = await runSpec(nextSpec, dir, credentialEnvVars(creds));
+  return { ir: nextIr, specCode: nextSpec, result: nextResult, repaired: true };
 }
