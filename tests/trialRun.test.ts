@@ -12,7 +12,7 @@ vi.mock("../src/llm/client.js", () => ({
 
 import { AppModel } from "../src/schema/appModel.js";
 import { IR } from "../src/schema/ir.js";
-import { testDrive, recordTestDrive, pageChanges, trailingChecksStart, lastActionBefore, controlsFromSnapshot, controlsForRepair, isSafeRepairChoice, repairable, isBarePage, trialVerdict, honestStatus } from "../src/stages/trialRun.js";
+import { testDrive, recordTestDrive, pageChanges, trailingChecksStart, lastActionBefore, controlsForRepair, isSafeRepairChoice, repairable, isBarePage, trialVerdict, honestStatus } from "../src/stages/trialRun.js";
 
 /**
  * Plan D, the test-drive (D-89 record only, D-90 final checks from what changed), EXECUTED in real
@@ -104,8 +104,6 @@ const GUESSED = { id: "s4", action: "assert", assertion: "url_contains", value: 
 
 afterEach(() => {
   delete process.env.TRIAL_RUN_ENABLED;
-  delete process.env.TRIAL_FIX_CHECKS_ENABLED;
-  delete process.env.TRIAL_REPAIR_STEPS_ENABLED;
   delete process.env.MAX_TRIAL_REPAIRS;
   llmAnswer.content = "{}";
   llmAnswer.calls = 0;
@@ -123,7 +121,6 @@ describe("testDrive (record only)", () => {
     expect(r.outcome).toBe("reached-end");
     expect(r.steps.map((s) => s.result)).toEqual(["ok", "ok", "ok", "ok", "ok", "ok"]);
     expect(r.steps[5].url).toBe(`${base}/results`);   // no query string recorded
-    expect(r.phases).toEqual({ repairSteps: false, fixChecks: false, honestResults: false });   // TRIAL_RUN_ENABLED unset here
     expect(ir.steps).toHaveLength(6);                  // unchanged
   }, 60_000);
 
@@ -151,8 +148,7 @@ describe("testDrive (record only)", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 60_000);
 
-  it("stops at a guessed address check, and with Phase 3 off changes nothing and asks no model", async () => {
-    process.env.TRIAL_RUN_ENABLED = "true";
+  it("stops at a guessed address check, and with TRIAL_RUN_ENABLED off changes nothing and asks no model", async () => {
     const input = irOf([...SEARCH, GUESSED]);
     const { record: r, ir } = await testDrive(input, model(), undefined, { testCase: { title: "t", expected: "results" } });
     expect(r.outcome).toBe("broke");
@@ -174,7 +170,7 @@ describe("testDrive (record only)", () => {
 });
 
 describe("Phase 3: final check from what changed", () => {
-  const on = () => { process.env.TRIAL_RUN_ENABLED = "true"; process.env.TRIAL_FIX_CHECKS_ENABLED = "true"; };
+  const on = () => { process.env.TRIAL_RUN_ENABLED = "true"; };
 
   it("replaces a broken guessed check with a real change the model picked, and confirms it", async () => {
     on();
@@ -189,7 +185,6 @@ describe("Phase 3: final check from what changed", () => {
     expect(ir.meta.trialNote).toContain("Results for watch");
     expect(r.checkFix?.replaced[0]).toContain("field-keywords=watch");
     expect(r.checkFix?.now).toContain("Results for watch");
-    expect(r.phases?.fixChecks).toBe(true);
   }, 60_000);
 
   it("compares the page before the last real action, not before a wait after it (amazon.in 2026-12-08T12-06)", async () => {
@@ -232,7 +227,7 @@ describe("Phase 3: final check from what changed", () => {
 });
 
 describe("Phase 2: repair a broken action", () => {
-  const on = () => { process.env.TRIAL_RUN_ENABLED = "true"; process.env.TRIAL_REPAIR_STEPS_ENABLED = "true"; };
+  const on = () => { process.env.TRIAL_RUN_ENABLED = "true"; };
   const tc = { title: "Search for a watch", expected: "results for watch" };
   // Both steps name a control the page does not have. The page has one textbox ("Search") and one
   // button ("Go"), so "1" is the right answer for each.
@@ -271,7 +266,6 @@ describe("Phase 2: repair a broken action", () => {
   }, 60_000);
 
   it("changes nothing and asks no model with the flag off", async () => {
-    process.env.TRIAL_RUN_ENABLED = "true";
     llmAnswer.content = JSON.stringify({ choice: 1 });
     const input = irOf(WRONG);
     const { record: r, ir } = await testDrive(input, model(), undefined, { testCase: tc });
@@ -346,14 +340,14 @@ describe("Phase 2: repair a broken action", () => {
 
   it("lists the main area's controls first and drops names that change per visit", () => {
     const snap = `- navigation:\n  - link "Home"\n  - link "Help"\n- main:\n  - link "Crocs Flip 50% off"\n  - link "Deal ends 05:12"\n  - link "Titan Watch ₹1,299"\n  - link "Titan Watch 2639SL01"\n- contentinfo:\n  - link "Privacy"`;
-    expect(controlsFromSnapshot(snap, ["link"]).map((c) => c.name)).toEqual(["Titan Watch 2639SL01", "Home", "Help", "Privacy"]);
+    const searchStep = irOf([{ id: "s1", action: "click", target: { role: "link", name: "Search" } }]).steps[0];
+    expect(controlsForRepair(snap, searchStep).map((c) => c.name)).toEqual(["Titan Watch 2639SL01", "Home", "Help", "Privacy"]);
   });
 
   it("lists only named controls of the asked roles, once each", () => {
     const snap = `- dialog:\n  - button "Later"\n- textbox "Search"\n- button "Go"\n- button "Go"\n- button\n- link "Say \\"hi\\"":\n  - /url: /x\n- heading "Results" [level=1]`;
-    expect(controlsFromSnapshot(snap, ["button", "link"])).toEqual([
-      { role: "button", name: "Later" }, { role: "button", name: "Go" }, { role: "link", name: 'Say "hi"' },
-    ]);
+    const step = irOf([{ id: "s1", action: "click", target: { role: "button", name: "Click" } }]).steps[0];
+    expect(controlsForRepair(snap, step)).toEqual([{ role: "button", name: "Later" }]);
   });
 });
 
@@ -390,7 +384,6 @@ describe("Phase 4: walls, judged by the page's shape", () => {
 
   it("never repairs a step onto the wall's own button", async () => {
     on();
-    process.env.TRIAL_REPAIR_STEPS_ENABLED = "true";
     llmAnswer.content = JSON.stringify({ choice: 1 });      // would be "Continue shopping"
     const input = openThenType("/wall");
     const { record: r, ir } = await testDrive(input, model(), undefined, { testCase: { title: "t" } });
@@ -497,7 +490,6 @@ describe("recordTestDrive", () => {
 
   it("keeps the original steps in 04-ir-before-trial.json when Phase 3 changed them", async () => {
     process.env.TRIAL_RUN_ENABLED = "true";
-    process.env.TRIAL_FIX_CHECKS_ENABLED = "true";
     llmAnswer.content = JSON.stringify({ choice: 3, siteDid: "Results.", rewrite: null });
     dir = mkdtempSync(path.join(os.tmpdir(), "trial-"));
     const input = irOf([...SEARCH, GUESSED]);
@@ -515,7 +507,7 @@ describe("recordTestDrive", () => {
 });
 
 describe("Safety guards and Option 3 list targets", () => {
-  const on = () => { process.env.TRIAL_RUN_ENABLED = "true"; process.env.TRIAL_REPAIR_STEPS_ENABLED = "true"; };
+  const on = () => { process.env.TRIAL_RUN_ENABLED = "true"; };
 
   it("controlsForRepair locks to dialog/main for content steps and falls back to volatile main links when needed", () => {
     const snap = `- navigation:\n  - link "Home"\n  - link "Privacy"\n- main:\n  - link "Titan Watch"\n  - button "Add"\n- contentinfo:\n  - link "Help"`;

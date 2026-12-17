@@ -7,7 +7,6 @@ import type { TestCase } from "./testCases.js";
 import { AppModel, PageModel, DomForm, Element, type AuthOutcome, toLiteModel, toMicroModel, hiddenInputNames, isUsableElement } from "../schema/appModel.js";
 import { cutAtBoundary, siteHost, pageKey, lineKey } from "../text.js";
 import { extendAppModel, refreshPageModel, captureScreenAt, groundTerminalTextAssertion, isPureTextAssertion, finalScreenErrors } from "./liveExtend.js";
-import { trialRunEnabled } from "./trialRun.js";
 import { peekReplayCodes, restoreReplayCodes } from "./replayCodes.js";
 import { currentRunId } from "../runContext.js";
 import { findScreen, screenElements, sameScreen, fingerprintOf } from "./screens.js";
@@ -2389,12 +2388,8 @@ Example — handling duplicate selectors with nth:
     { "id": "s3", "action": "assert", "target": { "url": "/student" }, "assertion": "url_contains" }
   ]
 }`;
-  // "" unless this is a Salesforce run (or TRIAL_RUN_ENABLED list-pick guidance) — then `system`,
-  // and the cache key that hashes it, differ. When TRIAL_RUN_ENABLED is off, byte-for-byte unchanged.
-  const listPickRule = trialRunEnabled()
-    ? `\n\nList-item stability rule:\n- When a step says to pick or open ONE item/product/result from a list (rather than naming one exact item), prefer a discovered element whose accessible name is stable (no prices, "% off", or countdown timers) if one is available.`
-    : "";
-  const system = baseSystem + listPickRule + salesforceGuidance("ir");
+  // "" unless this is a Salesforce run — then `system`, and the cache key that hashes it, differ.
+  const system = baseSystem + salesforceGuidance("ir");
 
   // Keyed AFTER `system` is built, and on `system` itself. The disk half of this cache never
   // expires, so anything the key omits is served stale forever — and the prompt was the

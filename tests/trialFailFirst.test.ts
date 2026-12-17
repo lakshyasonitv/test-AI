@@ -76,7 +76,6 @@ describe("Fail-First repairOnFailure", () => {
 
   it("repairs a failed run, writes updated IR + spec, and re-runs Playwright once", async () => {
     process.env.TRIAL_RUN_ENABLED = "true";
-    process.env.TRIAL_REPAIR_STEPS_ENABLED = "true";
     dir = mkdtempSync(path.join(os.tmpdir(), "ff-"));
     const ir = makeIr();
     const irPath = path.join(dir, "04-ir.json");
@@ -112,7 +111,6 @@ describe("Fail-First repairOnFailure", () => {
       expect(JSON.parse(readFileSync(irPath, "utf8")).steps[1].target.name).toBe("Search");
       expect(readFileSync(specPath, "utf8")).toContain("Search");
     } finally {
-      delete process.env.TRIAL_REPAIR_STEPS_ENABLED;
       await new Promise<void>((r) => srv.close(() => r()));
     }
   }, 60_000);

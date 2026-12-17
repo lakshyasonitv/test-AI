@@ -2923,12 +2923,8 @@ export const BOOLEAN_ENV_FLAGS = [
   "VOLATILE_ID_DETECTION_ENABLED",
   "BUTTON_EXPLORER_ENABLED",
   "HOLLOW_PASS_GUARDS_ENABLED",
-  // Plan D Phase 1 (src/stages/trialRun.ts, D-89): test-drive each compiled case, record only. Off: no test-drive.
+  // Plan D Fail-First test-drive (src/stages/trialRun.ts): off by default (zero impact on current runs).
   "TRIAL_RUN_ENABLED",
-  // Plan D Phase 3 (trialRun.ts, D-90, needs TRIAL_RUN_ENABLED): rebuild a broken final check from what changed. Off: record only.
-  "TRIAL_FIX_CHECKS_ENABLED",
-  // Plan D Phase 2 (trialRun.ts, D-91, needs TRIAL_RUN_ENABLED): retarget a broken action at a real control. Off: record only.
-  "TRIAL_REPAIR_STEPS_ENABLED",
   "SALESFORCE_OAUTH_ENABLED",
   "TEST_DATA_ENABLED",
   "SALESFORCE_PRODUCTION_ORGS_ENABLED",
