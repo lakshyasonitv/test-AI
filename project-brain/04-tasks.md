@@ -1,10 +1,30 @@
 # Open tasks
 
+- [x] Prevent repeat scrolling without progress and verify recovery on a nested Calendar fixture (TD-225).
+- [x] Confirm where the live LMS reminder run stops after operator sign-in. It reached the form and asked for help.
+- [x] Bind the requested title and verify the exact Calendar record in Chromium and generated replay (TD-226).
+- [x] Verify the exact title in the live LMS retry on port 3011 after sign-in and assisted date selection.
+
 ## Saved-case replay and site map generation
+
+- [x] Add an exact button instruction for stuck goal runs and cover dialog targeting, duplicate names, and destructive refusals in Chromium.
 
 - [x] Reproduce Agentic replay launching without credentials after a reload and implement the missing prompt.
 - [ ] Confirm the affected Azure request path if a failing run ID is available.
-- [ ] Design reuse of the encrypted project account for ordinary replay before beginning multi-step generation from the saved site map.
+- [x] Add opt-in encrypted project account reuse to ordinary case and suite replay. Verify successful login, a changed project origin, and a cross-origin login redirect locally.
+- [ ] Verify encrypted LMS login reuse after a deployed worker restart when the user requests deployment testing.
+- [x] Exercise an encrypted account and OTP together through the real replay API and Chromium with synthetic credentials.
+- [x] Offer saved project maps in New test and bypass live discovery when selected. Use confirmed documents and selected Jira stories as requirements.
+- [x] Generate and review a fresh multi-step protected LMS case from its saved map.
+- [x] Execute the reviewed read-only case from the signed-in LMS map after the user supplies their test login.
+- [ ] Live save and replay deferred at the user's request. Local fixtures cover encrypted replay and OTP.
+
+## Plan D: test-drive and repair (D-99..D-102, 2026-12-07; Fail-First consolidated 2026-12-17)
+
+- [x] Phase 1–4 built, safety-guarded, and consolidated under single `TRIAL_RUN_ENABLED` flag (default off) in Fail-First mode (`feat/test-drive`).
+- [x] Test-drive false break (no wait for page/pop-up) fixed; screenshot at break (`12-trial-break.png`) added.
+- [x] Phase 4: Blocked / Incomplete results in the report (robot-check pages by page shape, not words).
+- [ ] Phase 5: measure in local / live runs on 5-6 sites (`TRIAL_RUN_ENABLED=true`).
 
 ## Harness round (2026-12-13)
 - [x] Case-quality score in bench (--cases): built, reviewed, Greenleaf baseline 5/12 (2026-12-14, uncommitted)

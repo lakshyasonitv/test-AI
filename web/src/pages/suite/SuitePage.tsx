@@ -4,6 +4,7 @@ import { Badge, Empty, ErrorNote, Loading, Shot, useLoad } from "../../component
 import { caseHash, JSON_HEADERS } from "../../lib/library";
 import { canAuthor as canAuthorFor, canDelete as canDeleteFor, useMe } from "../../lib/useMe";
 import { AddCasesPanel } from "./components/AddCasesPanel";
+import { ReplayLoginChoice } from "./components/ReplayLoginChoice";
 import { useSiteModel } from "../../lib/useSiteModel";
 import "../../styles/library.css";
 
@@ -59,6 +60,7 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
   }, [projectId, ver, siteModel]);
   const [needed, setNeeded] = useState<string[]>([]);
   const [inputValues, setInputValues] = useState<Record<string, string>>({});
+  const [loginProject, setLoginProject] = useState("");
 
   // Names of the secret inputs this suite's cases need, read from each case's saved source.
   useEffect(() => {
@@ -121,7 +123,7 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
     try {
       const { runId } = await api<{ runId: string }>(unattended ? "/api/replay/unattended" : "/api/replay", {
         method: "POST", headers: JSON_HEADERS,
-        body: JSON.stringify(unattended ? selection : { ...selection, label, ...(Object.keys(secretInputs).length ? { secretInputs } : {}) }),
+        body: JSON.stringify(unattended ? selection : { ...selection, label, ...(loginProject === suite.projectId ? { useProjectLogin: true } : {}), ...(Object.keys(secretInputs).length ? { secretInputs } : {}) }),
       });
       say("Replaying — this costs nothing, the steps are already saved.");
       location.hash = "#/run/" + runId;
@@ -185,6 +187,8 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
         {canAuthor && (
           <>
             <NeededSecretInputs projectId={suite.projectId} names={needed} values={inputValues} onChange={setInputValues} />
+            <ReplayLoginChoice projectId={suite.projectId} useSaved={loginProject === suite.projectId}
+              onChange={(useSaved) => setLoginProject(useSaved ? suite.projectId : "")} />
             <button type="button" className="dl-btn-inline" disabled={cases.length === 0}
               title="Signs in with the project's saved login and never asks"
               onClick={() => { if (cases.length) void startReplay(selectedIds.length ? { suiteId, caseIds: selectedIds } : { suiteId }, "", true); }}>

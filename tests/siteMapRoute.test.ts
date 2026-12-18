@@ -1,12 +1,18 @@
 process.env.SITE_MODEL_ENABLED = "true";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { newMap } from "../src/explore/map.js";
 
 const h = vi.hoisted(() => ({
   objects: new Map<string, unknown>(),
   reads: [] as string[],
   ensured: [] as string[],
   visible: { ok: true },
+  runPipeline: vi.fn(async (_input: unknown) => ({})),
+}));
+vi.mock("../src/orchestrator.js", async (orig) => ({
+  ...(await orig<typeof import("../src/orchestrator.js")>()),
+  runPipeline: h.runPipeline,
 }));
 
 vi.mock("../src/artifactStore.js", async (orig) => ({
@@ -17,9 +23,9 @@ vi.mock("../src/artifactStore.js", async (orig) => ({
 }));
 vi.mock("../src/server/projects.js", async (orig) => ({
   ...(await orig<typeof import("../src/server/projects.js")>()),
-  assertProjectVisible: async () => {
+  assertProjectVisible: async (_user: string, _org: string, _role: string, id: string) => {
     if (!h.visible.ok) { const { AccessError } = await import("../src/server/authz.js"); throw new AccessError(404, "project not found"); }
-    return {};
+    return { id };
   },
 }));
 
@@ -39,6 +45,56 @@ const seed = async (login: string) => {
 };
 
 beforeEach(() => { h.objects.clear(); h.reads.length = 0; h.ensured.length = 0; h.visible.ok = true; });
+
+describe("New test from the saved map", () => {
+  const origin = "https://example.com";
+  const payload = { projectId: PROJ, url: origin, prompt: "Check course enrollment", options: { savedMapLogin: "signed-in" } };
+  beforeEach(async () => {
+    vi.stubEnv("NEW_TEST_SITE_MAP_ENABLED", "true");
+    vi.stubEnv("AGENT_SITE_MAP", "false");
+    h.runPipeline.mockClear();
+    await seed("signed-in");
+    const map = newMap("R1", origin, { scope: { origin, pathPrefix: "/" }, budget: { turns: 10, calls: 10, minutes: 1 }, model: "fixture" });
+    const loginUrl = origin + "/login";
+    map.signIn = { loginUrl, steps: [
+      { id: "a", action: "fill", target: { css: "#email" }, value: "${env:TEST_USERNAME}" },
+      { id: "b", action: "fill", target: { css: "#password" }, value: "${env:TEST_PASSWORD}" },
+      { id: "c", action: "click", target: { css: "#sign-in" } },
+    ] };
+    map.entries.push({
+      id: "course", label: "Courses", heads: ["Courses"], route: origin + "/courses", kind: "page",
+      instances: [], fields: [], controls: [{ role: "button", name: "Enroll", region: "main" }], states: [],
+      reach: { url: origin + "/courses", steps: [] }, from: null, requiresSignIn: true, shot: "", depth: 0,
+    });
+    const [key] = h.objects.keys();
+    h.objects.set(key, { ...model("signed-in"), revision: "fixture-revision", map });
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("lists a map without the Agentic hint flag and passes redacted login targets and priority Jira criteria to the pipeline", async () => {
+    vi.stubEnv("JIRA_ENABLED", "true");
+    const options = { ...payload.options, jiraStory: { key: "LMS-1", text: "A learner can enroll and see the course in My Learning." } };
+    const available = await request(app).get(`${url()}/screens?use=new-test&origin=${encodeURIComponent(origin)}`);
+    expect(available.body.logins).toEqual(["signed-in"]);
+    expect((await request(app).post("/api/runs").send({ ...payload, options })).status).toBe(202);
+    await vi.waitFor(() => expect(h.runPipeline).toHaveBeenCalledOnce());
+    expect(h.runPipeline.mock.calls[0][0]).toMatchObject({
+      prompt: expect.stringContaining("Cover the acceptance criteria from Jira story LMS-1 first."),
+      options: { savedMap: {
+        savedSiteMap: { revision: "fixture-revision", login: "signed-in", context: expect.stringContaining("Enroll") },
+        auth: { loginUrl: origin + "/login", loginSteps: expect.arrayContaining([{ action: "fill", css: "#password", credential: "password" }]) },
+      } },
+    });
+    expect(JSON.stringify(h.runPipeline.mock.calls[0][0])).not.toContain("${env:TEST_PASSWORD}");
+  });
+
+  it("rejects cross-origin maps and inaccessible projects before queuing", async () => {
+    expect((await request(app).post("/api/runs").send({ ...payload, url: "https://other.example" })).status).toBe(409);
+    h.visible.ok = false;
+    expect((await request(app).post("/api/runs").send(payload)).status).toBe(404);
+    expect(h.runPipeline).not.toHaveBeenCalled();
+  });
+});
 
 describe("GET /api/projects/:projectId/site-model", () => {
   it("AC10: returns the stored model for login=visitor, lists only stored logins, 400 on a bad login", async () => {
@@ -60,6 +116,18 @@ describe("GET /api/projects/:projectId/site-model", () => {
     const shotRun = "2099-01-01T00-00-00-000Z-abcdef12";
     await request(app).get(`/runs/${shotRun}/explore/shots/1.jpg`);
     expect(h.ensured).toContain(`${shotRun}/explore/shots/1.jpg`);
+  });
+
+  it("selects the latest stored map when requested and honors an explicit login", async () => {
+    await seed("visitor");
+    await seed("signed-in");
+    for (const [key, stored] of h.objects) {
+      h.objects.set(key, { ...(stored as ReturnType<typeof model>), updatedAt: key.endsWith("/signed-in/current.json")
+        ? "2026-12-16T10:00:00Z" : "2026-12-15T10:00:00Z" });
+    }
+    expect((await request(app).get(url())).body.model.login).toBe("visitor");
+    expect((await request(app).get(url("?latest=true"))).body.model.login).toBe("signed-in");
+    expect((await request(app).get(url("?latest=true&login=visitor"))).body.model.login).toBe("visitor");
   });
 
   it("AC12: no model is 200 with model null", async () => {

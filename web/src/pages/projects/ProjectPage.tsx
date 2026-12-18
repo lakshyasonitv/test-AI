@@ -54,7 +54,12 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   const [recorder, setRecorder] = useState(false);
   // D-87: org connections are on, so a project admin can bind one for saved tests.
   const [sfOAuth, setSfOAuth] = useState(false);
-  useEffect(() => { loadHealth().then((h) => { setRecorder(h.recorder); setSfOAuth(h.salesforceOAuth === true); }).catch(() => {}); }, []);
+  const [newTestSiteMap, setNewTestSiteMap] = useState(false);
+  useEffect(() => { loadHealth().then((h) => {
+    setRecorder(h.recorder);
+    setSfOAuth(h.salesforceOAuth === true);
+    setNewTestSiteMap(h.newTestSiteMap === true);
+  }).catch(() => {}); }, []);
 
   const suites = data ? data.suites.filter((s) => s.projectId === projectId) : [];
   const query = q.trim();
@@ -220,7 +225,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
             onClick={() => setForm({ mode: "project-edit", name: p.name || "", url: p.baseUrl || "", error: "" })}>Edit</button>}
           {canManage && <button type="button" className="dl-btn hrow-del" disabled={busy} onClick={deleteProject}>Delete</button>}
           {recorder && canAuthor && <a className="dl-btn-inline" href={`#/record/${encodeURIComponent(projectId)}`}>● Record a flow</a>}
-          <a className="run-btn" href="#/">+ New test here</a>
+          <a className="run-btn" href={newTestSiteMap ? `#/?${new URLSearchParams({ project: projectId, url: p.baseUrl || "" })}` : "#/"}>+ New test here</a>
         </div>
       </div>
       {showTabs && <div data-dash="actions" role="tablist">

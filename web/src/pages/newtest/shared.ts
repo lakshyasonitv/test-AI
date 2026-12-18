@@ -109,6 +109,7 @@ export interface Health {
   specIntake?: boolean;
   jira?: boolean;
   projectDiscovery?: boolean;
+  newTestSiteMap?: boolean;
   platformAdmins?: boolean;
   /** PERSONAS_ENABLED: a generated test can act as several users. */
   personas?: boolean;

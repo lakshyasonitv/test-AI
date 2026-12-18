@@ -1,17 +1,18 @@
 import { mkdirSync, writeFileSync, cpSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { toIR } from "./ir.js";
+import { toIR, NothingGroundedError, savedMapCompileBlock } from "./ir.js";
 import { withCaseUsage, type LlmBudget } from "../llm/llmBudget.js";
 import { Semaphore } from "../server/concurrency.js";
 import { generateSpec } from "./generator.js";
 import { VacuousAssertionError } from "./vacuousAssertionError.js";
-import { NothingGroundedError } from "./ir.js";
+import { scrubRunSecrets } from "../runSecrets.js";
 import { OTP_BLOCKED_MESSAGE, otpWallOutcome, otpGateBeforeFailure, unbuildableReason } from "./otpLogin.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, extractFailureDetail } from "./executor.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { analyzeFailure } from "./failureAnalysis.js";
 import { withFlowNote } from "./salesforceOracles.js";
 import { attemptHeal, isHealable, isValueHealable } from "./heal.js";
+import { repairOnFailure, trialVerdict, honestStatus } from "./trialRun.js";
 import type { TestCase } from "./testCases.js";
 import type { AppModel } from "../schema/appModel.js";
 import type { OnEvent, StageEvent } from "../orchestrator.js";
@@ -439,8 +440,11 @@ export async function runSuite(
         // rather than re-executed, so its blocked check reads the artifacts the main pipeline
         // already produced — without this the run verdict said "blocked" while this case's own
         // card still said "passed".
-        const primaryBlocked = detectBlocked(primaryResult.result.artifactsDir, originOf(entryUrl), appModel.auth?.relatedHosts);
-        const status = primaryCaseStatus(primaryResult.ir, primaryResult.result, primaryBlocked);
+        // Plan D Phase 4 (D-102): the primary case's test-drive record sits in the run folder.
+        const primaryTrial = trialVerdict(path.dirname(primaryResult.result.artifactsDir), primaryResult.result);
+        const primaryBlocked = detectBlocked(primaryResult.result.artifactsDir, originOf(entryUrl), appModel.auth?.relatedHosts)
+          ?? primaryTrial?.blocked ?? null;
+        const status = honestStatus(primaryCaseStatus(primaryResult.ir, primaryResult.result, primaryBlocked), primaryTrial);
 
         const resultPath = path.join(caseDir, "05-result.json");
         writeFileSync(resultPath, JSON.stringify({
@@ -475,8 +479,11 @@ export async function runSuite(
           whyItMatters: tc.whyItMatters, intent: tc.intent, expected: tc.expected,
           blockedBy: primaryBlocked?.reason,
           // Point at the copy inside the case dir — the source artifacts were copied there above.
+          // A test-drive screenshot (Phase 4) is not in the artifacts: it stays where it is.
           blockedScreenshot: primaryBlocked?.screenshot
-            ? path.join(destArtifacts, path.basename(primaryBlocked.screenshot)) : undefined,
+            ? (primaryBlocked.screenshot === primaryTrial?.blocked?.screenshot
+              ? primaryBlocked.screenshot : path.join(destArtifacts, path.basename(primaryBlocked.screenshot)))
+            : undefined,
           // Reflects whatever orchestrator.ts's own heal already did for the primary case —
           // this branch reuses that result, not a second heal attempt.
           healed: primaryResult.healed,
@@ -497,14 +504,16 @@ export async function runSuite(
         // Counted inside this case's own async chain (withCaseUsage), not as a before/after difference
         // of the run's shared budget: with cases running at once that difference would also hold
         // every other case's calls.
-        const compiled = await withCaseUsage(() => toIR(tc, appModel, tc.rowPrompt ?? sourcePrompt, entryUrl, llmBudget, runCreds)).catch((e) => {
-          // Nothing grounded at all on a site that signs in by SMS code: the wall, not a broken case.
-          // Only that typed error: a provider error, a timeout, a parse failure or a bug is still an error.
-          if (e instanceof NothingGroundedError && otpGateBeforeFailure(appModel, e)) return null;
-          throw e;
+        const casePrompt = tc.rowPrompt ?? tc.objectivePrompt ?? sourcePrompt;
+        let compileBlock = tc.generationBlock;
+        const compiled = compileBlock ? null : await withCaseUsage(() => toIR(tc, appModel, casePrompt, entryUrl, llmBudget, runCreds)).catch((e) => {
+          compileBlock = e instanceof NothingGroundedError && otpGateBeforeFailure(appModel, e)
+            ? OTP_BLOCKED_MESSAGE : savedMapCompileBlock(appModel, e);
+          if (!compileBlock) throw e;
+          return null;
         });
         if (!compiled) {
-          results[i] = notRunCase(caseId, caseDir, tc, OTP_BLOCKED_MESSAGE);
+          results[i] = notRunCase(caseId, caseDir, tc, scrubRunSecrets(runId, compileBlock!));
           emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked" }, undefined, onEvent);
           return;
         }
@@ -556,6 +565,19 @@ export async function runSuite(
           ...execInsights(result.raw, extractFailureDetail(result.raw)),
           ...artifactInsights(result.artifactsDir),
         }));
+
+        // Plan D Fail-First (TRIAL_RUN_ENABLED, default off): only test-drive when the real run fails.
+        if (!result.passed) {
+          const ff = await repairOnFailure({
+            ir, specCode: spec, result, appModel, creds: runCreds,
+            dir: caseDir, testCase: tc, irPath, specPath, artifactsDir: path.join(caseDir, "artifacts"),
+          });
+          if (ff.repaired) {
+            ir = ff.ir;
+            spec = ff.specCode;
+            result = ff.result;
+          }
+        }
 
         console.log(result);
 
@@ -624,7 +646,7 @@ export async function runSuite(
             }, undefined, onEvent);
             try {
               const healedOutcome = await attemptHeal({
-                testCase: tc, ir, appModel, diagnosis, sourcePrompt: tc.rowPrompt ?? sourcePrompt, entryUrl, llmBudget,
+                testCase: tc, ir, appModel, diagnosis, sourcePrompt: casePrompt, entryUrl, llmBudget,
                 runCreds, outDir: caseDir, failure,
               });
               if (healedOutcome) {
@@ -654,6 +676,14 @@ export async function runSuite(
             }
             insight("heal", { case: caseId, attempted: true, healed, deterministic: deterministicHeal });
           }
+        }
+
+        // Plan D (D-102, flag off: null): a failed run the test-drive explains is "blocked" or
+        // unconfirmed, not a site failure. A pass (healed or not) is never changed.
+        const trial = trialVerdict(caseDir, result);
+        if (trial) {
+          blocked = blocked ?? trial.blocked ?? null;
+          status = honestStatus(computeCaseStatus(ir, result, blocked), trial);
         }
 
         // It ran and a control was missing, on a site that signs in by SMS code: that control is what

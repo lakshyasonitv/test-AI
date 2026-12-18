@@ -1830,6 +1830,18 @@ export class NothingGroundedError extends Error {
   constructor(message: string, readonly steps: Step[] = [], readonly index = 0) { super(message); }
 }
 
+export class IncompleteSavedMapJourneyError extends Error {
+  override name = "IncompleteSavedMapJourneyError";
+}
+
+export function savedMapCompileBlock(model: AppModel, error: unknown): string | undefined {
+  if (!model.savedSiteMap) return undefined;
+  if (error instanceof IncompleteSavedMapJourneyError) return error.message;
+  if (error instanceof NothingGroundedError) {
+    return "Testbench could not find the first control for this case. Explore the feature's starting screen again and retry.";
+  }
+}
+
 const NEEDS_VALUE_ASSERTIONS = new Set([
   "url_contains", "text_contains", "text_equals", "title_contains", "title_equals", "opens_url_contains", "alert_contains",
 ]);
@@ -2447,7 +2459,10 @@ Example — handling duplicate selectors with nth:
 }`;
   // "" unless this is a Salesforce run — then `system`, and the cache key that hashes it, differ.
   // PERSONAS_ENABLED: "" without personas, so the prompt and its key are byte-identical to before.
-  const system = baseSystem + salesforceGuidance("ir") + personaGuidanceForIr();
+  const savedMapInstructions = appModel.savedSiteMap
+    ? "\nTreat saved map observations as evidence about which tab or action leads to a form, including when the URL stays the same. Compile only this case. For a creation case, verify the exact record identifier used by the case in the result or list, rather than a generic page heading or the close of a dialog."
+    : "";
+  const system = baseSystem + salesforceGuidance("ir") + personaGuidanceForIr() + savedMapInstructions;
 
   // Keyed AFTER `system` is built, and on `system` itself. The disk half of this cache never
   // expires, so anything the key omits is served stale forever — and the prompt was the
@@ -2524,7 +2539,8 @@ Example — handling duplicate selectors with nth:
     ...(fixedLoginRun() ? ["sf-fixed-login:1", "sf-post-login:1"] : []),
     // PERSONAS_ENABLED: an IR grounded by walks signed in as one set of accounts is never served to
     // another (names + a fingerprint of each persona's account). [] without personas: key unchanged.
-    ...personaCacheDimension());
+    ...personaCacheDimension(),
+    ...(appModel.savedSiteMap ? ["saved-map-journey:2", appModel.savedSiteMap.revision, appModel.savedSiteMap.login] : []));
   const cached = llmCacheGet<IR>(cacheKey);
   if (cached) return { ir: cached, updatedAppModel: appModel };
 
@@ -2707,7 +2723,8 @@ Example — handling duplicate selectors with nth:
       );
     }
 
-    const render = (modelJson: string) => `Application model: ${modelJson}
+    const observations = model.savedSiteMap ? `\nSaved site map observations: ${model.savedSiteMap.context}` : "";
+    const render = (modelJson: string) => `Application model: ${modelJson}${observations}
 Test case: ${JSON.stringify(testCase)}
 baseUrl (origin only): ${origin}
 entry path (where the page under test lives): ${entryPath}
@@ -2789,6 +2806,19 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
     // The final check was dropped: the valid assertions before it stay as evidence (a failing one fails the
     // case), but none of them may stand in for it, so the case can never count as passed.
     if (dropHollowTail) ir.meta.hasTerminalAssertion = false;
+    if (appModel.savedSiteMap) {
+      const journey = ir.steps.filter(step => !step.id.startsWith("auth-") && step.action !== "wait");
+      const actions = journey.filter(step => step.action !== "assert");
+      if (ir.meta.truncated) {
+        const detail = ir.meta.truncationNote?.split("\n")[0];
+        throw new IncompleteSavedMapJourneyError(
+          `Testbench could not verify every step of this case.${detail ? ` ${detail}` : ""} Explore the missing screen or outcome and retry.`,
+        );
+      }
+      if (actions.length < 2 || !hasTerminalAssertion(journey)) {
+        throw new IncompleteSavedMapJourneyError("Testbench could not build a complete case with a final result check. Explore the feature through its result and retry.");
+      }
+    }
     // TD-156 follow-up: a "none"-policy case (most negative cases) has no `creds`, so the literal ->
     // ${env:} pre-pass inside applyCredentials never ran, and a password the model read off a login
     // page reached 04-ir.json and the spec (run 2026-10-20T04-19-54-377Z-240a1566). With the RUN's

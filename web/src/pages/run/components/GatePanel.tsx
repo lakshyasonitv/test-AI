@@ -472,12 +472,16 @@ export function GatePanel({ runId, round, notice, setNotice, onDecided }: {
           <label htmlFor={`case-pick-${i}`} className="case-label">
             <span className="case-label-row">
               <span className="case-title">{c.title || `Case ${i + 1}`}</span>
-              {c.fromPrompt && <span className="case-primary-badge">Primary</span>}
+              {c.fromPrompt && <span className="case-primary-badge">{c.objectivePrompt ? "Requested" : "Primary"}</span>}
               {isAdded && <span className="case-badge">Your case</span>}
               {isEdited && <span className="case-badge">Edited</span>}
             </span>
             {why && <span className="case-intent">{why}</span>}
             {expected && expected !== why && <span className="case-expected"><b>What should happen:</b> {expected}</span>}
+            {Array.isArray(c.objectiveSources) && c.objectiveSources.length > 0 && (
+              <span className="case-expected"><b>From your request or story</b> · {c.objectiveSources.join(" · ")}</span>
+            )}
+            {c.generationBlock && <span className="case-expected">{c.generationBlock}</span>}
           </label>
           <div className="case-selection-bulk">
             <button type="button" className="case-selection-link" onClick={() => setOpenEditors((o) => ({ ...o, [i]: !open }))}>{open ? "Hide steps" : "Edit steps"}</button>
@@ -547,6 +551,12 @@ export function GatePanel({ runId, round, notice, setNotice, onDecided }: {
           <p className="case-pool-counter">{counter}</p>
         </div>
       </div>
+      {round.uncoveredRequirements?.length ? (
+        <div className="case-expected">
+          <strong>Requirements without a planned case</strong>
+          <ul>{round.uncoveredRequirements.map((item) => <li key={item}>{item}</li>)}</ul>
+        </div>
+      ) : null}
       <ul className="case-selection-list" ref={listRef}>{cases.map(card)}</ul>
       <div className="case-selection-bulk">
         <button type="button" className="case-selection-link" onClick={selectAll}>Select all</button>

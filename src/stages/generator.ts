@@ -5,7 +5,7 @@ import {
   SELECTABLE_JS, OPTION_PROBE_JS, MATCH_OPTION_INDEX_JS, OPTION_ERROR_JS, SELECT_TIMEOUT_MS,
 } from "./targetResolver.js";
 import { isAuthTriggeringStep } from "./authSettle.js";
-import { isEnvValueRef } from "./credentials.js";
+import { isEnvValueRef, kindOfEnvVar } from "./credentials.js";
 import { personaDef, personaProblems, personasUsed, SESSION_RESET_CODE, startsPersonaBlock } from "./personas.js";
 import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, personaFrontdoorEnv, personaFrontdoorSlug, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_LOGIN_ERROR, SF_LOGIN_FORM, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
 import { hasRunToken, isNamedToggle, RESOLVE_RUN_TOKENS_JS, SHOWN_NUMBER_JS } from "../text.js";
@@ -105,6 +105,10 @@ function emitAssert(step: Step): string {
   switch (step.assertion) {
     // An exact number of visible elements with this role and name (an agent run's count check).
     case "count_equals":
+      if (t.css) {
+        const css = hasRunToken(t.css) ? `resolveRunTokens(${q(t.css)}, RUN_CTX)` : q(t.css);
+        return `  await expect(${frameRootCode(t)}.locator(${css})).toHaveCount(${Number(step.value) || 0}, { timeout: ${ASSERT_TIMEOUT_MS} });`;
+      }
       return `  await expect(page.getByRole(${q(t.role ?? "")} as any, { name: ${q(t.name ?? "")}, exact: true }).and(page.locator(':visible'))).toHaveCount(${Number(step.value) || 0}, { timeout: ${ASSERT_TIMEOUT_MS} });`;
     case "visible": {
       // .and(page.locator(':visible')) narrows to elements Playwright considers visible RIGHT
@@ -1345,7 +1349,7 @@ async function safeClick(page, role, name, nth) {
 // (SF_LOGIN_ERROR) are imported from salesforceFrontdoor.ts and inlined into the spec as TEXT (the
 // spec cannot import): one copy, so replay.ts can recognise a refused sign-in by its message (D-87).
 
-function emitStep(step: Step, baseUrl: string): string {
+function emitStep(step: Step, baseUrl: string, projectLoginOrigin?: string): string {
   let code: string;
 
   // Handle preAction (e.g., hover to reveal dropdown)
@@ -1487,6 +1491,11 @@ function emitStep(step: Step, baseUrl: string): string {
     }
 
     case "fill":
+      if (projectLoginOrigin && kindOfEnvVar(isEnvValueRef(step.value))) {
+        const checkOrigin = `if (new URL(page.url()).origin !== ${q(projectLoginOrigin)}) throw new Error("Sign-in blocked: the page is outside the saved test account's site.");`;
+        code += `  { ${checkOrigin} const el = ${locator(step.target!, "fill")}; await el.focus({ timeout: ${ASSERT_TIMEOUT_MS} }); ${checkOrigin} await el.fill(${valueCode(step.value)}, { timeout: ${ASSERT_TIMEOUT_MS} }); }`;
+        break;
+      }
       // A date-time field (testData.dateTimeFills marks it "sf-dt-"): its own Date and Time boxes, found by the
       // field's label (a form has several boxes named just "Date"). Mirrored by liveExtend's sfDateTimeLive.
       if (step.id.startsWith("sf-dt-") && step.target?.name) {
@@ -1579,7 +1588,7 @@ function emitStep(step: Step, baseUrl: string): string {
 // Step label helper — human-readable name for test.step()
 // -----------------------------------------------------------------------------
 
-function stepLabel(step: Step, index: number, baseUrl: string): string {
+export function stepLabel(step: Step, index: number, baseUrl: string): string {
   const t = step.target;
   const name = t?.name ? ` '${t.name}'` : t?.field ? ` '${t.field}'` : "";
   // A credential the user supplied is an env reference here, not the literal. Label it in
@@ -1902,7 +1911,7 @@ async function answerOtpIfAsked(page, caseTitle) {
   await page.waitForLoadState("domcontentloaded").catch(() => {});
 }`;
 
-export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
+export function generateSpec(ir: IR, screenshotDir = "artifacts", projectLoginOrigin?: string): string {
   // A persona the test does not define, or a login block typing someone else's password, would run
   // as the wrong user — refused here rather than emitted (personas.ts).
   const personaProblem = personaProblems(ir);
@@ -1919,7 +1928,7 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
   // test.step() per IR step (executor.ts and failureAnalysis.ts map steps by position): the first
   // runs the whole login and screenshots where it landed; the rest record that it is done and take
   // no screenshot, so no login frame (with the username readable) is written (TD-173).
-  const login = fixedLoginBlock(ir);
+  const login = projectLoginOrigin ? null : fixedLoginBlock(ir);
   // A text check after a click on a record's "Details" tab first scrolls its lower sections into
   // being: Lightning draws them only when scrolled to (run 2026-10-26T07-53-42-185Z-83b50b3b).
   const detailsAt = ir.steps.findIndex((s) => s.action === "click" && s.target?.role === "tab" && s.target.name === "Details");
@@ -1963,7 +1972,7 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
         ? "await sfDismissDuplicates(page);\n" : "";
       const saveThrough = orgConnection && step.action === "click" && /^save$/i.test((step.target?.name ?? "").trim())
         ? "\nawait sfSaveThroughDuplicates(page);" : "";
-      const emitted = emitStep(step, ir.meta.baseUrl);
+      const emitted = emitStep(step, ir.meta.baseUrl, projectLoginOrigin);
       const action = step.action === "click" && actionSettleEnabled()
         ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
         : emitted;

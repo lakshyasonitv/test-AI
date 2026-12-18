@@ -50,7 +50,10 @@ interface Typing { handle: ElementHandle; target: Target; secret: boolean; otp: 
 import { PURCHASE_STOP_REASON } from "../agent/purchaseGuard.js";
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
-import { notSignInKey, pageSignInWall } from "../agent/loop.js";
+import { clickHintName, fieldCorrectionOf, notSignInKey, pageSignInWall } from "../agent/loop.js";
+import { goalClickHints, goalFieldCorrections, goalScrollRecovery, verifyNewUser } from "../llm/agentFlags.js";
+import { addressesIn } from "../agent/userCreationCheck.js";
+import { asksToScrollToBottom } from "../agent/goalScroll.js";
 import { exploreScope, hasUnsuppliedInputs, isLoginForm, signingIn, supplyInputs } from "../explore/run.js";
 import { inScope } from "../explore/map.js";
 import { newTabWaits } from "../explore/page.js";
@@ -1116,6 +1119,9 @@ async function recordTrialEvent(s: Session, e: TrialEvent): Promise<void> {
     case "verified_count":
       record(s, { kind: "assert_count", target: { role: e.role, name: e.name }, n: e.n });
       return;
+    case "verified_css_count":
+      record(s, { kind: "assert_count", target: { css: e.css }, n: e.count });
+      return;
     case "pick":
       if (!e.controlCss || !e.optionCss) { gap('the dropdown "' + e.control + '" has no role and no unique stable address for its control or options, so a saved test cannot choose in it'); return; }
       record(s, { kind: "click", target: { css: e.controlCss, text: e.control } });
@@ -1277,7 +1283,24 @@ export function answerTrial(s: Session, answer: string, remember = false, choose
       const secret = q.kind === "ask" && SECRET_QUESTION.test(q.text) && !(q.options ?? []).includes(text);
       // A secret answer is hidden from every prompt, poll and report from here on (TD-217); code still fills the box from it.
       if (secret) rememberSecret(s.page, text);
-      t.answers.push({ question: q.text, answer: text, ...(picked ? { ticked: picked } : {}) });
+      const requiredEmail = (goalFieldCorrections() || verifyNewUser()) && (q.kind === "ask" || q.kind === "stuck") ? s.pdfRun.form?.emailCorrection : undefined;
+      const clickHint = !requiredEmail && goalClickHints() && q.kind === "stuck" && s.pdfRun.task.kind !== "explore" ? clickHintName(text) : undefined;
+      let correction: typeof t.pendingFieldCorrection;
+      if (requiredEmail) {
+        const addresses = addressesIn(text);
+        if (addresses.length !== 1 || (requiredEmail.domain && !addresses[0].toLowerCase().endsWith("@" + requiredEmail.domain))) {
+          const domain = requiredEmail.domain ? ` @${requiredEmail.domain}` : "";
+          throw new AccessError(400, `Enter one approved${domain} email address. The form has not been saved again.`);
+        }
+        correction = { label: requiredEmail.label, value: addresses[0] };
+      } else if (goalFieldCorrections() && !secret && (q.kind === "ask" || q.kind === "stuck") && s.pdfRun.task.kind !== "explore") {
+        correction = fieldCorrectionOf(text);
+      }
+      t.pendingClickHint = clickHint;
+      t.pendingFieldCorrection = correction;
+      t.pendingBottomScroll = !requiredEmail && !correction && !secret && goalScrollRecovery()
+        && s.pdfRun.task.kind === "general" && (q.kind === "ask" || q.kind === "stuck") && asksToScrollToBottom(text);
+      t.answers.push({ question: q.text, answer: text, ...(picked ? { ticked: picked } : {}), ...(clickHint ? { directClick: true } : {}), ...(correction ? { fieldCorrection: true } : {}) });
       t.actions.push("Answered: " + (secret ? "[hidden]" : text.slice(0, 100)));
       t.memoryNote = "";
       if (remember && secret) t.memoryNote = "A secret answer is used for this run only and never saved.";

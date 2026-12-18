@@ -65,7 +65,7 @@ export function storyPromptText(spec: SpecModel): string {
  * The block appended to the planner's user message on a Pro run. Lists only, never the answers or
  * open questions: the planner picks the flow to test, the case generator handles the detail.
  */
-export function storyPlanBlock(spec: SpecModel): string {
+export function storyPlanBlock(spec: SpecModel, scenarioMode = false): string {
   const list = (title: string, items: string[]) =>
     items.length ? `${title}\n${items.map((i) => `  - ${i}`).join("\n")}\n` : "";
   const body =
@@ -76,6 +76,9 @@ export function storyPlanBlock(spec: SpecModel): string {
     list("Rules:", unique(spec.rules)) +
     list("Out of scope — do NOT plan these:", unique(spec.outOfScope));
   if (!body) return "";
+  if (scenarioMode) return `
+The user confirmed these requirements. Prioritize their acceptance criteria, and respect what is out of scope.
+${body}`;
   return `
 The user also uploaded and confirmed this requirements story. Plan the story's main flow. If the
 request above only points at the story (for example "test as per the story") or is vague, plan

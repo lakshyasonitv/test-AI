@@ -164,6 +164,12 @@ export const IR = z.object({
      */
     truncationKind: z.string().optional(),
     /**
+     * Plan D (TRIAL_RUN_ENABLED): set in code by the test-drive (`trialRun.ts`), never by the
+     * model, when it rebuilt the case's final check from what the page really showed — and says
+     * what it was, what it is now, and whether the case was rewritten. The report shows it. Additive.
+     */
+    trialNote: z.string().optional(),
+    /**
      * ASSERTION_LIVE_VERIFY_ENABLED: checks `toIR` removed because the real page, walked live up to
      * that point, never showed what they expect (assertionVerify.ts). Set by code, never the model.
      */

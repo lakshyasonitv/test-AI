@@ -1,6 +1,10 @@
 # Progress - where we are
 
-*Update 2026-12-16: traced the Agentic saved-case replay credential gap and added the run-page sign-in prompt behind EXPLORE_REPLAY_LOGIN_ENABLED. Work is local on lakshya/release-agentic-api-react. See journal/2026-12-16.md.*
+*Update 2026-12-17: fixed repeat scrolling in goal runs and bound the exact quoted title in the Calendar editor behind AGENT_VERIFY_CALENDAR_REMINDER. Chromium verified exact-title creation, generated replay, and a wrong-title result. The live LMS retry passed after assisted date selection and the agent verified one matching Calendar entry after Save. See TD-225, TD-226, and journal/2026-12-17.md.*
+
+*LMS map update 2026-12-16: recovered the December 16 exploration into the signed-in map and fixed merges for runs that sign in from a Visitor seed. LMS has 26 stored signed-in screens. The project tab can load the latest saved map and refresh on demand. Changes are local.*
+
+*Update 2026-12-16: Phase 1 is pushed as 68be274 on lakshya/release-agentic-api-react, based on main at 1f2ed7e. Phase 2 adds an opt-in encrypted project account to ordinary case and suite replay behind REPLAY_PROJECT_LOGIN_ENABLED. Phase 2 is local and verified against a synthetic login in Chromium. See journal/2026-12-16.md.*
 
 *Update 2026-12-15: combined Lakshya/agentic (b88af88) and feat/qa-all-features (b583350) in codex/agentic-qa-integration. The merge is uncommitted pending approval. See journal/2026-12-15.md.*
 
@@ -114,25 +118,31 @@ under `## History` is frozen. From 2026-11-19 on, the journal is the history.
 
 ## Current state
 
-*2026-12-10.*
-- **Working branch `feat/qa-all-features`**, pushed to origin. `80add99` is the API testing work: Salesforce
-  records, flows, triggers and approvals (D-92), and any website's HTTP API (D-93). Both flags default off.
-- `main` is untouched by this work; a push to `main` deploys. Its Jira work is not in this branch yet
-  (7 doc/test conflicts in a trial merge).
-- `local/run-creds-from-env` (`d4b66d6`) stays **local only: never push it.** It is not in this branch.
-- On the scratch org 17 of 18 scenarios pass. The failing one shows a gap in the org: see the 2026-12-10 journal.
-- Baseline (2026-12-10): `tsc` clean. Full `vitest` run 4774 passed / 0 failed / 23 skipped.
+*2026-12-10 (main) + 2026-12-17 (feat/test-drive merged with main).*
+- **Working branch `feat/test-drive`:** `origin/main` merged cleanly (`D-99..D-102` for Plan D), with single-flag Fail-First `TRIAL_RUN_ENABLED` (default off, zero impact on current runs) ready for local verification.
+- *From main (2026-12-10):* `80add99` is the API testing work (`D-92`/`D-93` on main), plus React UI, agentic runner, live recorder, and personas.
+- `local/run-creds-from-env` (`d4b66d6`) stays **local only: never push it.**
 
 ## Start here next time
 
-1. `applyCredentials` password leak: fixed in the default path (TD-222). `LOGIN_BY_CODE_ENABLED` is no
-   longer held back by it, but has not been tried on a real site since.
-2. Bring `main`'s Jira work into the branch, then a PR to `main` (user has not decided).
-3. API tests offered next: per-role permissions, 200 records at once, duplicate rules, OpenAPI import.
-4. Still open from 2026-11-19: case `621fc78e` stores a literal admin login (rule 5); Manager-role cases for
-   LearnVibes need credentials from the user.
+1. Run local tests / UI check on `feat/test-drive` with `TRIAL_RUN_ENABLED=true` (or off to confirm baseline).
+2. *From main:* `applyCredentials` password leak fixed in default path (TD-222); API tests next items (per-role permissions, 200 records, duplicate rules, OpenAPI import).
 
 ## History
+
+*Last updated: 2026-12-17 (later). `feat/test-drive` committed + pushed on top of `e26928e`: reverted `src/stages/ir.ts` (`30551e4`), removed extra sub-flags (`TRIAL_FIX_CHECKS_ENABLED`, `TRIAL_REPAIR_STEPS_ENABLED`) and duplicate helpers (`controlsFromSnapshot`, `phases`), extracted `tryRepairStep`, and put all of Plan D under the single `TRIAL_RUN_ENABLED` flag (default off, zero impact on current runs). Verified: `tsc` clean, `trialRun.test.ts` 41/41, unit suites 128/128. See `journal/2026-12-17.md`.*
+
+*Last updated: 2026-12-17. `feat/test-drive` (on top of `bb66b24`): Fail-First test-drive (`repairOnFailure` under `TRIAL_RUN_ENABLED` in `orchestrator.ts` & `suiteRunner.ts`), speed fixes (`waitForTarget` fail-fast, `waitForNetworkSettle`, single-IPC `visibleCopy`), safety guards (main/dialog scoping, opposite/utility blocker, bad-landing + look-ahead rollback, Phase 3 main-first/title check), and Option 3 list-item stability (`ir.ts` rule when flag on + `structuralMainTarget` fallback). `tsconfig.json` & `vitest.config.ts` restored. Verified: `tsc` clean, `trialRun.test.ts` 41/41, `trialFailFirst.test.ts` 2/2, `booleanEnvFlags`/`irSystemPrompt`/`suiteRunner`/`suiteParallel` 130/130. See `journal/2026-12-16.md`.*
+
+*Last updated: 2026-12-10. `feat/test-drive` pushed up to 23e6b21: (1) repair aims at the copy the page shows (`nth`) + records `tried`; (2) repair fits the test's GOAL (expected outcome in prompt, pick-an-item steps may choose another fitting item), never offers names with price/% off/countdown, lists `main` first. 36 trialRun tests. Phase 3 has never been reached on Amazon with its flag on (step 5 broke first). Left: Phase 5 (measure).*
+
+*Last updated: 2026-12-09, later. `feat/test-drive`: Phase 2 pushed (c068dbe). Phase 4 built, UNCOMMITTED (D-92, on whenever TRIAL_RUN_ENABLED is — the user chose no new switch; no AI): the test-drive judges the page where it stops by shape (HTTP 403/429/503, CAPTCHA frame/form, a just-opened bare page) and a FAILED real run becomes "blocked" (wall) or "Unconfirmed"/truncated_no_assertion (failed at the same action the test-drive could not do). A pass never changes; no repair on a wall. 33 trialRun tests, 10/10 Phase 4 mutations caught. Not run live. Left: Phase 5 (measure).*
+
+*Last updated: 2026-12-09. `feat/test-drive` (pushed up to 5051172; Phase 2 UNCOMMITTED on top): Phase 2 built (D-91, TRIAL_REPAIR_STEPS_ENABLED + MAX_TRIAL_REPAIRS=3, off): a broken click/fill/select/check/press is retargeted at a real visible control the AI picks from the page's aria snapshot; code builds {role,name}, keeps the value, and keeps it only if the step then works live. trialRun.test.ts 24 tests, 7/7 mutations caught. Not yet run live; Phase 3 also still unconfirmed live after 5051172.*
+
+*Last updated: 2026-12-08. `feat/test-drive` (UNCOMMITTED on top of de89f63): first live test-drive (amazon.in 92cc0553) gave a FALSE break (search box "missing" 0.3 s after load; real run typed into it fine). Fixed: test-drive waits for the page and the element, screenshots the break, now runs before spec generation. Phase 3 built (D-90, TRIAL_FIX_CHECKS_ENABLED, off): a broken final check is rebuilt from what the page really changed (AI picks, code builds + confirms live); success cases never rewritten. Full suite 3377 passed / 1 failed (safeClickBrowser) / 23 skipped. Not yet run live with Phase 3 on.*
+
+*Last updated: 2026-12-07. Plan D (write, test-drive, repair) chosen by the user to make steps better on every site (D-99). Phase 1 built on NEW branch `feat/test-drive` (from main 30551e4), UNCOMMITTED: `src/stages/trialRun.ts`, TRIAL_RUN_ENABLED (off), writes 12-trial.json per case, record only. tsc clean; full suite 3367 passed / 1 failed (safeClickBrowser, needs example.com) / 23 skipped, 255 files. Not yet run on a live site. See journal/2026-12-07.md.*
 
 *Last updated: 2026-11-30. On `codex/recorder-dashboard-fix`, first file-upload vertical slice is
 implemented but uncommitted: default-off flag, recorder file picker/raw route, opaque local asset

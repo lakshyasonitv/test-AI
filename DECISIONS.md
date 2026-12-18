@@ -3003,3 +3003,164 @@ a check on a parent (a roll-up, a count) is how a person states the expected res
 before the single records, and the store is written once per batch (`onCreatedMany`, `onDeletedMany`, `onKeptMany`):
 200 single writes would take minutes. Rejected: a model drafting bulk tests from Apex code (the code's own behaviour
 would become the expected result, the D-92 rule).
+
+## D-99. Plan D Phase 1: test-drive each compiled case before its real run, record only (TRIAL_RUN_ENABLED)
+
+**Context.** A run of "add a women's watch to the cart" on amazon.in (2026-12-03T11-58-49-517Z-d94af02c) failed 4 of 4
+cases, none because of the site: a case stopped after search, two checks guessed the page address, a click named a
+product by its whole card text (price and countdown included), and a case was built from Amazon's robot-check page.
+The general cause: every step is written from the discovery snapshot and first touches the live site in the real run.
+Of the options discussed (walk while writing, record a person, deeper exploration, an AI driving each run, write–run–
+repair, building blocks), the user chose **D: write, test-drive, repair**, in phases, and asked that the code stay
+simple and not affect the current behaviour. User's choices for the later phases: new tests only (saved tests rerun as
+today); at most 3 repairs per case; a case whose idea is wrong for the site is rewritten, and always labelled with what
+it expected, what the site did and what it now checks (never for a site that failed at something it should do).
+
+**Decision (Phase 1 only).** `src/stages/trialRun.ts`. Behind `TRIAL_RUN_ENABLED` (default off), after a case's spec
+is generated and before `runSpec`, walk its steps once in a real browser — actions through `runStepLive` (the walk the
+grounding replays use), checks through a small live version of each assertion — stop at the first step that fails, and
+write `12-trial.json` next to the case's `04-ir.json`: each step's result, time and address (no query string), and
+where and why it broke. **Record only**: the IR, the spec and the verdict are untouched, and it never throws. One call
+each in `orchestrator.ts` (primary case) and `suiteRunner.ts` (suite cases); `stepLabel` in `generator.ts` exported so
+the record uses the report's own step sentences.
+
+**Rejected for Phase 1.** *Repairing* — Phase 2, once Phase 1 has shown how often and where steps break. *Checking
+assertions with the generated spec's own code* — it is a string for a standalone file (D-06); the test-drive's check is
+its opinion only, the spec stays the verdict, and a disagreement between the two is itself worth seeing (TD-07).
+
+**Known limits.** The walk really does the actions (a form it submits is submitted twice, like every grounding replay).
+A field check (`target.field`) and `opens_url_contains` are left to the real run ("not-checked"). A Salesforce fixed
+login (D-65) runs as its recorded steps here, not as the spec's routine. Never run against a live site yet: tested in
+real Chromium against a local page (`tests/trialRun.test.ts`, 7 tests, 3 of 3 deliberate mutations caught).
+
+## D-100. Plan D Phase 3: a broken final check is rebuilt from what the page really changed (consolidated under TRIAL_RUN_ENABLED)
+
+**Context.** The first live test-drive (amazon.in, run 2026-12-08T11-10-04-583Z-92cc0553) showed two things. First, the
+test-drive itself was wrong: it reported step 2 (typing into the search box) broken although the real run did it in
+1.4 s. It had opened the page in 0.3 s (the real run: 4.0 s) and the live finder decides at once, so a pop-up open at
+load (or a half-loaded page) made it search the wrong place and time out. Second, all 3 cases of both Amazon runs
+failed on a guessed page address in the final check. The user chose: fix the test-drive, then go straight to Phase 3
+(checks), ahead of Phase 2 (step repair).
+
+**Decision.**
+- The test-drive now waits for the page to settle after each action and for each element to be visible before acting
+  on it, and saves a screenshot of the broken step (`12-trial-break.png`). It now runs BEFORE the spec is generated
+  (it was after, in D-99), so Phase 3 can change what is generated; with Phase 3 off it still changes nothing.
+- Behind `TRIAL_FIX_CHECKS_ENABLED` (needs `TRIAL_RUN_ENABLED`, default off): when every action worked and a FINAL check
+  broke, the page is read just before the last action and again at the break. `pageChanges` lists only what is NEW:
+  text lines, a new address path (never "/"), a new title — and drops any line with a number of 2+ digits, a currency
+  sign or a time, since those change per visit. The model (role lite, one call, stage `trial_check`) picks the change
+  that shows the expected outcome. Code checks the number is in the list, builds the check (`checkFromChange`) and
+  runs it on the live page; only if it holds does it replace the case's trailing checks. `ir.meta.trialNote` (new,
+  optional, set in code only) says what was replaced and why; the report shows it as "Changed while building"; the
+  compiled steps are kept as `04-ir-before-trial.json`.
+- **Rewrite** (the user's choice): when no change shows the expected outcome but the page handled the action another
+  reasonable way, the model may propose the change that shows what happened, and the case is rewritten to it, labelled
+  with the original expectation. Refused, structurally, for a case meant to succeed (category `valid` /
+  `state-change`, `isPositiveCase`): the site not doing what it should is a failure to report, not a test to change.
+
+**Why this is not "a model writes the test".** The model never authors a check: it points at one item in a list of
+things the browser saw change, and code writes the check and runs it before use (CLAUDE.md's central rule; the
+same shape as `groundingError`). A check built this way is, by construction, false before the action and true after.
+
+**Rejected.** *Replacing checks that held too* (weak checks that pass): later, once this is measured. *Letting the
+model write check text*: that is the guessing this replaces.
+
+**Known limits.** Only a break in the FINAL checks is mended; a broken action is Phase 2. The pop-up explanation of the
+Amazon false break is reproduced on a local page (removing the wait makes that test fail exactly as Amazon did), not
+yet confirmed on Amazon itself. Never run against a live site with Phase 3 on.
+
+## D-101. Plan D Phase 2: a broken action is retargeted at a real control on the page (consolidated under TRIAL_RUN_ENABLED)
+
+**Context.** In amazon.in run 2026-12-08T12-06-25-543Z-21c492f9, two cases had a wrong action: "Click 'Search'"
+resolved to a hidden element in the site's shortcut panel, so the case failed before it tested anything. The test-drive
+(D-99) already stops on the live page where such a step breaks, which is the one moment the real controls are known.
+
+**Decision.** Behind `TRIAL_REPAIR_STEPS_ENABLED` (needs `TRIAL_RUN_ENABLED`, default off — later consolidated under the single `TRIAL_RUN_ENABLED` flag), for new cases only:
+- When a click, fill, select, check or press with a target breaks, the page's accessibility tree is read
+  (`ariaSnapshot`, which leaves hidden elements out) and the named controls whose role can take that action are listed
+  (`controlsFromSnapshot`).
+- The model (role lite, one call, stage `trial_repair`) picks the number of the control the step meant, or null. Code
+  checks the number is in the list and builds the new step (`retarget`): the target becomes that control's `{role,
+  name}` and nothing else; the action, value and id stay. It is kept only if the step then really works on the live
+  page (wait, act, settle — the same code the walk uses). The walk then carries on, so a later step can be repaired too.
+- One try per broken step; at most `MAX_TRIAL_REPAIRS` (default 3, the user's choice) per case. A repair that does not
+  work, or no fitting control, leaves the break as it was (recorded with the reason in `12-trial.json` `repairs`).
+- Never repaired: navigate steps and waits (no element), and credential fills (their kind is decided from the target,
+  so a new target could change which secret is typed).
+- Repairs and a Phase 3 check fix share `ir.meta.trialNote` and `04-ir-before-trial.json`.
+
+**Why this is not "a model writes the test".** Same shape as D-100: the model points at an item in a list the browser
+produced; code writes the target and runs it before use. A role + name target is the simplest form the generator
+emits, so it is the least exposed to the live-resolver / generator drift of TD-07.
+
+**Rejected.** *Letting the model write a new step or a selector*: that is the guessing this replaces. *Changing a
+fill's value or a step's action*: a different action is a different test. *Retrying on a timeout without a new
+target*: the test-drive already waits for each element (D-100).
+
+**Update (amazon.in run 2026-12-09T12-45).** A repair's control comes from the aria snapshot (shown elements only),
+but the finder takes the FIRST element with that role and name, which can be a copy the page does not show (zero
+size, clipped): the repaired click timed out. When the name is on several elements, `retarget` now also sets `nth`
+to the first copy the page shows (the generated spec's `locate()` honours the same `nth`), and a failed repair
+records which control it tried (`tried`). Whether that was the cause on Amazon itself is not confirmed.
+
+**Update 2: a repair fits the TEST'S GOAL, not only the broken step (the user's request, 2026-12-10).** The same run's
+step 5 named a flip-flop ("Crocs ... 50% off") in a women's-watch test; asked only "which control did the step mean",
+the best possible repair was another flip-flop. Now:
+- the model gets the test's title AND expected outcome, and picks the control that does the step's job for that goal:
+  the control the step names if it is there, otherwise, for a step that opens or picks one item from a list (a
+  product, a result, a row), an item on this page that fits the goal. Never a control for another job (menu, filter,
+  sign-in, help);
+- a control whose name has a part that changes per visit (a price, a "% off", a countdown, `CHANGING_NAME`) is never
+  offered, so a repaired step does not break on the next visit. Narrower than CHANGES_EVERY_VISIT on purpose: a model
+  number in a product name is stable;
+- the controls inside the page's `main` area are listed first (on a big results page the first 60 controls were menus
+  and filters, so the results never reached the model), cap 80.
+Everything else is unchanged: same action and value, picked from the page's own list, kept only if it works live, at
+most MAX_TRIAL_REPAIRS, never on a wall, labelled in the report. **Trade-off:** the model now decides WHICH item a
+test opens, which a person reads in "Changed while building"; a test about one specific item named by the user can be
+repaired onto another item that fits the goal.
+
+**Known limits.** A step that "works" on the wrong control of the same role is possible when the model picks badly;
+the real run and the report's "Changed while building" are where a person sees it. Controls without an accessible
+name are never offered. Not yet run against a live site.
+
+## D-102. Plan D Phase 4: honest results from the test-drive, Fail-First & single TRIAL_RUN_ENABLED flag
+
+**Context.** In amazon.in run 2026-12-03T11-58-49-517Z-d94af02c, case 4 was built from and run against Amazon's robot
+check ("Click the button below to continue shopping") and reported **Failed**, which blames the site. The existing
+`detectBlocked` (executor.ts) reads page WORDS ("captcha", "verification code"), so that page was not caught: the
+failure mode CLAUDE.md warns about. And a test whose own step does not fit the site also reads as Failed.
+
+**Decision.** On whenever `TRIAL_RUN_ENABLED` is (default off), no model call. It was first built behind its own
+switch; the user chose to put it under the existing one instead. So `TRIAL_RUN_ENABLED` is no longer "record only"
+(D-99): the label of a FAILED case can change; steps, spec and any pass still never do.
+- When the test-drive breaks for good, the page is judged by its SHAPE into `record.wall`: the main document's HTTP
+  status 403/429/503; a CAPTCHA frame or form by attribute (`iframe[src*=captcha]`, Cloudflare challenges, Arkose,
+  `form[action*=captcha]`); or, only on a page just opened (no action since the navigate), `isBarePage` on the aria
+  snapshot: no navigation landmark, no text box, at most one button and three links. "Just opened" keeps a thank-you
+  page the test reached by its own click from being called a wall.
+- This runs BEFORE Phase 2: a step is never repaired on a wall (it would have been retargeted at "Continue shopping").
+- After the real run, `trialVerdict` reads `12-trial.json`. Only for a real run that FAILED: a wall, with the real run
+  failing at that step or later -> status `blocked` (reason + `12-trial-break.png`); the real run failing at the very
+  ACTION step the test-drive also could not do -> `truncated_no_assertion` ("Unconfirmed", `honestStatus`). A failed
+  CHECK stays Failed: that may be a real bug. Both statuses already exist and are rendered by `app.js` and the report,
+  so no route shape and no class name changes (rules 1, 3).
+
+**Rejected.** *A new "incomplete" case status*: app.js has no badge for it (it would show as a grey pending dot).
+*Skipping the real run after a wall*: the real run stays the verdict; a pass always stands. *A switch of its own*: the user preferred an existing one. *Matching more words*:
+that is the TD-01 shape this replaces.
+
+**Known limits.** A robot check shown after a click (not on page open) without a CAPTCHA frame is not called a wall;
+the case is Unconfirmed instead, if the real run fails at the same step. The bare-page thresholds come from one Amazon
+page and the plan's description, not a measured set of sites. Cases are still generated from a robot-check page seen
+during discovery (not addressed here). The suiteRunner / orchestrator wiring is checked by `tsc` and code reading,
+not by an executed test.
+**Update (2026-12-17, Fail-First + single-flag consolidation).** Moved from pre-run test-drive on every case to
+Fail-First (`repairOnFailure`): passing cases never invoke the test-drive (`0` overhead); only when a real Playwright
+run fails does Plan D walk in Chromium, detect walls, repair broken actions with safety guards (main/dialog scope,
+opposite/utility blocker, bad-landing rollback, look-ahead verification, volatile-item fallback), fix broken final
+checks from `<main>`-first live changes, save `04-ir-before-trial.json`, and re-run Playwright once if repaired.
+Consolidated all Plan D sub-flags (`TRIAL_FIX_CHECKS_ENABLED`, `TRIAL_REPAIR_STEPS_ENABLED`) into the single
+`TRIAL_RUN_ENABLED` flag (default off, plus `MAX_TRIAL_REPAIRS=3`) and reverted `src/stages/ir.ts` to baseline so current
+runs with the flag off have zero behaviour change.

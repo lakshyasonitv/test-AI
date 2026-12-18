@@ -96,6 +96,7 @@ back later; the fix that stuck was always the structural one.
 
 ## Conventions
 
+- Use the `ponytail` and `karpathy-guidelines` skills for coding and debugging. Trace the affected callers, choose the smallest complete change, and verify it against the reported behavior.
 - **TypeScript, strict.** `npx tsc --noEmit` must stay clean.
 - **Zod is the contract.** `src/schema/*.ts` — `AppModel`, `IR`, `CaseSelection` — are what every
   stage reads and writes. Extend the schema before extending behavior that depends on a new field.

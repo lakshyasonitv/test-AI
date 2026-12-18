@@ -5,8 +5,9 @@ import { playbookRules, skillFor } from "../skills.js";
 import { bodyLines, checkEvents, clip, describeCheck, echoed, errorTexts, evaluateCheck, heldIn, movedOn, resultCandidates, waitForChecks, type CheckOffer, type ResultCandidate, type CheckResult, type SuccessCheck } from "../checks.js";
 import { goalNameRefused, StuckError, unsafeNamed } from "../guards.js";
 import { completesOrder, isSandboxUrl, isTestSiteUrl, purchaseGuard } from "../purchaseGuard.js";
-import { goalClicks } from "../../llm/agentFlags.js";
+import { goalClicks, verifyCalendarReminder } from "../../llm/agentFlags.js";
 import { pickFromCustomDropdown, rolelessControls } from "../customDropdown.js";
+import { calendarReminderEditor, reminderRecordSelector, reminderTitleField, requestedReminderTitle } from "../calendarReminderCheck.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 import { hasRunToken, resolveRunTokens } from "../../text.js";
 
@@ -23,7 +24,15 @@ const quickMs = 2500;
 const wired = new WeakSet<Page>();
 
 export function generalHandler(page: Page, run: PdfRun, startUrl: string): SkillHandler<any> {
-  const base = fillFormHandler(page, run, startUrl);
+  const reminderEnabled = verifyCalendarReminder() && /\breminder\b/i.test(run.task.goal);
+  const actualReminderTitle = (ctx: Ctx) => requestedReminderTitle(run.task.goal)
+    ?? [...ctx.state.answers].reverse().find(a => /^What should I type in "Reminder (?:text|title)[.…:* ]*"\?$/i.test(a.question))?.answer.trim();
+  const reminderEditor = () => reminderEnabled ? calendarReminderEditor(page) : Promise.resolve(undefined);
+  const base = fillFormHandler(page, run, startUrl, reminderEnabled ? async (ctx, target) => {
+    const editor = await reminderEditor();
+    if (!editor || await target.and(editor.field).count() !== 1) return undefined;
+    return actualReminderTitle(ctx) || null;
+  } : undefined);
   const origin = new URL(startUrl).origin;
   const form = () => run.form ??= newFormState();
   /** Seen on the screen this turn: clickable text no role names (customDropdown.ts). */
@@ -132,6 +141,30 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     return now;
   };
   const proven = () => !!run.track?.proof.some(Boolean);
+
+  const verifyReminder = async (ctx: Ctx, saved: NonNullable<ReturnType<typeof form>["reminderSave"]>, initial: CheckResult[]) => {
+    const end = Date.now() + 10_000;
+    let results = initial;
+    let found = false;
+    for (;;) {
+      const error = await siteError();
+      if (error) return fail(ctx, results, error);
+      found = await reminderTitleField(page).count() === 0 && await page.locator(saved.css).count() === 1;
+      if (found && results.every(r => r.met)) {
+        await ctx.emit({ kind: "verified_css_count", css: saved.css, count: 1 });
+        return pass(ctx, results, [], `Calendar shows the new reminder "${saved.title}".`, [
+          ...results, { check: "The exact reminder title appears once in Calendar", met: true, evidence: "The entry appeared after Save." },
+        ]);
+      }
+      if (Date.now() >= end) break;
+      await page.waitForTimeout(250);
+      results = await track(ctx, undefined, false);
+    }
+    ctx.state.checkResults = results;
+    const detail = found ? "Calendar shows the reminder, but an approved check did not pass."
+      : `Save was clicked. I could not verify a new Calendar entry titled "${saved.title}".`;
+    ctx.finish("inconclusive", "unverified", "runner", [detail, unmetText(results)].filter(Boolean).join(" "));
+  };
 
   /** An error the site showed after the agent's last click or submit: a failing status of the submit itself or a new alert with error words. */
   const siteError = async () => {
@@ -253,9 +286,17 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     codeFill: undefined, // AGENT_ACTION_CACHE is for form runs only
     reuse: undefined,
     async guardClick(ctx, target) { return await base.guardClick!(ctx, target) || dropdownsLeft(); },
+    async useSubmitForClick(target) {
+      if (await base.useSubmitForClick?.(target)) return true;
+      const editor = await reminderEditor();
+      return !!editor && await target.and(editor.save).count() === 1;
+    },
     keepOpen,
     offSite,
-    async observe(ctx) { roleless = await rolelessControls(page); return base.observe(ctx); },
+    async observe(ctx) {
+      roleless = await reminderEditor() ? [] : await rolelessControls(page);
+      return base.observe(ctx);
+    },
     planRequired: false,
     stopMeansDone: () => !!run.track?.act,
     limitMessage: "The run reached its turn limit before it could finish, so the success checks were not run.",
@@ -264,18 +305,42 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       const f = form();
       if (run.confirm) { await resolveConfirm(ctx); return true; }
       let results = await track(ctx, undefined, true);
+      if (f.reminderSave) { await verifyReminder(ctx, f.reminderSave, results); return true; }
       if (!f.submits || f.waited) return false;
       // Right after a submit: an error fails it; every check true after the agent's own action proves it; otherwise the agent carries on.
-      const end = Date.now() + quickMs;
+      const userCheck = f.newUserCheck;
+      const end = Date.now() + (userCheck ? 10_000 : quickMs);
+      let userRecordVisible = false;
       for (;;) {
+        if (await base.requestEmailCorrection?.(ctx)) return true;
         const error = await siteError();
         if (error) { await fail(ctx, results, error); return true; }
-        if (results.every(r => r.met) && proven()) { await pass(ctx, results); return true; }
+        if (userCheck) {
+          const formVisible = await f.submitForm?.evaluate(el =>
+            el.isConnected && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden",
+          ).catch(() => false);
+          userRecordVisible = !formVisible && await page.locator(userCheck.css).count() === 1;
+          if (userRecordVisible && results.every(r => r.met)) {
+            await ctx.emit({ kind: "verified_css_count", css: userCheck.replayCss, count: 1 });
+            await pass(ctx, results, [], "The submitted email now appears exactly once in Users.", [
+              ...results, { check: "The submitted email appears once in Users", met: true, evidence: "The record was absent before Save and is now visible." },
+            ]);
+            return true;
+          }
+        } else if (results.every(r => r.met) && proven()) { await pass(ctx, results); return true; }
         if (Date.now() >= end) break;
         await page.waitForTimeout(250);
         results = await track(ctx, undefined, false);
       }
       f.waited = true;
+      if (userCheck) {
+        ctx.state.checkResults = results;
+        const observed = userRecordVisible
+          ? "The submitted email appeared in Users, but an approved check did not pass."
+          : "Save was clicked. I could not verify a new record for the submitted email in Users.";
+        ctx.finish("inconclusive", "unverified", "runner", observed + (unmetText(results) ? " " + unmetText(results) : ""));
+        return true;
+      }
       return false;
     },
 
@@ -365,6 +430,25 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       }
 
       if (action.action === "submit") {
+        const editor = await reminderEditor();
+        if (editor && target && await target.and(editor.save).count() === 1) {
+          if (new URL(page.url()).origin !== origin) throw new StuckError("Save is outside this run's site.");
+          const title = actualReminderTitle(ctx);
+          if (!title || await editor.field.inputValue() !== title) {
+            throw new StuckError("I stopped before Save because the editor does not contain the exact requested reminder title.");
+          }
+          if (await editor.editor.locator(":is(input,textarea,select):required:invalid:visible").count()) {
+            throw new StuckError("A required reminder field is missing or invalid. Please complete it before saving.");
+          }
+          const css = reminderRecordSelector(title);
+          if (await page.locator(css).count()) throw new StuckError(`Calendar already shows a reminder titled "${title}". I did not click Save.`);
+          f.reminderSave = { css, title };
+          await ctx.emit({ kind: "verified_css_count", css, count: 0 });
+          await ctx.emit({ kind: "click", role: action.role, name: action.name });
+          await target.click({ timeout: actionTimeout });
+          ctx.state.actions.push("Submitted the reminder using " + action.name + ".");
+          return "continue";
+        }
         const left = dropdownsLeft();
         if (left) { ctx.note(left); return "continue"; }
       }

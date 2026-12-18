@@ -16,6 +16,13 @@ export const actionCache = (): boolean => on("AGENT_ACTION_CACHE");
 
 /** A goal run (not explore) may click a script button named save, submit, new, create or edit; destructive and send-like names stay refused (guards.ts goalClickPath). */
 export const goalClicks = (): boolean => on("AGENT_GOAL_CLICKS");
+/** A stuck goal can use a person's exact button instruction before asking the model again. */
+export const goalClickHints = (): boolean => process.env.AGENT_GOAL_CLICK_HINTS === "true";
+export const goalScrollRecovery = (): boolean => process.env.AGENT_GOAL_SCROLL_RECOVERY === "true";
+export const goalVisibleFieldLabels = (): boolean => process.env.AGENT_GOAL_VISIBLE_FIELD_LABELS === "true";
+export const goalFieldCorrections = (): boolean => process.env.AGENT_GOAL_FIELD_CORRECTIONS === "true";
+export const verifyNewUser = (): boolean => process.env.AGENT_VERIFY_NEW_USER === "true";
+export const verifyCalendarReminder = (): boolean => process.env.AGENT_VERIFY_CALENDAR_REMINDER === "true";
 /** A goal run types a value the goal states before the field's label ("Type Asha in the Name box") when it is in the goal, the field is not secret and it fits (fillForm.ts goalLiteral). */
 export const goalLiterals = (): boolean => on("AGENT_GOAL_LITERALS");
 
@@ -35,5 +42,11 @@ export const PLAN_EFFORT = "medium", ROUTINE_EFFORT = "low";
 export function flagsKey(effective = true): string {
   const lost = effective ? strictFallbacks() : []; // the cassette stamp passes false: it names what is configured, not what Azure refused at run time
   const set = [strictAnswer() && (lost.some(r => r.startsWith("schema:")) ? "strict-refused" : "strict"), turnEffort() && (lost.some(r => r.startsWith("effort:")) ? "effort-refused" : "effort=" + PLAN_EFFORT + "/" + ROUTINE_EFFORT), narrowView() && "narrow", actionCache() && "cache", goalClicks() && "goal-clicks", goalLiterals() && "goal-literals", process.env.EXPLORE_TEST_SITE_REMOVE === "true" && "remove-own"].filter(Boolean);
+  if (goalClickHints()) set.push("goal-click-hints");
+  if (goalScrollRecovery()) set.push("goal-scroll-recovery");
+  if (goalVisibleFieldLabels()) set.push("goal-visible-field-labels");
+  if (goalFieldCorrections()) set.push("goal-field-corrections");
+  if (verifyNewUser()) set.push("verify-new-user");
+  if (verifyCalendarReminder()) set.push("verify-calendar-reminder");
   return set.length ? "agent-flags:" + set.join(",") : "";
 }

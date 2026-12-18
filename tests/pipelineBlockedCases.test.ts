@@ -31,7 +31,7 @@ vi.mock("../src/stages/executor.js", async (importOriginal) => ({
 
 const { runPipeline } = await import("../src/orchestrator.js");
 const { withOtpLogin, OTP_BLOCKED_MESSAGE, UNBUILDABLE_MESSAGE } = await import("../src/stages/otpLogin.js");
-const { NothingGroundedError } = await import("../src/stages/ir.js");
+const { IncompleteSavedMapJourneyError, NothingGroundedError } = await import("../src/stages/ir.js");
 const { extractCrawlResponse } = await import("../src/stages/domExtract.js");
 const { crawlResponseToAppModel } = await import("../src/stages/domDiscovery.js");
 
@@ -108,6 +108,60 @@ describe("a case whose test cannot be built", () => {
     expect(summaryOf().cases.map((c: any) => c.status)).toEqual(["passed", "blocked"]);
     expect(summaryOf().cases[1].blockedBy).toBe(UNBUILDABLE_MESSAGE);
   });
+});
+
+describe("independent create requests from a saved map", () => {
+  const prompt = "# can you check the websites features like creating a new user or a new lesson";
+  const savedMap = {
+    baseUrl: URL, pages: [{ url: URL, title: "Admin", concepts: [], elements: [] }],
+    savedSiteMap: { revision: "fixture", login: "visitor" as const, context: "Admin contains Users and Lessons." },
+  };
+
+  const objectives = ["user", "lesson"].map(object => ({
+    request: `Create a new ${object}.`, goal: `Create a new ${object}`,
+    steps: [`Open ${object} form.`, `Create ${object}.`, `Verify ${object} exists.`],
+    expected: `The exact new ${object} exists.`, requirementIds: [], sources: [`a new ${object}`],
+  }));
+  beforeEach(() => {
+    planMock.mockResolvedValue({ ...PLAN, objectives });
+    toTestCasesMock.mockImplementation(async (p: typeof PLAN) => [
+      { ...tcase(p.goal, p.steps, true), targetUrl: URL },
+      { ...tcase("Additional coverage", p.steps), targetUrl: URL },
+    ]);
+  });
+
+  it.each([null, "Create a new user", "Create a new lesson"])("keeps cases independent with compile blocker %s", async (blocked) => {
+    toIRMock.mockImplementation(async (tc: { title: string }) => {
+      if (tc.title === blocked) throw new IncompleteSavedMapJourneyError("Testbench could not verify the form's outcome.");
+      return { ir: irFor(tc.title, [fine]), updatedAppModel: savedMap };
+    });
+    const events: any[] = [];
+    await runPipeline({ prompt, url: URL, coverage: "minimal", options: { savedMap } }, e => events.push(e), RUN_ID);
+
+    expect(discoverMock).not.toHaveBeenCalled();
+    expect(planMock.mock.calls.map(([request]) => request)).toEqual([prompt]);
+    expect(toTestCasesMock.mock.calls.map(([p]) => p.goal)).toEqual(["Create a new user", "Create a new lesson"]);
+    expect(toIRMock.mock.calls.map(([, , source]) => source)).toEqual(objectives.map(objective => objective.request));
+    expect(summaryOf().cases.map((c: any) => [c.title, c.status])).toEqual([
+      ["Create a new user", blocked === "Create a new user" ? "blocked" : "passed"],
+      ["Create a new lesson", blocked === "Create a new lesson" ? "blocked" : "passed"],
+    ]);
+    expect(events.some(e => e.stage === "ir" && e.status === "failed")).toBe(false);
+    expect(runSpecMock).toHaveBeenCalledTimes(blocked ? 1 : 2);
+  });
+
+  it("reports an unmapped objective and runs the mapped sibling", async () => {
+    toTestCasesMock.mockImplementation(async (p: typeof PLAN) => [
+      { ...tcase(p.goal, p.steps, true), targetUrl: p.goal.endsWith("user") ? `${URL}/unmapped` : URL },
+    ]);
+    toIRMock.mockImplementation(async (tc: { title: string }) => ({ ir: irFor(tc.title, [fine]), updatedAppModel: savedMap }));
+    await runPipeline({ prompt, url: URL, options: { savedMap } }, () => {}, RUN_ID);
+
+    expect(summaryOf().cases.map((c: any) => c.status)).toEqual(["blocked", "passed"]);
+    expect(summaryOf().cases[0].blockedBy).toContain("saved map");
+    expect(toIRMock.mock.calls.map(([tc]) => tc.title)).toEqual(["Create a new lesson"]);
+  });
+
 });
 
 describe("any other generator error keeps the old path", () => {

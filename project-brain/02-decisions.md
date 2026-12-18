@@ -517,3 +517,40 @@ commits after the last brain commit are listed at start, so an unlogged commit s
 the brain wrong (the 2026-09-18 lesson in CLAUDE.md). **Rejected:** copying the zip's `00-overview.md` /
 `01-architecture.md` (they would restate `README.md` / `ARCHITECTURE.md`, D-01), and importing the zip itself (it
 is a different project's brain).
+
+## 2026-12-07 — Plan D: test-drive, then repair, in phases (D-99)
+An amazon.in run failed 4/4 on our own steps, not the site. The user wanted a fix general to every site and picked
+"write, test-drive, repair" over walk-while-writing (smaller step, same direction). Phase 1 records only, so its
+numbers show whether repair is worth it before any step is changed. User's rules: simple code, current behaviour
+untouched; new tests only; 3 repairs; a wrong-idea case is rewritten but always labelled.
+
+## 2026-12-08 — Phase 3 before Phase 2 (D-100)
+Both Amazon runs failed every case on a guessed address in the final check, so the user moved Phase 3 (checks from
+what changed) ahead of Phase 2 (step repair). The first live test-drive was itself wrong (it did not wait for the
+page), which is exactly why Phase 1 recorded before anything was allowed to change steps.
+
+## 2026-12-09 — Phase 2 repairs only the TARGET of a broken action (D-101)
+The model picks one control from the page's own visible list; code writes {role, name} and keeps it only if the step
+then works live. Action and value never change; navigate, wait and login fills are never repaired; max 3 per case.
+Why: same "model picks, code builds and verifies" shape as D-100; a different action or value would be a different test.
+
+## 2026-12-09 — Phase 4 labels by page SHAPE and reuses existing statuses (D-102)
+Wall = HTTP 403/429/503, a CAPTCHA frame/form by attribute, or a just-opened page with no menu, no text box, <=1
+button, <=3 links. A failed real run becomes "blocked" or "truncated_no_assertion" (Unconfirmed); a pass never
+changes; a failed CHECK stays Failed. Why: word-matching missed Amazon's robot page; a new status would have no badge
+in app.js (rule 1/3). The wall is judged before Phase 2 so no step is repaired onto a robot check's button.
+
+## 2026-12-09 — Phase 4 has no switch of its own: it runs with TRIAL_RUN_ENABLED (user's choice)
+"Do not keep it behind a new gate, use one of the old ones." TRIAL_RUN_ENABLED is the natural one: Phase 4 only reads
+the test-drive's record. Consequence: TRIAL_RUN_ENABLED is no longer record-only for FAILED cases (labels only).
+
+## 2026-12-10 — a Phase 2 repair fits the test's goal (D-101 update 2)
+A broken pick-one-item step may be repaired onto another item that fits the test's expected outcome, not only the
+control the step named; names with a price/% off/countdown are never offered; main area first. Why: the user wanted
+step 5 (a flip-flop in a watch test) corrected to the site, and a changing name breaks on the next visit.
+
+## 2026-12-17 — Plan D Fail-First & single TRIAL_RUN_ENABLED flag (D-102 update)
+Moved from pre-run test-drive to Fail-First (`repairOnFailure`): passing cases never invoke it; failed runs walk once
+with speed fixes, 5 safety guards, and volatile-item fallback, and all Plan D sub-flags were consolidated under
+`TRIAL_RUN_ENABLED` (default off, plus `MAX_TRIAL_REPAIRS=3`), keeping `ir.ts` at baseline so flag-off runs have zero
+behaviour change.
