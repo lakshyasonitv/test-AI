@@ -5,7 +5,7 @@ import {
 import { fill, mask } from "./vars.js";
 import { judge, statusMatches } from "./judge.js";
 import { lastKey, readPath } from "./path.js";
-import { SEND_MAX_BYTES, sendHttp, type SendAnswer } from "./send.js";
+import { SEND_MAX_BYTES, sendHttp, type SendAnswer, type SendRequest } from "./send.js";
 
 export interface HttpRunDeps {
   /** Values of the variables (typed ones, secrets and values saved earlier in this run). Saved values are added here. */
@@ -17,6 +17,7 @@ export interface HttpRunDeps {
   writeHosts: string[];
   allowPrivate: boolean;
   send?: typeof sendHttp;
+  authorize?: (request: SendRequest, mode: HttpRequest["authMode"]) => Promise<SendRequest | { error: string }>;
 }
 
 const OVERRIDE_HEADERS = new Set(["x-http-method-override", "x-method-override", "x-http-method"]);
@@ -157,9 +158,11 @@ function prepare(req: HttpRequest, deps: HttpRunDeps): Prepared {
   return { ok: true, send: b.req };
 }
 
-async function call(p: Extract<Prepared, { ok: true }>, deps: HttpRunDeps): Promise<SendAnswer | { error: string }> {
+async function call(p: Extract<Prepared, { ok: true }>, deps: HttpRunDeps, mode: HttpRequest["authMode"]): Promise<SendAnswer | { error: string }> {
   try {
-    return await (deps.send ?? sendHttp)({ method: p.send.method, url: p.send.url, headers: p.send.headers, body: p.send.body }, { allowPrivate: deps.allowPrivate });
+    const request = deps.authorize ? await deps.authorize(p.send, mode) : p.send;
+    if ("error" in request) return request;
+    return await (deps.send ?? sendHttp)(request, { allowPrivate: deps.allowPrivate });
   } catch {
     return { error: "The request could not be sent." };
   }
@@ -175,7 +178,7 @@ export async function runHttpTest(test: HttpTestDraft & { id?: string }, deps: H
     if (!p.ok) return { ...base, status: "error", summary: mask(p.why, secretsOf(deps)) };
     const want = filledChecks(test.checks, deps, "").missing;
     if (want.length) return { ...base, status: "error", summary: `A value is missing for ${want.map((n) => `{{${n}}}`).join(", ")} in what is expected, so nothing was sent.` };
-    const got = await call(p, deps);
+    const got = await call(p, deps, test.request.authMode);
     if ("error" in got) {
       return { ...base, status: "error", summary: mask(got.error, secretsOf(deps)), exchange: exchange(test.request, deps, { error: got.error }) };
     }
@@ -243,7 +246,7 @@ export async function tryHttp(request: HttpRequest, deps: HttpRunDeps): Promise<
   try {
     const p = prepare(request, deps);
     if (!p.ok) return { request: { ...exchange(request, deps, {}).request }, ms: 0, error: mask(p.why, secretsOf(deps)) };
-    const got = await call(p, deps);
+    const got = await call(p, deps, request.authMode);
     return "error" in got ? exchange(request, deps, { error: got.error }) : exchange(request, deps, { answer: got });
   } catch {
     return { request: { method: request.method, url: "", headers: [] }, ms: 0, error: "The request could not be sent." };

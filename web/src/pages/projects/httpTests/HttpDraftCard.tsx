@@ -72,6 +72,7 @@ export function HttpDraftCard({ item, saved, writeHosts, values, canManage, secr
           {!saved && <label htmlFor={`${uid}-sel`} className="hrow-meta">{item.selected ? "Will be saved" : "Tick to save this test"}</label>}
           {item.source === "convention" && <div className="hrow-meta">{CONVENTION_NOTE}</div>}
           {item.source === "import" && <div className="hrow-meta">Imported: check that it is what you meant.</div>}
+          {item.source === "ai" && <div className="hrow-meta">Generated with AI. Review the request and expected results.</div>}
         </div>
         {onRemove && <div className="hrow-actions"><button type="button" className="dl-btn-inline hrow-del" onClick={onRemove}>Discard</button></div>}
       </div>

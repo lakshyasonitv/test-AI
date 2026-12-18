@@ -14,7 +14,7 @@ export function NewHttpTest({ onType, onImported }: { onType: () => void; onImpo
   const [way, setWay] = useState<Way>("type");
   const [curl, setCurl] = useState("");
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
-  const ways: [Way, string][] = [["type", "Type a request"], ["curl", "Paste cURL"], ["postman", "Import from Postman"]];
+  const ways: [Way, string][] = [["type", "Type a request"], ["curl", "Paste cURL"], ["postman", "Add collections"]];
 
   const fromCurl = () => {
     try {
@@ -41,7 +41,7 @@ export function NewHttpTest({ onType, onImported }: { onType: () => void; onImpo
 
   return (
     <div data-dash="card">
-      <div data-dash="card-head"><h2>New test</h2></div>
+      <div data-dash="card-head"><h2>Manual requests</h2></div>
       <div role="tablist" aria-label="How to make a test" className="rx-api-add" style={{ marginBottom: 10 }}>
         {ways.map(([k, label]) => <button key={k} type="button" role="tab" id={`${uid}-t-${k}`} aria-controls={`${uid}-p-${k}`} className="dl-btn-inline" aria-selected={way === k} aria-pressed={way === k} onClick={() => { setWay(k); setMsg(null); }}>{label}</button>)}
       </div>

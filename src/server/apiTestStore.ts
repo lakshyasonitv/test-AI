@@ -128,7 +128,7 @@ function parseDoc(text: string): ApiTestDoc {
   };
   const h = j.http;
   if (h !== undefined && (!h || typeof h !== "object" || Array.isArray(h))) throw new ApiTestStoreError("The stored tests could not be read (the document is damaged). Nothing was changed.");
-  const http: HttpDoc = h === undefined ? emptyHttpDoc() : { tests: list(h.tests), runs: list(h.runs), vars: list(h.vars), writeHosts: list(h.writeHosts) };
+  const http: HttpDoc = h === undefined ? emptyHttpDoc() : { tests: list(h.tests), runs: list(h.runs), vars: list(h.vars), writeHosts: list(h.writeHosts), ...(h.auth ? { auth: h.auth } : {}) };
   return { tests: list(j.tests), runs: list(j.runs), left: list(j.left), kept: list(j.kept), http, rev: Number.isSafeInteger(j.rev) ? j.rev : 0 };
 }
 

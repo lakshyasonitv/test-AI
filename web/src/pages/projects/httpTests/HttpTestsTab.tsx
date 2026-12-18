@@ -6,10 +6,12 @@ import { Loading } from "../../../components/ui";
 import { errText } from "../helpers";
 import { EditHttpTest } from "./EditHttpTest";
 import { HostsCard } from "./HostsCard";
+import { ProjectAuthCard } from "./ProjectAuthCard";
 import { HttpDrafts } from "./HttpDrafts";
 import { LatestHttpRun } from "./HttpRun";
 import { HttpSavedTests } from "./HttpSaved";
 import { NewHttpTest } from "./NewHttpTest";
+import { AiHttpDraft, type AiHttpAnswer, type AiHttpInput } from "./AiHttpDraft";
 import { VariablesCard } from "./VariablesCard";
 import {
   blankItem, itemFromDraft, knownValues, lastResultsOf, mergeImportedVars, moved, neededNames, skippedText, suggestedHosts, toDraft, valuesToSend, varRowsFrom, varsProblem, varsToSave,
@@ -114,6 +116,11 @@ export function HttpTestsTab({ projectId, baseUrl, canAuthor, canManage }: { pro
   // ---- drafts
   const addDraft = (item: Item) => setDrafts((d) => [...d, item]);
   const newId = () => ids.current++;
+  const generate = (input: AiHttpInput): Promise<AiHttpAnswer> => api(`${base}/draft`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(input) });
+  const onGenerated = (answer: AiHttpAnswer) => {
+    setDrafts((d) => [...d, ...answer.tests.map((t) => itemFromDraft(t, newId(), false))]);
+    setImportNotes((n) => [...n, ...answer.notes]);
+  };
   const onImported = (r: Imported, what: string) => {
     setDrafts((d) => [...d, ...r.tests.map((t) => itemFromDraft(t, newId(), false))]);
     if (r.vars.length) setRows((cur) => mergeImportedVars(cur, r.vars));
@@ -177,23 +184,48 @@ export function HttpTestsTab({ projectId, baseUrl, canAuthor, canManage }: { pro
   if ("error" in data) return <p className="team-error">{data.error}</p>;
   const open = tests.find((t) => t.id === openId);
   const busyRun = running || starting;
+  const goTo = (id: string) => {
+    const section = document.getElementById(id);
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView({ block: "start" });
+  };
   return (
     <div className="rx-api rx-http">
       {note && <p className={note.error ? "team-error" : "team-ok"} role={note.error ? "alert" : "status"}>{note.msg}</p>}
-      {canAuthor && <NewHttpTest onType={() => addDraft(blankItem(newId(), baseUrl))} onImported={onImported} />}
-      {canAuthor && (
+      <nav className="rx-http-nav" aria-label="API testing sections">
+        {canAuthor && <button type="button" onClick={() => goTo("http-create")}>Create tests</button>}
+        {canAuthor && <button type="button" onClick={() => goTo("http-review")}>Review drafts <span>{drafts.length}</span></button>}
+        <button type="button" onClick={() => goTo("http-setup")}>Request setup</button>
+        <button type="button" onClick={() => goTo("http-results")}>Saved tests &amp; results</button>
+      </nav>
+      {canAuthor && <section id="http-create" className="rx-http-section" tabIndex={-1}>
+        <AiHttpDraft baseUrl={baseUrl} generate={generate} onGenerated={onGenerated} />
+        <details className="rx-http-manual"><summary>Type a request, paste cURL or add collections</summary>
+          <NewHttpTest onType={() => addDraft(blankItem(newId(), baseUrl))} onImported={onImported} />
+        </details>
+      </section>}
+      {canAuthor && <section id="http-review" className="rx-http-section" tabIndex={-1} aria-label="Review drafts">{drafts.length || importNotes.length ? (
         <HttpDrafts drafts={drafts} notes={importNotes} writeHosts={writeHosts} values={values} canManage={canManage} secretNames={secretNames} busy={busy} running={busyRun}
           send={send} onChange={(n) => setDrafts((d) => d.map((x) => (x.id === n.id ? n : x)))} onRemove={(id) => setDrafts((d) => d.filter((x) => x.id !== id))}
           onRelated={onRelated} onSave={saveDrafts} onClearNotes={() => setImportNotes([])} />
-      )}
-      <VariablesCard rows={rows} needed={needed} canAuthor={canAuthor} busy={varsBusy} dirty={dirtyVars} onChange={setRows} onSave={saveVarsClick} />
-      <HostsCard hosts={writeHosts} suggested={suggested} canManage={canManage} busy={hostsBusy} onSave={saveHosts} />
+      ) : <div className="rx-http-empty"><strong>Review drafts</strong><span>Suggested or imported tests will appear here.</span></div>}</section>}
+      <section id="http-setup" className="rx-http-section" tabIndex={-1} aria-label="Request setup">
+        <div className="rx-http-section-head"><h2>Request setup</h2><p>Configure values and allowed hosts for your requests.</p></div>
+        <ProjectAuthCard key={base} base={base} baseUrl={baseUrl} canManage={canManage} />
+        <div className="rx-http-setup-grid">
+          <VariablesCard rows={rows} needed={needed} canAuthor={canAuthor} busy={varsBusy} dirty={dirtyVars} onChange={setRows} onSave={saveVarsClick} />
+          <HostsCard hosts={writeHosts} suggested={suggested} canManage={canManage} busy={hostsBusy} onSave={saveHosts} />
+        </div>
+      </section>
+      <section id="http-results" className="rx-http-section" tabIndex={-1} aria-label="Saved tests and results">
+      <div className="rx-http-section-head"><h2>Saved tests &amp; results</h2><p>Run saved tests and inspect the latest response.</p></div>
       <HttpSavedTests tests={tests} last={last} vars={rows} writeHosts={writeHosts} values={values} canAuthor={canAuthor} running={busyRun} onRun={run} onDelete={remove}
         onEdit={(t) => setOpenId((o) => (o === t.id ? "" : t.id))} onMove={move}
         editing={open ? { id: open.id, panel: <EditHttpTest key={open.id} test={open} running={busyRun} writeHosts={writeHosts} values={values} canManage={canManage} canAuthor={canAuthor} secretNames={secretNames} send={send} onSave={saveEdit} /> } : null} />
       {data.runs[0] ? <LatestHttpRun run={data.runs[0]} canRun={canAuthor} running={busyRun} savedIds={new Set(tests.map((t) => t.id))} onRun={run} /> : (
         <div data-dash="card"><div data-dash="card-head"><h2>Latest run</h2></div><div className="tree-empty" style={{ padding: "22px 16px", textAlign: "center" }}>Nothing has been run yet.</div></div>
       )}
+      </section>
     </div>
   );
 }
