@@ -74,7 +74,7 @@ export async function exploreEnded(s: { orgId: string; projectId: string; runId:
     let map: ExploreMap;
     try { map = JSON.parse(readFileSync(path.join("runs", s.runId, "explore", "map.json"), "utf8")) as ExploreMap; } catch { return; }
     uploadRunArtifactsSoon(s.runId);
-    const login = map.seed?.login ?? loginKey(map.role);
+    const login = loginKey(map.role);
     if (!login) { console.log(`[site-model] ${s.projectId}: skipped, unknown sign-in state (run ${s.runId})`); return; }
     const file = modelPath(s.orgId, s.projectId, login);
     const prev = chains.get(file) ?? Promise.resolve();

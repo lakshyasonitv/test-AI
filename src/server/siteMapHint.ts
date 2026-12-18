@@ -11,8 +11,8 @@ export const siteMapOn = (): boolean => process.env.AGENT_SITE_MAP === "true";
 const LOGINS = ["visitor", "signed-in"] as const;
 
 /** The models of a project, by login, for one origin (a model of another site is not used). */
-export async function modelsFor(orgId: string, projectId: string, origin?: string): Promise<Partial<Record<LoginKey, SiteModel>>> {
-  if (!siteMapOn() || !siteModelOn(orgId, projectId)) return {};
+export async function modelsFor(orgId: string, projectId: string, origin?: string, enabled = siteMapOn()): Promise<Partial<Record<LoginKey, SiteModel>>> {
+  if (!enabled || !siteModelOn(orgId, projectId)) return {};
   const found = await Promise.all(LOGINS.map((l) => loadSiteModel(orgId, projectId, l).catch(() => null)));
   const out: Partial<Record<LoginKey, SiteModel>> = {};
   LOGINS.forEach((l, i) => { const m = found[i]; if (m && (!origin || m.map.scope.origin === origin)) out[l] = m; });

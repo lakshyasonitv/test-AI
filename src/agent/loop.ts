@@ -1,11 +1,12 @@
-import type { ElementHandle, Locator, Page } from "playwright";
+import type { ElementHandle, JSHandle, Locator, Page } from "playwright";
 import { actionJsonSchema, agentAction, controlRoles, describeActions, fromReply, targetKinds, type AgentAction } from "./actions.js";
 import { changeBlock, compactView, formView } from "./view.js";
-import { actionCache, goalClicks, narrowView, PLAN_EFFORT, ROUTINE_EFFORT, strictAnswer, turnEffort } from "../llm/agentFlags.js";
-import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, assertSearchControl, clickRefusal, clickRefused, controlPath, goalClickPath, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState } from "./guards.js";
+import { actionCache, goalClickHints, goalClicks, goalScrollRecovery, narrowView, PLAN_EFFORT, ROUTINE_EFFORT, strictAnswer, turnEffort } from "../llm/agentFlags.js";
+import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, assertSearchControl, clickRefusal, clickRefused, controlPath, goalClickPath, goalNameRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState } from "./guards.js";
 import { holdSubmit, PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion, type PurchaseHit } from "./purchaseGuard.js";
 import type { Skill } from "./skills.js";
 import { controlIdentity } from "./identity.js";
+import { scrollGoal } from "./goalScroll.js";
 import { installSecretWatch, markSecrets, redactDeep, redactSecrets, secretValuesOf } from "./secrets.js";
 import { waitForNetworkSettle, waitForScreenSettle } from "../stages/networkSettle.js";
 import { OTP_TERM, PHONE_HINT } from "../stages/otpLogin.js";
@@ -52,6 +53,7 @@ export type TrialEvent =
   | { kind: "pick"; control: string; option: string; controlCss: string | null; optionCss: string | null; shownCss: string | null }
   | { kind: "verified"; text: string; role?: string; name?: string }
   | { kind: "verified_count"; role: string; name: string; n: number }
+  | { kind: "verified_css_count"; css: string; count: 0 | 1 }
   | { kind: "verified_visible"; role: string; name: string }
   | { kind: "verified_url"; value: string }
   | { kind: "unrecorded"; what: string };
@@ -73,6 +75,27 @@ export const actionTimeout = 6000;
 /** The stuck note's goal-step line. A step is only ticked by a click that reached a new screen, so once any action was taken it may already be done: say nothing (the note lists the last actions). */
 export const stuckStepLine = (step: { name: string } | undefined, actions: number): string | undefined =>
   step && actions === 0 ? 'The next goal step is "' + step.name + '".' : undefined;
+
+export function clickHintName(answer: string): string | undefined {
+  const command = /^(?:please\s+)?click\s+(?:on\s+)?(?:the\s+)?(.+)$/i.exec(answer.trim());
+  if (!command) return undefined;
+  const target = command[1].replace(/[.!]$/, "").replace(/\s+button$/i, "").trim();
+  const name = target.replace(/^["“](.+)["”]$/, "$1");
+  return name && name.length <= 120 ? name : undefined;
+}
+
+/** Explicit instructions only. Ordinary answers and prose stay on the existing path. */
+export function fieldCorrectionOf(answer: string): { label: string; value: string } | undefined {
+  const text = answer.trim();
+  const emailRetry = /^(?:please\s+)?fill\s+it\s+(?:to|with|as)\s+([^\s@]+@[^\s@]+\.[^\s@]+)\s+and\s+remove\s+the\s+current\s+email(?:\s+please)?[.!]?$/i.exec(text);
+  if (emailRetry) return { label: "Email", value: emailRetry[1] };
+  const parts = /^(?:please\s+)?(?:replace|update|change|set|fill)\s+(?:the\s+)?(.+?)\s+(?:with|to|as)\s+(.+)$/i.exec(text);
+  if (!parts) return undefined;
+  const label = parts[1].replace(/\s+(?:field|box)$/i, "").replace(/^["“](.+)["”]$/, "$1").trim();
+  const requested = parts[2].replace(/(?:\s+only)?\s+ple+a+s+e+[.!]?$/i, "").replace(/\s+only[.!]?$/i, "").trim();
+  const value = requested.replace(/^["“](.+)["”][.!]?$/, "$1");
+  return label && value ? { label, value } : undefined;
+}
 
 /** A locator count that survives a navigation: the page destroys the execution context under it, so wait for the new document and ask once more; 0 when it still fails. */
 export async function safeCount(page: Page, locator: Pick<Locator, "count">): Promise<number> {
@@ -112,6 +135,8 @@ export type Ctx = {
   task: AgentTask;
   state: TrialState;
   origin: string;
+  fieldCorrection?: string;
+  retryCorrectedForm?: { button: string; form: JSHandle };
   /** The control the current action is on, when several share its role and name: its unique address, or null when none was found. */
   identity?: { role: string; name: string; css: string | null };
   /** What the last refused or unresolved proposal told the model; shown on the next turn. */
@@ -156,6 +181,10 @@ export interface SkillHandler<Observed = unknown> {
   limitMessage: string;
   /** False: the run need not open with a plan of form fields (a general goal may start on a page with none). */
   planRequired?: boolean;
+  plannedFieldAddress?(control: Extract<AgentAction, { role: string }>): Promise<string | undefined>;
+  correctionTarget?(label: string): Extract<AgentAction, { action: "fill" }> | undefined;
+  useSubmitForClick?(target: Locator): Promise<boolean>;
+  requestEmailCorrection?(ctx: Ctx): Promise<boolean>;
   /** True: the run revisits known screens by design, so NoProgress (turn, acted, proposed) and the goal steps are not used. The handler caps its own items. */
   explores?: boolean;
   /** True: a "stop" from the model counts as "done" (the general skill, once the form was submitted). */
@@ -362,6 +391,9 @@ export async function runAgentTask(
   const nextStep = () => state.goalSteps?.find(step => !step.done);
   let prevKey = "";
   let scrolled = false;
+  const recoverScroll = goalScrollRecovery() && task.kind === "general";
+  const maxScrollAttempts = 4;
+  let scrollAttempts = 0;
   let wasInvalid = false;
   let settledUrl = "";
   let hadControls = false;
@@ -401,12 +433,32 @@ export async function runAgentTask(
       handler.finished();
     },
   };
+  const recoverByScrolling = async (modal: Locator | null, name: string | null | undefined, fromPerson = false) => {
+    const help = "Please name the exact control or take control of the browser.";
+    if (++scrollAttempts > maxScrollAttempts) throw new StuckError("I reached the scroll limit without finding the next control. " + help);
+    const result = await scrollGoal(page, modal, name).catch(() => undefined);
+    if (!result || (!result.moved && !(fromPerson && result.bottom))) {
+      const reason = result?.bottom ? "The content is already at the bottom." : "I couldn't reveal anything by scrolling.";
+      throw new StuckError(reason + " " + help);
+    }
+    if (result.moved) {
+      state.actions.push(result.bottom ? "Scrolled to the bottom." : "Scrolled the visible content.");
+      await ctx.emit({ kind: "unrecorded", what: "scrolling to reveal part of the page (a saved test cannot scroll yet)" });
+    }
+    scrolled = result.moved;
+    carry = (result.bottom ? "The content is at the bottom." : "The content moved.") + " Inspect the current controls. If you cannot identify the next control, ask the person rather than repeat the scroll.";
+    state.detail = "";
+  };
 
   // One path for the model's targeted action and every code fill: the same checks, in the same order.
-  const actOn = async (first: Extract<AgentAction, { role: string }>, observed?: unknown): Promise<ActOutcome> => {
+  const actOn = async (first: Extract<AgentAction, { role: string }>, observed?: unknown, guided = false): Promise<ActOutcome> => {
     let control = first;
     try {
-      const named = page.getByRole(control.role, { name: control.name, exact: true });
+      const query = { name: control.name, exact: true };
+      const allNamed = page.getByRole(control.role, query);
+      const dialog = guided ? await modalScope(page) : null;
+      const fieldAddress = await handler.plannedFieldAddress?.(control);
+      const named = fieldAddress ? page.locator(fieldAddress) : dialog ? dialog.getByRole(control.role, query) : allNamed;
       // Several controls with one name: the model may say which, counting the VISIBLE ones from 1. Never a guess by code.
       const total = await named.count();
       const shown = total > 1 ? named.and(page.locator(":visible")) : named;
@@ -432,6 +484,13 @@ export async function runAgentTask(
         ctx.didNotResolve('The ' + control.role + ' named "' + control.name + '" is not interactable on screen. Choose a different control.');
         return "continue";
       }
+      if (control.action === "submit" && ctx.retryCorrectedForm && !await target.evaluate(
+        (el, form) => (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) && el.form === form,
+        ctx.retryCorrectedForm.form,
+      ).catch(() => false)) {
+        ctx.note("The original form is no longer at this button. I stopped before saving again.");
+        return "continue";
+      }
 
       // Never a real order or payment by itself, whatever the model called the control (purchaseGuard.ts). Before every other check on the click.
       const enters = control.action === "search" && control.submit;
@@ -442,7 +501,8 @@ export async function runAgentTask(
       }
 
       // A replay sees every exact role+name match, visible or not: more than one means it needs an address of its own.
-      ctx.identity = await controlIdentity(page, target, control.role, control.name, total);
+      ctx.identity = fieldAddress ? { role: control.role, name: control.name, css: fieldAddress }
+        : await controlIdentity(page, target, control.role, control.name, dialog ? await allNamed.count() : total);
       lastTarget = target;
       lastBlockers = await blockers(page, target);
       // Explore: click and submit reach ONE verdict, decided by structure first (does this control submit a form?). A form's submit button
@@ -455,17 +515,26 @@ export async function runAgentTask(
         if (path === "refuse") { ctx.note(clickRefusal(control.name, task.scope)); return "continue"; }
         if (path !== control.action) control = { ...control, action: path } as typeof control;
       }
+      if (control.action === "click" && skill.tools.includes("submit") && await handler.useSubmitForClick?.(target)) {
+        control = { ...control, action: "submit" };
+      }
       if (control.action === "search") {
         assertSearchControl(control.role, control.name);
         await target.fill(control.query, { timeout: actionTimeout });
         if (control.submit) await target.press("Enter", { timeout: actionTimeout });
         await ctx.emit({ kind: "search", role: control.role, name: control.name, query: control.query, submit: control.submit });
       } else if (control.action === "click") {
+        if (guided && goalNameRefused(control.name)) {
+          ctx.note(clickRefusal(control.name, task.scope));
+          return "continue";
+        }
         // AGENT_GOAL_CLICKS: a goal run reads the control's structure, as explore does: a button that submits no form is clicked unless its name is destructive or sends.
-        const clickable = !handler.explores && goalClicks() && clickRefused(control.role, control.name) && goalClickPath(control.role, control.name, await target.evaluate(submitsForm)) === "click";
+        const submits = await target.evaluate(submitsForm);
+        const goalPath = (guided || (!handler.explores && goalClicks())) && goalClickPath(control.role, control.name, submits);
+        const clickable = goalPath === "click" || (guided && goalPath === "submit" && skill.tools.includes("submit"));
         if (!handler.explores && !clickable && clickRefused(control.role, control.name)) {
           // Submit is recommended only for a control the submit path would take: a form's submit button whose name it does not refuse.
-          const viaSubmit = control.role === "button" && skill.tools.includes("submit") && controlPath(control.role, control.name, await target.evaluate(submitsForm)) === "submit";
+          const viaSubmit = control.role === "button" && skill.tools.includes("submit") && controlPath(control.role, control.name, submits) === "submit";
           ctx.note(clickRefusal(control.name, task.scope) + (viaSubmit ? " To send a form, use submit with this button." : ""));
           return "continue";
         }
@@ -473,7 +542,7 @@ export async function runAgentTask(
         assertLinkInOrigin(href, page.url(), origin);
         const keep = await handler.keepOpen?.(ctx, target);
         if (keep) { ctx.note(keep); return "continue"; }
-        if (await target.evaluate(submitsForm)) {
+        if (submits) {
           // A submit button posts the form whatever the model calls it: it gets the submit guard, not a free click.
           const refusal = skill.tools.includes("submit") ? await handler.guardClick?.(ctx, target) ?? ""
             : 'Skipped "' + control.name + '" because it submits a form, which this task does not do. Choose a different control.';
@@ -557,6 +626,7 @@ export async function runAgentTask(
       if (pending) {
         const effective = await effectNow(page, pending.container) !== pending.digest;
         worked = effective;
+        if (effective) scrollAttempts = 0;
         const note = repeats.after(pending.key, effective, effective ? "" : (await nearBlockers()).join(" "), !handler.explores);
         if (note) carry = note;
         pending = null;
@@ -575,11 +645,12 @@ export async function runAgentTask(
       const tree = modal ? "A dialog is open; close it to reach the page\n" + inside.slice(0, 8000) + (inside.length > 8000 ? "\n(dialog continues)" : "")
         + "\n(the page behind the dialog, not reachable until it is closed)\n" + snapshot : snapshot;
       hadControls = /^\s*- (?:button|textbox|combobox|checkbox|radio|link|searchbox|spinbutton)\b/m.test(snapshot);
+      if (settledUrl !== page.url()) scrollAttempts = 0;
       settledUrl = page.url();
       if (snapshot.trim()) state.screens.push(snapshot);
-      if (await handler.afterSnapshot(ctx, snapshot)) return;
+      if (!state.pendingFieldCorrection && await handler.afterSnapshot(ctx, snapshot)) return;
       // AGENT_ACTION_CACHE: a screen the run already filled, now empty again: refill it from the plan, with no model call.
-      if (actionCache() && await handler.reuse?.(ctx)) {
+      if (!state.pendingClickHint && !state.pendingFieldCorrection && !state.pendingBottomScroll && actionCache() && await handler.reuse?.(ctx)) {
         await endQuiet(page); // the quiet window is still on: the fills must not mark text volatile
         if (here) prev = { key: here.key, text: hiddenWhole }; // the next change block reports what the refill changed
         if (await codeFills()) return;
@@ -588,6 +659,52 @@ export async function runAgentTask(
 
       if (!snapshot.trim()) throw Error("The workspace has no accessible controls yet.");
       const observed = await handler.observe(ctx);
+      const correction = state.pendingFieldCorrection;
+      if (correction) {
+        state.pendingFieldCorrection = undefined;
+        await endQuiet(page);
+        if (await smsWall()) { waitForPerson(); return; }
+        const field = handler.correctionTarget?.(correction.label);
+        if (!field || !skill.tools.includes("fill")) throw new StuckError('No unique editable field in the plan matches "' + correction.label + '".');
+        ctx.feedback = "";
+        ctx.fieldCorrection = correction.value;
+        try {
+          if (await actOn(field, observed, true) === "return") return;
+          if (ctx.fieldCorrection !== undefined) throw new StuckError(ctx.feedback || "The field could not be updated.");
+          const retry = ctx.retryCorrectedForm;
+          if (retry && skill.tools.includes("submit")) {
+            const actionsBefore = state.actions.length;
+            if (await actOn({ action: "submit", role: "button", name: retry.button }, observed, true) === "return") return;
+            if (state.actions.length === actionsBefore || !state.actions.at(-1)?.startsWith("Submitted ")) {
+              throw new StuckError(ctx.feedback || "The email was updated, but the original form could not be saved.");
+            }
+          }
+        } finally {
+          ctx.fieldCorrection = undefined;
+          ctx.retryCorrectedForm = undefined;
+        }
+        continue;
+      }
+      const clickHint = state.pendingClickHint;
+      if (clickHint) {
+        state.pendingClickHint = undefined;
+        await endQuiet(page);
+        if (await smsWall()) { waitForPerson(); return; }
+        ctx.feedback = "";
+        // The hint can name a control, but cannot override a refusal or choose among duplicates.
+        if (!skill.tools.includes("click")) throw new StuckError("This task does not allow a button click.");
+        const outcome = await actOn({ action: "click", role: "button", name: clickHint }, observed, true);
+        if (outcome === "return") return;
+        if (outcome === "continue") throw new StuckError(ctx.feedback || "The requested button did not respond.");
+        continue;
+      }
+      if (recoverScroll && state.pendingBottomScroll) {
+        state.pendingBottomScroll = false;
+        await endQuiet(page);
+        if (await smsWall()) { waitForPerson(); return; }
+        await recoverByScrolling(modal, "bottom", true);
+        continue;
+      }
       const parts = handler.prompt(ctx, observed);
       const signals = await screenSignals(page);
       // The model sees the validation messages the last action left on the screen.
@@ -614,7 +731,7 @@ export async function runAgentTask(
         ...parts.observed,
         "User task: " + JSON.stringify(task.brief),
         "Progress: " + JSON.stringify({ actions: state.actions.slice(-8), ...parts.progress }),
-        ...state.answers.slice(-5).map(a => "The person answered: " + a.answer + " (" + (a.question.startsWith("I'm stuck.") ? "you were stuck" : "your question: " + a.question) + ")"),
+        ...state.answers.filter(a => !a.directClick && !a.fieldCorrection).slice(-5).map(a => "The person answered: " + a.answer + " (" + (a.question.startsWith("I'm stuck.") ? "you were stuck" : "your question: " + a.question) + ")"),
         state.handedBack ? "A person took control and changed the page. Continue from the current screen." : "",
         shared.get(page.url())?.size ? "Names shared by several controls on this page (add nth, counting from 1 at the top): " + JSON.stringify(Object.fromEntries(shared.get(page.url())!)) : "",
         carry || ctx.feedback ? "Result of the last proposed action: " + [carry, ctx.feedback].filter(Boolean).join(" ") : "",
@@ -720,6 +837,10 @@ export async function runAgentTask(
       if (next.action === "stop" && handler.stopMeansDone?.()) { await handler.act(ctx, { action: "done" }, undefined, undefined); return; }
       if (next.action === "stop") throw Error("The model could not identify the next safe action.");
       if (next.action === "scroll") {
+        if (recoverScroll) {
+          await recoverByScrolling(modal, next.name);
+          continue;
+        }
         const heading = next.name && page.getByRole("heading", { name: next.name, exact: true });
         if (heading && await heading.count() === 1) {
           await heading.scrollIntoViewIfNeeded({ timeout: actionTimeout });
@@ -759,7 +880,8 @@ export async function runAgentTask(
       if (stepLine) text.push(stepLine);
       // Page text is in this: capped, and never a secret the page echoed back.
       const secrets = secretValuesOf(page);
-      state.question = { kind: "stuck", text: redactSecrets(text.join(" "), secrets).slice(0, 560) + " What should I do?", options: ["Take control", "Stop the run"] };
+      const guidance = goalClickHints() && !handler.explores ? ' To name a button, type Click "Button label".' : "";
+      state.question = { kind: "stuck", text: redactSecrets(text.join(" "), secrets).slice(0, 560) + " What should I do?" + guidance, options: ["Take control", "Stop the run"] };
       state.stuckReason = redactSecrets(errors.length && !err.message.startsWith("The form shows") ? formShows(errors) + " " + err.message : err.message, secrets).slice(0, 600);
       state.status = "needs_input";
       state.detail = "";

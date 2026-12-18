@@ -2,14 +2,15 @@ import path from "node:path";
 import type { ElementHandle, JSHandle, Locator, Page } from "playwright";
 import type { AgentAction } from "../actions.js";
 import { actionTimeout, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
-import { isInteractable, isUniqueVisible, submitRefusal } from "../guards.js";
+import { isInteractable, isUniqueVisible, modalScope, submitRefusal } from "../guards.js";
 import { playbookRules, skillFor } from "../skills.js";
 import type { PdfTrialReport } from "../../schema/pdfTrialReport.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 import { formFieldValue } from "../../stages/testData.js";
 import { rememberSecret } from "../secrets.js";
-import { actionCache, goalLiterals } from "../../llm/agentFlags.js";
+import { actionCache, goalFieldCorrections, goalLiterals, goalVisibleFieldLabels, verifyNewUser } from "../../llm/agentFlags.js";
 import { newRunTokenContext, resolveRunTokens, type RunTokenContext } from "../../text.js";
+import { isNewUserForm, replaceCheckedEmail, userRecordSelector } from "../userCreationCheck.js";
 
 /**
  * Everything specific to filling in and submitting an ordinary web form, on any site. The model only
@@ -239,7 +240,22 @@ export function askWhichOption(ctx: Ctx, name: string, labels: string[]) {
   ctx.state.detail = "";
 }
 
-export type FormPlanned = { role: string; name: string; purpose: string; kind: string; token: string; required: boolean; group?: string; facts: FieldFacts };
+export type FormPlanned = { role: string; name: string; purpose: string; kind: string; token: string; required: boolean; group?: string; facts: FieldFacts; adjacentLabel?: true };
+
+/** Resolve a real, unnamed control through the short label immediately before it or its wrapper.
+ * Require a unique CSS address so the saved Playwright step can repeat the same lookup. */
+async function adjacentFieldAddress(page: Page, field: { role: string; name: string }): Promise<string | undefined> {
+  const input = field.role === "textbox" ? ":is(input, textarea)" : field.role === "combobox" ? "select" : undefined;
+  if (!input || !field.name.trim() || field.name.length > 60) return undefined;
+  const dialog = await modalScope(page);
+  const scope = dialog ? ':is(dialog:modal, [aria-modal="true"]:visible) ' : "";
+  const label = `:is(label, span, p, div):visible:text-is(${JSON.stringify(field.name)})`;
+  const css = `${scope}${label} + ${input}:visible, ${scope}${label} + :is(div, span) > ${input}:visible`;
+  const addressed = page.locator(css);
+  if (!await isUniqueVisible(addressed)) return undefined;
+  const unnamed = page.getByRole(field.role as "textbox", { name: "", exact: true });
+  return await addressed.and(unnamed).count() === 1 ? css : undefined;
+}
 /** Kept on the run, not in the handler: a pause for the file builds a new handler on resume. */
 export type FormRunState = {
   tokens: RunTokenContext;
@@ -259,6 +275,10 @@ export type FormRunState = {
   /** The submitted form (or button) and the URL at submit time: a confirmation needs the form gone or the URL changed. */
   submitForm?: JSHandle;
   submitUrl?: string;
+  submitButton?: string;
+  emailCorrection?: { label: string; domain?: string; previousAddress?: string };
+  newUserCheck?: { css: string; replayCss: string };
+  reminderSave?: { css: string; title: string };
   /** AGENT_ACTION_CACHE. A same-origin non-GET request was answered 2xx/3xx after fields were filled (any button, fetch or form): the page may have taken the data. */
   posted?: boolean;
   /** AGENT_ACTION_CACHE. The submit count at each screen's last code refill: one refill per screen per submit. */
@@ -336,7 +356,10 @@ const submitFacts = (el: HTMLButtonElement) => {
 };
 
 const watchedPosts = new WeakSet<Page>();
-export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): SkillHandler<FileInput[]> {
+export function fillFormHandler(
+  page: Page, run: PdfRun, startUrl: string,
+  fixedText?: (ctx: Ctx, target: Locator) => Promise<string | null | undefined>,
+): SkillHandler<FileInput[]> {
   const origin = new URL(startUrl).origin;
   // Only the action cache reads `posted` (its refill gate): with the flag off no listener is added (rule 7: flag off = today's path).
   if (actionCache() && !watchedPosts.has(page)) {
@@ -354,10 +377,46 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
   const done = (p: FormPlanned) => { const f = form(); const ticked = (o: FormPlanned) => f.filled.includes(keyOf(o.role, o.name)) && !f.skipped.includes(o.name);
     return ticked(p) || f.skipped.includes(p.name) || (p.kind === "radio" && !!p.group && f.plan.some(o => o.kind === "radio" && o.group === p.group && ticked(o))); };
   const liveField = (r: { role: string; name: string }) => page.getByRole(r.role as "textbox", { name: r.name, exact: true });
+  const emailInForm = async (owner: JSHandle) => {
+    const f = form();
+    const matches = [];
+    for (const field of f.plan) {
+      if (field.facts.secret || (field.kind !== "email" && !/^email(?: address)?$/i.test(field.name))) continue;
+      const address = field.adjacentLabel ? await adjacentFieldAddress(page, field) : undefined;
+      const live = field.adjacentLabel ? (address ? page.locator(address) : null) : liveField(field);
+      if (live && await isUniqueVisible(live) && await live.evaluate(
+        (el, form) => el instanceof HTMLInputElement && el.form === form, owner,
+      ).catch(() => false)) matches.push({ field, live });
+    }
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const useNewUserCheck = (target: Locator) => verifyNewUser() && run.task.kind === "general"
+    ? isNewUserForm(page, target) : Promise.resolve(false);
   const next = () => {
     const todo = form().plan.filter(p => !done(p)).map(p => p.name);
     return todo.length ? "Still to fill: " + todo.join(", ") + ". Use fill, select or check for the next one."
       : "Every planned field is filled. Use click for the next step, or upload_input and then submit on the last step.";
+  };
+  const requestEmailCorrection = async (ctx: Ctx): Promise<boolean> => {
+    const f = form();
+    if (!goalFieldCorrections() || !f.submitForm || f.submitUrl !== page.url()) return false;
+    const before = new Set(f.beforeBody.split("\n").map(line => line.trim()));
+    const body = await page.locator("body").innerText();
+    const domains = new Set(body.split("\n").map(line => line.trim()).filter(line => !before.has(line))
+      .flatMap(line => /^Only @([a-z0-9-]+(?:\.[a-z0-9-]+)+) email addresses are allowed\.?$/i.exec(line)?.[1]?.toLowerCase() ?? []));
+    if (domains.size !== 1) return false;
+    const email = await emailInForm(f.submitForm);
+    if (!email || !f.filled.includes(keyOf(email.field.role, email.field.name))) return false;
+    const { field, live } = email;
+    const domain = [...domains][0];
+    const current = await live.inputValue({ timeout: actionTimeout });
+    if (current.toLowerCase().endsWith("@" + domain)) return false;
+    f.emailCorrection = { label: field.name, domain, previousAddress: f.newUserCheck ? current : undefined };
+    f.waited = true;
+    ctx.state.question = { kind: "ask", text: `The site only accepts @${domain} email addresses. Enter an approved address for "${field.name}" before saving again.`, options: [] };
+    ctx.state.status = "needs_input";
+    ctx.state.detail = "";
+    return true;
   };
 
   /** Whether a submit to `action` (the form's, or the button's own formaction) stays on the authorized site. */
@@ -405,6 +464,21 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
 
   return {
     limitMessage: "The run reached its action limit before the site confirmed the submission.",
+    useSubmitForClick: useNewUserCheck,
+    requestEmailCorrection,
+    correctionTarget(label) {
+      const matches = form().plan.filter(p => !p.facts.secret && typeable.has(p.kind)
+        && p.name.trim().toLowerCase() === label.toLowerCase());
+      if (matches.length !== 1) return undefined;
+      const p = matches[0];
+      if (p.role !== "textbox" && p.role !== "spinbutton" && p.role !== "searchbox") return undefined;
+      return { action: "fill", role: p.role, name: p.name };
+    },
+    async plannedFieldAddress(control) {
+      if (!goalVisibleFieldLabels() || (control.action !== "fill" && control.action !== "select")) return undefined;
+      const planned = form().plan.find(p => p.role === control.role && p.name === control.name && p.adjacentLabel);
+      return planned ? adjacentFieldAddress(page, planned) : undefined;
+    },
     begin() {
       const f = form();
       stage = f.submits ? "confirm_upload" : f.uploadedName ? "submit_file" : "locate_record_or_upload";
@@ -419,10 +493,12 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
     async afterSnapshot(ctx) {
       const f = form();
       if (!f.submits) return false;
+      if (!f.waited && await requestEmailCorrection(ctx)) return true;
       let result = await judgeSubmission(page, f);
       // The page may take a moment to answer: wait once per submit for it to say something.
       for (let i = 0; !result && !f.waited && i < 20; i++) {
         await page.waitForTimeout(300);
+        if (await requestEmailCorrection(ctx)) return true;
         result = await judgeSubmission(page, f);
       }
       f.waited = true;
@@ -446,7 +522,9 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         if (done(p)) continue;
         const action = p.kind === "select" ? "select" : p.kind !== "other" && typeable.has(p.kind) ? "fill" : undefined;
         if (!action) continue;
-        if (p.facts.secret || !await isUniqueVisible(liveField(p))) continue;
+        if (p.facts.secret) continue;
+        const ready = p.adjacentLabel ? await adjacentFieldAddress(page, p) : await isUniqueVisible(liveField(p));
+        if (!ready) continue;
         return { action, role: p.role, name: p.name } as Extract<AgentAction, { role: string }>;
       }
       return undefined;
@@ -516,8 +594,14 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         const unasked: string[] = [];
         const known = action.fields.every(x => f.plan.some(p => keyOf(p.role, p.name) === keyOf(x.role, x.name)));
         for (const field of action.fields) {
-          const control = page.getByRole(field.role, { name: field.name, exact: true });
-          if (!await isUniqueVisible(control)) { missing.push(field.name); continue; }
+          let control = page.getByRole(field.role, { name: field.name, exact: true });
+          let adjacentLabel: true | undefined;
+          if (!await isUniqueVisible(control)) {
+            const address = goalVisibleFieldLabels() ? await adjacentFieldAddress(page, field) : undefined;
+            if (!address) { missing.push(field.name); continue; }
+            control = page.locator(address);
+            adjacentLabel = true;
+          }
           const info = await control.evaluate(describeField);
           if (info.type === "file") { fileFields.push(field.name); continue; }
           // A secret box is never asked for here: the answer would reach the action log, the model and the facts.
@@ -526,9 +610,11 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           if (!info.required && !info.inForm && (info.type === "select" || field.role === "combobox") && !labelParts(field.name).some(l => valuesNamed(run.task.goal, l).after.length)) { unasked.push(field.name); if (!f.skipped.includes(field.name)) f.skipped.push(field.name); continue; }
           const siblings = [...action.fields.map(x => x.name), ...f.plan.map(p => p.name)].filter(n => n !== field.name);
           const facts: FieldFacts = { ...info, label: field.name, purpose: field.purpose, siblings, ...(goalLiterals() && run.task.kind !== "explore" ? { literals: true } : {}) };
+          const fixed = await fixedText?.(ctx, control);
           const planned: FormPlanned = {
             role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group, facts,
-            token: typeable.has(info.type) ? await pageFieldValue(page, run.task.goal, state.answers, facts) ?? "" : "",
+            ...(adjacentLabel ? { adjacentLabel } : {}),
+            token: typeable.has(info.type) ? (fixed === undefined ? await pageFieldValue(page, run.task.goal, state.answers, facts) : fixed) ?? "" : "",
           };
           f.plan = f.plan.filter(p => keyOf(p.role, p.name) !== keyOf(field.role, field.name)).concat(planned);
           names.push(field.name);
@@ -548,7 +634,12 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         }
         const fileHint = fileFields.length ? " " + fileFields.join(", ") + " is a file input: use upload_input with its id from Native file inputs, never plan it." : "";
         if (!names.length && unasked.length && !missing.length && !fileFields.length) { ctx.note(unasked.map(n => '"' + n + '"').join(", ") + " is not part of the goal. Do not plan it; " + (f.plan.some(p => !f.filled.includes(keyOf(p.role, p.name))) ? next() : "there is nothing to fill on this screen, so click the control for the next goal step instead.")); return "continue"; }
-        if (!names.length) { ctx.didNotResolve((fileHint || "None of the planned fields is a visible field on this screen. Plan the fields you can see.").trim()); return "continue"; }
+        if (!names.length) {
+          ctx.didNotResolve((fileHint || (goalVisibleFieldLabels()
+            ? "I could not uniquely match the planned labels to editable fields. Use the exact field labels or take control."
+            : "None of the planned fields is a visible field on this screen. Plan the fields you can see.")).trim());
+          return "continue";
+        }
         state.actions.push("Planned " + names.length + " field" + (names.length === 1 ? "" : "s") + ": " + names.join(", ") + ".");
         ctx.note("The plan is saved." + (missing.length ? " These are not fillable fields on this screen: " + missing.join(", ") + "." : "") + fileHint + " " + next());
         return "continue";
@@ -570,7 +661,8 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
         const fileInput = !planned && control.action === "fill" && run.file && !f.uploadedName ? fileNamed(files, control.name) : undefined;
         if (fileInput) return attach(ctx, fileInput, fileInput.label);
         if (!planned) { ctx.note('"' + control.name + '" is not in the plan. Send a plan that includes it first.'); return "continue"; }
-        if (f.filled.includes(key)) { ctx.note('"' + control.name + '" is already filled. ' + next()); return "continue"; }
+        const correction = control.action === "fill" ? ctx.fieldCorrection : undefined;
+        if (f.filled.includes(key) && correction === undefined) { ctx.note('"' + control.name + '" is already filled. ' + next()); return "continue"; }
         // One answer per radio group, and the goal's own choice wins: never tick "Male" over a goal's "gender Female".
         if (planned.kind === "radio" && planned.group) {
           const group = f.plan.filter(p => p.kind === "radio" && p.group === planned.group && p !== planned);
@@ -586,7 +678,50 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
           }
         }
         if (control.action === "fill") {
-          if (!planned.token && typeable.has(planned.kind) ) planned.token = await pageFieldValue(page, run.task.goal, state.answers, planned.facts) ?? "";
+          if (correction !== undefined) {
+            if (f.emailCorrection?.label === control.name && f.emailCorrection.domain
+              && (!/^[^\s@]+@[^\s@]+$/.test(correction) || !correction.toLowerCase().endsWith("@" + f.emailCorrection.domain))) {
+              ctx.note(`Use an approved @${f.emailCorrection.domain} address for "${control.name}".`);
+              return "continue";
+            }
+            const info = await target!.evaluate(describeField);
+            const valid = !info.secret && !info.locked && typeable.has(info.type)
+              && !/\{\{|\$\{env:/.test(correction)
+              && await target!.evaluate((el, value) => {
+                if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return false;
+                const probe = el.cloneNode(false) as HTMLInputElement | HTMLTextAreaElement;
+                probe.value = value;
+                return probe.value === value && (probe.maxLength < 0 || value.length <= probe.maxLength)
+                  && (probe.minLength < 0 || value.length >= probe.minLength) && probe.validity.valid;
+              }, correction, { timeout: actionTimeout });
+            if (!valid) { ctx.note('The replacement does not fit the "' + control.name + '" field.'); return "continue"; }
+            await target!.fill(correction, { timeout: actionTimeout });
+            if (await target!.inputValue({ timeout: actionTimeout }) !== correction) {
+              ctx.note('The "' + control.name + '" field did not retain the replacement.');
+              return "continue";
+            }
+            planned.token = correction;
+            if (!f.filled.includes(key)) f.filled.push(key);
+            if (f.emailCorrection?.label === control.name) {
+              if (f.submitButton && f.submitForm && f.submitUrl === page.url()) {
+                ctx.retryCorrectedForm = { button: f.submitButton, form: f.submitForm };
+                if (run.checks && f.emailCorrection.previousAddress) {
+                  const previous = f.emailCorrection.previousAddress;
+                  run.checks = Object.freeze(run.checks.map(check => Object.freeze(replaceCheckedEmail(check, previous, correction))));
+                  state.approvedChecks = [...run.checks];
+                }
+              }
+              f.emailCorrection = undefined;
+            }
+            ctx.fieldCorrection = undefined;
+            await ctx.emit({ kind: "fill", role: control.role, name: control.name, value: correction });
+            state.actions.push("Updated " + control.name + ".");
+            ctx.feedback = '"' + control.name + '" was updated as requested. ' + next();
+            return "continue";
+          }
+          const fixed = await fixedText?.(ctx, target!);
+          if (fixed !== undefined) planned.token = fixed ?? "";
+          if (fixed === undefined && !planned.token && typeable.has(planned.kind)) planned.token = await pageFieldValue(page, run.task.goal, state.answers, planned.facts) ?? "";
           if (!planned.token && typeable.has(planned.kind)) {
             state.question = { kind: "ask", text: 'What should I type in "' + control.name + '"?', options: [] };
             state.status = "needs_input";
@@ -594,7 +729,7 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
             return "return";
           }
           if (!planned.token) { ctx.note('"' + control.name + '" is not a text field. Use select or check.'); return "continue"; }
-          await target!.fill(resolveRunTokens(planned.token, f.tokens), { timeout: actionTimeout });
+          await target!.fill(fixed ?? resolveRunTokens(planned.token, f.tokens), { timeout: actionTimeout });
           // A secret the person typed is hidden from every later text and never saved as a literal step (replay needs its own).
           if (planned.facts.secret) {
             rememberSecret(page, resolveRunTokens(planned.token, f.tokens));
@@ -633,9 +768,39 @@ export function fillFormHandler(page: Page, run: PdfRun, startUrl: string): Skil
       if (facts.fileRequired && !run.file) { state.status = "needs_pdf"; state.detail = "Choose the file this form requires."; return "return"; }
       const refusal = submitRefusal({ inForm: facts.inForm, sameOrigin: postsToSite(facts.action), unfilled, fileWaiting: facts.fileEmpty && !!run.file && !f.uploadedName });
       if (refusal) { ctx.note(refusal); return "continue"; }
+      const verifyingUser = await useNewUserCheck(target!);
+      f.newUserCheck = undefined;
+      if (verifyingUser) {
+        const owner = await target!.evaluateHandle(el => (el as HTMLButtonElement).form ?? el);
+        const email = await emailInForm(owner);
+        const value = await email?.live.inputValue({ timeout: actionTimeout }) ?? "";
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+          await owner.dispose();
+          ctx.didNotResolve("Plan and fill the Email field before saving so I can check the Users list.");
+          return "continue";
+        }
+        const css = userRecordSelector(value);
+        if (await page.locator(css).count() > 0) {
+          f.submitForm = owner;
+          f.submitButton = control.name;
+          f.submitUrl = page.url();
+          f.emailCorrection = { label: email.field.name, previousAddress: value };
+          state.question = { kind: "ask", text: "That email already appears in Users. Enter a different approved test email before saving.", options: [] };
+          state.status = "needs_input";
+          state.detail = "";
+          return "return";
+        }
+        await owner.dispose();
+        const token = email.field.token;
+        const replayEmail = token.includes("{{uid}}") && resolveRunTokens(token, f.tokens) === value ? token : value;
+        const replayCss = userRecordSelector(replayEmail);
+        f.newUserCheck = { css, replayCss };
+        await ctx.emit({ kind: "verified_css_count", css: replayCss, count: 0 });
+      }
       f.before = await signalTexts(page);
       f.beforeBody = await page.locator("body").innerText();
       f.submitForm = await target!.evaluateHandle(el => (el as HTMLButtonElement).form ?? el); f.submitUrl = page.url();
+      f.submitButton = control.role === "button" ? control.name : undefined;
       f.httpStatus = 0; f.waited = false; f.submits++;
       stage = "confirm_upload";
       await ctx.emit({ kind: "click", role: control.role, name: control.name });

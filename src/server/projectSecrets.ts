@@ -13,14 +13,14 @@ import { custodyFromEnv, decryptSecret, encryptSecret, type SealedSecret } from 
  * `openProjectSecrets`, is for server code and is never put behind a route that returns its result.
  */
 export interface ProjectSecrets {
-  login?: { username: string; password: string; savedAt: string };
+  login?: { username: string; password: string; savedAt: string; origin?: string };
   inputs?: Record<string, { value: string; savedAt: string }>;
 }
 
 export interface SecretsStatus {
   available: boolean;
   sealing: boolean;
-  login: { savedAt: string } | null;
+  login: { savedAt: string; origin?: string } | null;
   inputs: { name: string; savedAt: string }[];
   testSite: boolean;
   salesforce: boolean;
@@ -31,6 +31,14 @@ const NO_MIGRATION = "Not available yet: the database update for saved test logi
 const NOT_TEST_SITE = "Secret test inputs can only be saved on a project marked as a Test site.";
 
 const LoginBody = z.object({ username: z.string().min(1).max(200), password: z.string().min(1).max(200) });
+export const projectReplayLoginEnabled = () => process.env.REPLAY_PROJECT_LOGIN_ENABLED === "true";
+
+export function loginOrigin(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.origin;
+  } catch { /* No HTTP(S) origin. */ }
+}
 const InputName = z.string().min(1).max(120);
 const InputValue = z.string().min(1).max(500);
 
@@ -86,7 +94,10 @@ export async function testSecretsStatus(orgId: string, projectId: string): Promi
   const secrets = "secrets" in opened ? opened.secrets : {};
   return {
     available: true, sealing, testSite, salesforce: read.row?.kind === "salesforce-connection",
-    login: secrets.login ? { savedAt: secrets.login.savedAt } : null,
+    login: secrets.login ? {
+      savedAt: secrets.login.savedAt,
+      ...(projectReplayLoginEnabled() && secrets.login.origin ? { origin: secrets.login.origin } : {}),
+    } : null,
     inputs: Object.entries(secrets.inputs ?? {}).map(([name, v]) => ({ name, savedAt: v.savedAt })),
   };
 }
@@ -94,11 +105,11 @@ export async function testSecretsStatus(orgId: string, projectId: string): Promi
 /** Open (if any), change one part, seal all, write. An emptied credentials-form row is deleted; a Salesforce row keeps its kind. */
 async function change(
   userId: string, orgId: string, role: Role, projectId: string,
-  edit: (secrets: ProjectSecrets, row: Row | null) => void,
+  edit: (secrets: ProjectSecrets, row: Row | null, baseUrl: string) => void,
   needsTestSite = false,
 ): Promise<SecretsStatus> {
   if (!roleAtLeast(role, "admin")) throw new AccessError(403, "changing a project's test login requires the admin role or higher");
-  await assertProjectVisible(userId, orgId, role, projectId);
+  const project = await assertProjectVisible(userId, orgId, role, projectId);
   if (needsTestSite && !(await testSiteSetting(orgId, projectId)).enabled) throw new AccessError(400, NOT_TEST_SITE);
   const read = await readRow(orgId, projectId);
   if (read === "unavailable") throw new AccessError(503, NO_MIGRATION);
@@ -107,7 +118,7 @@ async function change(
   const opened = open(read.row);
   // An unreadable value is replaced, never half kept.
   const secrets: ProjectSecrets = "secrets" in opened ? opened.secrets : {};
-  edit(secrets, read.row);
+  edit(secrets, read.row, project.baseUrl);
   const empty = !secrets.login && !Object.keys(secrets.inputs ?? {}).length;
   if (secrets.inputs && !Object.keys(secrets.inputs).length) delete secrets.inputs;
   const client = getServiceClient()!;
@@ -134,9 +145,11 @@ async function change(
 export function saveTestLogin(userId: string, orgId: string, role: Role, projectId: string, body: unknown): Promise<SecretsStatus> {
   const parsed = LoginBody.safeParse(body);
   if (!parsed.success) throw new AccessError(400, "send a username and a password (up to 200 characters each)");
-  return change(userId, orgId, role, projectId, (s, row) => {
+  return change(userId, orgId, role, projectId, (s, row, baseUrl) => {
     if (row?.kind === "salesforce-connection") throw new AccessError(400, "This project signs in with its Salesforce connection.");
-    s.login = { ...parsed.data, savedAt: new Date().toISOString() };
+    const origin = loginOrigin(baseUrl);
+    if (projectReplayLoginEnabled() && !origin) throw new AccessError(400, "Set the project's HTTP or HTTPS URL before saving its test login.");
+    s.login = { ...parsed.data, savedAt: new Date().toISOString(), ...(origin ? { origin } : {}) };
   });
 }
 

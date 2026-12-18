@@ -5,6 +5,7 @@ import { buildRunReportHtml, loadRunReport, renderReportPdf } from "../stages/ht
 import { buildRunReportXlsx } from "../stages/xlsxReport.js";
 import { ensureRunLocal, uploadRunArtifactsSoon } from "../artifactStore.js";
 import { loadSiteModel, siteModelEnabled, siteModelGate, siteModelOn } from "./siteModelStore.js";
+import { generationModelFromMap, newTestSiteMapEnabled } from "../explore/generationModel.js";
 import { modelsFor, siteMapFor, siteMapOn } from "./siteMapHint.js";
 import { pickLogin, routeTo, screensOf } from "../agent/siteHints.js";
 import { seedFrom, type SiteSeed } from "../explore/siteModel.js";
@@ -26,7 +27,7 @@ import { askCredentials, settle } from "./pendingCredentials.js";
 import { cleanOtp, otpPauseEnabled, runIdForOtpToken, settleOtp, startOtpWait } from "../otpPrompts.js";
 import { CaseSelectionDecisionSchema } from "../schema/caseSelection.js";
 import { resolveCaseSelection, getPendingSelection } from "./pendingCaseSelection.js";
-import { getAllAcceptedCases, remainingCapacity, MAX_ACCUMULATED_CASES } from "./caseAccumulator.js";
+import { casePoolCapacity, getAllAcceptedCases, remainingCapacity } from "./caseAccumulator.js";
 import { startRetentionJob } from "./retention.js";
 import { requireAuth, resolveUser, isAuthEnabled, LOCAL_USER_ID } from "./auth.js";
 import {
@@ -176,7 +177,7 @@ import { registerHealRoutes } from "./healRoutes.js";
 import { runExploreCases } from "../explore/cases.js";
 import { agentSettings, testSiteHostFor, testSiteSetting } from "../kb/projectMap.js";
 import { replaySalesforceChecksEnabled } from "../stages/salesforcePostRun.js";
-import { openProjectSecrets, removeTestInput, removeTestLogin, saveTestInput, saveTestLogin, testSecretsStatus } from "./projectSecrets.js";
+import { loginOrigin, openProjectSecrets, projectReplayLoginEnabled, removeTestInput, removeTestLogin, saveTestInput, saveTestLogin, testSecretsStatus } from "./projectSecrets.js";
 import { registerApiTestRoutes } from "./apiTestRoutes.js";
 import { registerHttpTestRoutes, httpApiTestsEnabled } from "./httpTestRoutes.js";
 import { apiTestsEnabled } from "../apiTest/schema.js";
@@ -488,6 +489,35 @@ app.post("/api/runs", requireRole("tester"), async (req, res) => {
     decidedProject = found;
   }
 
+  let savedMap: ReturnType<typeof generationModelFromMap>;
+  let generationPrompt = prompt;
+  if (siteModelEnabled() && newTestSiteMapEnabled() && options?.savedMapLogin !== undefined) {
+    const login = options.savedMapLogin;
+    if ((login !== "signed-in" && login !== "visitor") || typeof projectId !== "string" || !projectId || checkUrls.length !== 1 || typeof prompt !== "string") {
+      return res.status(400).json({ error: "Choose a project and its Visitor or Signed in map for a single site." });
+    }
+    if (targetApp || sfFrontdoor) return res.status(400).json({ error: "Use live discovery for a Salesforce connection." });
+    try {
+      const project = await assertProjectVisible(req.user?.id ?? LOCAL_USER_ID, req.organisationId!, req.organisationRole!, projectId);
+      const model = await loadSiteModel(req.organisationId!, project.id, login);
+      const origin = new URL(checkUrls[0] as string).origin;
+      if (!model || model.map.scope.origin !== origin) {
+        return res.status(409).json({ error: "There is no saved map for this site and sign-in mode. Pick another map or run live discovery." });
+      }
+      savedMap = generationModelFromMap(model, origin);
+      if (!savedMap) return res.status(409).json({
+        error: login === "signed-in" ? "The saved map has no replayable sign-in. Explore this site again while signed in." : "The saved map has no usable screens yet.",
+      });
+      decidedProject = project.id;
+      if (jiraEnabled() && options.jiraStory !== undefined) {
+        const story = z.object({ key: z.string().max(80), text: z.string().trim().min(1).max(20_000) }).safeParse(options.jiraStory);
+        if (!story.success || !parseIssueKey(story.data.key)) return res.status(400).json({ error: "Load the Jira story again before starting this run." });
+        const request = prompt.trim() === story.data.text ? "" : "\n\nAdditional test request: " + prompt;
+        generationPrompt = `Cover the acceptance criteria from Jira story ${story.data.key} first.\n\n${story.data.text}${request}`;
+      }
+    } catch (err) { return sendAccessError(res, err); }
+  }
+
   const runId = makeRunId();
 
   // Dual-write (Step 3.4's dependency). Authorization asks "which organisation owns this run?",
@@ -603,9 +633,10 @@ app.post("/api/runs", requireRole("tester"), async (req, res) => {
       ? { organisationId: orgId, projectId: await runProjectP }
       : undefined;
     return runPipeline({
-      prompt, url, urls, coverage,
+      prompt: generationPrompt, url, urls, coverage,
       options: {
         ...runOptions,
+        ...(savedMap ? { savedMap } : {}),
         ...(discoveryScope ? { discoveryScope } : {}),
         ...(llmConfig ? { llmConfig } : {}),
         ...(maxLlmCalls !== null ? { maxLlmCalls } : {}),
@@ -688,10 +719,11 @@ app.post("/api/runs/:runId/case-selection", requireRunRole("tester"), express.js
   // dropped silently by appendAcceptedCases as "did not fit — pool was full". Same 400 + { error }
   // shape this route already returns for an empty pick.
   const picked = new Set(parsed.data.selectedIndexes).size;
-  const room = MAX_ACCUMULATED_CASES - getAllAcceptedCases(runId).length;
+  const cap = casePoolCapacity(runId);
+  const room = cap - getAllAcceptedCases(runId).length;
   if (picked > room) {
     return res.status(400).json({
-      error: `A run holds at most ${MAX_ACCUMULATED_CASES} cases; ${picked} picked with room for ${Math.max(0, room)}. Untick ${picked - Math.max(0, room)}.`,
+      error: `A run holds at most ${cap} cases; ${picked} picked with room for ${Math.max(0, room)}. Untick ${picked - Math.max(0, room)}.`,
     });
   }
   if (parsed.data.action === "done") {
@@ -885,7 +917,7 @@ app.get("/api/runs/:runId/accepted-cases", requireRunRole("viewer"), (req, res) 
   res.json({
     cases,
     count: cases.length,
-    cap: Number(process.env.MAX_ACCUMULATED_CASES ?? 5),
+    cap: casePoolCapacity(req.params.runId),
     remainingCapacity: remainingCapacity(req.params.runId),
   });
 });
@@ -901,7 +933,7 @@ app.get("/api/runs/:runId/case-selection-status", requireRunRole("viewer"), (req
     attempt: pending.attempt,
     batch: pending.batch,
     acceptedCount: getAllAcceptedCases(req.params.runId).length,
-    cap: Number(process.env.MAX_ACCUMULATED_CASES ?? 5),
+    cap: casePoolCapacity(req.params.runId),
   });
 });
 
@@ -1123,10 +1155,12 @@ app.get("/api/health", (_req, res) => {
     ...(personasEnabled() ? { personas: true } : {}),
     // ADDITIVE, only with SITE_MODEL_ENABLED: the web app then shows the Site map tab, Explore again, case suggestions and the stale-case chip.
     ...(siteModelEnabled() ? { siteModel: true } : {}),
+    ...(siteModelEnabled() && newTestSiteMapEnabled() ? { newTestSiteMap: true } : {}),
     // ADDITIVE, only with API_TESTS_ENABLED and org connections on: the web app then shows the Salesforce API tests tab.
     ...(apiTestsEnabled() && salesforceOAuthEnabled() ? { apiTests: true } : {}),
     // ADDITIVE, only with HTTP_API_TESTS_ENABLED: the web app then shows the HTTP API tests tab (any website).
     ...(httpApiTestsEnabled() ? { httpApiTests: true } : {}),
+    ...(projectReplayLoginEnabled() ? { replayProjectLogin: true } : {}),
     ...(liveStoreEnabled() ? {liveStoreTrial:true} : {}),
     ...(livePdfEnabled() ? {salesforcePdfTrial:true} : {}),
     // ADDITIVE, only with SITE_MAP_GRAPH_ENABLED: the React app then draws the site map as a connected picture (SiteMapGraph).
@@ -1972,7 +2006,11 @@ app.get("/api/projects/:projectId/site-model", siteModelGate, requireRole("viewe
     const all = ["visitor", "signed-in"] as const;
     const found = await Promise.all(all.map((l) => loadSiteModel(orgId, projectId, l)));
     const logins = all.filter((_, i) => found[i]);
-    const pick = want ?? logins[0];
+    const latest = req.query.latest === "true"
+      ? found.reduce<(typeof found)[number]>((current, candidate) =>
+        candidate && (!current || candidate.updatedAt > current.updatedAt) ? candidate : current, null)
+      : null;
+    const pick = want ?? latest?.login ?? logins[0];
     res.json({ model: pick ? found[all.indexOf(pick)] : null, logins });
   } catch (err) {
     sendAccessError(res, err);
@@ -1990,8 +2028,9 @@ app.get("/api/projects/:projectId/site-model/screens", requireRole("viewer"), as
     const want = loginParam(req.query.login);
     if (want === undefined) return res.status(400).json({ error: "login must be visitor or signed-in" });
     const origin = typeof req.query.origin === "string" && req.query.origin ? req.query.origin : undefined;
-    const empty = { enabled: siteMapOn(), revision: null, updatedAt: null, login: null, logins: [] as string[], screens: [] };
-    const models = await modelsFor(orgId, projectId, origin);
+    const enabled = req.query.use === "new-test" ? newTestSiteMapEnabled() : siteMapOn();
+    const empty = { enabled, revision: null, updatedAt: null, login: null, logins: [] as string[], screens: [] };
+    const models = await modelsFor(orgId, projectId, origin, enabled);
     const logins = (["visitor", "signed-in"] as const).filter((l) => models[l]);
     const pick = want && models[want] ? want : pickLogin({ hasTestLogin: false, logins });
     const model = pick && models[pick];
@@ -3629,6 +3668,16 @@ const exploreCases = (replay: boolean): express.RequestHandler => async (req, re
     const out = await runExploreCases({
       exploreRunId, replay, secret: typeof secret === "string" ? secret : undefined, ids: Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : [], inputs: inputs && typeof inputs === "object" ? inputs : {}, caseInputs: caseInputs && typeof caseInputs === "object" ? caseInputs : undefined,
       creds: creds?.username && creds?.password ? { username: String(creds.username), password: String(creds.password), secret: true } : undefined,
+      askLogin: replay && process.env.EXPLORE_REPLAY_LOGIN_ENABLED === "true"
+        ? (runId, origin, fields) => resolveCredentialsVia(runId, origin, fields, (status, data) => {
+          const event = {
+            runId, stage: "credentials" as const, status, ts: Date.now(),
+            data: status === "started" ? { url: data.url, fields: data.fields } : { provided: !!data.supplied },
+          };
+          store.append(event);
+          record(event);
+        }, "prompt-only")
+        : undefined,
       ...(projectId ? await testSiteHostFor(req.organisationId!, projectId, JSON.parse(readFileSync(path.join(RUNS_DIR, exploreRunId, "explore", "map.json"), "utf8")).startUrl) : {}),
       onEvent: (event) => {
         record(event);
@@ -3707,6 +3756,7 @@ async function replayProjectSecrets(runId: string, orgId: string, cases: { proje
 async function startReplay(req: express.Request, res: express.Response, unattended = false) {
   const { suiteId, caseIds, label } = req.body ?? {};
   const sfConnectionId = unattended ? undefined : req.body?.sfConnectionId;
+  const useProjectLogin = !unattended && projectReplayLoginEnabled() && req.body?.useProjectLogin === true;
   if (typeof suiteId !== "string" && !Array.isArray(caseIds)) {
     return res.status(400).json({ error: "send a suiteId, caseIds, or both" });
   }
@@ -3759,6 +3809,26 @@ async function startReplay(req: express.Request, res: express.Response, unattend
     const sfReplay = "error" in sfChecked ? { session: null } : sfChecked;
 
     const credentialFields = credentialKindsNeeded(cases.flatMap((c) => c.ir.steps));
+    let projectLogin: { origin: string; creds: Credentials } | undefined;
+    if (useProjectLogin && credentialFields.length) {
+      const projectId = cases[0].projectId;
+      if (cases.some((c) => c.projectId !== projectId || c.scriptOverride || c.ir.meta.personas?.length)) {
+        throw new AccessError(400, "Use the saved test account for one project's generated cases at a time. Use a one-time login for custom scripts or personas.");
+      }
+      const project = await assertProjectVisible(userId, req.organisationId!, req.organisationRole!, projectId);
+      const opened = await openProjectSecrets(req.organisationId!, projectId);
+      const saved = opened && "secrets" in opened ? opened.secrets.login : undefined;
+      if (!saved?.origin || saved.origin !== loginOrigin(project.baseUrl)) {
+        throw new AccessError(400, "Sign-in required. Ask a project admin to save the test account for the current site, or use a one-time login.");
+      }
+      const origin = saved.origin;
+      if (cases.some((c) => loginOrigin(c.ir.meta.baseUrl) !== origin || c.ir.steps.some((step) =>
+        credentialKindsNeeded([step]).length > 0 && (step.action !== "fill" || !step.target || !!step.target.frame || !!step.preAction)
+      ))) {
+        throw new AccessError(400, "The saved test account requires sign-in fields on the project's site. Use a one-time login for these cases.");
+      }
+      projectLogin = { origin, creds: { username: saved.username, password: saved.password, secret: true } };
+    }
     if (credentialFields.length > 0) {
       // Origins, not raw baseUrls: two cases on the same host with different paths are the same
       // site and must not be refused.
@@ -3783,6 +3853,7 @@ async function startReplay(req: express.Request, res: express.Response, unattend
       : `Replayed ${cases.length} saved case${cases.length === 1 ? "" : "s"}`;
     // Opened in memory, registered for scrubbing before anything runs (AC26-AC29).
     const secrets = await replayProjectSecrets(runId, req.organisationId!, cases, unattended, bodyInputs.data);
+    rememberRunSecrets(runId, projectLogin?.creds);
 
     // Same dual-write as a normal run, so the replay is a first-class run: it appears in history,
     // is scoped to its organisation, and its artifacts are guarded exactly like any other.
@@ -3828,6 +3899,7 @@ async function startReplay(req: express.Request, res: express.Response, unattend
         // No case in this replay signs in. Nothing is asked, no event is emitted, and the run is
         // byte-for-byte the one that ran before this change.
         ? undefined
+        : projectLogin ? projectLogin.creds
         : unattended ? secrets.login
         : await resolveCredentialsVia(runId, cases[0]?.ir.meta.baseUrl ?? "", fields,
           // The same event shape a run emits, so app.js draws the same prompt with no change:
@@ -3892,7 +3964,7 @@ async function startReplay(req: express.Request, res: express.Response, unattend
       }
       return withRunId(runId, () => withTargetApp(sfReplay.session ? "salesforce" : null, () =>
         // D-87: `signInBlocked` only on an unattended replay whose connection is unusable.
-        withFrontdoor(sfReplay.session, async () => runReplay({ runId, cases, label: runLabel, creds, personaEnv, ...(await replayTestSiteHost(req.organisationId ?? null, cases)), suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}), secretInputs: secrets.secretInputs, blockedFor: secrets.blockedFor, ...(cleanupAllowed === false ? { cleanupAllowed } : {}) }, onEvent))));
+        withFrontdoor(sfReplay.session, async () => runReplay({ runId, cases, label: runLabel, creds, personaEnv, ...(await replayTestSiteHost(req.organisationId ?? null, cases)), suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}), secretInputs: secrets.secretInputs, blockedFor: secrets.blockedFor, ...(cleanupAllowed === false ? { cleanupAllowed } : {}), ...(projectLogin ? { projectLoginOrigin: projectLogin.origin } : {}) }, onEvent))));
     })
       .then((outcome) => {
         // Surface each case's latest verdict on the library row, so the Suite screen can show a
@@ -4039,6 +4111,15 @@ export const BOOLEAN_ENV_FLAGS = [
   "FOCUSED_CASES_ENABLED",
   "OTP_PAUSE_ENABLED",
   "SITE_MODEL_ENABLED",
+  "EXPLORE_REPLAY_LOGIN_ENABLED",
+  "AGENT_GOAL_CLICK_HINTS",
+  "AGENT_GOAL_SCROLL_RECOVERY",
+  "AGENT_GOAL_VISIBLE_FIELD_LABELS",
+  "AGENT_GOAL_FIELD_CORRECTIONS",
+  "AGENT_VERIFY_NEW_USER",
+  "AGENT_VERIFY_CALENDAR_REMINDER",
+  "NEW_TEST_SITE_MAP_ENABLED",
+  "REPLAY_PROJECT_LOGIN_ENABLED",
   "OTP_WALL_ENABLED",
   "ASSERTION_LIVE_VERIFY_ENABLED",
   "ACTION_SETTLE_ENABLED",

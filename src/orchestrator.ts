@@ -37,7 +37,7 @@ import {
 } from "./stages/credentials.js";
 import { withOtpLogin, otpWallOutcome, otpGateBeforeFailure, OTP_BLOCKED_MESSAGE, unbuildableReason } from "./stages/otpLogin.js";
 import { VacuousAssertionError } from "./stages/vacuousAssertionError.js";
-import { NothingGroundedError } from "./stages/ir.js";
+import { NothingGroundedError, savedMapCompileBlock } from "./stages/ir.js";
 import type { IR } from "./schema/ir.js";
 import type { AppModel } from "./schema/appModel.js";
 import { generateSpec } from "./stages/generator.js";
@@ -89,6 +89,8 @@ export type Coverage = "minimal" | "standard" | "full";
  * existing env behaviour when a caller omits them (the CLI does).
  */
 export interface RunOptions {
+  /** The server's project- and origin-checked snapshot. Never supplied by the caller. */
+  savedMap?: AppModel;
   /**
    * PERSONAS_ENABLED: the users this test acts as ("Admin", "Learner", …), validated by the run route.
    * Each is asked for its login once, the site is explored as the first, and the model assigns every
@@ -357,8 +359,12 @@ export async function runPipeline(
 
     // PRO_STORY_PROMPT: a Pro run's planner also reads the confirmed story, so a vague prompt
     // ("test as per the story") still plans the story's flow. Off, or no spec: exactly as before.
-    const planStory = options?.spec && proStoryPromptEnabled() ? options.spec : undefined;
-    const thePlan = await step("plan", "01-plan.json", () => plan(prompt, resolvedUrls[0], coverage, planStory));
+    const planStory = options?.spec && (options.savedMap || proStoryPromptEnabled()) ? options.spec : undefined;
+    const thePlan = await step("plan", "01-plan.json", async () => {
+      const mapContext = options?.savedMap?.savedSiteMap;
+      return mapContext ? plan(safePrompt, resolvedUrls[0], coverage, planStory, mapContext)
+        : plan(prompt, resolvedUrls[0], coverage, planStory);
+    });
     insight("plan", () => ({
       planSteps: thePlan.steps.length, coverage: thePlan.coverage,
       scope: thePlan.testTypeScope, llmCalls: llmBudget.snapshot().byStage.plan?.calls ?? 0,
@@ -417,6 +423,7 @@ export async function runPipeline(
       ? resolvedUrls.map(orgWarning).find((w) => w !== null) ?? null
       : null;
     const appModel = await step("discovery", "02-appmodel.json", async () => {
+      if (options?.savedMap) return options.savedMap;
       const discovered = resolvedUrls.length === 1
         ? await discoverSiteHybrid(resolvedUrls[0], personaNames.length ? firstPersonaCreds : promptCreds, askForDiscovery, prompt, options?.freshDiscovery === true, options?.discoveryScope)
         : await discoverPagesHybrid(resolvedUrls);
@@ -450,6 +457,7 @@ export async function runPipeline(
         // (SALESFORCE_DISCOVERY_CACHE_ENABLED) and a project's shared discovery (D-72). app.js already
         // reads it; it was never sent before. Absent on every other run.
         ...(model.savedScan ? { savedScan: model.savedScan } : {}),
+        ...(model.savedSiteMap ? { savedSiteMap: { revision: model.savedSiteMap.revision, login: model.savedSiteMap.login } } : {}),
       }),
     );
     console.log("1. Discovery completed");
@@ -524,6 +532,7 @@ export async function runPipeline(
     // would park the run until CASE_SELECTION_WAIT_MS expires with nothing to show for it.
     const gateRequested = options?.gateReview ?? (process.env.ENABLE_CASE_SELECTION_GATE === "true");
     const gateUsed = gateRequested && !!askCredentials;
+    const caseRequest = appModel.savedSiteMap ? safePrompt : prompt;
     let cases: TestCase[];
     try {
       cases = await step("testcases", "03-cases.json", async () => {
@@ -532,13 +541,13 @@ export async function runPipeline(
           // The generator is INJECTED: a Pro run's gate regenerates with the spec on every round,
           // not only the first. A standard run gets toTestCases itself, exactly as before.
           const { finalCases } = await runCaseSelectionGate({
-            runId, plan: thePlan, appModel, sourcePrompt: prompt, generate: generatorFor(proSpec),
+            runId, plan: thePlan, appModel, sourcePrompt: caseRequest, generate: generatorFor(proSpec, !!appModel.savedSiteMap),
           });
           return finalCases;
         }
         // The router: Pro with a spec, toTestCases (with exactly its old arguments) without one.
         // A Pro failure is NOT caught — the run fails rather than quietly ignoring the document.
-        return generateCases(thePlan, appModel, undefined, { sourcePrompt: prompt, spec: proSpec });
+        return generateCases(thePlan, appModel, undefined, { sourcePrompt: caseRequest, spec: proSpec });
       });
     } catch (err: any) {
       if (err instanceof NoTestCasesError) {
@@ -582,6 +591,7 @@ export async function runPipeline(
     // asked to test. Fall back to priority if the model didn't tag one (never crash on it).
     const primary = cases.find((c) => c.fromPrompt) ?? [...cases].sort(byPriority)[0];
     if (!primary) throw new Error("No test cases produced");
+    const primaryPrompt = primary.objectivePrompt ?? prompt;
 
     // Pause for credentials — once per run, here, because this is the first point where both
     // halves of the question are known: what the site looks like (discovery) and what the
@@ -600,7 +610,8 @@ export async function runPipeline(
     let runCreds: Credentials | undefined = personaNames.length ? undefined : discoveredCreds;
     // D-63: a run signed in through an org connection never asks for a password.
     if (askCredentials && !runCreds && !personaNames.length && !promptCarriesCredentials(prompt) && !options?.sfFrontdoor) {
-      const fields = credentialFieldsNeeded(appModel, cases);
+      const fields: CredentialKind[] = appModel.savedSiteMap?.login === "signed-in"
+        ? ["username", "password"] : credentialFieldsNeeded(appModel, cases);
       if (fields.length) {
         emit("credentials", "started", { fields, url: resolvedUrls[0] });
         // Never emitted, never saved: the answer would land in events.ndjson and 00-input.json,
@@ -609,6 +620,11 @@ export async function runPipeline(
         runCreds = supplied ?? undefined;
         emit("credentials", "completed", { provided: !!runCreds });
       }
+    }
+    if (appModel.savedSiteMap?.login === "signed-in") {
+      const complete = (creds: Credentials | undefined) => !!creds?.username && !!creds.password;
+      const ready = personaNames.length ? personaNames.every(name => complete(personaCreds.get(name))) : complete(runCreds);
+      if (!ready) throw new Error("This saved map requires a test account. The run stopped before executing any cases.");
     }
 
     // Per-step screenshots must land inside THIS run's directory. A shared relative path
@@ -619,33 +635,29 @@ export async function runPipeline(
     let notRun: string | undefined;
     // Placeholder for the (rare) case where no IR was compiled at all. Deliberately no steps: nothing ran.
     let ir: IR = {
-      meta: { feature: primary.feature, title: primary.title, priority: "medium", sourcePrompt: prompt, baseUrl: resolvedUrls[0] },
+      meta: { feature: primary.feature, title: primary.title, priority: "medium", sourcePrompt: primaryPrompt, baseUrl: resolvedUrls[0] },
       steps: [],
     };
     let updatedAppModel: AppModel = appModel;
     let spec = "";
     console.log("Generating IR for primary case:", primary.title);
-    let compiledOk = true;
-    // `step("ir")` would report a technical "ir failed" for the one case that is really the sign-in wall,
-    // so the callback hands back a marker for it and the event carries the plain reason instead.
+    // A known case blocker belongs to that case. Other accepted cases still get compiled and run.
     const compiled = await step("ir", null, async () => {
+      if (primary.generationBlock) return { reason: primary.generationBlock };
       try {
-        return await toIR(primary, appModel, prompt, resolvedUrls[0], llmBudget, runCreds);
+        return await toIR(primary, appModel, primaryPrompt, resolvedUrls[0], llmBudget, runCreds);
       } catch (irErr) {
-        // ONLY "no step could be grounded", and only on a site that signs in by SMS code. A provider error,
-        // a timeout, a parse failure or a bug keeps the old path (the run fails at this stage).
-        if (irErr instanceof NothingGroundedError && otpGateBeforeFailure(appModel, irErr)) return null;
+        if (irErr instanceof NothingGroundedError && otpGateBeforeFailure(appModel, irErr)) return { reason: OTP_BLOCKED_MESSAGE };
+        const reason = savedMapCompileBlock(appModel, irErr);
+        if (reason) return { reason: scrubRunSecrets(runId, reason) };
         throw irErr;
       }
-    }, (r) => r ?? { skipped: true, reason: OTP_BLOCKED_MESSAGE });
-    if (compiled) {
+    }, (r) => "reason" in r ? { skipped: true, reason: r.reason } : r);
+    if ("reason" in compiled) {
+      notRun = compiled.reason;
+    } else {
       ({ ir, updatedAppModel } = compiled);
       save("04-ir.json", compiled);
-    } else {
-      compiledOk = false;
-      notRun = OTP_BLOCKED_MESSAGE;
-    }
-    if (compiledOk) {
       console.log("IR generated");
       insight("ir", () => ({
         case: "primary",
@@ -756,7 +768,7 @@ export async function runPipeline(
           emit("heal", "started");
           const healedOutcome = await attemptHeal({
             testCase: primary, ir, appModel, diagnosis,
-            sourcePrompt: prompt, entryUrl: resolvedUrls[0], llmBudget, runCreds,
+            sourcePrompt: primaryPrompt, entryUrl: resolvedUrls[0], llmBudget, runCreds,
             outDir: runDir, failure,
           });
           if (healedOutcome) {
@@ -821,7 +833,7 @@ export async function runPipeline(
       emit("testcases", "completed", { newPages: newPages.map(p => p.url), skipped: "gate_closed" });
     }
     if (!gateUsed && newPages.length > 0) {
-      if (proSpec) {
+      if (proSpec || appModel.savedSiteMap) {
         // Pro runs do not generate cases for pages found mid-run: that path
         // (generateCasesForNewPages) is the standard generator and has never seen the document,
         // so it would write cases the document may exclude — a suite that contradicts the upload
@@ -861,8 +873,10 @@ export async function runPipeline(
 
     // Single selection authority over the merged list — see finalizeCaseSelection's own doc
     // comment for why this branches on gateUsed.
+    const selected = !gateUsed && thePlan.objectives ? allCases
+      : finalizeCaseSelection(allCases, scope, thePlan.coverage, gateUsed, appModel.auth?.loginUrl, { model: appModel, request: prompt });
     const scopedCases = [
-      ...finalizeCaseSelection(allCases, scope, thePlan.coverage, gateUsed, appModel.auth?.loginUrl, { model: appModel, request: prompt }),
+      ...selected,
       ...(dataRows ? rowCases(primary, dataRows) : []),
     ];
     insight("case-selection", () => ({
@@ -967,7 +981,7 @@ export async function runPipeline(
       : undefined;
 
     emit("done", "completed", {
-      passed: blocked ? false : finalResult.passed,
+      passed: appModel.savedSiteMap && suite?.total ? suite.passed === suite.total : !blocked && finalResult.passed,
       screenshotUrl: blockedScreenshotUrl ?? screenshotUrl,
       videoUrl,
       // Optional and usually absent (rule 1: existing routes/events may gain optional fields).
@@ -988,6 +1002,7 @@ export async function runPipeline(
       test: { title: primary.title, steps: primary.steps, expected: primary.expected },
       ir: finalIr,
       suite,
+      ...(appModel.savedSiteMap ? { usedSavedMap: true, scriptGenerated: !!finalSpecCode } : {}),
       llmUsage,
     });
     return { runId, runDir, result: finalResult, diagnosis };

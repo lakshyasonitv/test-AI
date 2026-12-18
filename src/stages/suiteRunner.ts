@@ -1,11 +1,11 @@
 import { mkdirSync, writeFileSync, cpSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { toIR } from "./ir.js";
+import { toIR, NothingGroundedError, savedMapCompileBlock } from "./ir.js";
 import { withCaseUsage, type LlmBudget } from "../llm/llmBudget.js";
 import { Semaphore } from "../server/concurrency.js";
 import { generateSpec } from "./generator.js";
 import { VacuousAssertionError } from "./vacuousAssertionError.js";
-import { NothingGroundedError } from "./ir.js";
+import { scrubRunSecrets } from "../runSecrets.js";
 import { OTP_BLOCKED_MESSAGE, otpWallOutcome, otpGateBeforeFailure, unbuildableReason } from "./otpLogin.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, extractFailureDetail } from "./executor.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
@@ -504,14 +504,16 @@ export async function runSuite(
         // Counted inside this case's own async chain (withCaseUsage), not as a before/after difference
         // of the run's shared budget: with cases running at once that difference would also hold
         // every other case's calls.
-        const compiled = await withCaseUsage(() => toIR(tc, appModel, tc.rowPrompt ?? sourcePrompt, entryUrl, llmBudget, runCreds)).catch((e) => {
-          // Nothing grounded at all on a site that signs in by SMS code: the wall, not a broken case.
-          // Only that typed error: a provider error, a timeout, a parse failure or a bug is still an error.
-          if (e instanceof NothingGroundedError && otpGateBeforeFailure(appModel, e)) return null;
-          throw e;
+        const casePrompt = tc.rowPrompt ?? tc.objectivePrompt ?? sourcePrompt;
+        let compileBlock = tc.generationBlock;
+        const compiled = compileBlock ? null : await withCaseUsage(() => toIR(tc, appModel, casePrompt, entryUrl, llmBudget, runCreds)).catch((e) => {
+          compileBlock = e instanceof NothingGroundedError && otpGateBeforeFailure(appModel, e)
+            ? OTP_BLOCKED_MESSAGE : savedMapCompileBlock(appModel, e);
+          if (!compileBlock) throw e;
+          return null;
         });
         if (!compiled) {
-          results[i] = notRunCase(caseId, caseDir, tc, OTP_BLOCKED_MESSAGE);
+          results[i] = notRunCase(caseId, caseDir, tc, scrubRunSecrets(runId, compileBlock!));
           emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked" }, undefined, onEvent);
           return;
         }
@@ -644,7 +646,7 @@ export async function runSuite(
             }, undefined, onEvent);
             try {
               const healedOutcome = await attemptHeal({
-                testCase: tc, ir, appModel, diagnosis, sourcePrompt: tc.rowPrompt ?? sourcePrompt, entryUrl, llmBudget,
+                testCase: tc, ir, appModel, diagnosis, sourcePrompt: casePrompt, entryUrl, llmBudget,
                 runCreds, outDir: caseDir, failure,
               });
               if (healedOutcome) {

@@ -8,10 +8,11 @@ import {
   getAllAcceptedCases,
   hasAcceptedPrimary,
   remainingCapacity,
-  MAX_ACCUMULATED_CASES,
+  casePoolCapacity,
 } from "../server/caseAccumulator.js";
 import { applyGateEdits } from "../server/gateCaseEdits.js";
 import { gateRewriteEnabled } from "../server/rewrite.js";
+import { extractCredentialsFromPrompt, redactCredentials } from "./credentials.js";
 import {
   appendRoundToHistory,
   buildHistoryPromptBlock,
@@ -134,6 +135,7 @@ export async function runCaseSelectionGate({
         action: "case_round_requested",
         prompt: promptThatGeneratedCurrentBatch,
         history: buildHistoryPromptBlock(runId, promptThatGeneratedCurrentBatch),
+        ...(attempt === 1 && plan.uncoveredRequirements?.length ? { uncoveredRequirements: plan.uncoveredRequirements } : {}),
         // Whether this server will answer an ask-for-a-change for these cases. Additive, and it
         // rides on the round rather than costing the panel a second request just to decide
         // whether to draw a button.
@@ -143,6 +145,9 @@ export async function runCaseSelectionGate({
     });
 
     const decision = await awaitCaseSelection(runId, batch, attempt);
+    if (appModel.savedSiteMap && decision.action === "not_satisfied") {
+      decision.newPrompt = redactCredentials(decision.newPrompt, extractCredentialsFromPrompt(decision.newPrompt));
+    }
 
     // The reviewer may have rewritten a case's steps or written one of their own. Folding those
     // into the batch HERE, before anything is persisted, is what makes the rest of the gate
@@ -182,7 +187,7 @@ export async function runCaseSelectionGate({
         runId,
         stage: "testcases",
         status: "completed",
-        data: { attempt, action: "case_pool_cap_warning", poolCap: MAX_ACCUMULATED_CASES },
+        data: { attempt, action: "case_pool_cap_warning", poolCap: casePoolCapacity(runId) },
         ts: Date.now(),
       });
     }

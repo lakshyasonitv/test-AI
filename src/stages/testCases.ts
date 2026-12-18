@@ -1,11 +1,12 @@
 import { personaGuidanceForCases } from "../runPersonas.js";
+import { singleScenarioCaseGuidance } from "./savedMapObjectives.js";
 import { z } from "zod";
 import { llm, cacheModelDimension, providerFor, modelFor } from "../llm/client.js";
 import { parseJson, unwrapArray } from "../llm/json.js";
 import type { Plan } from "./planner.js";
 import type { Coverage } from "./planner.js";
 import type { AppModel } from "../schema/appModel.js";
-import { toLiteModel, pageKey } from "../schema/appModel.js";
+import { toLiteModel, pageKey, savedMapJourneyGuidance } from "../schema/appModel.js";
 import {
   strategyFor, unmatchedConcepts, filterByScope, ALL_SCOPES, CATEGORY_IDS, normalizeCategory,
   checklistFeaturesOf, requestNamesFeature,
@@ -397,13 +398,16 @@ export const TestCase = z.object({
   // Data-driven runs (dataRows.ts): the request filled with THIS case's row, used instead of the
   // run's request when compiling it. Stamped in code, never produced by the LLM.
   rowPrompt: z.string().optional(),
+  objectivePrompt: z.string().optional(),
+  objectiveSources: z.array(z.string()).optional(),
+  generationBlock: z.string().optional(),
 });
 export type TestCase = z.infer<typeof TestCase>;
 
 // LLM-facing schema: same as TestCase but WITHOUT generatedFrom — the model never
 // produces this field, it's stamped in code after parsing.
 /** Exported so the schema's own tolerance can be tested directly, without a model round-trip. */
-export const LLMTestCase = TestCase.omit({ generatedFrom: true, rowPrompt: true });
+export const LLMTestCase = TestCase.omit({ generatedFrom: true, rowPrompt: true, objectivePrompt: true, objectiveSources: true, generationBlock: true });
 
 // Grounding is deliberately NOT checked here. This stage only ever sees the entry-page model
 // (extension enriches the model later, inside toIR), so a fuzzy check here can't tell a
@@ -433,6 +437,7 @@ export interface GenerationOptions {
   /** The literal source prompt of the run. Used in the cache key so two runs whose plans
    *  happen to be identical (a rephrased prompt) never collide on a stale cached suite. */
   sourcePrompt?: string;
+  singleScenario?: boolean;
 }
 
 export async function toTestCases(
@@ -565,9 +570,10 @@ exactly one case (the plan's own literal ask) carries "fromPrompt": true:
     "expected": "An 'invalid credentials' error is shown and the user stays on the login page" } ]`;
   // "" unless this is a Salesforce run — then `system`, and the cache key that hashes it, differ.
   // PERSONAS_ENABLED: "" without personas, so the prompt and its key are byte-identical to before.
-  const system = baseSystem + salesforceGuidance("cases") + personaGuidanceForCases()
+  const system = baseSystem + savedMapJourneyGuidance(appModel) + salesforceGuidance("cases") + personaGuidanceForCases()
     // FOCUSED_CASES_ENABLED: "" when off, so the prompt and its cache key are byte-identical.
-    + (focusedCasesEnabled() ? focusGuidance(appModel, focus) : "");
+    + (focusedCasesEnabled() ? focusGuidance(appModel, focus) : "")
+    + (opts.singleScenario ? singleScenarioCaseGuidance : "");
   const gapsLine = gaps.length
     ? `\nConcepts with NO checklist entry — apply the 5 reasoning dimensions above to these directly, do not just emit one generic case: ${gaps.join(", ")}\n`
     : "";
@@ -634,13 +640,15 @@ ${extend.latestPrompt}
 `
     : "";
 
+  const coverageInput = opts.singleScenario ? `Requested scenario and outcome:\n${opts.sourcePrompt ?? ""}`
+    : `Coverage checklist floor (produce one grounded case per applicable item):
+${strategyList}
+${gapsLine}`;
   const user =
     `Plan: ${JSON.stringify(p)}
 Application model: ${JSON.stringify(liteModel)}${screensBlock}${orgBlock}
 
-Coverage checklist floor (produce one grounded case per applicable item):
-${strategyList}
-${gapsLine}
+${coverageInput}
 ${focusBlock}Return JSON array: [ { "title","priority","feature","steps":string[],"expected","fromPrompt","category","intent","whyItMatters","checklistTitle","targetUrl" } ]`;
 
   console.log("[testCases] prompt chars:", user.length, "| approx tokens:", Math.round(user.length / 4), "| pages:", liteModel.pages.length);

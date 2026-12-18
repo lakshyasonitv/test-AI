@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vites
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { chromium } from "playwright";
+import { expect as expectPage } from "@playwright/test";
 
 // MULTI-SCREEN FLOWS ON ONE URL, end to end in a real browser (D-52).
 //
@@ -83,6 +84,33 @@ const MODAL = `<!doctype html><html><head><title>Contacts</title></head><body>
   };
 </script></body></html>`;
 
+const ADMIN = `<!doctype html><html><body><main>
+<button id="users">Users</button><button id="lessons">Lessons</button>
+<h1 id="section">Select a tab</h1><button id="new" hidden>Add New</button><ul id="rows"></ul>
+</main><script>
+  const section = document.getElementById('section');
+  const add = document.getElementById('new');
+  for (const tab of ['Users', 'Lessons']) {
+    document.getElementById(tab.toLowerCase()).onclick = () => {
+      section.textContent = tab;
+      add.hidden = false;
+    };
+  }
+  add.onclick = () => {
+    const form = document.createElement('form');
+    const label = section.textContent === 'Users' ? 'Full Name' : 'Lesson Title';
+    form.innerHTML = '<label>' + label + ' <input required></label><button>Save</button>';
+    document.querySelector('main').append(form);
+    form.onsubmit = event => {
+      event.preventDefault();
+      const row = document.createElement('li');
+      row.textContent = form.querySelector('input').value;
+      document.getElementById('rows').append(row);
+      form.remove();
+    };
+  };
+</script></body></html>`;
+
 // Modelled on the real Salesforce Experience site (runs 2026-10-13T11-06/11-24): "View Project" is
 // a button that swaps the view without changing the URL; "Express Interest" is DISABLED until a
 // unit is chosen with "Select for EOI"; the unit list is fetched late, below a tall page, and the
@@ -134,6 +162,7 @@ beforeAll(async () => {
     if (req.url?.startsWith("/wizard-dropped")) res.end(WIZARD({ dropWebsite: true }));
     else if (req.url?.startsWith("/wizard")) res.end(WIZARD({}));
     else if (req.url?.startsWith("/contacts")) res.end(MODAL);
+    else if (req.url === "/admin") res.end(ADMIN);
     else if (req.url?.startsWith("/api/units")) {
       // A slow Apex-style data call: the unit list arrives 6 s after the project view asks.
       setTimeout(() => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(["101", "102"])); }, UNITS_DELAY_MS);
@@ -191,6 +220,30 @@ async function execute(ir: any): Promise<string> {
 const meta = (title: string) => ({ feature: "Accounts", title, priority: "high", sourcePrompt: "p", baseUrl: base });
 const fill = (id: string, name: string, value = "x") => ({ id, action: "fill", target: { role: "textbox", name }, value });
 const click = (id: string, name: string) => ({ id, action: "click", target: { role: "button", name } });
+
+it.each([
+  { tab: "Users", field: "Full Name", value: "Synthetic QA User" },
+  { tab: "Lessons", field: "Lesson Title", value: "Synthetic QA Lesson" },
+])("saved map compiles and verifies a new $tab entry after a same-URL form opens", async ({ tab, field, value }) => {
+  const model = await discover("/admin");
+  model.pages[0].elements.push({ role: "button", name: "Add New", enabled: true });
+  model.savedSiteMap = { revision: "synthetic", login: "visitor", context: "Users and Lessons each offer Add New. The forms are uncaptured." };
+  const outcome = { id: "s6", action: "assert", target: { text: value }, assertion: "visible" };
+  geminiMock.mockImplementation(answer({ meta: meta(`Create in ${tab}`), steps: [
+    { id: "s1", action: "navigate", target: { url: "/admin" } },
+    click("s2", tab), click("s3", "Add New"), fill("s4", field, value), click("s5", "Save"), outcome,
+  ] }));
+  const tc = { ...testCase(`Create in ${tab}`), targetUrl: `${base}/admin`, expected: `The exact entry ${value} appears in the ${tab} list.` };
+  const { ir } = await toIR(tc, model, unique(), base);
+  expect(ir.meta.hasTerminalAssertion).toBe(true);
+
+  const browser = await chromium.launch(chromiumLaunchOptions());
+  try {
+    const page = await browser.newPage();
+    for (const step of ir.steps.slice(0, -1)) await runStepLive(page, step, base);
+    await expectPage(page.getByRole("listitem").filter({ hasText: value })).toHaveText([value]);
+  } finally { await browser.close(); }
+}, 90_000);
 
 const WIZARD_IR = (path: string) => ({
   meta: meta("Create an account through every screen"),

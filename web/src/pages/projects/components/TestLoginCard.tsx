@@ -6,7 +6,7 @@ import { errText } from "../helpers";
 
 interface Status {
   available: boolean; sealing: boolean; testSite: boolean; salesforce: boolean;
-  login: { savedAt: string } | null; inputs: { name: string; savedAt: string }[];
+  login: { savedAt: string; origin?: string } | null; inputs: { name: string; savedAt: string }[];
 }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
@@ -50,7 +50,9 @@ export function TestLoginCard({ project }: { project: LibProject }) {
         {data.salesforce && <div className="hrow-meta">This project signs in with its Salesforce connection.</div>}
         {!data.salesforce && data.login && (
           <div className="hrow">
-            <div className="hrow-main"><div className="hrow-label">Saved on {day(data.login.savedAt)}</div></div>
+            <div className="hrow-main"><div className="hrow-label">Saved on {day(data.login.savedAt)}</div>
+              {data.login.origin && <div className="hrow-meta">{data.login.origin}</div>}
+            </div>
             <div className="hrow-actions">
               <button type="button" className="dl-btn-inline" disabled={off} onClick={() => setReplacing((r) => !r)}>Replace</button>
               <button type="button" className="dl-btn-inline hrow-del" disabled={off}

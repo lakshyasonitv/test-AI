@@ -2,8 +2,23 @@ import fs from "fs";
 import path from "path";
 import type { AcceptedCasesFile } from "../schema/caseSelection.js";
 import type { TestCase } from "../stages/testCases.js";
+import { MAX_PLANNED_SCENARIOS } from "../stages/savedMapObjectives.js";
 
 export const MAX_ACCUMULATED_CASES = Number(process.env.MAX_ACCUMULATED_CASES ?? 5);
+
+/** Explicitly planned scenarios can exceed the default review pool. An operator override still wins. */
+export function casePoolCapacity(runId: string): number {
+  if (process.env.MAX_ACCUMULATED_CASES !== undefined) return MAX_ACCUMULATED_CASES;
+  const file = path.join("runs", runId, "01-plan.json");
+  if (!fs.existsSync(file)) return MAX_ACCUMULATED_CASES;
+  try {
+    const objectives = JSON.parse(fs.readFileSync(file, "utf8")).objectives;
+    const count = Array.isArray(objectives) ? Math.min(objectives.length, MAX_PLANNED_SCENARIOS) : 0;
+    return Math.max(MAX_ACCUMULATED_CASES, count);
+  } catch {
+    return MAX_ACCUMULATED_CASES;
+  }
+}
 
 const normalizeTitle = (title: string): string =>
   title.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!?]+$/, "");
@@ -32,6 +47,7 @@ export function appendAcceptedCases(
   selectedIndexes: number[]
 ): { accepted: TestCase[]; overflow: TestCase[]; overflowIndexes: number[] } {
   const data = readFile(runId);
+  const cap = casePoolCapacity(runId);
   const currentTotal = data.rounds.reduce((n, r) => n + r.acceptedCases.length, 0);
 
   const accepted: TestCase[] = [];
@@ -42,7 +58,7 @@ export function appendAcceptedCases(
   for (const i of selectedIndexes) {
     const c = batch[i];
     if (!c) continue; // out-of-range index — skip rather than throw
-    if (runningTotal >= MAX_ACCUMULATED_CASES) {
+    if (runningTotal >= cap) {
       overflow.push(c);
       overflowIndexes.push(i);
       continue;
@@ -82,5 +98,5 @@ export function hasAcceptedPrimary(runId: string): boolean {
 }
 
 export function remainingCapacity(runId: string): number {
-  return MAX_ACCUMULATED_CASES - getAllAcceptedCases(runId).length;
+  return Math.max(0, casePoolCapacity(runId) - getAllAcceptedCases(runId).length);
 }

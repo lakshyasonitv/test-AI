@@ -11,7 +11,7 @@ interface Site { id: string; name?: string; url?: string }
 interface Status { connected?: boolean; sites?: Site[]; configured?: boolean; missing?: string[] }
 interface Story { promptText: string; key: string; link?: string; truncated?: boolean }
 
-export function JiraRow({ setPrompt }: { setPrompt: (v: string) => void }) {
+export function JiraRow({ setPrompt, onStory }: { setPrompt: (v: string) => void; onStory?: (story: { key: string; text: string } | null) => void }) {
   const [connected, setConnected] = useState(false);
   const [sites, setSites] = useState<Site[]>([]);
   const [siteId, setSiteId] = useState("");
@@ -82,6 +82,7 @@ export function JiraRow({ setPrompt }: { setPrompt: (v: string) => void }) {
       const q = sites.length > 1 && siteId ? `?site=${encodeURIComponent(siteId)}` : "";
       const story = await call<Story>(`/api/jira/issue/${encodeURIComponent(k)}${q}`);
       setPrompt(story.promptText);
+      onStory?.({ key: story.key, text: story.promptText });
       setNote({
         text: `Prompt filled from ${story.key}${story.truncated ? " (long story — only the first part was used)" : ""}. Check it, add the URL, then Run.`,
         link: /^https:\/\//.test(story.link || "") ? story.link : undefined,
@@ -97,7 +98,7 @@ export function JiraRow({ setPrompt }: { setPrompt: (v: string) => void }) {
 
   const disconnect = async () => {
     try { await call("/api/jira/disconnect", { method: "POST" }); } catch { /* forgotten on restart anyway */ }
-    setConnected(false); setSites([]); setNote(null); setNotice("");
+    setConnected(false); setSites([]); setNote(null); setNotice(""); onStory?.(null);
   };
 
   return (

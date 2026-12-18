@@ -1,5 +1,11 @@
 # Progress - where we are
 
+*Update 2026-12-17: fixed repeat scrolling in goal runs and bound the exact quoted title in the Calendar editor behind AGENT_VERIFY_CALENDAR_REMINDER. Chromium verified exact-title creation, generated replay, and a wrong-title result. The live LMS retry passed after assisted date selection and the agent verified one matching Calendar entry after Save. See TD-225, TD-226, and journal/2026-12-17.md.*
+
+*LMS map update 2026-12-16: recovered the December 16 exploration into the signed-in map and fixed merges for runs that sign in from a Visitor seed. LMS has 26 stored signed-in screens. The project tab can load the latest saved map and refresh on demand. Changes are local.*
+
+*Update 2026-12-16: Phase 1 is pushed as 68be274 on lakshya/release-agentic-api-react, based on main at 1f2ed7e. Phase 2 adds an opt-in encrypted project account to ordinary case and suite replay behind REPLAY_PROJECT_LOGIN_ENABLED. Phase 2 is local and verified against a synthetic login in Chromium. See journal/2026-12-16.md.*
+
 *Update 2026-12-15: combined Lakshya/agentic (b88af88) and feat/qa-all-features (b583350) in codex/agentic-qa-integration. The merge is uncommitted pending approval. See journal/2026-12-15.md.*
 
 *Update 2026-12-14: round 1 committed on Lakshya/agentic (case-quality score, F11/F12 behind AGENT_GOAL_CLICKS + AGENT_GOAL_LITERALS, 27 cassettes re-recorded, bench.test 37/37). Baselines: Greenleaf 5/12 breakages caught, Northwind (held out) 2/12. Round 2 (setup bug behind the 5 false alarms, EXPLORE_STRONG_CHECKS) is being built, uncommitted. Start here: journal/2026-12-13.md Session 4.*

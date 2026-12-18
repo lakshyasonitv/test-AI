@@ -53,7 +53,15 @@ export function mergeRun(model: SiteModel | null, run: ExploreMap, ctx: { orgId:
   const login = loginKey(run.role);
   if (!login) return { skipped: `unknown sign-in state "${run.role}"` };
   if (model && run.scope.origin !== model.map.scope.origin) return { skipped: "another site" };
-  if (run.seed && run.seed.login !== login) return { skipped: "the run signed in or out after it was seeded" };
+  const signedInFromVisitor = run.seed?.login === "visitor" && login === "signed-in";
+  if ((model && model.login !== login) || (run.seed && run.seed.login !== login && !signedInFromVisitor)) {
+    return { skipped: "the run signed in or out after it was seeded" };
+  }
+  const inS = (r: MapEntry) => !run.seed || run.seed.seen.includes(r.id) || !r.contentKey;
+  // A visitor seed can lead through the sign-in wall. Use only protected screens observed
+  // during this run and moves made during it. The visitor seed does not establish signed-in coverage.
+  const entries = signedInFromVisitor ? run.entries.filter((r) => r.requiresSignIn && inS(r)) : run.entries;
+  if (signedInFromVisitor && !entries.length) return { skipped: "no screens explored after sign-in" };
 
   const m: SiteModel = model ? structuredClone(model) : { version: 1, orgId: ctx.orgId, projectId: ctx.projectId, login, revision: "", updatedAt: at, map: { ...structuredClone(run), entries: [], transitions: [], frontier: [], setup: [], inputs: [] }, screens: {}, moves: {}, history: [] };
   const map = m.map;
@@ -63,22 +71,21 @@ export function mergeRun(model: SiteModel | null, run: ExploreMap, ctx: { orgId:
   // Run entries: their keys (duplicates get ~2), and whether this run saw them. A seeded run's copied entries carry a contentKey; entries observe() minted do not.
   const used = new Set<string>();
   const rkey = new Map<string, string>();
-  for (const r of run.entries) {
+  for (const r of entries) {
     const base = r.contentKey ?? screenKey(r);
     let k = base;
     for (let n = 2; !r.contentKey && used.has(k); n++) k = `${base}~${n}`;
     used.add(k); rkey.set(r.id, k);
   }
-  const inS = (r: MapEntry) => !run.seed || run.seed.seen.includes(r.id) || !r.contentKey;
 
   // Match: by key first, then the loose rule observe() uses, each model entry claimed once.
   const claimed = new Set<string>();
   const match = new Map<string, MapEntry>();
   const byKey = new Map(map.entries.map((e) => [e.contentKey!, e]));
   const claim = (r: MapEntry, e: MapEntry | undefined) => { if (e && !claimed.has(e.id)) { claimed.add(e.id); match.set(r.id, e); } };
-  for (const r of run.entries) claim(r, byKey.get(rkey.get(r.id)!));
+  for (const r of entries) claim(r, byKey.get(rkey.get(r.id)!));
   const tpl = (e: MapEntry) => e.template ?? e.route;
-  for (const r of run.entries) if (!match.has(r.id))
+  for (const r of entries) if (!match.has(r.id))
     claim(r, map.entries.find((e) => !claimed.has(e.id) && tpl(e) === tpl(r) && e.heads.join("|") === r.heads.join("|") && labelOverlap(baseFields(e), baseFields(r)) >= 0.5));
 
   // Entries: matched and seen -> content replaced; unmatched and seen -> new id. States and `from` are fixed after the transitions are known.
@@ -87,7 +94,7 @@ export function mergeRun(model: SiteModel | null, run: ExploreMap, ctx: { orgId:
   const touched: MapEntry[] = [], fresh: MapEntry[] = [];
   const smap = new Map<string, string>();      // run state id -> model state id
   let added = 0, seenAgain = 0;
-  for (const r of run.entries) {
+  for (const r of entries) {
     let e = match.get(r.id);
     if (e) emap.set(r.id, e.id);
     if (!inS(r)) continue;
@@ -130,6 +137,7 @@ export function mergeRun(model: SiteModel | null, run: ExploreMap, ctx: { orgId:
   const tmap = new Map<string, string>();
   const firstMade = run.seed?.transitions ?? 0;
   run.transitions.forEach((t, n) => {
+    if (signedInFromVisitor && n < firstMade) return;
     const from = emap.get(t.from), to = emap.get(t.to);
     if (!from || !to) return;
     const key = moveKey(t, keyOfModel.get(from)!, keyOfModel.get(to)!);
@@ -162,7 +170,7 @@ export function mergeRun(model: SiteModel | null, run: ExploreMap, ctx: { orgId:
 
   // Stale: only after a complete run. Nothing is deleted.
   let stale = 0;
-  if (run.stop === "complete") {
+  if (run.stop === "complete" && !signedInFromVisitor) {
     const prefix = run.scope.origin + run.scope.pathPrefix, skip = new Set(run.seed?.unchecked);
     for (const e of map.entries) {
       const s = m.screens[e.contentKey!];

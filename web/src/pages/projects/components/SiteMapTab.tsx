@@ -13,13 +13,14 @@ import "../../agentic/agentic.css";
 export function SiteMapTab({ projectId, canStart }: { projectId: string; canStart: boolean }) {
   const [login, setLogin] = useState<LoginKey | undefined>();
   const [suggest, setSuggest] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   const [state, setState] = useState<{ model: SiteModel | null; logins: LoginKey[] } | { error: string } | null>(null);
   useEffect(() => {
     let alive = true;
     setState(null);
     getSiteModel(projectId, login).then((d) => alive && setState(d), (e) => alive && setState({ error: errText(e) }));
     return () => { alive = false; };
-  }, [projectId, login]);
+  }, [projectId, login, refresh]);
 
   if (!state) return <Loading />;
   if ("error" in state) return <p className="team-error">{state.error}</p>;
@@ -33,6 +34,7 @@ export function SiteMapTab({ projectId, canStart }: { projectId: string; canStar
     {logins.length > 1 && <div className="hrow-actions">
       {logins.map((l) => <button key={l} type="button" className="dl-btn-inline" aria-pressed={l === model.login} onClick={() => setLogin(l)}>{l === "visitor" ? "Visitor" : "Signed in"}</button>)}
     </div>}
+    <button type="button" className="dl-btn-inline" onClick={() => setRefresh((n) => n + 1)}>Refresh map</button>
     {canStart && <a className="dl-btn-inline" href={`#/agentic/${encodeURIComponent(projectId)}/explore/${model.login}`}>Explore again</a>}
     <SiteMapReadiness model={model} onSuggest={canStart && !suggest ? () => setSuggest(true) : undefined} />
     <ul className="rx-ag-list">{[...model.history].reverse().map((h) => <li key={h.runId}>{historyLine(h)}</li>)}</ul>

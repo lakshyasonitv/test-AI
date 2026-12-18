@@ -22,6 +22,7 @@ import { SalesforceControls } from "./components/SalesforceControls";
  * field still ships in POST /api/runs because dropping it would change that route's request shape.
  */
 const coverage = "standard";
+type MapLogin = "visitor" | "signed-in";
 
 
 /** An optional prefill from the address: #/...?url=<url>&prompt=<text> (nothing is stored). */
@@ -46,7 +47,10 @@ export function NewTestPage() {
   // ---------------------------------------------------------------- server-driven extras
   const [health, setHealth] = useState<Health | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = useState(() => hashQuery().get("project") ?? "");
+  const [mapLogin, setMapLogin] = useState<MapLogin | "">("");
+  const [mapLogins, setMapLogins] = useState<MapLogin[]>([]);
+  const [jiraStory, setJiraStory] = useState<{ key: string; text: string } | null>(null);
   const [projectFresh, setProjectFresh] = useState(false);
   // PERSONAS_ENABLED: the users this generated test acts as (sent only when the server has the flag on).
   const [personas, setPersonas] = useState<string[]>([]);
@@ -68,6 +72,8 @@ export function NewTestPage() {
     return after;
   };
   const absoluteUrl = scheme + stripScheme(url);
+  let siteOrigin = "";
+  try { if (url.trim()) siteOrigin = new URL(absoluteUrl).origin; } catch { /* Wait for a valid site address. */ }
 
   // Prefill from the address, as a project's "New test" button would.
   useEffect(() => {
@@ -98,6 +104,18 @@ export function NewTestPage() {
     discoveryCache: health?.sfDiscoveryCache === true,
   }, url, absoluteUrl);
   const pro = usePro(prompt, setPrompt);
+  const canUseMap = health?.newTestSiteMap === true && !(sf.flags.targetApp && sf.targetChecked);
+
+  useEffect(() => {
+    setMapLogin("");
+    setMapLogins([]);
+    if (!canUseMap || !projectId || !siteOrigin) return;
+    let alive = true;
+    call<{ logins: MapLogin[] }>(`/api/projects/${encodeURIComponent(projectId)}/site-model/screens?use=new-test&origin=${encodeURIComponent(siteOrigin)}`)
+      .then(data => { if (alive) setMapLogins(data.logins ?? []); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [canUseMap, projectId, siteOrigin]);
 
   // Keep the caret where the person left it after the scheme is stripped out of the value.
   useLayoutEffect(() => {
@@ -164,7 +182,9 @@ export function NewTestPage() {
       : runOptions;
     // D-72: "Explore the site again" adds `freshDiscovery` for this run only, never on an org-connection run.
     const freshBox = health?.projectDiscovery === true;
-    const baseOptions1 = freshBox && projectFresh && !(sfOn && conn) ? { ...baseOptions0, freshDiscovery: true } : baseOptions0;
+    const baseOptions1 = canUseMap && mapLogin
+      ? { ...baseOptions0, savedMapLogin: mapLogin, ...(jiraStory ? { jiraStory } : {}) }
+      : freshBox && projectFresh && !(sfOn && conn) ? { ...baseOptions0, freshDiscovery: true } : baseOptions0;
     // Additive optional field; absent when empty or the flag is off, so the request is as before.
     const baseOptions = health?.personas === true && personas.length
       ? {
@@ -208,7 +228,7 @@ export function NewTestPage() {
         </header>
 
         <>
-          {health?.jira === true && <JiraRow setPrompt={setPrompt} />}
+          {health?.jira === true && <JiraRow setPrompt={setPrompt} onStory={setJiraStory} />}
 
           <form id="runForm" className="composer" onSubmit={submit}>
             <textarea id="prompt" rows={3} ref={promptRef} value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -255,7 +275,21 @@ export function NewTestPage() {
             )}
             <SalesforceControls sf={sf} />
             {health?.specIntake === true && <ProToggle pro={pro} />}
-            {health?.projectDiscovery === true && (
+            {canUseMap && projectId && mapLogins.length > 0 && (
+              <label className="field" style={{ marginTop: 10 }}>
+                <span className="field-label">Discovery source</span>
+                <select className="team-select" value={mapLogin} onChange={e => setMapLogin(e.target.value as MapLogin | "")}>
+                  <option value="">Live discovery</option>
+                  {mapLogins.map(login => <option key={login} value={login}>Use saved site map ({login === "signed-in" ? "Signed in" : "Visitor"})</option>)}
+                </select>
+              </label>
+            )}
+            {canUseMap && mapLogin && jiraStory && (
+              <p className="field-label">Using Jira {jiraStory.key} for acceptance criteria.{" "}
+                <button type="button" className="dl-btn-inline" onClick={() => setJiraStory(null)}>Remove Jira story</button>
+              </p>
+            )}
+            {health?.projectDiscovery === true && !(canUseMap && mapLogin) && (
               <label className="field-label" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, cursor: "pointer" }}>
                 <input type="checkbox" className="lib-check" id="projectFreshDiscovery" checked={projectFresh}
                   onChange={(e) => setProjectFresh(e.target.checked)} /> Explore the site again{" "}

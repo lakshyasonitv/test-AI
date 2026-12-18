@@ -1145,7 +1145,8 @@ export async function groundTerminalTextAssertion(
   replayOptions: ReplayOptions = {},
 ): Promise<{ ir: IR; grounded: boolean; corrected: boolean }> {
   const last = ir.steps[ir.steps.length - 1];
-  if (!isPureTextAssertion(last)) return { ir, grounded: false, corrected: false };
+  // Missing text is the expected result of a hidden assertion. Keep the original target for Playwright.
+  if (!last || last.assertion === "hidden" || !isPureTextAssertion(last)) return { ir, grounded: false, corrected: false };
 
   const prefix = ir.steps.slice(0, -1);
   if (!prefix.length) return { ir, grounded: false, corrected: false };
@@ -1196,7 +1197,7 @@ export async function groundTerminalTextAssertion(
   // element reading "Thank you for your order!" fails at run time, and treating it as confirmed
   // is the bug this whole function exists to close. A whole line is the closest proxy for "the
   // element's entire text" that body text affords. Every other eligible kind (`text_contains`,
-  // `visible`, `hidden`) is substring-shaped, so plain containment is the right test for them.
+  // `visible`) is substring-shaped, so plain containment is the right test for them.
   const wholeElementMatch = last.assertion === "text_equals";
   // For a substring-shaped assertion the RENDERED text counts too: textContent does not enter shadow
   // roots, where Lightning draws its toasts, so "was created" read as absent and was "corrected" into

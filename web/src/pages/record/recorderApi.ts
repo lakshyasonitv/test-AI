@@ -57,7 +57,7 @@ export const getTestSite = (projectId: string) => acctJson<{ testSite: TestSite 
 export const setTestSite = (projectId: string, enabled: boolean, host = "") => acctJson<{ testSite: TestSite }>(`/api/projects/${encodeURIComponent(projectId)}/test-site`, jsonBody("PUT", { enabled, host }));
 /** The stored site model of a project (by project, not by run). `logins` lists the models that exist. */
 export const getSiteModel = (projectId: string, login?: LoginKey) =>
-  acctJson<{ model: SiteModel | null; logins: LoginKey[] }>(`/api/projects/${encodeURIComponent(projectId)}/site-model${login ? `?login=${login}` : ""}`);
+  acctJson<{ model: SiteModel | null; logins: LoginKey[] }>(`/api/projects/${encodeURIComponent(projectId)}/site-model${login ? `?login=${login}` : "?latest=true"}`);
 /** The stored site map as a pick list for a goal run (AGENT_SITE_MAP). `enabled` is the server's flag; an empty `screens` means no map for this site. */
 export interface SiteScreens { enabled: boolean; revision: string | null; updatedAt: string | null; login: LoginKey | null; logins: LoginKey[]; screens: { id: string; name: string; route: string; reachable: boolean; heads: string[]; via: string[] }[] }
 export const getSiteScreens = (projectId: string, origin: string) =>

@@ -7,7 +7,7 @@ import { replayPostRun, replaySalesforceChecksEnabled } from "./salesforcePostRu
 import { apiChecksEnabled } from "./salesforceOracles.js";
 import { cleanupEnabled } from "./salesforceCleanup.js";
 import { REPLAY_BLOCKED_REASON, replayPurchaseStep } from "../agent/purchaseGuard.js";
-import { credentialEnvVars, type Credentials } from "./credentials.js";
+import { credentialEnvVars, credentialKindsNeeded, type Credentials } from "./credentials.js";
 import { regroundEditedIr } from "./caseEdit.js";
 import { recordedFailingStepId } from "./failureAnalysis.js";
 import { proposeReplayHeal, replayHealEnabled } from "./replayHeal.js";
@@ -193,6 +193,9 @@ export async function runReplay(
     secretInputs?: Record<string, string>;
     /** Why a case cannot run (no saved login, no input value, another project): it ends `blocked` + needs attention before any browser. Decided by the caller. */
     blockedFor?: (c: ReplayCase, index: number) => string | undefined;
+    /** Playwright traces can capture the strings entered into login fields. */
+    omitCredentialTrace?: boolean;
+    projectLoginOrigin?: string;
     /** REPLAY_SALESFORCE_CHECKS: false = the checks run but nothing is deleted (a project's cleanup setting is off). Absent = allowed. */
     cleanupAllowed?: boolean;
   },
@@ -295,7 +298,7 @@ export async function runReplay(
         // script those targets never reach. Doing it anyway would spend a real browser walk and
         // real LLM budget for no effect on execution, and then emit "Re-checked N steps against
         // the live page before running" — a sentence that would be false.
-        const { ir: irToRun, regrounded } = overridden
+        const { ir: irToRun, regrounded } = overridden || opts.projectLoginOrigin
           ? { ir: c.ir, regrounded: 0 }
           : await maybeRegroundForReplay(c.ir, creds, (p) =>
             emit("ir", "started", { caseId, title: c.title, ...p }));
@@ -314,7 +317,7 @@ export async function runReplay(
         // script verbatim; everything else is generated from the IR exactly as before.
         const spec = overridden
           ? c.scriptOverride!
-          : generateSpec(irToRun, path.join(caseDir, "artifacts"));
+          : generateSpec(irToRun, path.join(caseDir, "artifacts"), opts.projectLoginOrigin);
         const specPath = path.join(caseDir, "generated.spec.ts");
         writeFileSync(specPath, spec);
         if (i === 0) writeFileSync(path.join(runDir, "generated.spec.ts"), spec);
@@ -329,8 +332,10 @@ export async function runReplay(
         emit("execute", "started", { caseId, title: c.title });
         const inputValue = secretInputs?.[c.ir.meta.source?.secretInput ?? ""] ?? secretInput;
         // One env for the first run and the heal re-run: login, persona logins, the secret input, video.
+        const caseCreds = opts.projectLoginOrigin && !credentialKindsNeeded(irToRun.steps).length ? undefined : creds;
         const runEnv = {
-          ...credentialEnvVars(creds), ...(personaEnv ?? {}),
+          ...credentialEnvVars(caseCreds), ...(personaEnv ?? {}),
+          ...((opts.omitCredentialTrace || opts.projectLoginOrigin) && caseCreds ? { PLAYWRIGHT_TRACE: "off" } : {}),
           ...(inputValue ? { TEST_SECRET_INPUT: inputValue } : {}),
           ...(videoOnPass ? { PLAYWRIGHT_VIDEO: "on" } : {}),
         };
@@ -361,7 +366,7 @@ export async function runReplay(
         // the saved test is untouched until a person approves the written proposal
         // (heal-proposal.json -> heal-proposal routes), so every run heals again until then. A healed
         // run that fails leaves the ORIGINAL failure as the result. Never for a hand-written script.
-        if (status === "failed" && !overridden && !signIn && replayHealEnabled()) {
+        if (status === "failed" && !overridden && !signIn && !opts.projectLoginOrigin && replayHealEnabled()) {
           const failedId = recordedFailingStepId(irToRun, result);
           const idx = failedId ? irToRun.steps.findIndex((s) => s.id === failedId) : -1;
           emit("heal", "started", { caseId, title: c.title });

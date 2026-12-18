@@ -3,10 +3,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { IR, Step, Target } from "../schema/ir.js";
 import { makeRunId, type StageEvent } from "../orchestrator.js";
-import { SECRET_INPUT_REF, type Credentials } from "../stages/credentials.js";
+import { credentialKindsNeeded, SECRET_INPUT_REF, type Credentials } from "../stages/credentials.js";
 import { appendAction, PASSWORD_REF, recordingIr, USERNAME_REF, type RecordedAction } from "../stages/recorder.js";
 import { nextStepId } from "../stages/stepText.js";
-import { runReplay, type ReplayCase } from "../stages/replay.js";
+import { originOf, runReplay, type ReplayCase } from "../stages/replay.js";
 import { pathTo, type ExploreMap } from "./map.js";
 import { INPUT_PLACEHOLDER, lastSetup, suggest, type Check, type Suggestion } from "./suggest.js";
 
@@ -158,6 +158,7 @@ export function signInRange(ir: IR): { from: number; to: number } | undefined {
 export async function runExploreCases(o: {
   exploreRunId: string; ids: string[]; inputs: Record<string, string>; /** Optional, per case id: the value typed for that case, over `inputs`. */ caseInputs?: Record<string, Record<string, string>>; creds?: Credentials; testSiteHost?: string;
   replay: boolean; /** replay only: the secret input value, asked again */ secret?: string; baseUrl?: string; onEvent?: (e: StageEvent) => void;
+  askLogin?: (runId: string, origin: string, fields: ReturnType<typeof credentialKindsNeeded>) => Promise<Credentials | undefined>;
 }) {
   const dir = path.join("runs", o.exploreRunId, "explore");
   const file = path.join(dir, "cases.json");
@@ -189,6 +190,29 @@ export async function runExploreCases(o: {
   if (!cases.length) return { runId: "", blocked, done: Promise.resolve(null) };
   const runId = makeRunId();
   const label = `${o.replay ? "Replayed" : "Ran"} ${cases.length} explored case${cases.length === 1 ? "" : "s"}`;
-  const done = runReplay({ runId, cases, label, creds: o.creds, testSiteHost: o.testSiteHost, videoOnPass: true, secretInput: secret }, o.onEvent);
+  const execute = async () => {
+    let creds = o.creds;
+    let loginBlock: string | undefined;
+    if (o.askLogin) {
+      const fields = credentialKindsNeeded(cases.flatMap((c) => c.ir.steps));
+      if (fields.length) {
+        const origins = new Set(cases.map((c) => originOf(c.ir.meta.baseUrl ?? "")));
+        const origin = origins.values().next().value;
+        if (origins.size !== 1 || !origin) {
+          creds = undefined;
+          loginBlock = "Sign-in required. Replay cases from one site at a time.";
+        } else {
+          creds ??= await o.askLogin(runId, origin, fields);
+          if (!creds) loginBlock = "Sign-in required. Replay and enter the test account when prompted.";
+        }
+      }
+    }
+    return runReplay({
+      runId, cases, label, creds, testSiteHost: o.testSiteHost, videoOnPass: true, secretInput: secret,
+      omitCredentialTrace: Boolean(o.askLogin),
+      blockedFor: loginBlock ? (c) => credentialKindsNeeded(c.ir.steps).length ? loginBlock : undefined : undefined,
+    }, o.onEvent);
+  };
+  const done = execute();
   return { runId, blocked, done };
 }

@@ -37,6 +37,7 @@ export interface Terminal { data: any; stage: string; error?: string }
 export interface Notice { kind: "notice" | "error"; text: string }
 export interface GateRound {
   seq: number; batch: any[]; attempt: number; ai: boolean;
+  uncoveredRequirements?: string[];
   /** false until the accepted-cases answer arrives (the classic panel is drawn then, not before). */
   visible: boolean; accepted: number; poolCap?: number;
 }
@@ -83,7 +84,9 @@ function summarize(stage: string, data: any): string {
   try {
     if (data && typeof data.skipped === "string") return data.skipped;
     switch (stage) {
-      case "plan": return data.goal ? `AI Strategy: ${data.goal}` : "";
+      case "plan": return data.objectives?.length
+        ? `Planned ${data.objectives.length} independent scenario${data.objectives.length === 1 ? "" : "s"}.`
+        : data.goal ? `AI Strategy: ${data.goal}` : "";
       case "discovery": {
         const pagesCount = data.pages?.length ?? 1;
         const concepts = [...new Set<string>((data.pages ?? []).flatMap((p: any) => p.concepts ?? []))];
@@ -92,6 +95,7 @@ function summarize(stage: string, data: any): string {
         const conceptStr = concepts.length ? ` — ${shown}${more}` : "";
         const orgNote = data.orgWarning?.message ? `⚠ ${data.orgWarning.message} ` : "";
         const scan = data.savedScan;
+        if (data.savedSiteMap) return `Used the saved project site map (${data.savedSiteMap.login === "signed-in" ? "signed in" : "visitor"}). ${pagesCount} mapped page${pagesCount === 1 ? "" : "s"}${conceptStr}.`;
         if (scan?.scope === "project") {
           return scan.reused
             ? `${orgNote}Used this project's saved discovery from ${agoText(scan.at)}, so the site was not explored again. `
@@ -153,6 +157,10 @@ function setPhaseFromStage(m: RunModel, stage: string, status: string, data: any
   if (stage === "done" || stage === "error") {
     const interrupted = stage === "error";
     for (const p of PHASES) {
+      if (p.key === "results" && data?.usedSavedMap && data.suite?.total) {
+        applyPhase(m, p.key, "completed", `${data.suite.passed} of ${data.suite.total} cases passed. See the individual results below.`);
+        continue;
+      }
       const s = computePhaseStatus(m, p.key);
       if (s === "completed" || s === "failed") continue;
       if (s === "started") { applyPhase(m, p.key, "failed", "Interrupted — pipeline ended before this step finished"); continue; }
@@ -238,6 +246,7 @@ export function applyEvent(m: RunModel, event: any, ctx: ApplyCtx): boolean {
     const round: GateRound = {
       seq, batch: Array.isArray(event.data.batch) ? event.data.batch : [], attempt: event.data.attempt ?? 1,
       ai: event.data.gateRewrite === true, visible: false, accepted: 0,
+      uncoveredRequirements: event.data.uncoveredRequirements,
     };
     m.gate = round;
     const stillOpen = () => ctx.alive() && m.gate === round && round.seq === m.gateSeq;
@@ -352,6 +361,16 @@ export function applyEvent(m: RunModel, event: any, ctx: ApplyCtx): boolean {
 
 export function verdictFor(data: any, stage: string, error?: string): Verdict {
   const status = data?.status;
+  const suite = data?.usedSavedMap ? data.suite : undefined;
+  if (suite?.failed) {
+    return { cls: "failed", ic: "x", head: "Some cases failed", detail: "Open each failing case to see where it stopped." };
+  }
+  if (suite?.blocked && !suite.failed) {
+    const detail = "Open each blocked case to see what Testbench could not verify.";
+    return suite.passed
+      ? { cls: "incomplete", ic: "minus-circle", head: "Some cases passed", detail }
+      : { cls: "blocked", ic: "slash-circle", head: "Testbench couldn’t run every case", detail };
+  }
   if (stage === "error") {
     if (data?.orgRefused && error) return { cls: "blocked", ic: "alert-circle", head: "Couldn’t run this", detail: error };
     return { cls: "blocked", ic: "alert-circle", head: "Couldn’t run this",
@@ -394,6 +413,7 @@ export interface DiagCard { headline: string; description: string; fixPrompt: st
  * leaves whatever was there (the failure_analysis line).
  */
 export function enterpriseDiagnostic(data: any, stage: string, error?: string): DiagCard | "clear" | null {
+  if (data?.usedSavedMap && data.suite?.blocked && !data.suite.failed) return "clear";
   if (data?.passed && !data?.partial) return "clear";
   const status = data?.status;
   const note = data?.truncationNote || data?.ir?.meta?.truncationNote;

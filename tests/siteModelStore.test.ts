@@ -89,6 +89,25 @@ describe("exploreEnded", () => {
     expect(stored("visitor")!.map.entries).toHaveLength(1);
   });
 
+  it("merges screens reached after signing in from a visitor seed into the signed-in map", async () => {
+    write(mapOf(RUN(1), ["Login", "Public Help"]));
+    await end(RUN(1));
+    const visitor = structuredClone(stored("visitor")!);
+    write(mapOf(RUN(2), ["Existing Account"], { role: SIGNED }));
+    await end(RUN(2));
+    const account = { ...ent("s3", "Assignments"), requiresSignIn: true };
+    write(mapOf(RUN(3), [], {
+      role: "Signed in by you",
+      entries: [...visitor.map.entries, account],
+      seed: { login: "visitor", revision: visitor.revision, transitions: 0, seen: ["s1", "s3"], unchecked: [] },
+    }));
+    await end(RUN(3));
+    expect(stored("visitor")).toEqual(visitor);
+    const signedIn = stored("signed-in")!;
+    expect(signedIn.map.entries.map((e) => e.label)).toEqual(["Existing Account", "Assignments"]);
+    expect(signedIn.history.at(-1)).toMatchObject({ runId: RUN(3), added: 1, stale: 0 });
+  });
+
   it("AC7: the run folder is uploaded", async () => {
     write(mapOf(RUN(1), ["Home"]));
     await end(RUN(1));

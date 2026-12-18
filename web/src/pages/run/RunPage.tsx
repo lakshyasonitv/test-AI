@@ -220,7 +220,7 @@ function RunView({ runId }: { runId: string }) {
           )}
           {t && <ResultMedia key={`${t.data?.screenshotUrl ?? ""}|${t.data?.videoUrl ?? ""}`} data={t.data} />}
           <Diagnosis m={m} />
-          {t && <a id="traceLink" target="_blank" rel="noreferrer" href={`/runs/${runId}/generated.spec.ts`}>View the test code &amp; files</a>}
+          {t && t.data?.scriptGenerated !== false && <a id="traceLink" target="_blank" rel="noreferrer" href={`/runs/${runId}/generated.spec.ts`}>View the test code &amp; files</a>}
           {canSaveRun && (
             <div id="runSaveSlot">
               <button type="button" className="dl-btn" onClick={() => setSaveOpen((o) => !o)}>Save to library</button>

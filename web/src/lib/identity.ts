@@ -37,12 +37,14 @@ export interface Health {
   reactUiOnly?: boolean;
   /** SITE_MODEL_ENABLED: the Site map tab, Explore again, case suggestions and the stale-case chip are offered. */
   siteModel?: boolean;
+  newTestSiteMap?: boolean;
   /** EXPLORE_RECOVERY_ENABLED: explore backtracks and asks when stuck; the coverage panel words an early stop accordingly. */
   exploreRecovery?: boolean;
   /** API_TESTS_ENABLED: the API tests tab is offered on a Salesforce project. */
   apiTests?: boolean;
   /** HTTP_API_TESTS_ENABLED: API tests for any website (typed request, cURL, Postman) are offered on a non-Salesforce project. */
   httpApiTests?: boolean;
+  replayProjectLogin?: boolean;
 }
 
 /** True when the server says the React app is the only UI (REACT_UI_ONLY): hide every link into the classic UI. */
@@ -78,9 +80,11 @@ export function loadHealth(): Promise<Health> {
         exploreTestPlan: h?.exploreTestPlan === true,
         reactUiOnly: h?.reactUiOnly === true,
         siteModel: h?.siteModel === true,
+        newTestSiteMap: h?.newTestSiteMap === true,
         exploreRecovery: h?.exploreRecovery === true,
         apiTests: h?.apiTests === true,
         httpApiTests: h?.httpApiTests === true,
+        replayProjectLogin: h?.replayProjectLogin === true,
       }))
       .catch(() => {
         // Not cached: a page opened while the server was restarting kept "recorder off" (and hid

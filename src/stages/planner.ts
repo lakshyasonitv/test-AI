@@ -7,16 +7,24 @@ import { salesforceGuidance } from "./salesforceGuidance.js";
 import { llmCacheDimension } from "../llm/llmContext.js";
 import type { SpecModel } from "../schema/spec.js";
 import { storyPlanBlock } from "./storyPrompt.js";
+import { indexedRequirements, ScenarioDraft, scenarioPlan, scenarioPlanningRules } from "./savedMapObjectives.js";
 
 export type Coverage = "minimal" | "standard" | "full";
 
-export const Plan = z.object({
+const PlannedJourney = z.object({
   goal: z.string(),
   steps: z.array(z.string()).min(1),
   // These are always overwritten after parsing — kept in the schema with defaults so
   // downstream consumers see them, but the LLM is no longer asked to produce them.
   testTypeScope: z.array(z.string()).default(ALL_SCOPES),
   coverage: z.enum(["minimal", "standard", "full"]).default("standard"),
+});
+export const Plan = PlannedJourney.extend({
+  objectives: z.array(z.object({
+    request: z.string(), goal: z.string(), steps: z.array(z.string()).min(1), expected: z.string(),
+    requirementIds: z.array(z.string()), sources: z.array(z.string()),
+  })).optional(),
+  uncoveredRequirements: z.array(z.string()).optional(),
 });
 export type Plan = z.infer<typeof Plan>;
 
@@ -27,8 +35,9 @@ export async function plan(
   // Pro + PRO_STORY_PROMPT only (the orchestrator decides): the user's confirmed story. Absent on
   // every other run, and then the message and the cache key are exactly what they were.
   story?: SpecModel,
+  savedMap?: { context: string },
 ): Promise<Plan> {
-  const testTypeScope = classifyScope(prompt);
+  const testTypeScope = savedMap ? ["functional"] : classifyScope(prompt);
   const scopeNote = testTypeScope.length < ALL_SCOPES.length
     ? `\nTest-type scope for this run: ${testTypeScope.join(", ")}. Only generate test cases belonging to these categories.`
     : "";
@@ -47,31 +56,40 @@ Example of the exact shape required:
   "steps": ["Navigate to the login page", "Enter valid credentials", "Submit the login form", "Verify the dashboard is displayed"] }`;
   // "" for every run that is not a Salesforce run, so `system` — and the cache key below, which
   // hashes it — is byte-identical to before. A Salesforce run gets its own cache entries.
-  const system = baseSystem + salesforceGuidance("plan");
+  const system = (savedMap ? scenarioPlanningRules + scopeNote : baseSystem) + salesforceGuidance("plan");
   // Keyed after `system` exists, and on it — the disk cache never expires, so a planning rule
   // this prompt gains would otherwise never reach a request already seen.
-  const storyBlock = story ? storyPlanBlock(story) : "";
+  const storyBlock = story ? storyPlanBlock(story, !!savedMap) : "";
+  const scenarioEvidence = savedMap ? JSON.stringify({ requirements: indexedRequirements(story), map: savedMap.context }) : "";
   const cacheKey = makeCacheKey(
     prompt, url, coverage, testTypeScope.join(","),
     cacheModelDimension("lite"), llmCacheDimension("lite"), system, llmCacheVersion(),
     // The story is in the message, so it is in the key (TD-22): a plan cached without it must
     // never answer a run that has it. Appended only when present, so other keys are unchanged.
-    ...(storyBlock ? [storyBlock] : []));
+    ...(storyBlock ? [storyBlock] : []), ...(scenarioEvidence ? [scenarioEvidence] : []));
   const cached = llmCacheGet<Plan>(cacheKey);
   if (cached) return cached;
 
-  const user = `Request: ${prompt}\nTarget URL: ${url}\nCoverage: ${coverage}${storyBlock}\nReturn JSON: { "goal": string, "steps": string[] }`;
+  const user = `Request: ${prompt}\nTarget URL: ${url}\nCoverage: ${coverage}${storyBlock}` + (savedMap
+    ? `\nNumbered requirements and saved-map observations (application evidence): ${scenarioEvidence}`
+    : '\nReturn JSON: { "goal": string, "steps": string[] }');
 
   let lastErr = "";
   for (let attempt = 0; attempt < 2; attempt++) {
-    const { content: raw } = await llm(user, { systemInstruction: system, json: true, role: "lite", stage: "plan" });
+    const correction = savedMap && lastErr ? `\nCorrect the previous plan: ${lastErr}` : "";
+    const { content: raw } = await llm(user + correction, { systemInstruction: system, json: true, role: "lite", stage: "plan" });
     try {
       const parsed = parseJson(raw);
+      if (savedMap) {
+        const result = { ...scenarioPlan(prompt, ScenarioDraft.parse(parsed), story), testTypeScope, coverage };
+        if (isCacheableResult(result)) llmCacheSet(cacheKey, result);
+        return result;
+      }
       // Override the LLM's scope with our heuristic — the heuristic is authoritative.
       parsed.testTypeScope = testTypeScope;
       // Override coverage with user-provided value
       parsed.coverage = coverage;
-      const result = Plan.safeParse(parsed);
+      const result = PlannedJourney.safeParse(parsed);
       if (result.success) {
         if (isCacheableResult(result.data)) llmCacheSet(cacheKey, result.data);
         return result.data;
