@@ -169,6 +169,7 @@ export function toDraft(item: Item): HttpTestDraft {
       url: item.request.url.trim(),
       headers: item.request.headers.filter((h) => h.name.trim() !== "").map((h) => ({ name: h.name.trim(), value: h.value })),
       ...(body ? { body } : {}),
+      ...(item.request.authMode ? { authMode: item.request.authMode } : {}),
     },
     checks: item.rows.map((r) => r.check),
     save: item.save.map((s) => ({ name: s.name.trim(), path: s.path })),

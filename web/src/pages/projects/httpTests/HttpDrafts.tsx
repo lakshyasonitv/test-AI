@@ -17,7 +17,7 @@ export function HttpDrafts({ drafts, notes, writeHosts, values, canManage, secre
       <div className="hrow-meta">Nothing here is saved or run until you tick it and choose a button below. Change anything you like first.</div>
       {notes.length > 0 && (
         <div className="rx-api-notes-box" role="note">
-          <b>What the import left out, and why</b>
+          <b>Notes about these drafts</b>
           <ul className="rx-api-notes">{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
           <button type="button" className="dl-btn-inline" onClick={onClearNotes}>Dismiss these notes</button>
         </div>

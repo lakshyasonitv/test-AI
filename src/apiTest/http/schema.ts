@@ -36,6 +36,7 @@ export const HttpRequest = z.object({
   url: z.string().trim().min(1).max(4000),
   headers: z.array(HttpHeader).max(40),
   body: z.string().max(100_000).optional(),
+  authMode: z.enum(["inherit", "none", "custom"]).optional(),
 }).strict();
 export type HttpRequest = z.infer<typeof HttpRequest>;
 
@@ -72,7 +73,7 @@ export const HttpTestDraft = z.object({
   /** Values of the answer later tests of the same run can use as {{name}}. Tests run in the order they are listed. */
   save: z.array(z.object({ name: VarName, path: JsonPath }).strict()).max(10),
   /** person: typed or ticked. import: converted from a Postman script. convention: what HTTP APIs are expected to do (401 without a token). */
-  source: z.enum(["person", "import", "convention"]),
+  source: z.enum(["person", "import", "convention", "ai"]),
 }).strict();
 export type HttpTestDraft = z.infer<typeof HttpTestDraft>;
 export type HttpTest = HttpTestDraft & { id: string; approvedBy: string; approvedAt: string };
@@ -115,7 +116,7 @@ export interface HttpRun {
 }
 
 /** What a project's document keeps for these tests. */
-export interface HttpDoc { tests: HttpTest[]; runs: HttpRun[]; vars: HttpVar[]; writeHosts: string[] }
+export interface HttpDoc { tests: HttpTest[]; runs: HttpRun[]; vars: HttpVar[]; writeHosts: string[]; auth?: import("./authConfig.js").StoredHttpAuth }
 
 /** What a cURL command or a Postman file became. Secret values are here for the page's memory only and are never sent to be stored. */
 export interface Imported {

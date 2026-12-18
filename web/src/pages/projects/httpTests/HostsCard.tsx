@@ -15,7 +15,7 @@ export function HostsCard({ hosts, suggested, canManage, busy, onSave }: { hosts
   return (
     <div data-dash="card">
       <div data-dash="card-head"><h2>Test systems</h2></div>
-      <div className="hrow-meta">Requests that can change data (POST, PUT, PATCH, DELETE) go only to the addresses listed here.</div>
+      <div className="hrow-meta">Allowed API hosts for creating, updating or deleting data (POST, PUT, PATCH, DELETE). An admin can add a test host such as <code>api.staging.example.com</code>. GET needs no entry.</div>
       {!hosts.length && <div className="tree-empty" style={{ padding: "10px 4px" }}>No test system yet, so only requests that read (GET, HEAD, OPTIONS) can run.</div>}
       <ul className="rx-api-hosts">
         {hosts.map((h) => (

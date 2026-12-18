@@ -10,6 +10,11 @@ import { LOCAL_USER_ID } from "./auth.js";
 import { AccessError, requireRole, type Role } from "./authz.js";
 import { assertProjectVisible, type ProjectRow } from "./projects.js";
 import { ApiTestStoreError, MAX_HTTP_TESTS_PER_PROJECT, apiTestStore, type ApiTestStore } from "./apiTestStore.js";
+import { enterWithLlmConfig } from "../llm/llmContext.js";
+import { llmConfigForOrg } from "./orgLlmConfig.js";
+import { authInput, projectAuthorization, publicAuth, saveAuth } from "./httpProjectAuth.js";
+import { SecretConfigError } from "./secretStore.js";
+import type { HttpRunDeps } from "../apiTest/http/run.js";
 
 /**
  * Routes for HTTP API tests of any website (HTTP_API_TESTS_ENABLED, default off). All NEW (platform rule 1).
@@ -35,7 +40,7 @@ export const httpApiTestsEnabled = (): boolean => process.env.HTTP_API_TESTS_ENA
 export const httpAllowPrivateNetwork = (): boolean => process.env.API_TESTS_ALLOW_PRIVATE_NETWORK === "true";
 
 /** The engine's calls (src/apiTest/http/run.ts, vars.ts), injectable for a test. */
-export interface HttpEngineDeps { values: Map<string, string>; secretNames: Set<string>; uid: string; writeHosts: string[]; allowPrivate: boolean }
+export interface HttpEngineDeps extends HttpRunDeps {}
 export interface HttpEngine {
   runHttpTest(test: HttpTest, deps: HttpEngineDeps): Promise<HttpResult>;
   tryHttp(request: HttpRequest, deps: HttpEngineDeps): Promise<HttpExchange>;
@@ -43,6 +48,7 @@ export interface HttpEngine {
 }
 
 export interface HttpTestRouteDeps {
+  ask?: (orgId: string, prompt: string, system: string) => Promise<string>;
   requireRole?: (role: Role) => RequestHandler;
   assertProjectVisible?: (userId: string, orgId: string, role: Role, projectId: string) => Promise<ProjectRow>;
   store?: ApiTestStore;
@@ -67,6 +73,7 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 function sendError(res: Response, err: unknown): void {
   if (err instanceof AccessError) { res.status(err.status).json({ error: err.message }); return; }
+  if (err instanceof SecretConfigError) { res.status(503).json({ error: "Project credentials cannot be encrypted or opened. Check the server's LLM_KEY_FILE configuration." }); return; }
   if (err instanceof ApiTestStoreError) { res.status(503).json({ error: err.message }); return; }
   // The message is not logged: an engine's error may hold a value typed for this request.
   console.error("[httpTestRoutes] request failed:", (err as Error)?.name ?? "Error");
@@ -315,6 +322,65 @@ export function registerHttpTestRoutes(app: Express, deps: HttpTestRouteDeps = {
   }
   const base = "/api/projects/:projectId/http-tests";
 
+  function attachAuth(d: HttpEngineDeps, h: HttpDoc, orgId: string, projectId: string): void {
+    const names = new Map<string, string>();
+    const prefix = `projectAuth_${randomUUID().replace(/-/g, "")}`;
+    d.authorize = projectAuthorization(h.auth, orgId, projectId, store, d.allowPrivate, (value) => {
+      if (!value || names.has(value)) return;
+      const name = `${prefix}_${names.size}`;
+      names.set(value, name); d.values.set(name, value); d.secretNames.add(name);
+    });
+  }
+
+  app.get(`${base}/auth`, GATE, need("viewer"), async (req, res) => {
+    try {
+      const s = await scope(req);
+      res.json(publicAuth((await store.read(s.orgId, s.projectId)).http.auth));
+    } catch (err) { sendError(res, err); }
+  });
+
+  app.put(`${base}/auth`, GATE, need("admin"), async (req, res) => {
+    try {
+      const s = await scope(req);
+      const input = authInput.safeParse(req.body);
+      if (!input.success) throw new AccessError(400, "The authentication settings are invalid.");
+      const auth = await store.update(s.orgId, s.projectId, (doc) => {
+        const next = saveAuth(input.data, doc.http.auth, httpAllowPrivateNetwork());
+        if (next) doc.http.auth = next; else delete doc.http.auth;
+        return next;
+      });
+      res.json(publicAuth(auth));
+    } catch (err) { sendError(res, err); }
+  });
+
+  // Drafts are returned for review. No target request is sent or test saved here.
+  app.post(`${base}/draft`, GATE, need("tester"), async (req, res) => {
+    try {
+      const s = await scope(req);
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      if (typeof b.baseUrl !== "string" || b.baseUrl.length > 2000 || (b.request !== undefined && (typeof b.request !== "string" || b.request.length > 2000)) ||
+          (b.expected !== undefined && (typeof b.expected !== "string" || b.expected.length > 2000))) {
+        throw new AccessError(400, "Enter a base URL and testing instructions of up to 2000 characters each.");
+      }
+      let baseUrl: URL;
+      try { baseUrl = new URL(b.baseUrl); } catch { throw new AccessError(400, "Enter a valid HTTP base URL."); }
+      if (!["http:", "https:"].includes(baseUrl.protocol) || baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) {
+        throw new AccessError(400, "Use a base URL without credentials, query parameters or a fragment.");
+      }
+      const { draftHttpTests } = await import("../apiTest/http/draft.js");
+      const ask = deps.ask ? (prompt: string, system: string) => deps.ask!(s.orgId, prompt, system) : async (prompt: string, system: string) => {
+        const cfg = await llmConfigForOrg(s.orgId);
+        if (cfg) enterWithLlmConfig(cfg);
+        const { llm } = await import("../llm/client.js");
+        return (await llm(prompt, { systemInstruction: system, json: true, role: "lite", stage: "http-api-test-draft" })).content;
+      };
+      const answer = await draftHttpTests({ baseUrl: b.baseUrl, request: b.request as string | undefined, expected: b.expected as string | undefined }, ask);
+      const tests = answer.tests.filter((t) => !secretProblem(t));
+      if (tests.length !== answer.tests.length) answer.notes.push("A draft containing a literal secret was left out. Use variables for credentials.");
+      res.json({ tests, notes: answer.notes });
+    } catch (err) { sendError(res, err); }
+  });
+
   // ---- list ------------------------------------------------------------------------------------------
   app.get(base, GATE, need("viewer"), async (req, res) => {
     try {
@@ -430,13 +496,13 @@ export function registerHttpTestRoutes(app: Express, deps: HttpTestRouteDeps = {
       const eng = await engine();
       const h = (await store.read(s.orgId, s.projectId)).http;
       deps2 = engineDeps(h, typed, randomBytes(4).toString("hex"), httpAllowPrivateNetwork());
-      const secrets = secretsOf(deps2);
+      attachAuth(deps2, h, s.orgId, s.projectId);
       let exchange: HttpExchange;
       try { exchange = await eng.tryHttp(r.data, deps2); } catch (err) {
         console.error("[httpTestRoutes] a request could not be sent:", (err as Error)?.name ?? "Error");
         throw new AccessError(502, "The request could not be sent.");
       }
-      res.json(maskDeep(eng, secrets, exchange));
+      res.json(maskDeep(eng, secretsOf(deps2), exchange));
     } catch (err) { sendError(res, err); } finally {
       if (counted) { const n = (sends.get(key) ?? 1) - 1; if (n <= 0) sends.delete(key); else sends.set(key, n); }
       deps2?.values.clear();
@@ -470,6 +536,7 @@ export function registerHttpTestRoutes(app: Express, deps: HttpTestRouteDeps = {
       active.set(key, run.id);
       lockedBy = run.id;
       const runDeps = engineDeps(doc, typed, randomBytes(4).toString("hex"), httpAllowPrivateNetwork());
+      attachAuth(runDeps, doc, s.orgId, s.projectId);
       try {
         await store.update(s.orgId, s.projectId, (d) => { d.http.runs.unshift(clone(run)); });
       } catch (err) { active.delete(key); lockedBy = ""; runDeps.values.clear(); runDeps.secretNames.clear(); throw err; }
