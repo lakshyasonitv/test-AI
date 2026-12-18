@@ -1,7 +1,7 @@
 import type { ElementHandle, JSHandle, Locator, Page } from "playwright";
 import { actionJsonSchema, agentAction, controlRoles, describeActions, fromReply, targetKinds, type AgentAction } from "./actions.js";
 import { changeBlock, compactView, formView } from "./view.js";
-import { actionCache, goalClickHints, goalClicks, goalScrollRecovery, narrowView, PLAN_EFFORT, ROUTINE_EFFORT, strictAnswer, turnEffort } from "../llm/agentFlags.js";
+import { actionCache, exploreOpeners, goalClickHints, goalClicks, goalScrollRecovery, narrowView, PLAN_EFFORT, ROUTINE_EFFORT, strictAnswer, turnEffort } from "../llm/agentFlags.js";
 import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, assertSearchControl, clickRefusal, clickRefused, controlPath, goalClickPath, goalNameRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState } from "./guards.js";
 import { holdSubmit, PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion, type PurchaseHit } from "./purchaseGuard.js";
 import type { Skill } from "./skills.js";
@@ -173,6 +173,9 @@ export type PromptParts = {
   /** Replaces the accessibility tree text in the prompt (the explore skill sends the tree with a [eN] reference on each control). */
   tree?: string;
 };
+
+/** An address that only marks an element for the click in progress (a `data-tb-generic` attribute set by the explore skill): never a stable one. */
+export const TRANSIENT_ADDRESS = "[data-tb-generic=";
 
 export type ActOutcome = "return" | "continue" | "next";
 
@@ -501,7 +504,8 @@ export async function runAgentTask(
       }
 
       // A replay sees every exact role+name match, visible or not: more than one means it needs an address of its own.
-      ctx.identity = fieldAddress ? { role: control.role, name: control.name, css: fieldAddress }
+      // A transient run-only mark (EXPLORE_GENERIC_CLICKABLES, TRANSIENT_ADDRESS) is how the click finds the element now; it is never a saved address (a replay finds it by role and name, then by its text).
+      ctx.identity = fieldAddress && fieldAddress.startsWith(TRANSIENT_ADDRESS) ? undefined : fieldAddress ? { role: control.role, name: control.name, css: fieldAddress }
         : await controlIdentity(page, target, control.role, control.name, dialog ? await allNamed.count() : total);
       lastTarget = target;
       lastBlockers = await blockers(page, target);
@@ -509,7 +513,7 @@ export async function runAgentTask(
       // goes down the submit path whatever the model called it, any other button down the click path; a refusal never names a tool that
       // would refuse the same control (guards.ts controlPath).
       if (handler.explores && (control.action === "click" || control.action === "submit")) {
-        let path = controlPath(control.role, control.name, await target.evaluate(submitsForm));
+        let path = controlPath(control.role, control.name, await target.evaluate(submitsForm), exploreOpeners());
         // EXPLORE_TEST_SITE_REMOVE: the handler may let one row's own remove button through (ownRemove.ts); no handler hook (or the flag off): refused as before.
         if (path === "refuse" && control.action === "click" && await handler.allowOwnRemove?.(ctx, target, control)) path = "click";
         if (path === "refuse") { ctx.note(clickRefusal(control.name, task.scope)); return "continue"; }

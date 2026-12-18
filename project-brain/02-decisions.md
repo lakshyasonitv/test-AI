@@ -563,3 +563,6 @@ password input whose email the agent typed, a page that already lists other emai
 with one text box plus confirm and Cancel buttons; the domain hint is any bare `@domain` token in text new since the
 submit. Flag names AGENT_VERIFY_NEW_USER / AGENT_VERIFY_CALENDAR_REMINDER stay, because deployed configs use them.
 Rejected: removal (loses working LMS coverage); debt-only (keeps site-specific code in the general agent).
+
+## 2026-12-18 — Explore records role-less clickables and may click "Add/New/Edit" openers (two off-by-default flags)
+The LMS Calendar's date cells are `<div onClick style="cursor:pointer">` (checked in the site's public bundle), so explore recorded no in-page controls and a saved-map "add a reminder on the 19th" run blocked at grounding. EXPLORE_GENERIC_CLICKABLES records the outermost pointer/tabindex element as `button` named by its first text leaf (live discovery already does this as `button`), and lets explore click it. EXPLORE_OPENERS lets explore click an add/new/edit/create button that submits no form, so the editor's fields enter the map; Save/Delete/Send stay refused. User chose "allow openers". Rejected: keep refusing (the saved-map run would still block at the reminder box); CSS addresses for cells (nth-child breaks next month).

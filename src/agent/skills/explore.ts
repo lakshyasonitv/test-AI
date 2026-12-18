@@ -1,13 +1,14 @@
 import type { Page } from "playwright";
-import { actionTimeout, settlePage, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
+import { actionTimeout, settlePage, TRANSIENT_ADDRESS, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
 import { fieldValue, fillFormHandler, keyOf, newFormState } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
-import { clickRefused, controlPath, submitNameRefused, targetKey } from "../guards.js";
+import { clickRefusal, clickRefused, controlPath, submitNameRefused, targetKey } from "../guards.js";
+import { exploreGenericClickables, exploreOpeners } from "../../llm/agentFlags.js";
 import { controlIdentity } from "../identity.js";
 import { screenNames } from "../../explore/screenName.js";
 import { holdSubmit, isTestSiteUrl, purchaseGuard } from "../purchaseGuard.js";
 import { addedAfterSetup, ownRemoveVerdict, removeFactsOf, removeNameOk, removeOwnOn, rowCount } from "../ownRemove.js";
-import { coverage, isDialogForm, needNorm, nextItem, observe, pathTo, stateAt, type ControlFact, type ExploreMap, type FieldFact, type FrontierItem, type MapEntry, type StopReason, type Transition } from "../../explore/map.js";
+import { coverage, EDITOR_WHY, isDialogForm, needNorm, nextItem, observe, pathTo, stateAt, type ControlFact, type ExploreMap, type FieldFact, type FrontierItem, type MapEntry, type StopReason, type Transition } from "../../explore/map.js";
 import { rememberSecret } from "../secrets.js";
 import { annotate, dialogTypesOf, findText, maskedShot, readFacts, settleWrites, type Facts, type Ref } from "../../explore/page.js";
 import { runStepLive } from "../../stages/liveExtend.js";
@@ -261,6 +262,43 @@ export function coverageSentence(map: ExploreMap): string {
   return parts.join(" ");
 }
 
+/**
+ * EXPLORE_GENERIC_CLICKABLES, read in the page (a STRING, TD-40; no inner named functions): marks the ONE role-less clickable element
+ * whose name is `args.name` with a fresh `data-tb-generic` and returns that attribute's value, else "". The same rule as SCREEN_FACTS' generic
+ * block: outermost pointer/tabindex/onclick element, no role, not inside a real control, name = aria-label else its first text leaf.
+ */
+const MARK_GENERIC = new Function("args", `
+  var shown = function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
+  var text = function (e) { return (e.textContent || "").replace(/\\s+/g, " ").trim(); };
+  var SKIP = { A: 1, BUTTON: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1, LABEL: 1, SUMMARY: 1, OPTION: 1, SVG: 1, SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, HTML: 1, BODY: 1, HEAD: 1, BR: 1, HR: 1 };
+  var INSIDE = "a, button, label, summary, input, select, textarea, svg, [role]";
+  var nameOf = function (e) {
+    var al = (e.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim();
+    if (al) return al;
+    var all = e.querySelectorAll("*"), k;
+    for (k = 0; k < all.length; k++) { if (all[k].children.length === 0 && shown(all[k]) && text(all[k])) return text(all[k]); }
+    return text(e);
+  };
+  var old = document.querySelectorAll("[data-tb-generic]"), i;
+  for (i = 0; i < old.length; i++) old[i].removeAttribute("data-tb-generic");
+  var all = document.querySelectorAll("*"), hits = [];
+  for (i = 0; i < all.length; i++) {
+    var e = all[i];
+    if (SKIP[e.tagName.toUpperCase()] || e.hasAttribute("role") || e.closest(INSIDE) || !shown(e)) continue;
+    var r = e.getBoundingClientRect();
+    if (r.width > 500 || r.height > 200) continue;
+    if (!(getComputedStyle(e).cursor === "pointer" || (e.hasAttribute("tabindex") && e.tabIndex >= 0) || e.hasAttribute("onclick"))) continue;
+    var p = e.parentElement;
+    if (p && getComputedStyle(p).cursor === "pointer") continue;
+    var n = nameOf(e);
+    if (n && n.length <= 40 && n === args.name) hits.push(e);
+  }
+  if (hits.length !== 1) return "";
+  hits[0].setAttribute("data-tb-generic", args.n);
+  return args.n;
+`) as (args: { name: string; n: string }) => string;
+let genericMarks = 0;
+
 export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: ExploreEnv): SkillHandler<any> {
   const base = fillFormHandler(page, run, startUrl);
   const map = env.map;
@@ -318,7 +356,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       }
       if (i.status !== "open" || !i.control) continue;
       // A button that submits a form keeps the old name rule (code never clicks one on its own); any other follows the shared verdict.
-      if (i.control.submits ? clickRefused(i.control.role, i.control.name) : controlPath(i.control.role, i.control.name, false) === "refuse") {
+      if (i.control.submits ? clickRefused(i.control.role, i.control.name) : controlPath(i.control.role, i.control.name, false, exploreOpeners()) === "refuse") {
         // EXPLORE_TEST_SITE_REMOVE: a remove button on a screen first recorded after this run's own setup move stays open; the click itself is judged against the live row (allowOwnRemove).
         const own = removeOwnOn() && !i.control.submits && isTestSiteUrl(f.url, env.testHost) && removeNameOk(i.control.name) && addedAfterSetup(map, i.entry, i.control.name, env.ownSetupAt);
         if (!own) { i.status = "refused"; i.why = "name suggests it changes data"; continue; }
@@ -483,6 +521,15 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     },
     async keepOpen(_ctx, target) {
       return await target.evaluate((el: Element) => el.matches('button,[role=button],input[type=submit],input[type=button]')) ? untriedHold() : "";
+    },
+    // EXPLORE_GENERIC_CLICKABLES: a click on a "button" the page has no button role for is found by the page rule that recorded it (MARK_GENERIC), and only when no real button has that name.
+    // The loop still checks the mark is unique and visible, and never saves it as an address.
+    async plannedFieldAddress(control) {
+      const own = await base.plannedFieldAddress?.(control);
+      if (own || !exploreGenericClickables() || control.action !== "click" || control.role !== "button") return own;
+      if (await page.getByRole("button", { name: control.name, exact: true }).count() > 0) return undefined;
+      const mark = await page.evaluate(MARK_GENERIC, { name: control.name, n: String(++genericMarks) }).catch(() => "");
+      return mark ? `${TRANSIENT_ADDRESS}"${mark}"]` : undefined;
     },
     explores: true,
     planRequired: false,
@@ -705,6 +752,11 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         if (p && !p.token && !p.facts.secret) p.token = "123456".slice(0, p.facts.maxLength ?? 6);
       }
       if (action.action === "submit") { const hold = untriedHold(); if (hold) { ctx.feedback = hold; return "continue"; } }
+      // EXPLORE_OPENERS: a control the map marked as an opened editor's own (refused, EDITOR_WHY) is never clicked, whoever asks.
+      if (exploreOpeners() && (action.action === "click" || action.action === "submit") && map.frontier.some((i) => i.status === "refused" && i.why === EDITOR_WHY && i.control?.role === action.role && i.control.name === action.name)) {
+        ctx.note(clickRefusal(action.name, "explore task"));
+        return "continue";
+      }
       if (action.action === "submit" && submitNameRefused(action.name)) { ctx.note(`Skipped "${action.name}" because its name suggests it changes data.`); return "continue"; }
       const out = await base.act(ctx, action, target, files);
       if (action.action !== "plan") return out;

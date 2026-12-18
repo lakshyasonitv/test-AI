@@ -4,6 +4,10 @@ import type { ScreenMapControl } from "../stages/screenMap.js";
 import { labelOverlap } from "../stages/screens.js";
 import { backNamed } from "../agent/guards.js";
 import { screenNames } from "./screenName.js";
+import { exploreOpeners } from "../llm/agentFlags.js";
+
+/** EXPLORE_OPENERS: why a control that appeared together with a new field is never clicked (it belongs to the editor an opener showed; clicking it would save). */
+export const EDITOR_WHY = "belongs to an editor the walk opened (it would save)";
 
 /** What page.ts reads in one evaluate. */
 export interface ScreenFacts {
@@ -44,6 +48,8 @@ export interface ControlFact extends ScreenMapControl {
   submits?: boolean;
   /** A control that only closes its dialog (data-dismiss, formmethod=dialog): never a way to submit. */
   dismiss?: boolean;
+  /** EXPLORE_GENERIC_CLICKABLES: a role-less element the page makes clickable (pointer cursor, tabindex or onclick), recorded as a button. It has no accessible role; a step finds it by its text. */
+  generic?: true;
 }
 export interface MapEntry {
   id: string; label: string;
@@ -204,6 +210,8 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
     map.entries.push(entry);
   }
   let transition: Transition | undefined;
+  // EXPLORE_OPENERS: the controls that showed up in the same look as a new field (an inline editor's Save and Cancel).
+  let editorOwn: ControlFact[] = [];
   if (itemRef && prev) {
     transition = { id: "t" + (map.transitions.length + 1), from: prev.id, to: entry.id, item: itemRef.id, actions: last.actions,
       steps: last.steps, stepText: [], observed: [], turns: last.turns, commits: last.commits };
@@ -226,6 +234,7 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
     if (facts.menu) state("menu", [facts.menu]);
     if (facts.tab) state("tab", [facts.tab]);
     const newCtl = facts.controls.filter((c) => !entry!.controls.some((x) => x.role === c.role && x.name === c.name));
+    if (newFields.length && !facts.dialog && exploreOpeners()) editorOwn = newCtl.filter((c) => c.region === "main" && c.role === "button");
     if (newCtl.length) {
       // With a DIALOG open, the new controls behind it (region "main", e.g. a cart row's Delete) are still a change of the page, marked `behind` so
       // the case builders skip it; the dialog's own are not. A menu keeps the old rule (an accordion in main opens with it).
@@ -236,7 +245,7 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
       entry.controls.push(...newCtl);
     }
   }
-  if (!instance && !entry.status) addItems(map, entry, facts, itemRef ? last.steps : []);
+  if (!instance && !entry.status) addItems(map, entry, facts, itemRef ? last.steps : [], editorOwn);
   // A screen that now exists may be the target of links other screens already showed: back-fill their edges.
   if (isNew || instance) for (const e of map.entries) if (e !== entry && !e.status) linkEdges(map, e);
   if (map.seed && !map.seed.seen.includes(entry.id)) map.seed.seen.push(entry.id);
@@ -273,7 +282,7 @@ export function stateAt(entry: MapEntry | undefined, facts: Pick<ScreenFacts, "d
   return undefined;
 }
 
-function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Step[]) {
+function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Step[], editorOwn: ControlFact[] = []) {
   const add = (key: string, kind: FrontierItem["kind"], extra: Partial<FrontierItem>) => {
     if (map.frontier.some((i) => i.key === key)) return;
     map.frontier.push({ id: "i" + (map.frontier.length + 1), key, entry: entry.id, kind, via: [], status: "open", code: false, tries: 0, turns: 0, ...extra });
@@ -301,6 +310,7 @@ function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Ste
     const back = c.role === "button" && backNamed(c.name);
     if (c.group && (c.region === "dialog" ? dialogNames : formFields) && !back) continue;
     const key = c.region === "chrome" ? `C|${tkey(c.role, c.name)}` : `C|${entry.id}|${c.region}|${tkey(c.role, c.name)}`;
+    if (editorOwn.includes(c)) { add(key, "control", { control: c, via, status: "refused", why: EDITOR_WHY }); continue; }
     add(key, "control", { control: c, via: hidden, code: !!c.expands || c.inPage === true || c.role === "tab" || c.role === "menuitem" || (c.role === "button" && (!c.group || back)) });
   }
   // A frame cannot be addressed by a step yet (the IR's `frame` is not read), so it is a blocked item with the reason, never a clickable one.

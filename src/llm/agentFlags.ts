@@ -29,6 +29,11 @@ export const verifyCalendarReminder = (): boolean => process.env.AGENT_VERIFY_CA
 /** A goal run types a value the goal states before the field's label ("Type Asha in the Name box") when it is in the goal, the field is not secret and it fits (fillForm.ts goalLiteral). */
 export const goalLiterals = (): boolean => on("AGENT_GOAL_LITERALS");
 
+/** EXPLORE_GENERIC_CLICKABLES: explore records, and can click, role-less clickable elements (a pointer-cursor div) as buttons (explore/page.ts SCREEN_FACTS, skills/explore.ts plannedFieldAddress). */
+export const exploreGenericClickables = (): boolean => process.env.EXPLORE_GENERIC_CLICKABLES === "true";
+/** EXPLORE_OPENERS: explore may click a button named new, create or edit that submits no form (it only opens an editor); controls revealed together with a new field stay unclicked (guards.ts controlPath, map.ts addItems). */
+export const exploreOpeners = (): boolean => process.env.EXPLORE_OPENERS === "true";
+
 // What Azure refused at run time (azureOpenAI.ts): "schema:<name>" per strict schema, "effort". Kept here so flagsKey can report the effective state.
 const refused = new Set<string>();
 export const noteStrictFallback = (reason: string): void => { refused.add(reason); };
@@ -51,5 +56,7 @@ export function flagsKey(effective = true): string {
   if (goalFieldCorrections()) set.push("goal-field-corrections");
   if (verifyNewUser()) set.push("verify-new-user");
   if (verifyCalendarReminder()) set.push("verify-calendar-reminder");
+  if (exploreGenericClickables()) set.push("explore-generic-clickables");
+  if (exploreOpeners()) set.push("explore-openers");
   return set.length ? "agent-flags:" + set.join(",") : "";
 }

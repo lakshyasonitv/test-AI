@@ -112,7 +112,7 @@ sign-in (TD-205). Open gaps are TD-204..TD-211. See journal/2026-12-01.md.*
 ---
 project: Testbench
 status: active
-last_log: 2026-12-10
+last_log: 2026-12-18
 ---
 
 # Progress — where we are
@@ -129,6 +129,7 @@ under `## History` is frozen. From 2026-11-19 on, the journal is the history.
 
 ## Start here next time
 
+0. *2026-12-18, release branch `lakshya/release-agentic-api-react`:* explore fix (EXPLORE_GENERIC_CLICKABLES, EXPLORE_OPENERS, both off) built and verified, cassettes re-recorded, awaiting commit approval. Then IR items 1 (stop after same step rejected twice) and 4 (save rejected plan replies). User must re-explore LMS Calendar signed in with both flags on. Merge with main conflicts only in journal 2026-12-18.md.
 1. Run local tests / UI check on `feat/test-drive` with `TRIAL_RUN_ENABLED=true` (or off to confirm baseline).
 2. *From main:* `applyCredentials` password leak fixed in default path (TD-222); API tests next items (per-role permissions, 200 records, duplicate rules, OpenAPI import).
 

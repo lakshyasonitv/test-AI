@@ -1,4 +1,5 @@
 import { exploreRecoveryEnabled } from "./recovery.js";
+import { exploreGenericClickables } from "../llm/agentFlags.js";
 /** The browser half of explore: what the page shows (facts), a tree with references, a text search, a masked screenshot. No site-specific rule. */
 import type { Page } from "playwright";
 import { QUIET_REGIONS, screenSignals } from "../agent/guards.js";
@@ -10,6 +11,9 @@ export type Facts = ScreenFacts & {
   counts: string;
   controls: (ControlFact & { nth?: number })[];
 };
+
+/** The page function's arguments: quiet regions, recovery, and (only when its flag is on, so flag off is the old call) generic clickables. */
+const factsArgs = (): [string, boolean] | [string, boolean, boolean] => exploreGenericClickables() ? [QUIET_REGIONS, exploreRecoveryEnabled(), true] : [QUIET_REGIONS, exploreRecoveryEnabled()];
 
 /** TS mirror of the path rule in SCREEN_FACTS' norm(): "/index.html" is "/", a trailing slash is dropped (but for the root). */
 export function canonPath(pathname: string): string {
@@ -25,6 +29,7 @@ export function canonPath(pathname: string): string {
 export const SCREEN_FACTS = new Function("args", `
   var quiet = Array.isArray(args) ? args[0] : args;
   var recovery = Array.isArray(args) ? args[1] : true;
+  var generic = Array.isArray(args) ? args[2] === true : false;
   var shown = function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
   var text = function (e) { return (e.textContent || "").replace(/\\s+/g, " ").trim(); };
   var origin = location.origin;
@@ -197,6 +202,40 @@ export const SCREEN_FACTS = new Function("args", `
     }).length;
     controls.push(c);
   });
+  // EXPLORE_GENERIC_CLICKABLES: a role-less element the page makes clickable (pointer cursor, tabindex, onclick) is a button named by its first text leaf.
+  // Structure only: the OUTERMOST such element (cursor is inherited, so a child of a pointer parent is the same control), no role, not inside a real control.
+  // Keep in step with the same naming rule in skills/explore.ts GENERIC_FIND (the click path finds the element again by this name).
+  if (generic) {
+    var GSKIP = { A: 1, BUTTON: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1, LABEL: 1, SUMMARY: 1, OPTION: 1, SVG: 1, SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, HTML: 1, BODY: 1, HEAD: 1, BR: 1, HR: 1 };
+    var GINSIDE = "a, button, label, summary, input, select, textarea, svg, [role]";
+    var gname = function (e) {
+      var al = (e.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim();
+      if (al) return al;
+      var all = e.querySelectorAll("*"), k;
+      for (k = 0; k < all.length; k++) {
+        if (all[k].children.length === 0 && shown(all[k]) && text(all[k])) return text(all[k]);
+      }
+      return text(e);
+    };
+    var gall = document.querySelectorAll("*"), gi, gn = 0, gseen = {};
+    for (gi = 0; gi < controls.length; gi++) gseen[controls[gi].role + "|" + controls[gi].name] = 1;
+    for (gi = 0; gi < gall.length && gn < 60; gi++) {
+      var ge = gall[gi];
+      if (GSKIP[ge.tagName.toUpperCase()] || ge.hasAttribute("role") || ge.closest(GINSIDE)) continue;
+      if (!shown(ge)) continue;
+      var gr = ge.getBoundingClientRect();
+      if (gr.width > 500 || gr.height > 200) continue;
+      var gstyle = getComputedStyle(ge);
+      if (!(gstyle.cursor === "pointer" || (ge.hasAttribute("tabindex") && ge.tabIndex >= 0) || ge.hasAttribute("onclick"))) continue;
+      var gp = ge.parentElement;
+      if (gp && getComputedStyle(gp).cursor === "pointer") continue;
+      var gnm = gname(ge);
+      if (!gnm || gnm.length > 40 || gseen["button|" + gnm]) continue;
+      gseen["button|" + gnm] = 1;
+      gn++;
+      controls.push({ role: "button", name: gnm, region: regionOf(ge), generic: true });
+    }
+  }
   // The shape of the main content: block element kinds in order (repeats collapsed, capped), and the texts of its term and column labels.
   var root = document.querySelector("main, [role=main]") || document.body;
   var inMain = function (e) { return shown(e) && !inChrome(e) && !e.closest(DIALOG) && !inOverlay(e); };
@@ -216,7 +255,7 @@ export const SCREEN_FACTS = new Function("args", `
     signInWall: Array.prototype.some.call(document.querySelectorAll("input[type=password]"), shown),
     status: (function () { try { return performance.getEntriesByType("navigation")[0].responseStatus || 0; } catch (e) { return 0; } })()
   };
-`) as (args: string | [string, boolean]) => Omit<Facts, "errors">;
+`) as (args: string | [string, boolean] | [string, boolean, boolean]) => Omit<Facts, "errors">;
 
 /**
  * Read in the page (a STRING, as SCREEN_FACTS): is the element marked `data-tb-target` covered by a dialog or a fixed layer it is not part
@@ -364,7 +403,7 @@ export async function readFacts(page: Page): Promise<Facts> {
         settled.set(page, { url: page.url(), idle });
       }
       const factsFn = deepDom() ? SCREEN_FACTS_DEEP : SCREEN_FACTS;
-      let f = await page.evaluate(factsFn, [QUIET_REGIONS, exploreRecoveryEnabled()] as [string, boolean]);
+      let f = await page.evaluate(factsFn, factsArgs());
       // A heading filled by the page's script after load is not there yet: wait once per route for one, then read again.
       const seen = titleOnly.get(page) ?? new Set<string>();
       if (f.headSource === "title" && !seen.has(f.route)) {
@@ -375,11 +414,11 @@ export async function readFacts(page: Page): Promise<Facts> {
           return r.width > 0 && r.height > 0 && (e.textContent ?? "").trim().length > 0;
         });
         const got = await page.waitForFunction(headWait, undefined, { timeout: 3000 }).then(() => true, () => false);
-        if (got) f = await page.evaluate(factsFn, [QUIET_REGIONS, exploreRecoveryEnabled()] as [string, boolean]);
+        if (got) f = await page.evaluate(factsFn, factsArgs());
         if (!got && !idle) {
           idle = await page.waitForLoadState("networkidle", { timeout: 1000 }).then(() => true, () => false);
           settled.set(page, { url: page.url(), idle });
-          if (idle) f = await page.evaluate(factsFn, [QUIET_REGIONS, exploreRecoveryEnabled()] as [string, boolean]);
+          if (idle) f = await page.evaluate(factsFn, factsArgs());
         }
         // Only a page that went quiet and still has no heading is remembered as title-only.
         if (idle && f.headSource === "title") { seen.add(f.route); titleOnly.set(page, seen); }
@@ -417,7 +456,7 @@ async function frameFacts(page: Page): Promise<FrameFact[]> {
       const label = (fr.name() || (await h.getAttribute("title")) || (await h.getAttribute("id")) || (() => { try { return new URL(fr.url()).pathname.split("/").filter(Boolean).pop() ?? ""; } catch { return ""; } })() || "frame " + (out.length + 1)).slice(0, 80);
       let fields = 0, controls = 0;
       if (sameOrigin) {
-        const inner = await fr.evaluate(SCREEN_FACTS_DEEP, [QUIET_REGIONS, exploreRecoveryEnabled()] as [string, boolean]).catch(() => undefined);
+        const inner = await fr.evaluate(SCREEN_FACTS_DEEP, factsArgs()).catch(() => undefined);
         if (inner) { fields = inner.fields.length; controls = inner.controls.length; }
       }
       out.push({ label, sameOrigin, fields, controls });
