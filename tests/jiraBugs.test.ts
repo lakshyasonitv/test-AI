@@ -12,7 +12,7 @@ import { buildBugDraft, bugScreenshotFile, filedBugs, recordFiledBug } from "../
 import { _resetJiraSessions } from "../src/jira/session.js";
 
 /**
- * D-86 — "Create Jira bug". Atlassian is faked by stubbing global fetch: no network, no cost. The
+ * D-94 — "Create Jira bug". Atlassian is faked by stubbing global fetch: no network, no cost. The
  * URLs, bodies and reply shapes asserted here are the ones in the REST v3 OpenAPI spec.
  */
 
@@ -133,12 +133,12 @@ function writeRun(root: string, runId: string, opts: { status?: string; shot?: s
 
 describe("the sign-in asks for write only while the flag is on", () => {
   const cfg = { clientId: "cid", clientSecret: "s", redirectUrl: "http://localhost:3000/api/jira/callback" };
-  it("flag off: read-only, plus offline_access for the refresh token (D-88)", () => {
+  it("flag off: read-only, plus offline_access for the refresh token (D-96)", () => {
     delete process.env.JIRA_BUGS_ENABLED;
     expect(jiraScopes()).toEqual(["read:jira-work", "offline_access"]);
     expect(new URL(authorizeUrl(cfg, "st")).searchParams.get("scope")).toBe("read:jira-work offline_access");
   });
-  it("flag on: read plus write:jira-work (and offline_access, D-88)", () => {
+  it("flag on: read plus write:jira-work (and offline_access, D-96)", () => {
     expect(jiraScopes()).toEqual(["read:jira-work", "write:jira-work", "offline_access"]);
     expect(new URL(authorizeUrl(cfg, "st")).searchParams.get("scope")).toBe("read:jira-work write:jira-work offline_access");
   });

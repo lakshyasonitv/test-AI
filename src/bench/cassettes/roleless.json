@@ -1,0 +1,36 @@
+{
+ "task": "roleless",
+ "hash": "7f6465f3a2d7d459",
+ "agent": "4c333587af2ae4d2",
+ "model": "azure:main",
+ "recordedAt": "2026-12-14T06:06:46.954Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"pick\",\"label\":\"Select a state\"}",
+   "tokens": 1585,
+   "in": 1053,
+   "out": 532,
+   "cacheRead": 0,
+   "ms": 6173,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Save profile\"}",
+   "tokens": 1170,
+   "in": 1083,
+   "out": 87,
+   "cacheRead": 0,
+   "ms": 2400,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Save profile\"}",
+   "tokens": 1195,
+   "in": 1108,
+   "out": 87,
+   "cacheRead": 1024,
+   "ms": 1998,
+   "finish": "stop"
+  }
+ ]
+}

@@ -1,4 +1,4 @@
-import { credentialsFromEnv, credentialKindsNeeded, type Credentials } from "../stages/credentials.js";
+import { credentialsFromEnv, credentialKindsNeeded, personaCredentialsFromEnv, personaEnvVars, type Credentials } from "../stages/credentials.js";
 import { askCredentials } from "./pendingCredentials.js";
 
 /**
@@ -40,12 +40,15 @@ import { askCredentials } from "./pendingCredentials.js";
  * server-wide environment variable is not necessarily THEIR account. A credential someone types
  * must beat one the server happens to be holding.
  *
+ * `"prompt-only"` — use only the answer for this run. A skipped or timed-out Agentic replay
+ * prompt leaves protected cases blocked.
+ *
  * The cost of `"prompt-first"`, stated because it is not free: a replay of a login case now always
  * prompts, and an unanswered prompt parks for the full `CREDENTIAL_WAIT_MS` while holding one of
  * the `MAX_CONCURRENT_RUNS` slots. With `"env-first"` and the variables set, it never prompted and
  * never waited.
  */
-export type CredentialOrder = "env-first" | "prompt-first";
+export type CredentialOrder = "env-first" | "prompt-first" | "prompt-only";
 
 export async function resolveCredentialsVia(
   waiterId: string,
@@ -70,4 +73,31 @@ export async function resolveCredentialsVia(
   // Skipped, or timed out. Under "prompt-first" the environment is the fallback; under
   // "env-first" it was already consulted above and returned nothing, so this is a no-op.
   return order === "prompt-first" ? credentialsFromEnv() : undefined;
+}
+
+/**
+ * PERSONAS_ENABLED: one prompt per persona, in order, through the SAME waiter table and the same
+ * event shape plus a `persona` name (additive), so the run screen says whose login it wants. The
+ * order rule is the one above, per persona, against `TEST_USERNAME__<SLUG>` / `TEST_PASSWORD__<SLUG>`.
+ * Returns the env vars for the Playwright child; nothing here writes anywhere.
+ */
+export async function resolvePersonaCredentialsVia(
+  waiterId: string,
+  url: string,
+  personas: { name: string; slug: string }[],
+  emit: (status: "started" | "completed", data: Record<string, unknown>) => void,
+  order: CredentialOrder = "env-first",
+): Promise<Record<string, string>> {
+  const env: Record<string, string> = {};
+  for (const p of personas) {
+    let creds: Credentials | undefined = order === "env-first" ? personaCredentialsFromEnv(p.slug) : undefined;
+    if (!creds) {
+      emit("started", { url, fields: ["username", "password"], persona: p.name });
+      const answered = await askCredentials({ runId: waiterId, url, fields: ["username", "password"] });
+      emit("completed", { supplied: !!answered, persona: p.name });
+      creds = answered ?? (order === "prompt-first" ? personaCredentialsFromEnv(p.slug) : undefined);
+    }
+    Object.assign(env, personaEnvVars(p.slug, creds));
+  }
+  return env;
 }

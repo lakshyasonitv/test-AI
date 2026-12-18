@@ -1,10 +1,12 @@
+import { personaGuidanceForCases } from "../runPersonas.js";
+import { singleScenarioCaseGuidance } from "./savedMapObjectives.js";
 import { z } from "zod";
 import { llm, cacheModelDimension, providerFor, modelFor } from "../llm/client.js";
 import { parseJson, unwrapArray } from "../llm/json.js";
 import type { Plan } from "./planner.js";
 import type { Coverage } from "./planner.js";
 import type { AppModel } from "../schema/appModel.js";
-import { toLiteModel, pageKey } from "../schema/appModel.js";
+import { toLiteModel, pageKey, savedMapJourneyGuidance } from "../schema/appModel.js";
 import {
   strategyFor, unmatchedConcepts, filterByScope, ALL_SCOPES, CATEGORY_IDS, normalizeCategory,
   checklistFeaturesOf, requestNamesFeature,
@@ -19,6 +21,7 @@ import { restoreDroppedValues } from "./requestValues.js";
 import { screenMapEnabled, loadScreenMap, screensForCases } from "./screenMap.js";
 import { looksLikeCompoundLoginCase } from "./credentials.js";
 import { llmCacheDimension } from "../llm/llmContext.js";
+import { filterToFocus, focusGuidance, focusPages, focusedCasesEnabled } from "./caseFocus.js";
 
 /**
  * The model returned zero usable test cases — either an empty array, all cases failed schema
@@ -240,8 +243,17 @@ export function finalizeCaseSelection(
   allCases: TestCase[], scope: ScopeFilter[], coverage: Coverage, gateUsed: boolean,
   /** `AppModel.auth.loginUrl` — lets selectCases cap login-page cases. Omitted disables the cap. */
   loginUrl?: string,
+  /** FOCUSED_CASES_ENABLED: the discovered model and the user's request, to keep extra cases on the
+   *  request's own pages (caseFocus.ts). Omitted, or the flag off: selection exactly as before. */
+  focusCtx?: { model: AppModel; request: string },
 ): TestCase[] {
-  const scoped = filterByScope(allCases, scope);
+  let scoped = filterByScope(allCases, scope);
+  // A person's own pick (the gate) is never second-guessed.
+  if (!gateUsed && focusCtx && focusedCasesEnabled()) {
+    const { kept, dropped } = filterToFocus(scoped, focusPages(focusCtx.model, focusCtx.request), loginUrl, focusCtx.request, focusCtx.model);
+    for (const d of dropped) console.log(`[testCases] focus: dropped "${d.title}" — ${d.reason}`);
+    scoped = kept;
+  }
   return gateUsed ? scoped : selectCases(scoped, budgetFor(coverage), loginUrl);
 }
 
@@ -386,13 +398,16 @@ export const TestCase = z.object({
   // Data-driven runs (dataRows.ts): the request filled with THIS case's row, used instead of the
   // run's request when compiling it. Stamped in code, never produced by the LLM.
   rowPrompt: z.string().optional(),
+  objectivePrompt: z.string().optional(),
+  objectiveSources: z.array(z.string()).optional(),
+  generationBlock: z.string().optional(),
 });
 export type TestCase = z.infer<typeof TestCase>;
 
 // LLM-facing schema: same as TestCase but WITHOUT generatedFrom — the model never
 // produces this field, it's stamped in code after parsing.
 /** Exported so the schema's own tolerance can be tested directly, without a model round-trip. */
-export const LLMTestCase = TestCase.omit({ generatedFrom: true, rowPrompt: true });
+export const LLMTestCase = TestCase.omit({ generatedFrom: true, rowPrompt: true, objectivePrompt: true, objectiveSources: true, generationBlock: true });
 
 // Grounding is deliberately NOT checked here. This stage only ever sees the entry-page model
 // (extension enriches the model later, inside toIR), so a fuzzy check here can't tell a
@@ -422,6 +437,7 @@ export interface GenerationOptions {
   /** The literal source prompt of the run. Used in the cache key so two runs whose plans
    *  happen to be identical (a rephrased prompt) never collide on a stale cached suite. */
   sourcePrompt?: string;
+  singleScenario?: boolean;
 }
 
 export async function toTestCases(
@@ -430,7 +446,12 @@ export async function toTestCases(
   // A human QA engineer doesn't stop at the happy path. Pull the standard coverage
   // categories for whatever features discovery found, and require one case per category —
   // this is what turns "test the login" (one bare case before) into a real suite.
-  const concepts = [...new Set(appModel.pages.flatMap(pg => pg.concepts))];
+  // FOCUSED_CASES_ENABLED: the checklist comes from the pages the REQUEST names (caseFocus.ts), so
+  // "test the Admin area" is not handed a login and a search checklist. Flag off, or a request that
+  // names no page: every page, exactly as before.
+  const focus = focusedCasesEnabled() ? focusPages(appModel, [opts.sourcePrompt ?? "", extend?.latestPrompt ?? ""].join("\n")) : null;
+  const conceptPages = focus ? appModel.pages.filter((pg) => focus.has(pageKey(pg.url))) : appModel.pages;
+  const concepts = [...new Set(conceptPages.flatMap(pg => pg.concepts))];
 
   // Scope reaches the PROMPT now, not just a post-filter. Generating security cases and then
   // discarding them wasted a Gemini call and skewed the suite toward attack shapes even when
@@ -548,7 +569,11 @@ exactly one case (the plan's own literal ask) carries "fromPrompt": true:
     "steps": ["Go to the '/login' page.", "Type the given identifier into the '<the model's own identifier field>' field.", "Type an incorrect password into the '<the model's own password field>' field.", "Click the '<the model's own submit button>' button."],
     "expected": "An 'invalid credentials' error is shown and the user stays on the login page" } ]`;
   // "" unless this is a Salesforce run — then `system`, and the cache key that hashes it, differ.
-  const system = baseSystem + salesforceGuidance("cases");
+  // PERSONAS_ENABLED: "" without personas, so the prompt and its key are byte-identical to before.
+  const system = baseSystem + savedMapJourneyGuidance(appModel) + salesforceGuidance("cases") + personaGuidanceForCases()
+    // FOCUSED_CASES_ENABLED: "" when off, so the prompt and its cache key are byte-identical.
+    + (focusedCasesEnabled() ? focusGuidance(appModel, focus) : "")
+    + (opts.singleScenario ? singleScenarioCaseGuidance : "");
   const gapsLine = gaps.length
     ? `\nConcepts with NO checklist entry — apply the 5 reasoning dimensions above to these directly, do not just emit one generic case: ${gaps.join(", ")}\n`
     : "";
@@ -615,13 +640,15 @@ ${extend.latestPrompt}
 `
     : "";
 
+  const coverageInput = opts.singleScenario ? `Requested scenario and outcome:\n${opts.sourcePrompt ?? ""}`
+    : `Coverage checklist floor (produce one grounded case per applicable item):
+${strategyList}
+${gapsLine}`;
   const user =
     `Plan: ${JSON.stringify(p)}
 Application model: ${JSON.stringify(liteModel)}${screensBlock}${orgBlock}
 
-Coverage checklist floor (produce one grounded case per applicable item):
-${strategyList}
-${gapsLine}
+${coverageInput}
 ${focusBlock}Return JSON array: [ { "title","priority","feature","steps":string[],"expected","fromPrompt","category","intent","whyItMatters","checklistTitle","targetUrl" } ]`;
 
   console.log("[testCases] prompt chars:", user.length, "| approx tokens:", Math.round(user.length / 4), "| pages:", liteModel.pages.length);

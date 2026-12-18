@@ -466,6 +466,20 @@ describe("groundTerminalTextAssertion — an answer that draws late, and text th
     expect(res.ir.steps.at(-1)!.target!.text).toBe(message);
   });
 
+  it("preserves the terminal hidden check when a different message remains visible", async () => {
+    const { ir, model, seed } = fixture("hidden-panel", "New Zq");
+    const assertion = ir.steps.at(-1)!;
+    assertion.assertion = "hidden";
+    assertion.target = { text: message };
+    const pageText = "New Zq\nYour settings were saved successfully";
+    seed({ pageText });
+    seed({ pageText }, message);
+
+    const result = await groundTerminalTextAssertion(ir, model);
+    expect(result).toEqual({ ir, grounded: false, corrected: false });
+    expect(result.ir.steps.at(-1)?.target?.text).toBe(message);
+  });
+
   it("never corrects to a line the page already showed when it was discovered", async () => {
     const { ir, model, seed } = fixture("static-line", "* = Zq Required Information");
     seed({ pageText: "New Zq\n* = Zq Required Information\nSave" });

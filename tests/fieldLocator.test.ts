@@ -27,6 +27,10 @@ describe("field locators", () => {
     expect(code).toContain("getByText");
   });
 
+  it("keeps the verified position of repeated visible text", () => {
+    expect(resolveCode({ text: "27", nth: 1 }, "click")).toBe('page.getByText("27").nth(1)');
+  });
+
   // A role+name whose name was inferred from an adjacent <div> cannot be found by
   // getByRole — the DOM has no such accessible name — so field actions must not take that
   // path even when role+name are both present.
@@ -42,6 +46,12 @@ describe("field locators", () => {
   it("passes the action through for a select, not just a fill (TD-70)", () => {
     const code = resolveCode({ role: "combobox", name: "Manager" }, "select");
     expect(code).toContain(`field(page, "Manager", "select")`);
+  });
+
+  it("keeps the recorder's verified position when duplicate fields share a name", () => {
+    const code = resolveCode({ role: "textbox", name: "Email", nth: 1 }, "fill");
+    expect(code).toBe('(await locate(page, "textbox", "Email", 1))');
+    expect(code).not.toContain("field(page,");
   });
 
   // A selector discovery actually verified is stronger than any name guess and still wins.

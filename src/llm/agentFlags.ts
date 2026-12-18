@@ -1,0 +1,52 @@
+/**
+ * Sprint 4 ("smarter with less") switches. Each is OFF unless its env var is "1"/"true"/"on"/"yes"; each is read when asked
+ * (never at module load), so a test or a config change takes effect on the next turn. With all four off the agent sends
+ * today's prompts and calls today's model body (DECISIONS.md D-94).
+ */
+const on = (name: string): boolean => /^(1|true|on|yes)$/i.test((process.env[name] ?? "").trim());
+
+/** The model answers in a strict JSON schema (Azure json_schema) instead of free JSON. */
+export const strictAnswer = (): boolean => on("AGENT_STRICT_ANSWER");
+/** Plan turns think at PLAN_EFFORT, routine turns at ROUTINE_EFFORT. */
+export const turnEffort = (): boolean => on("AGENT_TURN_EFFORT");
+/** The model sees the open dialog or the form, plus a "what changed" block, instead of the whole page. */
+export const narrowView = (): boolean => on("AGENT_NARROW_VIEW");
+/** Code fills the planned text fields, and refills a known screen, without a model call. */
+export const actionCache = (): boolean => on("AGENT_ACTION_CACHE");
+
+/** A goal run (not explore) may click a script button named save, submit, new, create or edit; destructive and send-like names stay refused (guards.ts goalClickPath). */
+export const goalClicks = (): boolean => on("AGENT_GOAL_CLICKS");
+/** A stuck goal can use a person's exact button instruction before asking the model again. */
+export const goalClickHints = (): boolean => process.env.AGENT_GOAL_CLICK_HINTS === "true";
+export const goalScrollRecovery = (): boolean => process.env.AGENT_GOAL_SCROLL_RECOVERY === "true";
+export const goalVisibleFieldLabels = (): boolean => process.env.AGENT_GOAL_VISIBLE_FIELD_LABELS === "true";
+export const goalFieldCorrections = (): boolean => process.env.AGENT_GOAL_FIELD_CORRECTIONS === "true";
+export const verifyNewUser = (): boolean => process.env.AGENT_VERIFY_NEW_USER === "true";
+export const verifyCalendarReminder = (): boolean => process.env.AGENT_VERIFY_CALENDAR_REMINDER === "true";
+/** A goal run types a value the goal states before the field's label ("Type Asha in the Name box") when it is in the goal, the field is not secret and it fits (fillForm.ts goalLiteral). */
+export const goalLiterals = (): boolean => on("AGENT_GOAL_LITERALS");
+
+// What Azure refused at run time (azureOpenAI.ts): "schema:<name>" per strict schema, "effort". Kept here so flagsKey can report the effective state.
+const refused = new Set<string>();
+export const noteStrictFallback = (reason: string): void => { refused.add(reason); };
+export const strictFallbacks = (): string[] => [...refused].sort();
+export const clearStrictFallbacks = (): void => { refused.clear(); };
+
+export const PLAN_EFFORT = "medium", ROUTINE_EFFORT = "low";
+
+/**
+ * The flags that are on, as they are in effect: a part Azure refused is named "<flag>-refused", not reported as on.
+ * "" when every flag is off (so a key built from it is unchanged); else the flags that are on, with the effort values when the effort flag is.
+ * Appended to the bench cassette fingerprint: a recording made under other flags (or with a strict part refused) is stale. Agent turns have no disk cache, so no cache key reads it.
+ */
+export function flagsKey(effective = true): string {
+  const lost = effective ? strictFallbacks() : []; // the cassette stamp passes false: it names what is configured, not what Azure refused at run time
+  const set = [strictAnswer() && (lost.some(r => r.startsWith("schema:")) ? "strict-refused" : "strict"), turnEffort() && (lost.some(r => r.startsWith("effort:")) ? "effort-refused" : "effort=" + PLAN_EFFORT + "/" + ROUTINE_EFFORT), narrowView() && "narrow", actionCache() && "cache", goalClicks() && "goal-clicks", goalLiterals() && "goal-literals", process.env.EXPLORE_TEST_SITE_REMOVE === "true" && "remove-own"].filter(Boolean);
+  if (goalClickHints()) set.push("goal-click-hints");
+  if (goalScrollRecovery()) set.push("goal-scroll-recovery");
+  if (goalVisibleFieldLabels()) set.push("goal-visible-field-labels");
+  if (goalFieldCorrections()) set.push("goal-field-corrections");
+  if (verifyNewUser()) set.push("verify-new-user");
+  if (verifyCalendarReminder()) set.push("verify-calendar-reminder");
+  return set.length ? "agent-flags:" + set.join(",") : "";
+}

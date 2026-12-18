@@ -1,3 +1,7 @@
+import { assignPersonas, personaProblems, stripModelLogin } from "./personas.js";
+import { enforceLoginByCode, loginByCodeEnabled } from "./loginByCode.js";
+import { assertionLiveVerifyEnabled, verifyAssertionsLive } from "./assertionVerify.js";
+import { currentRunPersonas, personaCacheDimension, personaGuidanceForIr } from "../runPersonas.js";
 import { llm, providerFor, cacheModelDimension } from "../llm/client.js";
 import { LlmBudget } from "../llm/llmBudget.js";
 import { parseJson } from "../llm/json.js";
@@ -18,8 +22,8 @@ import { hollowPassGuardsEnabled, isPositiveCase, describeMarkers } from "./holl
 import { applyTestData, dateTimeFills, datedFieldChecks, testDataEnabled } from "./testData.js";
 import {
   applyCredentials, credentialPolicyFor, promptCarriesCredentials,
-  credentialFieldMap, credentialKindForTarget, credentialFieldsNeeded, envValueRef,
-  NEGATIVE_CATEGORIES, type Credentials, type CredentialKind,
+  credentialFieldMap, credentialKindForTarget, credentialFieldsNeeded, envValueRef, isEnvValueRef,
+  NEGATIVE_CATEGORIES, type Credentials, type CredentialFieldMap,
 } from "./credentials.js";
 import { fixedLoginRun, sameSalesforceApp } from "./salesforceOrgLogin.js";
 import { llmCacheGet, llmCacheSet, makeCacheKey, isCacheableResult, llmCacheVersion } from "../kb/llmCache.js";
@@ -49,6 +53,16 @@ const ASSERTION_KEYS = [
  *  not try to resolve one for them (url_contains has always been in this class; the title
  *  pair joins it). See TECH_DEBT.md TD-06. */
 const PAGE_LEVEL_ASSERTIONS = new Set(["url_contains", "title_contains", "title_equals"]);
+
+/** Assertions only CODE may put in an IR, never the model. `alert_contains` checks a native alert the
+ *  explorer actually observed (map evidence); a model that wrote one would be guessing at an alert
+ *  nobody saw, and a check no page text can confirm. The IR prompt does not offer it, and the compile
+ *  path below refuses it if the model emits it anyway (an instruction is a preference, this is the
+ *  constraint: CLAUDE.md's central rule). Ids of the model's steps that carry one. */
+const CODE_ONLY_ASSERTIONS = new Set(["alert_contains"]);
+export function codeOnlyAssertionIds(ir: IR): string[] {
+  return ir.steps.filter(s => s.action === "assert" && s.assertion && CODE_ONLY_ASSERTIONS.has(s.assertion)).map(s => s.id);
+}
 
 // Common ARIA roles the model might legitimately target. Anything outside this set
 // (seen in practice: role: "text" for a plain message div) is almost always the model
@@ -742,7 +756,7 @@ export function irAlreadyLogsIn(ir: IR, auth: AuthOutcome | undefined, model: Ap
  * already added); this function only decides WHAT.
  */
 export function swapInRecordedLogin(
-  steps: Step[], auth: AuthOutcome | undefined, fieldMap: Map<string, CredentialKind>,
+  steps: Step[], auth: AuthOutcome | undefined, fieldMap: CredentialFieldMap,
 ): Step[] | null {
   if (auth?.status !== "authenticated" || !auth.loginUrl || !auth.loginSteps?.length) return null;
   const recorded = new Set(auth.loginSteps.filter((s) => s.credential).map((s) => s.css.toLowerCase()));
@@ -967,6 +981,29 @@ export function groundingError(
           `hidden (likely a responsive/mobile-only control not shown at this viewport) — it cannot ` +
           `be asserted visible. Pick a different, currently-visible element instead.` }
       : null;
+  // The same responsive-hidden control as the TARGET OF AN ACTION. A desktop run cannot click a
+  // hamburger that is display:none at its viewport (run 2026-11-30T13-39-47: "Toggle menu", while the
+  // sidebar's own links were on screen), so the step is refused and the model picks the visible way.
+  // NOT refused when something just before can reveal it — a preceding click/press (a menu item that
+  // opens with its menu) or the step's own hover/click preAction — which is how hidden-until-opened
+  // controls legitimately work. Only bites when discovery measured visibility (live DOM); a static
+  // parse records every element visible, so it changes nothing there.
+  const hiddenActionError = (idx: number, roleOrCss: string, el: Element) => {
+    // HIDDEN_ACTION_CHECK_ENABLED (default off, rule 2): off, this returns null and grounding is
+    // exactly as before.
+    if (process.env.HIDDEN_ACTION_CHECK_ENABLED !== "true") return null;
+    const step = ir.steps[idx];
+    if (el.visible !== false || step.preAction) return null;
+    if (!["click", "fill", "select", "check", "press"].includes(step.action)) return null;
+    const prev = ir.steps[idx - 1];
+    if (prev && (prev.action === "click" || prev.action === "press")) return null;
+    return {
+      index: idx,
+      message: `Step ${step.id} acts on ${roleOrCss}, which is hidden at this screen size (likely a ` +
+        `mobile-only control such as a menu toggle, not shown on a desktop screen) and nothing before ` +
+        `it opens it. Use the control that is visible on the page instead (for example the menu's own link).`,
+    };
+  };
   // ponytail: strip decorative glyphs (+, emoji, bullets) for fuzzy name matching —
   // catches "+ Add New" vs "Add New" without the unsound reverse-direction check.
   const stripGlyphs = (s: string) => s.replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
@@ -1353,7 +1390,7 @@ export function groundingError(
       // that holds at this step), else the model-wide one.
       const known = (screenPage?.elements.find((e) => e.css?.toLowerCase() === t.css!.toLowerCase()))
         ?? bySelector.get(t.css.toLowerCase());
-      const hiddenErr = known && hiddenVisibleAssertError(index, `css="${t.css}"`, known);
+      const hiddenErr = known && (hiddenVisibleAssertError(index, `css="${t.css}"`, known) ?? hiddenActionError(index, `css="${t.css}"`, known));
       if (hiddenErr) return hiddenErr;
       const disErr = disabledTargetErr(index, step, known);
       if (disErr) return disErr;
@@ -1612,7 +1649,8 @@ export function groundingError(
     }
     const disErr = disabledTargetErr(index, step, matched);
     if (disErr) return disErr;
-    const hiddenErr = matched && hiddenVisibleAssertError(index, `role="${t.role}" name="${t.name}"`, matched);
+    const hiddenErr = matched && (hiddenVisibleAssertError(index, `role="${t.role}" name="${t.name}"`, matched)
+      ?? hiddenActionError(index, `role="${t.role}" name="${t.name}"`, matched));
     if (hiddenErr) return hiddenErr;
     // ponytail: self-correct to the app model's literal name so Playwright matches
     t.name = matchedName;
@@ -1784,9 +1822,40 @@ export function staticTextAssertion(ir: IR, appModel: AppModel, testCase: TestCa
  * false pass is the most expensive failure mode a test tool has, because unlike a false
  * failure nobody goes and looks at it.
  */
+/** No step of the IR could be grounded against the page (as opposed to a schema/parse failure). */
+export class NothingGroundedError extends Error {
+  override name = "NothingGroundedError";
+  /** The model's own (ungrounded) steps and the index of the first one that failed to ground, so a caller
+   *  can tell WHERE in the flow nothing grounded. */
+  constructor(message: string, readonly steps: Step[] = [], readonly index = 0) { super(message); }
+}
+
+export class IncompleteSavedMapJourneyError extends Error {
+  override name = "IncompleteSavedMapJourneyError";
+}
+
+export function savedMapCompileBlock(model: AppModel, error: unknown): string | undefined {
+  if (!model.savedSiteMap) return undefined;
+  if (error instanceof IncompleteSavedMapJourneyError) return error.message;
+  if (error instanceof NothingGroundedError) {
+    return "Testbench could not find the first control for this case. Explore the feature's starting screen again and retry.";
+  }
+}
+
+const NEEDS_VALUE_ASSERTIONS = new Set([
+  "url_contains", "text_contains", "text_equals", "title_contains", "title_equals", "opens_url_contains", "alert_contains",
+]);
+/** Ids of assert steps that compare against nothing (no value; for url_contains, no target.url either). */
+export function valuelessAssertionIds(ir: IR): string[] {
+  return ir.steps.filter(s =>
+    s.action === "assert" && s.assertion && NEEDS_VALUE_ASSERTIONS.has(s.assertion) &&
+    !(s.value ?? (s.assertion === "url_contains" ? s.target?.url : undefined) ?? "").trim()
+  ).map(s => s.id);
+}
+
 export function vacuousAssertion(ir: IR, appModel?: AppModel): { stepIds: string[]; message: string } | null {
   const NEEDS_VALUE = new Set([
-    "url_contains", "text_contains", "text_equals", "title_contains", "title_equals", "opens_url_contains",
+    "url_contains", "text_contains", "text_equals", "title_contains", "title_equals", "opens_url_contains", "alert_contains",
   ]);
   const offending = ir.steps.filter(s =>
     s.action === "assert" && s.assertion && NEEDS_VALUE.has(s.assertion) &&
@@ -2389,7 +2458,11 @@ Example — handling duplicate selectors with nth:
   ]
 }`;
   // "" unless this is a Salesforce run — then `system`, and the cache key that hashes it, differ.
-  const system = baseSystem + salesforceGuidance("ir");
+  // PERSONAS_ENABLED: "" without personas, so the prompt and its key are byte-identical to before.
+  const savedMapInstructions = appModel.savedSiteMap
+    ? "\nTreat saved map observations as evidence about which tab or action leads to a form, including when the URL stays the same. Compile only this case. For a creation case, verify the exact record identifier used by the case in the result or list, rather than a generic page heading or the close of a dialog."
+    : "";
+  const system = baseSystem + salesforceGuidance("ir") + personaGuidanceForIr() + savedMapInstructions;
 
   // Keyed AFTER `system` is built, and on `system` itself. The disk half of this cache never
   // expires, so anything the key omits is served stale forever — and the prompt was the
@@ -2426,6 +2499,8 @@ Example — handling duplicate selectors with nth:
     entryUrl, system, cacheModelDimension("main"), llmCacheDimension("main"), llmCacheVersion(), ...mapSignature,
     // TD-139: an IR cached before the request-values check could replay one that drops the values.
     ...(currentRunTargetApp() === "salesforce" ? ["ir-values:1", `sf-micro:${SALESFORCE_MICRO_ELEMENTS}`] : []),
+    // TD-222: an IR cached before it can hold the real password's reference in a box that is not the login's.
+    ...(creds ? ["login-fields:1"] : []),
     // TD-162: an IR cached without the guard can end on the page's own error. Only guarded cases' keys change.
     ...(refuseErrors ? ["hollow-guards:1"] : []),
     // D-85: screen mode grounds differently (and every screen-mode run may take one more attempt when
@@ -2461,7 +2536,11 @@ Example — handling duplicate selectors with nth:
     // D-65: a fixed-login compile swaps a login case's own login for the recorded one, so it must
     // never share a cache entry with a compile that does not. Absent when off: every key unchanged.
     // D-70 adds sf-post-login: IRs cached before the post-login correction must not be served again.
-    ...(fixedLoginRun() ? ["sf-fixed-login:1", "sf-post-login:1"] : []));
+    ...(fixedLoginRun() ? ["sf-fixed-login:1", "sf-post-login:1"] : []),
+    // PERSONAS_ENABLED: an IR grounded by walks signed in as one set of accounts is never served to
+    // another (names + a fingerprint of each persona's account). [] without personas: key unchanged.
+    ...personaCacheDimension(),
+    ...(appModel.savedSiteMap ? ["saved-map-journey:2", appModel.savedSiteMap.revision, appModel.savedSiteMap.login] : []));
   const cached = llmCacheGet<IR>(cacheKey);
   if (cached) return { ir: cached, updatedAppModel: appModel };
 
@@ -2644,7 +2723,8 @@ Example — handling duplicate selectors with nth:
       );
     }
 
-    const render = (modelJson: string) => `Application model: ${modelJson}
+    const observations = model.savedSiteMap ? `\nSaved site map observations: ${model.savedSiteMap.context}` : "";
+    const render = (modelJson: string) => `Application model: ${modelJson}${observations}
 Test case: ${JSON.stringify(testCase)}
 baseUrl (origin only): ${origin}
 entry path (where the page under test lives): ${entryPath}
@@ -2707,7 +2787,38 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
     // 2026-11-13T16-58-36-613Z-a34e9804 clicked it and failed). The code goes back to {{uid}}, and a
     // position-only selector found on the replay's page goes with it.
     for (const note of restoreReplayCodes(ir.steps, peekReplayCodes(currentRunId() ?? ""))) console.log(`[ir] ${note}`);
+    // A check with nothing to compare (a value-less text assertion, e.g. the model's `{ text }`-only target)
+    // can reach here on the exits that skip the vacuous retry (a grounding truncation). The generator
+    // refuses it and used to end the run, so it is dropped and the case is marked truncated instead.
+    let dropHollowTail = false;
+    const hollow = new Set(valuelessAssertionIds(ir));
+    if (hollow.size && ir.steps.length > hollow.size) {
+      let tail = ir.steps.length;
+      while (tail > 0 && (ir.steps[tail - 1].action === "assert" || ir.steps[tail - 1].action === "wait")) tail--;
+      const inTail = ir.steps.slice(tail).some((st) => hollow.has(st.id));
+      ir.steps = ir.steps.filter((st) => !hollow.has(st.id));
+      dropHollowTail = inTail;
+      ir.meta.truncated = true;
+      ir.meta.truncationKind = ir.meta.truncationKind ?? "vacuous-assertion";
+      ir.meta.truncationNote = `${ir.meta.truncationNote ? ir.meta.truncationNote + " " : ""}Check(s) ${[...hollow].join(", ")} had no value to compare, so they were left out.`;
+    }
     ir.meta.hasTerminalAssertion = hasTerminalAssertion(ir.steps);
+    // The final check was dropped: the valid assertions before it stay as evidence (a failing one fails the
+    // case), but none of them may stand in for it, so the case can never count as passed.
+    if (dropHollowTail) ir.meta.hasTerminalAssertion = false;
+    if (appModel.savedSiteMap) {
+      const journey = ir.steps.filter(step => !step.id.startsWith("auth-") && step.action !== "wait");
+      const actions = journey.filter(step => step.action !== "assert");
+      if (ir.meta.truncated) {
+        const detail = ir.meta.truncationNote?.split("\n")[0];
+        throw new IncompleteSavedMapJourneyError(
+          `Testbench could not verify every step of this case.${detail ? ` ${detail}` : ""} Explore the missing screen or outcome and retry.`,
+        );
+      }
+      if (actions.length < 2 || !hasTerminalAssertion(journey)) {
+        throw new IncompleteSavedMapJourneyError("Testbench could not build a complete case with a final result check. Explore the feature through its result and retry.");
+      }
+    }
     // TD-156 follow-up: a "none"-policy case (most negative cases) has no `creds`, so the literal ->
     // ${env:} pre-pass inside applyCredentials never ran, and a password the model read off a login
     // page reached 04-ir.json and the spec (run 2026-10-20T04-19-54-377Z-240a1566). With the RUN's
@@ -2915,7 +3026,10 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
     console.log(`[ir] the last attempt got further (${reachAt[attempt - 1] ?? 0} -> ${bestPartial?.steps.length ?? 0} grounded steps): one more attempt (${attemptCap})`);
     return true;
   };
+  // True when the last attempt ended on a grounding rejection with not one step grounded.
+  let nothingGrounded: { steps: Step[]; index: number } | undefined;
   for (let attempt = 0; attempt < attemptCap || extendAfterLastAttempt(attempt); attempt++) {
+    nothingGrounded = undefined;
     reachAt[attempt] = bestPartial?.steps.length ?? 0;
     if (screenMode && attempt === attemptCap - 1 && attemptCap < MAX_ATTEMPTS + SCREEN_EXTRA_ATTEMPTS
       && attempt > 0 && reachAt[attempt] > reachAt[attempt - 1]) {
@@ -3002,6 +3116,13 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
       reject("schema", `The JSON did not match the required schema: ${parsed.error.message}`);
       continue;
     }
+    // Code-only assertions are refused here, before grounding can treat the step as ordinary.
+    const codeOnly = codeOnlyAssertionIds(parsed.data);
+    if (codeOnly.length) {
+      reject("assertion", `Step(s) ${codeOnly.join(", ")} use an assertion that is not available to you ("alert_contains"). ` +
+        `Check what the page itself shows: visible, text_contains, url_contains, title_contains.`);
+      continue;
+    }
 
     parsed.data.meta.baseUrl = origin;
     // D-65: only this function decides whether the spec runs the fixed Salesforce login.
@@ -3073,10 +3194,37 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
       }
     }
 
+    // PERSONAS_ENABLED: each persona signs in with its own login block (meta.personas), built in code
+    // from the recorded login — so a login the model wrote is removed, every step is assigned to a
+    // persona of THIS run (carried forward, matched by name, never guessed), and anything left that
+    // would run as the wrong user is rejected and retried (personaProblems). No default prefix.
+    const runPersonas = currentRunPersonas();
+    if (runPersonas) {
+      const pwFieldMap = credentialFieldMap(currentModel);
+      const recordedCss = new Set((currentModel.auth?.loginSteps ?? []).filter((s) => s.credential).map((s) => s.css.toLowerCase()));
+      const isLoginFill = (s: Step) => s.action === "fill"
+        && (!!isEnvValueRef(s.value)
+          || (!!s.target?.css && recordedCss.has(s.target.css.toLowerCase()))
+          || credentialKindForTarget(s.target, pwFieldMap) === "password");
+      const before = parsed.data.steps.length;
+      const stripped = stripModelLogin(parsed.data.steps, isLoginFill, currentModel.auth?.loginUrl);
+      if (stripped.length !== before) console.log(`[ir] personas: removed ${before - stripped.length} sign-in step(s) the model wrote — each persona signs itself in`);
+      const assigned = assignPersonas(stripped, runPersonas.defs.map((d) => d.name));
+      if ("error" in assigned) { console.log("[ir] persona refused:", assigned.error); reject("persona", assigned.error); continue; }
+      if (!assigned.steps.length) { reject("persona", "no steps are left once the sign-in steps are removed"); continue; }
+      parsed.data.steps = assigned.steps;
+      const used = new Set(assigned.steps.map((s) => s.persona));
+      parsed.data.meta.personas = runPersonas.defs.filter((d) => used.has(d.name));
+      const problem = personaProblems(parsed.data);
+      if (problem) { console.log("[ir] persona refused:", problem); reject("persona", problem); continue; }
+    }
+
     // Sign in BEFORE grounding. The spec runs in a fresh browser with no session, and so does
     // liveExtend's grounding replay — without this the flow bounces to the login page and every
     // step past the first fails to ground.
-    if (needsLoginPrefix(testCase, currentModel.auth)
+    if (runPersonas) {
+      // Signed in per persona above; no default login prefix.
+    } else if (needsLoginPrefix(testCase, currentModel.auth)
       && !irAlreadyLogsIn(parsed.data, currentModel.auth, currentModel)) {
       const prefix = buildLoginPrefix(currentModel.auth);
       if (prefix.length) {
@@ -3104,6 +3252,25 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
       }
     }
 
+    // LOGIN_BY_CODE_ENABLED: sign-in decided by code, never by the model (loginByCode.ts). Personas
+    // already sign each persona in by code above.
+    if (!runPersonas && loginByCodeEnabled()) {
+      const fix = enforceLoginByCode({
+        steps: parsed.data.steps,
+        isLoginCase: !needsLoginPrefix(testCase, currentModel.auth),
+        credPolicy,
+        auth: currentModel.auth,
+        fieldMap: credentialFieldMap(currentModel),
+        baseUrl: origin,
+        recordedLogin: buildLoginPrefix(currentModel.auth),
+      });
+      if (fix && "reject" in fix) { console.log("[ir] login refused:", fix.reject); reject("login", fix.reject); continue; }
+      if (fix) {
+        parsed.data.steps = fix.steps;
+        for (const n of fix.notes) console.log(`[ir] login by code: ${n}`);
+      }
+    }
+
     /** Longest grounded prefix seen for THIS ungrounded result — updates bestPartial in
      *  place. Called both before each extension attempt and once more after the inner loop
      *  below exits, so the final state (whatever it ends up being) is always captured. Cheap
@@ -3111,7 +3278,7 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
     const trackBestPartial = (u: NonNullable<ReturnType<typeof groundingError>>) => {
       const prefix = parsed.data.steps.slice(0, u.index);
       if (prefix.length && prefix.length > (bestPartial?.steps.length ?? 0)) {
-        bestPartial = { ir: parsed.data, steps: prefix, note: u.message, kind: u.kind };
+        bestPartial = { ir: parsed.data, steps: prefix, note: u.message, kind: u.kind ?? "role-name" };
       }
       return prefix;
     };
@@ -3541,6 +3708,14 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
         lastContradiction = { ir: parsed.data, ...contradiction };
         continue;
       }
+      // ASSERTION_LIVE_VERIFY_ENABLED (A4): every check tried on the real page. Last, so every guard
+      // above has already judged the IR; it only keeps, re-spells or removes asserts, never adds one.
+      if (assertionLiveVerifyEnabled()) {
+        const checked = await verifyAssertionsLive(parsed.data, currentModel, creds, credPolicy,
+          refuseErrors ? { errorSignals: true } : {});
+        console.log(`[ir] live assertion check: ${checked.kept} held, ${checked.corrected} re-spelled, ${checked.dropped.length} removed, ${checked.unchecked} not checkable`);
+        parsed.data = checked.ir;
+      }
       console.log("[ir] all steps grounded, returning");
       return { ir: finalize(parsed.data), updatedAppModel: currentModel };
     }
@@ -3568,6 +3743,7 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
     }
 
     const prefix = trackBestPartial(ungrounded);
+    nothingGrounded = prefix.length === 0 ? { steps: parsed.data.steps, index: ungrounded.index } : undefined;
 
     // Second time this exact target has been rejected: stop. The page does not have it, and
     // another generation cannot change that — it can only spend another ~3,800 prompt tokens
@@ -3629,7 +3805,9 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
           ? `${lastErr} The screen-capture budget (MAX_SCREEN_CAPTURES=${MAX_SCREEN_CAPTURES}) was spent before this step.`
           : lastErr,
         // Structured, so isHealable can decide without reading the prose note (TD-83).
-        ...(ungrounded.kind ? { truncationKind: ungrounded.kind } : {}),
+        // Always set for a grounding truncation (the default is the plain role+name miss), so a reader can tell
+        // "a control was never found" from the other truncations by kind alone.
+        truncationKind: ungrounded.kind ?? "role-name",
         hasTerminalAssertion: hasTerminalAssertion(prefix),
       };
       return { ir: finalize(await guardExit(truncated)), updatedAppModel: currentModel };
@@ -3690,5 +3868,7 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
     return { ir: finalize(await guardExit(fromBestPartial(bestPartial))), updatedAppModel: currentModel };
   }
 
-  throw new Error(`IR failed schema validation after retry: ${lastErr}`);
+  const failure = `IR failed schema validation after retry: ${lastErr}`;
+  // Typed, so a caller can tell "no step could be grounded" from a parse failure or a provider error.
+  throw nothingGrounded ? new NothingGroundedError(failure, nothingGrounded.steps, nothingGrounded.index) : new Error(failure);
 }

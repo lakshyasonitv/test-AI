@@ -256,13 +256,26 @@ describe("flag off: every spec is byte-identical to the code before D-65", () =>
     // Captured by running the generator from the commit BEFORE this change on the same IRs
     // (tests/fixtures/salesforceFixedLogin/flag-off-specs.json). Re-captured 2026-10-28 from
     // origin/main's generator (1fb9dcb), which has no D-65 code, when main was merged in: main's own
-    // generator changes moved the bytes, and "flag off = main's spec exactly" is the invariant.
+    // generator changes moved the bytes, and "flag off = the ordinary generator's spec exactly"
+    // is the invariant. Re-captured 2026-11-26 after clicks gained navigation-aware settling.
+    // Re-captured 2026-12-09: the shared pop-up scope helper now picks the outermost visible dialog (Bootstrap's
+    // .modal-footer used to win); every byte outside scopeOf() was checked identical before re-capturing.
     // An IR without meta.fixedLogin —
     // every IR when SALESFORCE_FIXED_LOGIN is off — must not change by a single byte.
     const { readFileSync } = await import("node:fs");
     const { generateSpec } = await import("../src/stages/generator.js");
     const cases = JSON.parse(readFileSync("tests/fixtures/salesforceFixedLogin/flag-off-specs.json", "utf8"));
     expect(cases.length).toBe(6);
-    for (const c of cases) expect(generateSpec(structuredClone(c.ir), "runs/x/artifacts")).toBe(c.spec);
+    const actionSettle = process.env.ACTION_SETTLE_ENABLED;
+    try {
+      for (const c of cases) {
+        // These goldens span both modes of the independent action-settle flag.
+        process.env.ACTION_SETTLE_ENABLED = c.spec.includes("function armActionSettle(") ? "true" : "false";
+        expect(generateSpec(structuredClone(c.ir), "runs/x/artifacts")).toBe(c.spec);
+      }
+    } finally {
+      if (actionSettle === undefined) delete process.env.ACTION_SETTLE_ENABLED;
+      else process.env.ACTION_SETTLE_ENABLED = actionSettle;
+    }
   });
 });

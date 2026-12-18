@@ -1,3 +1,4 @@
+import { currentRunPersonas, personaCacheDimension } from "../runPersonas.js";
 import { isNamedToggle, nameFromAriaSnapshot, hasMadeUpNames } from "../text.js";
 import { chromium, type Page } from "playwright";
 import { chromiumLaunchOptions, browserContextOptions, localeCacheDimension } from "../browserLaunch.js";
@@ -9,8 +10,8 @@ import {
 } from "./discovery.js";
 import { resolveLive, chooseLive, lookupLive } from "./targetResolver.js";
 import {
-  credentialForStep, redactCredentials, credentialFieldMap, credentialKindForStep,
-  lastFillIndexByKind, type Credentials, type CredentialKind, type CredentialPolicy,
+  credentialForStep, redactCredentials, credentialFieldMap, credentialKindForStep, isEnvValueRef,
+  lastFillIndexByKind, type Credentials, type CredentialFieldMap, type CredentialPolicy,
 } from "./credentials.js";
 import { isAuthTriggeringStep, waitForAuthSettle } from "./authSettle.js";
 import { llmCacheGet, llmCacheSet, makeCacheKey, credentialFingerprint, isCacheableResult, llmCacheVersion } from "../kb/llmCache.js";
@@ -23,10 +24,12 @@ import { networkSettleEnabled, settleBeforeSnapshot, trackNetwork, waitForRecord
 import { dropVolatileIdCss, volatileIdDetectionEnabled } from "./volatileIds.js";
 import { captureErrorMarkers, errorMarkersOf, lastInteractionIndex, pageAlertTexts, type ErrorMarker } from "./hollowPassGuards.js";
 import {
-  currentFrontdoor, isFrontdoorRef, isSecondUserRef, openFrontdoor, recordPages, recordRefIndex, recordRefObject, type RecordPages,
+  currentFrontdoor, isFrontdoorRef, isSecondUserRef, openFrontdoor, personaFrontdoorSlug, recordPages, recordRefIndex, recordRefObject, type RecordPages,
   SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING,
 } from "./salesforceFrontdoor.js";
 import type { RunTokenContext } from "../text.js";
+import { armActionSettle } from "./actionSettle.js";
+import { readTestAsset } from "../testAssetStore.js";
 
 /** Per replay page (Phase A): the records its create forms saved, for a step back to one (recordRef). */
 const replayRecordPages = new WeakMap<Page, RecordPages>();
@@ -49,7 +52,12 @@ export function prepareReplayPage(page: Page, prefix: Step[]): void {
     replayRecordPages.set(page, pages);
     page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) pages.visit(frame.url()); });
   }
-  if (prefix.some((s) => s.action === "select" && s.target?.lookup && hasRunToken(s.value))) replayTokens.set(page, replayContext());
+  // Also when an upload's file name carries a token ("QA-proof-{{uid}}.pdf"): a later step that names
+  // that file must use the same code the upload did.
+  if (prefix.some((s) => (s.action === "select" && s.target?.lookup && hasRunToken(s.value))
+    || (s.action === "upload" && (s.assets ?? (s.asset ? [s.asset] : [])).some((a) => hasRunToken(a.fileName))))) {
+    replayTokens.set(page, replayContext());
+  }
 }
 
 
@@ -99,7 +107,7 @@ export async function runStepLive(
   /** Same DOM-derived field map the IR uses. Without it the replay can't tell which box is
    *  the password on an unlabelled login form, types the wrong value, never gets past the
    *  login, and every later step loses its grounding. */
-  fieldMap?: Map<string, CredentialKind>,
+  fieldMap?: CredentialFieldMap,
   policy: CredentialPolicy = "full",
   /** False for an earlier, deliberately-different login attempt in a compound case (e.g. the
    *  wrong-password half of a "verify invalid login, then verify valid login" flow) — mirrors
@@ -121,6 +129,9 @@ export async function runStepLive(
       if (isFrontdoorRef(u)) { await openFrontdoor(page); return; }
       // Phase C: the same browser signs in as the run's second user (the approver).
       if (isSecondUserRef(u)) { await openFrontdoor(page, currentFrontdoor()?.second ?? null); return; }
+      // PERSONAS on an org-connection run: this persona's own connection.
+      const personaSlugHere = personaFrontdoorSlug(u);
+      if (personaSlugHere) { await openFrontdoor(page, currentFrontdoor()?.personas?.[personaSlugHere] ?? null); return; }
       // Phase A: the record this flow created, as the spec's sfOpenRecord finds it.
       const object = recordRefObject(u);
       if (object) {
@@ -154,7 +165,12 @@ export async function runStepLive(
       await el.fill(val);
       return;
     }
-    case "click":
+    case "click": {
+      // Arm before the click so a navigation that starts during the action cannot be mistaken
+      // for the old page already being loaded. The finally block also cleans listeners up when
+      // the click fails or one of the special Salesforce branches returns early.
+      const settleAfterClick = armActionSettle(page);
+      try {
       // The spec's own rule (generator.ts): a related list's menu is scrolled into being first (lazy lists).
       if (/^Show actions for .+/.test(step.target?.name ?? "")) {
         // Waits for the list's own menu, which loads well after its heading.
@@ -213,6 +229,10 @@ export async function runStepLive(
         await page.waitForURL((u) => !/\/lightning\/o\/[^/?#]+\/new\b/.test(u.toString()), { timeout: 10_000 }).catch(() => {});
       }
       return;
+      } finally {
+        await settleAfterClick();
+      }
+    }
     // Not a bare selectOption(): that is an EXACT match against an option list that is very often
     // still being fetched, and its failure ("did not find some options") names neither the wanted
     // value nor the available ones. chooseLive shares its matching and its message with the
@@ -226,19 +246,52 @@ export async function runStepLive(
       }
       await chooseLive(page, await resolveLive(page, step.target!, "select"), step.value ?? "");
       return;
+    case "upload":
+      {
+      const assets = step.assets ?? (step.asset ? [step.asset] : []);
+      if (!assets.length) throw new Error(`upload step ${step.id} has no asset`);
+      const target = await resolveLive(page, step.target!, "upload");
+      // The spec's own rule (generator.ts): a run token in a file name is resolved when the step runs.
+      const tokens = replayTokens.get(page) ?? replayContext();
+      const named = (name: string) => hasRunToken(name) ? resolveRunTokens(name, tokens) : name;
+      if (step.uploadMode === "drop") {
+        const transfer = await page.evaluateHandle((files) => {
+          const dt = new DataTransfer();
+          for (const f of files) {
+            const raw = atob(f.base64);
+            const bytes = new Uint8Array(raw.length);
+            for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+            dt.items.add(new File([bytes], f.name, { type: f.mimeType }));
+          }
+          return dt;
+        }, assets.map((a) => ({ name: named(a.fileName), mimeType: a.mimeType, base64: readTestAsset(a.ref).toString("base64") })));
+        try {
+          for (const event of ["dragenter", "dragover", "drop"]) await target.dispatchEvent(event, { dataTransfer: transfer });
+        } finally { await transfer.dispose(); }
+      } else {
+        await target.setInputFiles(assets.map((a) => ({
+          name: named(a.fileName), mimeType: a.mimeType, buffer: readTestAsset(a.ref),
+        })));
+      }
+      return;
+      }
     case "check":
       // The spec's own rule (generator.ts isNamedToggle): a named radio or checkbox by role and name.
       if (isNamedToggle(step.target)) {
-        await page.getByRole(step.target!.role as "radio" | "checkbox", { name: step.target!.name!, exact: true }).first().check({ force: true });
+        const box = page.getByRole(step.target!.role as "radio" | "checkbox", { name: step.target!.name!, exact: true }).first();
+        if (step.value === "false") await box.uncheck({ force: true });
+        else await box.check({ force: true });
         return;
       }
       {
         // The spec's own rule (generator.ts): a box drawn over the input retries forced, on that error only.
         const box = await resolveLive(page, step.target!, "check");
-        await box.check({ timeout: 10_000 }).catch(async (e) => {
+        const setState = step.value === "false" ? box.uncheck.bind(box) : box.check.bind(box);
+        await setState({ timeout: 10_000 }).catch(async (e) => {
           if (!/intercepts pointer events|did not change its state/.test(String(e))) throw e;
-          if (!(await box.isChecked())) await box.evaluate((el) => (el as HTMLElement).click());
-          if (!(await box.isChecked())) throw e;
+          const wantChecked = step.value !== "false";
+          if ((await box.isChecked()) !== wantChecked) await box.evaluate((el) => (el as HTMLElement).click());
+          if ((await box.isChecked()) !== wantChecked) throw e;
         });
         return;
       }
@@ -321,6 +374,9 @@ export interface ReplayResult {
   /** TD-162: what the page itself marks as an error at capture time (`captureErrorMarkers`). Only a
    *  replay asked for `errorSignals` reads it; optional for the same cached-forever reason. */
   errorMarkers?: ErrorMarker[];
+  /** The page's <title> at capture time. Read by ASSERTION_LIVE_VERIFY (title_* checks). Optional for
+   *  the same cached-forever reason as `pageTextRaw`: an older entry has none, and the check skips it. */
+  title?: string;
 }
 
 /** Options for a replay. Each one changes what is captured, so each one used is a cache-key part. */
@@ -434,12 +490,17 @@ export function walkCacheKey(
   // only when asked for, so every existing key is unchanged. :2 — Phase A also reads page-level
   // alerts that are new after the last interaction; a :1 walk lacks them.
   if (options.errorSignals) keyParts.push("error-signals:2");
+  // TD-222: an older walk may have typed the real login into another form. Only walks with an account.
+  if (creds) keyParts.push("login-fields:1");
   // D-63: a walk signed in through an org connection carries `${env:SF_FRONTDOOR_URL}`, the same
   // string for every connection; the key names the org it signed into. Absent on every other run.
   const frontdoor = currentFrontdoor();
   if (frontdoor) keyParts.push(`sf-frontdoor:${frontdoor.instanceHost}`);
   // A walk that waited for a text can hold content an immediate one missed. Only when asked for.
   if (options.waitForText) keyParts.push(`wait-text:${options.waitForText}`);
+  // PERSONAS_ENABLED: a walk signed in as one set of accounts is never served to another. Only for a
+  // prefix that has personas, so every other walk keeps its exact key.
+  if (prefix.some((s) => s.persona)) keyParts.push(...personaCacheDimension());
   return makeCacheKey(...keyParts);
 }
 
@@ -502,8 +563,13 @@ async function replayAndSnapshot(
     // localised page than the AppModel it is being checked against. One page, so the options go
     // on newPage() — not newContext() + context.newPage(), which would lose sessionStorage
     // (TD-41 / D-23) on exactly the authenticated flows this function exists to replay.
-    const page = await browser.newPage(browserContextOptions());
+    let page = await browser.newPage(browserContextOptions());
     prepareReplayPage(page, prefix);
+    // PERSONAS_ENABLED: each persona walks in its own page and context (browser.newPage makes one),
+    // signed in once with its login block and its own credentials from the run rail — the same
+    // isolation the generated spec uses, so the walk reaches the pages each persona really sees.
+    const runPersonas = prefix.some((s) => s.persona) ? currentRunPersonas() : null;
+    const personaPages = new Map<string, Page>();
     // Only a screen capture reads this; counting from the first request so a fetch a click starts
     // is seen even if it began before the capture's own wait does.
     // Phase 1 (NETWORK_SETTLE_ENABLED): the long-poll-aware tracker replaces the old one, and is
@@ -520,14 +586,34 @@ async function replayAndSnapshot(
     const lastInteraction = options.errorSignals ? lastInteractionIndex(prefix) : -1;
     let pageAlertsBefore: string[] | undefined;
     for (let i = 0; i < prefix.length; i++) {
+      const step = prefix[i];
+      if (runPersonas && step.persona && (i === 0 || prefix[i - 1].persona !== step.persona)) {
+        let personaPage = personaPages.get(step.persona);
+        if (!personaPage) {
+          // The first persona keeps the walk's own page when no default-user step came before it.
+          personaPage = personaPages.size === 0 && !prefix.slice(0, i).some((s) => !s.persona)
+            ? page
+            : await browser.newPage(browserContextOptions());
+          if (personaPage !== page) { prepareReplayPage(personaPage, prefix); if (settleOn) trackNetwork(personaPage); }
+          personaPages.set(step.persona, personaPage);
+          const def = runPersonas.defs.find((d) => d.name === step.persona);
+          const personaCreds = runPersonas.creds.get(step.persona);
+          for (const loginStep of def?.login ?? []) {
+            await runStepLive(personaPage, loginStep, model.baseUrl, personaCreds, fieldMap, "full", true);
+            if (isAuthTriggeringStep(loginStep)) await waitForAuthSettle(personaPage);
+          }
+        }
+        page = personaPage;
+        await page.bringToFront().catch(() => {});
+      }
       if (i === prefix.length - 1) urlBeforeLastStep = page.url();
       if (i === lastInteraction) pageAlertsBefore = await pageAlertTexts(page);
-      const step = prefix[i];
       // Value-first, matching runStepLive and lastFillIndexByKind. All three have to agree about
       // which fills are credential fills or `isFinalAttempt` is computed against a different set
       // of steps than the substitution uses. TD-84.
       const kind = credentialKindForStep(step, fieldMap);
-      const isFinalAttempt = kind ? lastOfKind.get(kind) === i : true;
+      // A step that already holds the reference is typed as the real value, as the spec does.
+      const isFinalAttempt = kind && !isEnvValueRef(step.value) ? lastOfKind.get(kind) === i : true;
       if (kind && creds && isFinalAttempt) credentialFill = { url: page.url(), target: step.target };
       await runStepLive(page, step, model.baseUrl, creds, fieldMap, policy, isFinalAttempt);
       // After an auth‑triggering step (click/press on a login‑verb button),
@@ -723,13 +809,23 @@ async function replayAndSnapshot(
     // cached under runs/_cache and its pageModel ends up inside 04-ir.json, both of which the
     // server exposes as static files. No-op for the public demo accounts.
     const result = redactCredentials<ReplayResult>(
-      { reachedUrl, pageModel, pageText, pageTextRaw, ...(tab !== undefined ? { tab } : {}),
+      { reachedUrl, pageModel, pageText, pageTextRaw, title, ...(tab !== undefined ? { tab } : {}),
         ...(errorMarkers !== undefined ? { errorMarkers } : {}) }, creds);
     if (isCacheableResult(result)) llmCacheSet(cacheKey, result, WALK_CACHE_NS);
     return result;
   } finally {
     await browser.close();
   }
+}
+
+/**
+ * ASSERTION_LIVE_VERIFY_ENABLED (assertionVerify.ts): the page as it stands after `prefix`, read from the
+ * same cached walk every other check here uses. Additive: a thin export of the private walk.
+ */
+export function snapshotAfter(
+  model: AppModel, prefix: Step[], creds?: Credentials, policy: CredentialPolicy = "full", options: ReplayOptions = {},
+): Promise<ReplayResult> {
+  return replayAndSnapshot(model, prefix, creds, policy, options);
 }
 
 /**
@@ -1049,7 +1145,8 @@ export async function groundTerminalTextAssertion(
   replayOptions: ReplayOptions = {},
 ): Promise<{ ir: IR; grounded: boolean; corrected: boolean }> {
   const last = ir.steps[ir.steps.length - 1];
-  if (!isPureTextAssertion(last)) return { ir, grounded: false, corrected: false };
+  // Missing text is the expected result of a hidden assertion. Keep the original target for Playwright.
+  if (!last || last.assertion === "hidden" || !isPureTextAssertion(last)) return { ir, grounded: false, corrected: false };
 
   const prefix = ir.steps.slice(0, -1);
   if (!prefix.length) return { ir, grounded: false, corrected: false };
@@ -1100,7 +1197,7 @@ export async function groundTerminalTextAssertion(
   // element reading "Thank you for your order!" fails at run time, and treating it as confirmed
   // is the bug this whole function exists to close. A whole line is the closest proxy for "the
   // element's entire text" that body text affords. Every other eligible kind (`text_contains`,
-  // `visible`, `hidden`) is substring-shaped, so plain containment is the right test for them.
+  // `visible`) is substring-shaped, so plain containment is the right test for them.
   const wholeElementMatch = last.assertion === "text_equals";
   // For a substring-shaped assertion the RENDERED text counts too: textContent does not enter shadow
   // roots, where Lightning draws its toasts, so "was created" read as absent and was "corrected" into

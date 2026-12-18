@@ -1,0 +1,518 @@
+[
+ {
+  "id": "journey:t34",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Confirmation"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on button \"Add to cart\"",
+   "Check that heading \"Oranges, 1 kg\" appears on the page",
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Cart\"",
+   "Check that heading \"Checkout\" appears on the page",
+   "Click on button \"Continue\"",
+   "Check that heading \"Delivery\" appears on the page",
+   "Check checkbox \"Deliver to a different person?\"",
+   "Type \"Omar Verma\" into textbox \"Full name\"",
+   "Type \"1 Market Street\" into textbox \"Street address\"",
+   "Type \"Test entry\" into textbox \"City\"",
+   "Type \"Omar Verma\" into textbox \"Recipient name\"",
+   "Type \"+1{{phone}}\" into textbox \"Recipient phone\"",
+   "Type \"94105\" into textbox \"PIN code\"",
+   "Uncheck checkbox \"Deliver to a different person?\"",
+   "Click on button \"Continue\"",
+   "Check that heading \"Payment\" appears on the page",
+   "Check radio \"Cash on delivery\"",
+   "Check radio \"Test card\"",
+   "Check radio \"Cash on delivery\"",
+   "Click on button \"Place order\"",
+   "Check that heading \"Confirmation\" appears on the page"
+  ]
+ },
+ {
+  "id": "journey:t32",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Payment"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on button \"Add to cart\"",
+   "Check that heading \"Oranges, 1 kg\" appears on the page",
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Cart\"",
+   "Check that heading \"Checkout\" appears on the page",
+   "Click on button \"Continue\"",
+   "Check that heading \"Delivery\" appears on the page",
+   "Check checkbox \"Deliver to a different person?\"",
+   "Click on button \"Continue\"",
+   "Type \"Omar Verma\" into textbox \"Full name\"",
+   "Type \"1 Market Street\" into textbox \"Street address\"",
+   "Type \"Test entry\" into textbox \"City\"",
+   "Type \"Omar Verma\" into textbox \"Recipient name\"",
+   "Type \"+1{{phone}}\" into textbox \"Recipient phone\"",
+   "Type \"94105\" into textbox \"PIN code\"",
+   "Uncheck checkbox \"Deliver to a different person?\"",
+   "Click on button \"Continue\"",
+   "Check that heading \"Payment\" appears on the page"
+  ]
+ },
+ {
+  "id": "journey:t3",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Citrus"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Check that heading \"Search results\" appears on the page",
+   "Click on link \"Oranges, 1 kg\"",
+   "Check that heading \"Oranges, 1 kg\" appears on the page",
+   "Click on link \"citrus\"",
+   "Check that heading \"Citrus\" appears on the page"
+  ]
+ },
+ {
+  "id": "reach:s2",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Search results"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Check that heading \"Search results\" appears on the page"
+  ]
+ },
+ {
+  "id": "reach:s3",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Oranges, 1 kg"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Check that heading \"Oranges, 1 kg\" appears on the page"
+  ]
+ },
+ {
+  "id": "reach:s4",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Citrus"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on link \"citrus\"",
+   "Check that heading \"Citrus\" appears on the page"
+  ]
+ },
+ {
+  "id": "reach:s5",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Fruits"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Fruits\"",
+   "Check that heading \"Fruits\" appears on the page"
+  ]
+ },
+ {
+  "id": "reach:s6",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Dairy"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Dairy\"",
+   "Check that heading \"Dairy\" appears on the page"
+  ]
+ },
+ {
+  "id": "reach:s7",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Sign in"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Cart\"",
+   "Check that heading \"Sign in\" appears on the page"
+  ]
+ },
+ {
+  "id": "reach:s8",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Checkout"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Cart\"",
+   "Check that heading \"Checkout\" appears on the page"
+  ]
+ },
+ {
+  "id": "reach:s9",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Your orders"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on button \"Add to cart\"",
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Account\"",
+   "Click on menuitem \"Orders\"",
+   "Check that heading \"Your orders\" appears on the page"
+  ]
+ },
+ {
+  "id": "reach:s10",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Saved addresses"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on button \"Add to cart\"",
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Account\"",
+   "Click on menuitem \"Addresses\"",
+   "Check that heading \"Saved addresses\" appears on the page"
+  ]
+ },
+ {
+  "id": "dialog:s3.6",
+  "expect": {
+   "type": "element_visible",
+   "role": "dialog",
+   "name": "Check delivery PIN"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on tab \"Delivery\"",
+   "Click on button \"Check PIN\"",
+   "Check that dialog \"Check delivery PIN\" appears on the page"
+  ]
+ },
+ {
+  "id": "change:s3.2",
+  "expect": {
+   "type": "element_visible",
+   "role": "link",
+   "name": "Fruits"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on button \"Decrease quantity\"",
+   "Check that link \"Fruits\" appears on the page"
+  ]
+ },
+ {
+  "id": "change:s3.5",
+  "expect": {
+   "type": "element_visible",
+   "role": "button",
+   "name": "Check PIN"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on tab \"Delivery\"",
+   "Check that button \"Check PIN\" appears on the page"
+  ]
+ },
+ {
+  "id": "submit:t32",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Payment"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on button \"Add to cart\"",
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Cart\"",
+   "Click on button \"Continue\"",
+   "Check checkbox \"Deliver to a different person?\"",
+   "Click on button \"Continue\"",
+   "Type \"Omar Verma\" into textbox \"Full name\"",
+   "Type \"1 Market Street\" into textbox \"Street address\"",
+   "Type \"Test entry\" into textbox \"City\"",
+   "Type \"Omar Verma\" into textbox \"Recipient name\"",
+   "Type \"+1{{phone}}\" into textbox \"Recipient phone\"",
+   "Type \"94105\" into textbox \"PIN code\"",
+   "Uncheck checkbox \"Deliver to a different person?\"",
+   "Click on button \"Continue\"",
+   "Check that heading \"Payment\" appears on the page"
+  ]
+ },
+ {
+  "id": "required:s3.7",
+  "expect": {
+   "type": "text_visible",
+   "text": "Sorry, we do not deliver to that PIN yet"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on tab \"Delivery\"",
+   "Click on button \"Check PIN\"",
+   "Click on button \"Check\"",
+   "Check that the text \"Sorry, we do not deliver to that PIN yet\" is displayed"
+  ]
+ },
+ {
+  "id": "coupon-invalid:s8:Coupon code",
+  "expect": null,
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Cart\"",
+   "Type \"INVALID-CODE\" into textbox \"Coupon code\"",
+   "Click on button \"Apply coupon\"",
+   "Check that the text \"X\" is displayed"
+  ]
+ },
+ {
+  "id": "coupon-valid:s8:Coupon code",
+  "expect": null,
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Cart\"",
+   "Type \"${env:TEST_SECRET_INPUT}\" into textbox \"Coupon code\"",
+   "Click on button \"Apply coupon\"",
+   "Check that the text \"X\" is displayed"
+  ]
+ },
+ {
+  "id": "reveal:s11.1",
+  "expect": {
+   "type": "element_visible",
+   "role": "textbox",
+   "name": "Recipient name"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on button \"Add to cart\"",
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Cart\"",
+   "Click on button \"Continue\"",
+   "Check checkbox \"Deliver to a different person?\"",
+   "Check that textbox \"Recipient name\" appears on the page"
+  ]
+ },
+ {
+  "id": "required:s11.2",
+  "expect": {
+   "type": "text_visible",
+   "text": "Enter your full name"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on button \"Add to cart\"",
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Cart\"",
+   "Click on button \"Continue\"",
+   "Check checkbox \"Deliver to a different person?\"",
+   "Click on button \"Continue\"",
+   "Check that the text \"Enter your full name\" is displayed"
+  ]
+ },
+ {
+  "id": "required:s11.3",
+  "expect": {
+   "type": "text_visible",
+   "text": "Enter your full name"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on button \"Add to cart\"",
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Cart\"",
+   "Click on button \"Continue\"",
+   "Check checkbox \"Deliver to a different person?\"",
+   "Click on button \"Continue\"",
+   "Type \"Omar Verma\" into textbox \"Full name\"",
+   "Type \"1 Market Street\" into textbox \"Street address\"",
+   "Type \"Test entry\" into textbox \"City\"",
+   "Type \"Omar Verma\" into textbox \"Recipient name\"",
+   "Type \"+1{{phone}}\" into textbox \"Recipient phone\"",
+   "Type \"94105\" into textbox \"PIN code\"",
+   "Uncheck checkbox \"Deliver to a different person?\"",
+   "Check that the text \"Enter your full name\" is displayed"
+  ]
+ },
+ {
+  "id": "reveal:s12.1",
+  "expect": {
+   "type": "element_visible",
+   "role": "textbox",
+   "name": "Card number"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on button \"Add to cart\"",
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Cart\"",
+   "Click on button \"Continue\"",
+   "Check checkbox \"Deliver to a different person?\"",
+   "Click on button \"Continue\"",
+   "Type \"Omar Verma\" into textbox \"Full name\"",
+   "Type \"1 Market Street\" into textbox \"Street address\"",
+   "Type \"Test entry\" into textbox \"City\"",
+   "Type \"Omar Verma\" into textbox \"Recipient name\"",
+   "Type \"+1{{phone}}\" into textbox \"Recipient phone\"",
+   "Type \"94105\" into textbox \"PIN code\"",
+   "Uncheck checkbox \"Deliver to a different person?\"",
+   "Click on button \"Continue\"",
+   "Check radio \"Cash on delivery\"",
+   "Check radio \"Test card\"",
+   "Check that textbox \"Card number\" appears on the page"
+  ]
+ },
+ {
+  "id": "flow:s13",
+  "expect": {
+   "type": "element_visible",
+   "role": "heading",
+   "name": "Confirmation"
+  },
+  "steps": [
+   "Go to http://127.0.0.1:56297/login?next=%2Fcheckout",
+   "Type \"${env:TEST_USERNAME}\" into #email",
+   "Type \"${env:TEST_PASSWORD}\" into #password",
+   "Click on form:has(input[type=\"password\"]) button[type=\"submit\"]",
+   "Check that #password is not shown",
+   "Go to http://127.0.0.1:56297/",
+   "Click on button \"Search\"",
+   "Click on link \"Oranges, 1 kg\"",
+   "Click on button \"Add to cart\"",
+   "Go to http://127.0.0.1:56297/",
+   "Click on link \"Cart\"",
+   "Click on button \"Continue\"",
+   "Check checkbox \"Deliver to a different person?\"",
+   "Click on button \"Continue\"",
+   "Type \"Omar Verma\" into textbox \"Full name\"",
+   "Type \"1 Market Street\" into textbox \"Street address\"",
+   "Type \"Test entry\" into textbox \"City\"",
+   "Type \"Omar Verma\" into textbox \"Recipient name\"",
+   "Type \"+1{{phone}}\" into textbox \"Recipient phone\"",
+   "Type \"94105\" into textbox \"PIN code\"",
+   "Uncheck checkbox \"Deliver to a different person?\"",
+   "Click on button \"Continue\"",
+   "Check radio \"Cash on delivery\"",
+   "Check radio \"Test card\"",
+   "Check radio \"Cash on delivery\"",
+   "Click on button \"Place order\"",
+   "Check that heading \"Confirmation\" appears on the page"
+  ]
+ }
+]

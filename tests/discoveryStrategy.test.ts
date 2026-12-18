@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { chromium, type Browser, type Page } from "playwright";
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractDomModelFromPage, elementStrategy, domCacheKey } from "../src/stages/domDiscovery.js";
 import type { AppModel } from "../src/schema/appModel.js";
@@ -70,8 +70,9 @@ describe("elementStrategy reads DISCOVERY_LIVE_DOM, default off", () => {
         else if (e.name.endsWith(".ts") && /process\.env\.DISCOVERY_LIVE_DOM\b/.test(readFileSync(full, "utf8"))) hits.push(full);
       }
     };
-    walk(fileURLToPath(new URL("../src", import.meta.url)));
-    expect(hits.map((h) => h.split("/src/")[1])).toEqual(["stages/domDiscovery.ts"]);
+    const root = fileURLToPath(new URL("../src", import.meta.url));
+    walk(root);
+    expect(hits.map(h => relative(root, h).split(sep).join("/"))).toEqual(["stages/domDiscovery.ts"]);
   });
 });
 

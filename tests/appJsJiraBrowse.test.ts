@@ -2,14 +2,14 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 
 /**
- * D-87 — the "Browse Jira" panel in public/app.js keeps the platform's UI rules (CLAUDE.md rules 3
+ * D-95 — the "Browse Jira" panel in public/app.js keeps the platform's UI rules (CLAUDE.md rules 3
  * and 4), and starts runs only through the ordinary POST /api/runs.
  */
 
-const APP = readFileSync("public/app.js", "utf8");
-const CSS = readFileSync("public/style.css", "utf8");
+const APP = readFileSync("public/app.js", "utf8").replace(/\r\n/g, "\n"); // Windows checkouts have CRLF
+const CSS = readFileSync("public/style.css", "utf8").replace(/\r\n/g, "\n");
 
-const START = '// "Browse Jira" (D-87)';
+const START = '// "Browse Jira" (D-95)';
 const s = APP.indexOf(START);
 const e = APP.indexOf("\n}\n", APP.indexOf("function paintJiraBrowse"));
 const BLOCK = APP.slice(s, e);

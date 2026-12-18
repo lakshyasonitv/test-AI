@@ -42,7 +42,7 @@ const MAX_INLINE_BYTES = 12 * 1024 * 1024;
 /** Key screenshots per test, beyond the one where it failed. */
 const MAX_KEY_SHOTS = 6;
 
-export interface ApiCheckRow { object: string; field: string; expected: string; actual?: string; ok: boolean; note?: string }
+export interface ApiCheckRow { object: string; field: string; expected: string; actual?: string; ok: boolean; note?: string; notChecked?: boolean }
 
 export interface ReportCase {
   caseId: string;
@@ -194,6 +194,8 @@ function checkSentence(s: Step, ctx: RunTokenContext | null): string | null {
     case "title_contains": return `The page title contains "${value}"`;
     case "title_equals": return `The page title is "${value}"`;
     case "opens_url_contains": return `"${what}" opens an address containing "${value}"`;
+    case "alert_contains": return `The browser shows an alert saying "${value}"`;
+    case "count_equals": return `There are ${value} of "${what}" on the page`;
     case "hidden": return `"${what}" is no longer shown`;
     default: return t.text ? `The text "${what}" appears` : `"${what}" is shown`;
   }
@@ -359,7 +361,7 @@ function caseDetail(c: ReportCase, f: ReturnType<typeof caseFacts>, budget: { le
   const o = f.outcome;
   let box = "";
   if (o === "passed") {
-    const nothing = !f.checks.length && !f.api.length;
+    const nothing = !f.checks.length && !f.api.some((a) => !a.notChecked);
     box = `<div class="box passed"><p><b>Passed.</b> ${nothing
       ? "Every step ran, but this test made no check of the result, so the pass proves only that the steps could be done."
       : "Every check listed below held."}</p>${onlyChecksLogin(c.ir)
@@ -379,8 +381,10 @@ function caseDetail(c: ReportCase, f: ReturnType<typeof caseFacts>, budget: { le
   const checksHtml = f.checks.length ? `<p class="label">Checked on screen</p><ul class="checks">${f.checks.map((x) =>
     `<li class="${x.state}"><span class="m">${MARK[x.state as keyof typeof MARK]}</span>${esc(x.sentence)}${
       x.state === "not-reached" ? ` <span class="note">(not reached)</span>` : x.state === "failed" ? ` <span class="note">(failed)</span>` : ""}</li>`).join("")}</ul>` : "";
-  const apiHtml = f.api.length ? `<p class="label">Confirmed in Salesforce</p><ul class="checks">${f.api.map((a) =>
-    `<li class="${a.ok ? "held" : "failed"}"><span class="m">${a.ok ? MARK.held : MARK.failed}</span>${esc(objectLabel(a.object))} &middot; ${esc(a.field)}: expected "${esc(a.expected)}"${
+  const apiHtml = f.api.length ? `<p class="label">Confirmed in Salesforce</p><ul class="checks">${f.api.map((a) => a.notChecked
+    // A "not checked" row (salesforceOracles agentFormValues) is no mismatch: the form's object was unknown.
+    ? `<li class="not-reached"><span class="m">${MARK["not-reached"]}</span>${esc(a.object ? objectLabel(a.object) : "form object unknown")} &middot; not checked <span class="note">(${esc(a.note ?? "")})</span></li>`
+    : `<li class="${a.ok ? "held" : "failed"}"><span class="m">${a.ok ? MARK.held : MARK.failed}</span>${esc(objectLabel(a.object))} &middot; ${esc(a.field)}: expected "${esc(a.expected)}"${
       a.actual !== undefined ? `, Salesforce has "${esc(a.actual)}"` : ""}${a.note ? ` <span class="note">(${esc(a.note)})</span>` : ""}</li>`).join("")}</ul>` : "";
 
   // Key screenshots: after each check, where it failed (or the step before, when the failing step took
@@ -407,8 +411,9 @@ function caseDetail(c: ReportCase, f: ReturnType<typeof caseFacts>, budget: { le
     <div class="head"><h3>${esc(c.title)}</h3><span class="pill o-${o}">${OUTCOME_WORD[o]}</span></div>
     ${box}
     ${c.expected ? `<p class="label">What this test set out to show</p><div>${esc(real(c.expected, f.ctx))}</div>` : ""}
+    ${c.ir?.meta?.trialNote ? `<p class="label">Changed while building</p><div class="note">${esc(c.ir.meta.trialNote)}</div>` : ""}
     ${checksHtml}${apiHtml}
-    ${!f.checks.length && !f.api.length && o !== "passed" ? `<p class="label">Checks</p><p class="note">No check was reached.</p>` : ""}
+    ${!f.checks.length && !f.api.some((a) => !a.notChecked) && o !== "passed" ? `<p class="label">Checks</p><p class="note">No check was reached.</p>` : ""}
     ${c.whyItMatters ? `<p class="label">Why it matters</p><div class="note">${esc(c.whyItMatters)}</div>` : ""}
     ${shotsHtml}
   </section>`;

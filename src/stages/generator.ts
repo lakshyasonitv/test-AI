@@ -1,13 +1,15 @@
 import type { IR, Step } from "../schema/ir.js";
 import {
   resolveCode as locator, frameRootCode,
-  DOM_ORDER_FIELD_JS, FIELD_SELECTOR, VISIBLE_DIALOG_SELECTOR,
+  DOM_ORDER_FIELD_JS, DIALOG_PICK_JS, FIELD_SELECTOR, VISIBLE_DIALOG_SELECTOR,
   SELECTABLE_JS, OPTION_PROBE_JS, MATCH_OPTION_INDEX_JS, OPTION_ERROR_JS, SELECT_TIMEOUT_MS,
 } from "./targetResolver.js";
 import { isAuthTriggeringStep } from "./authSettle.js";
-import { isEnvValueRef } from "./credentials.js";
-import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
+import { isEnvValueRef, kindOfEnvVar } from "./credentials.js";
+import { personaDef, personaProblems, personasUsed, SESSION_RESET_CODE, startsPersonaBlock } from "./personas.js";
+import { FRONTDOOR_ENV, SECOND_USER_ENV, isFrontdoorRef, isSecondUserRef, personaFrontdoorEnv, personaFrontdoorSlug, recordRefIndex, recordRefObject, SF_DUPLICATE_CLOSE, SF_DUPLICATE_WARNING, SF_LOGIN_ERROR, SF_LOGIN_FORM, SF_RECORD_PAGES_JS } from "./salesforceFrontdoor.js";
 import { hasRunToken, isNamedToggle, RESOLVE_RUN_TOKENS_JS, SHOWN_NUMBER_JS } from "../text.js";
+import { otpPauseEnabled } from "../otpPrompts.js";
 
 const q = (s: string) => JSON.stringify(s);
 
@@ -23,6 +25,8 @@ const q = (s: string) => JSON.stringify(s);
  * an unbounded ladder reached ~113s for a single click and blew the executor's kill timer. Scaling
  * them with this knob would re-open that.
  */
+/** ACTION_SETTLE_ENABLED (default off): wrap every click in armActionSettle (a ~350 ms grace + navigation wait). */
+function actionSettleEnabled(): boolean { return process.env.ACTION_SETTLE_ENABLED === "true"; }
 const ASSERT_TIMEOUT_MS = Number(process.env.ASSERTION_TIMEOUT_MS) || 10_000;
 
 /** The code for a fill/select value. A user's own credential arrives as an env-reference
@@ -37,6 +41,9 @@ const valueCode = (value: string | undefined): string => {
   if (hasRunToken(value)) return `resolveRunTokens(${q(value ?? "")}, RUN_CTX)`;
   return q(value ?? "");
 };
+import { VacuousAssertionError } from "./vacuousAssertionError.js";
+export { VacuousAssertionError };
+
 const escapeRe = (s: string) =>
   s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -57,13 +64,26 @@ function emitAssert(step: Step): string {
   // the user has no reason to doubt. Fail loudly instead of lying quietly.
   if (step.assertion === "url_contains" || step.assertion === "text_contains" ||
       step.assertion === "text_equals" || step.assertion === "title_contains" ||
-      step.assertion === "title_equals" || step.assertion === "opens_url_contains") {
+      step.assertion === "title_equals" || step.assertion === "opens_url_contains" || step.assertion === "count_equals" ||
+      step.assertion === "alert_contains") {
     if (!comparisonValue(step).trim()) {
-      throw new Error(
+      throw new VacuousAssertionError(
         `Step ${step.id}: "${step.assertion}" has no comparison value, which would assert ` +
         `nothing at all (it matches any page). Refusing to emit a vacuous assertion.`
       );
     }
+  }
+
+  // "This text is shown on the page", with no element named: what the recorder saves when a person
+  // (or a live trial) checks text that has no nameable control of its own (recorder.ts assert_text).
+  // It used to reach `t.role` below with no target and throw, so such a recording could be saved but
+  // neither previewed as a script nor replayed. The text must be VISIBLE, not merely in the DOM, and
+  // `.and(':visible')` comes BEFORE `.first()`: a hidden copy earlier in the DOM (a collapsed tab, a
+  // template) would otherwise be the one polled, and the check would fail on a page that shows the
+  // text (the same order rule as case "visible" below).
+  if (!t && (step.assertion === "text_contains" || step.assertion === "text_equals")) {
+    const exact = step.assertion === "text_equals" ? ", { exact: true }" : "";
+    return `  await expect(page.getByText(${valueCode(comparisonValue(step))}${exact}).and(page.locator(':visible')).first()).toBeVisible({ timeout: ${ASSERT_TIMEOUT_MS} });`;
   }
 
   // A record field's VALUE (Target.field, Phase A): read inside that field's own block, never as text
@@ -83,6 +103,13 @@ function emitAssert(step: Step): string {
   }
 
   switch (step.assertion) {
+    // An exact number of visible elements with this role and name (an agent run's count check).
+    case "count_equals":
+      if (t.css) {
+        const css = hasRunToken(t.css) ? `resolveRunTokens(${q(t.css)}, RUN_CTX)` : q(t.css);
+        return `  await expect(${frameRootCode(t)}.locator(${css})).toHaveCount(${Number(step.value) || 0}, { timeout: ${ASSERT_TIMEOUT_MS} });`;
+      }
+      return `  await expect(page.getByRole(${q(t.role ?? "")} as any, { name: ${q(t.name ?? "")}, exact: true }).and(page.locator(':visible'))).toHaveCount(${Number(step.value) || 0}, { timeout: ${ASSERT_TIMEOUT_MS} });`;
     case "visible": {
       // .and(page.locator(':visible')) narrows to elements Playwright considers visible RIGHT
       // NOW, evaluated at query time, before toBeVisible()'s own poll starts. Without it, a
@@ -177,6 +204,11 @@ function emitAssert(step: Step): string {
 
     case "title_equals":
       return `  await expect(page).toHaveTitle(${q(comparisonValue(step))}, { timeout: ${ASSERT_TIMEOUT_MS} });`;
+
+    // Page-level: the alert the nearest earlier non-assert step raised. The listener was armed BEFORE
+    // that step (generateSpec: alertArmIndexes), so the alert is caught however fast it fires.
+    case "alert_contains":
+      return `  await expectAlert(page, ${valueCode(comparisonValue(step))}, ${ASSERT_TIMEOUT_MS});`;
 
     // Clicks the link and reads the addresses it opens: in a new tab (a custom link's "new window") or
     // this page. Every page request is kept, redirects included, so the link's own address counts even
@@ -592,6 +624,151 @@ async function waitForAuthSettle(page) {
 `;
 
 // -----------------------------------------------------------------------------
+// Navigation-aware action settle helper
+// -----------------------------------------------------------------------------
+
+const ACTION_SETTLE_HELPER = `
+function armActionSettle(page, graceMs = 350, loadTimeoutMs = 10000) {
+  const startUrl = page.url();
+  let mainFrameNavigated = false;
+  let openedPage;
+  const context = page.context();
+  const onFrameNavigated = frame => {
+    if (frame === page.mainFrame()) mainFrameNavigated = true;
+  };
+  const onPage = candidate => {
+    if (candidate !== page && !openedPage) openedPage = candidate;
+  };
+  page.on("framenavigated", onFrameNavigated);
+  context.on("page", onPage);
+
+  return async () => {
+    try {
+      await page.waitForTimeout(graceMs).catch(() => {});
+      const changed = mainFrameNavigated || page.url() !== startUrl || Boolean(openedPage);
+      if (!changed) return;
+      const destination = openedPage || page;
+      await destination.waitForLoadState("domcontentloaded", { timeout: loadTimeoutMs }).catch(() => {});
+      await destination.waitForTimeout(100).catch(() => {});
+    } finally {
+      page.off("framenavigated", onFrameNavigated);
+      context.off("page", onPage);
+    }
+  };
+}
+`;
+
+// -----------------------------------------------------------------------------
+// Alert watch — the `alert_contains` assertion
+// -----------------------------------------------------------------------------
+
+/**
+ * The rule: an `assert` step with assertion "alert_contains" checks the native `window.alert` the
+ * nearest EARLIER non-assert step raised. Only that step is watched: generateSpec emits
+ * `armAlertWatch(page)` at the top of it, and only when an alert_contains follows it, so a spec with
+ * no such assertion has no dialog listener at all and is byte-for-byte what it was.
+ *
+ * WHY A LISTENER ARMED BEFORE THE ACTION, NOT A WAIT AFTER IT: an alert fired inside a click handler
+ * is gone by the time the click returns. Playwright dismisses a dialog nobody listens for, and gives
+ * no way to ask afterwards what it said. Registering afterwards would miss every fast alert.
+ *
+ * THE LISTENER MUST ANSWER THE DIALOG. Once ANY "dialog" listener exists, Playwright stops
+ * auto-dismissing, and an unanswered alert freezes the page for good (the click would hang). The
+ * handler therefore answers every dialog with the same result as Playwright's own default, which
+ * dismisses every dialog except beforeunload (accepted); dismissing and accepting an alert are
+ * equivalent, so an alert is accepted here. A confirm or prompt is dismissed. It records what it saw.
+ * It is a `page.on`, not a `once`: a second dialog in the same action must not be left unanswered.
+ *
+ * WHAT IS AND IS NOT GUARANTEED about a stale alert (one raised by an EARLIER step):
+ *  - Guaranteed: each arm removes the page's previous watch, so a check reads only dialogs seen since
+ *    its own arm. An earlier alert that fired BEFORE the arm is never found by a later check.
+ *  - Mitigated, not guaranteed: an earlier step's alert can fire LATE (after a fetch, a timer), and
+ *    would then land in the next step's watch. So armAlertWatch first lets the previous step finish:
+ *    it waits until none of the page's fetch/XHR requests is in flight (tracked from page creation;
+ *    ones open over ALERT_REQUEST_LONG_MS are ignored; capped at ALERT_IDLE_CAP_MS) and then a quiet
+ *    window of ALERT_QUIET_MS during which no listener exists, so Playwright's default dismisses any
+ *    late dialog unrecorded. Only then does it arm. Not `networkidle`: Playwright fires that once per
+ *    document, so it returns at once after page load (TD-219).
+ *  - Known limit: an alert that fires later than the request wait plus the quiet window after the earlier
+ *    step's own settle (a bare setTimeout of more than about half a second) can still be taken for the
+ *    watched step's. tests/alertAssertion.e2e.test.ts pins the exact boundary.
+ *  - The watched step is the nearest earlier step that can raise a dialog: `wait` and `assert`
+ *    steps are skipped (a wait between a click and the check must not take the arm).
+ *
+ * ONLY window.alert COUNTS. A confirm() or prompt() is a different thing for the user (it asks a
+ * question), so it fails the check with a message that names the type instead of passing or timing out blind.
+ *
+ * Deliberately no `page.evaluate`, no inner named functions (TD-40's `__name` trap).
+ */
+const ALERT_QUIET_MS = 500;
+// Mirrors networkSettle.ts: a request open longer than this is a background stream, not page content.
+const ALERT_REQUEST_LONG_MS = 3000;
+const ALERT_IDLE_CAP_MS = 3000;
+const ALERT_WATCH_HELPER = `
+const alertWatches = new WeakMap();
+const alertRequests = new WeakMap();
+// Counts the page's fetch/XHR requests from the moment the page exists (test.beforeEach below), so the
+// previous step's own request is already in the table when the next step arms. Playwright fires
+// "networkidle" once per document, so it cannot say whether a request started by a click has finished (TD-219).
+function trackAlertRequests(page) {
+  if (alertRequests.has(page)) return;
+  const open = new Map();
+  alertRequests.set(page, open);
+  const streams = ["/cometd", "/streaming", "long-poll", "longpoll", "/eventsource", "/sse", "/socket"];
+  page.on("request", (r) => {
+    const type = r.resourceType();
+    if (type !== "fetch" && type !== "xhr") return;
+    const url = r.url().toLowerCase();
+    if (streams.some((s) => url.includes(s))) return;
+    open.set(r, Date.now());
+  });
+  page.on("requestfinished", (r) => { open.delete(r); });
+  page.on("requestfailed", (r) => { open.delete(r); });
+}
+test.beforeEach(async ({ page }) => { trackAlertRequests(page); });
+async function armAlertWatch(page) {
+  const previous = alertWatches.get(page);
+  if (previous) page.off("dialog", previous.onDialog);
+  // Let the previous step finish first (see the helper's comment): no listener is registered here, so a
+  // late dialog from that step is dismissed by Playwright's default and never recorded. First every request
+  // that is not a long-lived stream finishes (capped), then the quiet window.
+  trackAlertRequests(page);
+  const open = alertRequests.get(page);
+  const idleDeadline = Date.now() + ${ALERT_IDLE_CAP_MS};
+  while (Date.now() < idleDeadline) {
+    const now = Date.now();
+    let inFlight = 0;
+    for (const startedAt of open.values()) if (now - startedAt < ${ALERT_REQUEST_LONG_MS}) inFlight++;
+    if (inFlight === 0) break;
+    await page.waitForTimeout(100);
+  }
+  await page.waitForTimeout(${ALERT_QUIET_MS});
+  const watch = { seen: [], onDialog: undefined };
+  watch.onDialog = async (dialog) => {
+    watch.seen.push({ type: dialog.type(), message: dialog.message() });
+    if (dialog.type() === "alert" || dialog.type() === "beforeunload") await dialog.accept().catch(() => {});
+    else await dialog.dismiss().catch(() => {});
+  };
+  page.on("dialog", watch.onDialog);
+  alertWatches.set(page, watch);
+}
+async function expectAlert(page, expected, timeoutMs) {
+  const watch = alertWatches.get(page);
+  if (!watch) throw new Error("Expected an alert saying \\"" + expected + "\\", but no earlier step was watching for one.");
+  const squash = (s) => String(s).replace(/\\s+/g, " ").trim();
+  const wanted = squash(expected);
+  const matches = () => watch.seen.some((d) => d.type === "alert" && squash(d.message).includes(wanted));
+  const deadline = Date.now() + timeoutMs;
+  while (!matches() && Date.now() < deadline) await page.waitForTimeout(50);
+  if (matches()) return;
+  const alerts = watch.seen.filter((d) => d.type === "alert");
+  if (alerts.length) throw new Error("Expected an alert saying \\"" + expected + "\\", but the alert said \\"" + alerts.map((d) => d.message).join("\\" / \\"") + "\\".");
+  if (watch.seen.length) throw new Error("Expected an alert (window.alert) saying \\"" + expected + "\\", but the page showed a " + watch.seen[0].type + " dialog (\\"" + watch.seen[0].message + "\\") instead. Only window.alert counts.");
+  throw new Error("Expected an alert saying \\"" + expected + "\\", but the page showed no alert within " + timeoutMs + "ms.");
+}
+`;
+
+// -----------------------------------------------------------------------------
 // Screenshot helper — capture a frame that is actually worth looking at
 // -----------------------------------------------------------------------------
 
@@ -770,7 +947,10 @@ const SCOPE_HELPER = `
 async function scopeOf(page) {
   const dialogs = page.locator(${JSON.stringify(VISIBLE_DIALOG_SELECTOR)});
   try {
-    if (await dialogs.count() > 0) return dialogs.last();
+    if (await dialogs.count() > 0) {
+      const i = await dialogs.evaluateAll(${DIALOG_PICK_JS});
+      if (i >= 0) return dialogs.nth(i);
+    }
   } catch (e) {}
   return page.locator('body');
 }
@@ -901,7 +1081,6 @@ async function lookupPick(page, target, value, root) {
     while (!(await isOpen()) && Date.now() < openBy) await page.waitForTimeout(100);
     if (!(await isOpen())) await target.click({ timeout: ${SELECT_TIMEOUT_MS} });
   }
-  if (value) await target.fill(value, { timeout: ${SELECT_TIMEOUT_MS} });
   // An action row ("New Campaign", "Show all results", the "Recent Items" heading) is never a record;
   // Lightning marks its actions with data-value="action...". A record may itself be named "New
   // Campaign x" (run 2026-11-03T05-42-52-539Z-8f96a6d6), so only a bare "New <Object>" counts as one.
@@ -926,6 +1105,17 @@ async function lookupPick(page, target, value, root) {
       await page.waitForTimeout(150);
     }
   };
+  if (want) {
+    // An exact recent record can already be selected. Typing first starts an asynchronous
+    // refresh that can remove that very option between observing it and clicking it.
+    const recent = own?.getByRole("option", { name: value, exact: true });
+    if (recent && isRecord(value) && await recent.count() === 1 && await recent.isVisible()
+      && !(await recent.getAttribute("data-value") || "").startsWith("action")) {
+      await recent.click({ timeout: ${SELECT_TIMEOUT_MS} });
+      return;
+    }
+    await target.fill(value, { timeout: ${SELECT_TIMEOUT_MS} });
+  }
   await settle(want ? 5000 : ${SELECT_TIMEOUT_MS});
   // A record created seconds ago is not in Salesforce's search index yet, so typing its name finds
   // nothing (run 2026-11-03T08-05-18-274Z-12e7be67); its record page was just open, so the lookup's
@@ -1155,12 +1345,11 @@ async function safeClick(page, role, name, nth) {
 // Emit one IR step
 // -----------------------------------------------------------------------------
 
-/** Salesforce's login page after a frontdoor sign-in, inlined into the spec (which cannot import
- *  it): the same selector and message as openFrontdoor's in salesforceFrontdoor.ts. */
-const SF_LOGIN_FORM = 'input[type="password"], input#username, input[name="username"], #Login';
-const SF_LOGIN_ERROR = "The Salesforce org connection did not sign in: Salesforce showed its login page. The connection has expired or was revoked (another Testbench server refreshing the same connection does this). Click Connect org and run again.";
+// Salesforce's login page after a frontdoor sign-in (SF_LOGIN_FORM) and the refusal message
+// (SF_LOGIN_ERROR) are imported from salesforceFrontdoor.ts and inlined into the spec as TEXT (the
+// spec cannot import): one copy, so replay.ts can recognise a refused sign-in by its message (D-87).
 
-function emitStep(step: Step, baseUrl: string): string {
+function emitStep(step: Step, baseUrl: string, projectLoginOrigin?: string): string {
   let code: string;
 
   // Handle preAction (e.g., hover to reveal dropdown)
@@ -1205,6 +1394,17 @@ function emitStep(step: Step, baseUrl: string): string {
         code += `  if (!process.env.${SECOND_USER_ENV}) throw new Error("${SECOND_USER_ENV} is not set: this test acts as a second user of the org (connect that user and run again).");\n`;
         code += `  await page.goto(process.env.${SECOND_USER_ENV}, { waitUntil: "domcontentloaded", timeout: 60000 });\n`;
         code += `  await page.waitForURL((u) => !u.pathname.toLowerCase().includes("frontdoor.jsp"), { timeout: 60000 }).catch(() => {});\n`;
+        break;
+      }
+      // PERSONAS on an org-connection run: this persona signs in through its OWN connection — the same
+      // code as the run's own frontdoor below, reading the persona's env name.
+      const personaSlugHere = personaFrontdoorSlug(u);
+      if (personaSlugHere) {
+        const env = personaFrontdoorEnv(personaSlugHere);
+        code += `  if (!process.env.${env}) throw new Error("${env} is not set: this persona signs in through its own Salesforce org connection (connect that user and run again).");\n`;
+        code += `  await page.goto(process.env.${env}, { waitUntil: "domcontentloaded", timeout: 60000 });\n`;
+        code += `  await page.waitForURL((u) => !u.pathname.toLowerCase().includes("frontdoor.jsp"), { timeout: 60000 }).catch(() => {});\n`;
+        code += `  if ((new URL(page.url()).searchParams.has("ec") && new URL(page.url()).searchParams.has("startURL")) || await page.locator(${q(SF_LOGIN_FORM)}).first().isVisible().catch(() => false)) throw new Error(${q(SF_LOGIN_ERROR)});`;
         break;
       }
       if (isFrontdoorRef(u)) {
@@ -1283,11 +1483,19 @@ function emitStep(step: Step, baseUrl: string): string {
         code += `${more ? "" : "  "}await ${locator(t)}.click({ timeout: ${ASSERT_TIMEOUT_MS} });`;
       }
       if (more) code += " }";
-      code += `\n  await page.waitForLoadState("domcontentloaded", { timeout: ${ASSERT_TIMEOUT_MS} }).catch(() => {});`;
+      // ACTION_SETTLE_ENABLED off: the original post-click wait (restored from before af728d7). On, the
+      // click is wrapped in armActionSettle instead (see generateSpec).
+      if (!actionSettleEnabled()) code += `
+  await page.waitForLoadState("domcontentloaded", { timeout: ${ASSERT_TIMEOUT_MS} }).catch(() => {});`;
       break;
     }
 
     case "fill":
+      if (projectLoginOrigin && kindOfEnvVar(isEnvValueRef(step.value))) {
+        const checkOrigin = `if (new URL(page.url()).origin !== ${q(projectLoginOrigin)}) throw new Error("Sign-in blocked: the page is outside the saved test account's site.");`;
+        code += `  { ${checkOrigin} const el = ${locator(step.target!, "fill")}; await el.focus({ timeout: ${ASSERT_TIMEOUT_MS} }); ${checkOrigin} await el.fill(${valueCode(step.value)}, { timeout: ${ASSERT_TIMEOUT_MS} }); }`;
+        break;
+      }
       // A date-time field (testData.dateTimeFills marks it "sf-dt-"): its own Date and Time boxes, found by the
       // field's label (a form has several boxes named just "Date"). Mirrored by liveExtend's sfDateTimeLive.
       if (step.id.startsWith("sf-dt-") && step.target?.name) {
@@ -1316,18 +1524,36 @@ function emitStep(step: Step, baseUrl: string): string {
       code += `  await choose(page, ${locator(step.target!, "select")}, ${valueCode(step.value)}${step.target!.frame ? `, ${frameRootCode(step.target!)}` : ""});`;
       break;
 
+    case "upload":
+      {
+      const assets = step.assets ?? (step.asset ? [step.asset] : []);
+      if (!assets.length) throw new Error(`Upload step ${step.id} has no asset`);
+      // A file name may carry a run token ("QA-proof-{{uid}}.pdf"): each replay then uploads under a
+      // name of its own, so a later check for that name can only be satisfied by THIS run's upload,
+      // never by a copy an earlier run left on the record. Resolved from the run's one RUN_CTX, the
+      // same context a fill or an assertion value uses (valueCode).
+      const nameCode = (name: string) => hasRunToken(name) ? `resolveRunTokens(${q(name)}, RUN_CTX)` : q(name);
+      const payloads = `[${assets.map((a) => `resolveTestAsset(${q(a.ref)}, ${nameCode(a.fileName)}, ${q(a.mimeType)})`).join(", ")}]`;
+      code += step.uploadMode === "drop"
+        ? `  await dropFiles(${locator(step.target!, "upload")}, ${payloads});`
+        : `  await ${locator(step.target!, "upload")}.setInputFiles(${payloads});`;
+      break;
+      }
+
     case "check":
       // A named radio or checkbox with no selector is found by its role and name. The generic field
       // lookup searched open dialogs near the text, and a screen flow's page (which has a modal-style
       // container) never matched (run 2026-11-10T08-43-46-389Z-e1f1d89b). force: Lightning draws its
       // own control over the input, and its label "intercepts pointer events".
       code += isNamedToggle(step.target)
-        ? `  await page.getByRole(${q(step.target!.role!)}, { name: ${q(step.target!.name!)}, exact: true }).first().check({ force: true, timeout: ${ASSERT_TIMEOUT_MS} });`
+        ? `  await page.getByRole(${q(step.target!.role!)}, { name: ${q(step.target!.name!)}, exact: true }).first().${step.value === "false" ? "uncheck" : "check"}({ force: true, timeout: ${ASSERT_TIMEOUT_MS} });`
         // A styled box over the input "intercepts pointer events" (run 2026-11-10T19-37-34-634Z-c2d480b3,
         // the Case form's "Send notification email to contact"): that one error, and only it, retries forced.
         // Forced, the click still landed on the drawn box and "did not change its state" (run
         // 2026-11-10T20-48-38-282Z-c4075a7d): the input's own DOM click toggles it, then it must read checked.
-        : `  { const box = ${locator(step.target!, "check")};\n    await box.check({ timeout: ${ASSERT_TIMEOUT_MS} }).catch(async (e) => {\n      if (!/intercepts pointer events|did not change its state/.test(String(e))) throw e;\n      if (!(await box.isChecked())) await box.evaluate((el) => el.click());\n      if (!(await box.isChecked())) throw e;\n    }); }`;
+        : step.value === "false"
+          ? `  { const box = ${locator(step.target!, "check")};\n    await box.uncheck({ timeout: ${ASSERT_TIMEOUT_MS} }).catch(async (e) => {\n      if (!/intercepts pointer events|did not change its state/.test(String(e))) throw e;\n      if (await box.isChecked()) await box.evaluate((el) => el.click());\n      if (await box.isChecked()) throw e;\n    }); }`
+          : `  { const box = ${locator(step.target!, "check")};\n    await box.check({ timeout: ${ASSERT_TIMEOUT_MS} }).catch(async (e) => {\n      if (!/intercepts pointer events|did not change its state/.test(String(e))) throw e;\n      if (!(await box.isChecked())) await box.evaluate((el) => el.click());\n      if (!(await box.isChecked())) throw e;\n    }); }`;
       break;
 
     case "press":
@@ -1362,7 +1588,7 @@ function emitStep(step: Step, baseUrl: string): string {
 // Step label helper — human-readable name for test.step()
 // -----------------------------------------------------------------------------
 
-function stepLabel(step: Step, index: number, baseUrl: string): string {
+export function stepLabel(step: Step, index: number, baseUrl: string): string {
   const t = step.target;
   const name = t?.name ? ` '${t.name}'` : t?.field ? ` '${t.field}'` : "";
   // A credential the user supplied is an env reference here, not the literal. Label it in
@@ -1375,6 +1601,7 @@ function stepLabel(step: Step, index: number, baseUrl: string): string {
       const u = t?.url ?? "/";
       if (isFrontdoorRef(u)) return "Sign in through the Salesforce org connection";
       if (isSecondUserRef(u)) return "Sign in as the second user (the approver)";
+      if (personaFrontdoorSlug(u)) return "Sign in through this persona's Salesforce org connection";
       if (recordRefObject(u)) {
         const n = recordRefIndex(u)!;
         return `Go back to the ${recordRefObject(u)} record this test created${n > 1 ? `, number ${n}` : ""}`;
@@ -1385,7 +1612,8 @@ function stepLabel(step: Step, index: number, baseUrl: string): string {
     case "click": return `Click${name}`;
     case "fill": return `Fill${name} with${val}`;
     case "select": return `Select${val} in${name}`;
-    case "check": return `Check${name}`;
+    case "upload": return `Upload '${(step.assets ?? (step.asset ? [step.asset] : [])).map((a) => a.fileName).join(", ") || "file"}' to${name}${step.uploadMode === "drop" ? " by drag and drop" : ""}`;
+    case "check": return `${step.value === "false" ? "Uncheck" : "Check"}${name}`;
     case "press": return name ? `Press${val || " Enter"} in${name}` : `Press${val || " Enter"}`;
     case "wait": return `Wait ${step.value ?? 1000}ms`;
     case "assert": {
@@ -1396,6 +1624,8 @@ function stepLabel(step: Step, index: number, baseUrl: string): string {
       if (assertion === "title_contains") return `Assert page title contains${val}`;
       if (assertion === "title_equals") return `Assert page title is${val}`;
       if (assertion === "opens_url_contains") return `Assert${name} opens an address containing${val}`;
+      if (assertion === "count_equals") return `Assert${name} count is${val}`;
+      if (assertion === "alert_contains") return `Assert an alert says${val}`;
       return `Assert${name} is ${assertion}`;
     }
     default: return `Step ${index + 1}: ${step.action}`;
@@ -1527,7 +1757,168 @@ function fixedLoginBlock(ir: IR): { loginUrl: string; ids: Set<number> } | null 
  *   overwrote the same artifacts/step-N.png files. On a multi-user deployment that is a
  *   cross-user leak, since concurrent runs share one CWD.
  */
-export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
+/**
+ * REPLAY_FAIL_ON_SERVER_ERROR (read at generation time, so the spec text shows the behaviour). The page can
+ * show its confirmation while the app's own API answered 5xx; no page assertion catches that. Only the
+ * test's own origin and only document/xhr/fetch responses count. Reported after the last step, and never
+ * over a failure the test already has. Known limit: a case that EXPECTS a server error cannot be told apart.
+ */
+function serverErrorGuardOn(): boolean {
+  return /^(1|true|yes|on)$/i.test(process.env.REPLAY_FAIL_ON_SERVER_ERROR ?? "");
+}
+function serverErrorHelper(baseUrl: string): string {
+  let origin = "";
+  try { origin = new URL(baseUrl).origin; } catch { return ""; }
+  return `const SERVER_ERROR_ORIGIN = ${q(origin)};
+const serverErrors = new WeakMap();
+function watchServerErrors(page, seen) {
+  page.on("response", (res) => {
+    try {
+      if (res.status() < 500 || seen.length >= 20) return;
+      const req = res.request();
+      if (!["document", "xhr", "fetch"].includes(req.resourceType())) return;
+      const u = new URL(res.url());
+      if (u.origin !== SERVER_ERROR_ORIGIN) return;
+      seen.push(req.method() + " " + u.pathname + " -> " + res.status());
+    } catch { /* never fail a test over its own watcher */ }
+  });
+}
+test.beforeEach(async ({ page }) => {
+  const seen = [];
+  serverErrors.set(page, seen);
+  watchServerErrors(page, seen);
+});
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus) return;
+  const seen = serverErrors.get(page) ?? [];
+  if (seen.length) throw new Error("Server error during the test: " + seen.slice(0, 3).join("; "));
+});`;
+}
+
+/**
+ * PERSONAS_ENABLED: each persona gets its OWN browser context — its own cookies, local and session
+ * storage, IndexedDB, service workers and SSO provider session — like a separate incognito window.
+ * That is what makes switching persona correct on any site, whatever it keeps its login in; clearing
+ * storage in one shared context misses IndexedDB-based logins (Firebase, Auth0, Supabase …) and an
+ * identity provider's own domain. A persona met again goes back to its still-signed-in page, so it
+ * signs in once per test. The first persona uses the test's own `page` (its video, trace and
+ * screenshots); one that follows default-user steps on it starts from a cleared session.
+ */
+const PERSONA_HELPER = (needsResetFirst: boolean, watchErrors: boolean) => `  activePage = page;
+  const PERSONA_PAGES = new Map();
+  const openPersona = async (name) => {
+    if (PERSONA_PAGES.has(name)) return { p: PERSONA_PAGES.get(name), fresh: false };
+    let p = page;
+    if (PERSONA_PAGES.size > 0) {
+      const use = test.info().project.use || {};
+      const ctx = await browser.newContext({
+        viewport: use.viewport === undefined ? page.viewportSize() : use.viewport,
+        ...(use.locale ? { locale: use.locale } : {}),
+        ...(use.timezoneId ? { timezoneId: use.timezoneId } : {}),
+      });
+      EXTRA_CONTEXTS.push(ctx);
+      p = await ctx.newPage();${watchErrors ? "\n      watchServerErrors(p, serverErrors.get(page));" : ""}
+    }${needsResetFirst ? `
+    else {
+      ${SESSION_RESET_CODE.replace(/\n/g, "\n      ")}
+    }` : ""}
+    PERSONA_PAGES.set(name, p);
+    return { p, fresh: true };
+  };
+`;
+
+/**
+ * The code at the first step of a persona block: switch `page` to that persona's own page, and on
+ * its first use run its login block. The block's fills are `${env:TEST_*__<SLUG>}` references, so
+ * the spec reads them from the environment like every other credential and never contains a value.
+ */
+function personaLoginCode(ir: IR, name: string): string {
+  const def = personaDef(ir, name);
+  if (!def) return "";
+  const steps = def.login.map((s) => {
+    const emitted = emitStep(s, ir.meta.baseUrl);
+    const signed = s.action === "click" && actionSettleEnabled()
+      ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
+      : emitted;
+    // OTP_PAUSE_ENABLED: a persona's own sign-in can ask for a code too.
+    return otpPauseEnabled() && (s.action === "click" || s.action === "press")
+      ? `${signed}\nawait answerOtpIfAsked(page, ${q(ir.meta.title)});` : signed;
+  });
+  return `// As ${name.replace(/[\r\n]/g, " ")}: this persona's own browser context, signed in on first use.\n`
+    + `{ const persona = await openPersona(${q(name)}); page = persona.p; activePage = page; await page.bringToFront().catch(() => {});\n`
+    + `  if (persona.fresh) {\n${steps.join("\n").split("\n").map((l) => "    " + l).join("\n")}\n  } }\n`;
+}
+
+/**
+ * OTP_PAUSE_ENABLED: after a click or an Enter, if the page now asks for a verification code (its text
+ * says so AND a code box is visible), the spec asks Testbench for the code — POST to TB_OTP_URL with
+ * the run's one-time token — waits while the person types it on the run page, then fills it (one box,
+ * or one character per box for split boxes) and submits. No code (skipped or timed out): it carries on,
+ * and the next step fails or the run ends Blocked, exactly as before. The code is never logged here.
+ * Both the text and the box must be there, so an ordinary page mentioning "code" is left alone.
+ */
+const OTP_HELPER = `const OTP_TEXT = /check your (email|phone|inbox)|verification code|verify (your|it's)|6[- ]digit|one[- ]time (code|password|passcode)|\\bOTP\\b|enter (the|your) code|security code|authentication code|two[- ]factor|2-?step|2fa/i;
+const OTP_NAME = /otp|one[- ]?time|verification[- ]?code|2fa|passcode/i;
+const OTP_NOT = /cvv|cvc|csc|card/i;
+// Structural, not textual: a box that says it is a one-time code, a box whose own name/label/placeholder says so,
+// or a group of 4-8 single-character boxes. A payment security code (CVV) never counts.
+async function findOtpBoxes(page) {
+  const all = page.locator("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]) >> visible=true");
+  const infos = await all.evaluateAll((els) => els.map((el) => {
+    const label = (el.labels && el.labels[0] ? el.labels[0].innerText : "") + " " + (el.getAttribute("aria-label") || "");
+    return { ac: (el.getAttribute("autocomplete") || "").toLowerCase(), name: el.getAttribute("name") || "", id: el.id || "", ph: el.getAttribute("placeholder") || "", label, max: el.getAttribute("maxlength") || "" };
+  })).catch(() => []);
+  const own = (x) => [x.name, x.id, x.ph, x.label].join(" ");
+  const ok = (x) => !/^cc-/.test(x.ac) && !OTP_NOT.test(own(x));
+  const idx = [];
+  infos.forEach((x, i) => { if (ok(x) && (x.ac === "one-time-code" || OTP_NAME.test(own(x)))) idx.push(i); });
+  if (!idx.length) {
+    const single = [];
+    infos.forEach((x, i) => { if (ok(x) && x.max === "1") single.push(i); });
+    if (single.length >= 4 && single.length <= 8) idx.push(...single);
+  }
+  return idx.map((i) => all.nth(i));
+}
+async function answerOtpIfAsked(page, caseTitle) {
+  if (!process.env.TB_OTP_URL || !process.env.TB_OTP_TOKEN) return;
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
+  let text = "";
+  try { text = await page.locator("body").innerText({ timeout: 3000 }); } catch { return; }
+  if (!OTP_TEXT.test(text)) return;
+  const found = await findOtpBoxes(page);
+  const count = found.length;
+  if (!count) return;
+  const boxes = { first: () => found[0], last: () => found[count - 1], nth: (i) => found[i] };
+  const prompt = (text.split("\\n").find((l) => OTP_TEXT.test(l)) || "").trim().slice(0, 200);
+  let code = "";
+  try {
+    const res = await fetch(process.env.TB_OTP_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-otp-token": process.env.TB_OTP_TOKEN },
+      body: JSON.stringify({ host: new URL(page.url()).host, prompt, caseTitle }),
+    });
+    if (res.status === 200) code = String((await res.json()).code || "");
+  } catch { return; }
+  if (!code) return;
+  if (count > 1 && code.length === count) {
+    for (let i = 0; i < count; i++) await boxes.nth(i).fill(code[i], { timeout: 10000 });
+  } else {
+    await boxes.first().fill(code, { timeout: 10000 });
+  }
+  const submit = page.getByRole("button", { name: /verify|confirm|continue|submit|next|sign in|log in|done/i });
+  if (await submit.count().catch(() => 0)) await submit.first().click({ timeout: 10000 }).catch(() => {});
+  else await boxes.last().press("Enter").catch(() => {});
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
+}`;
+
+export function generateSpec(ir: IR, screenshotDir = "artifacts", projectLoginOrigin?: string): string {
+  // A persona the test does not define, or a login block typing someone else's password, would run
+  // as the wrong user — refused here rather than emitted (personas.ts).
+  const personaProblem = personaProblems(ir);
+  if (personaProblem) throw new Error(`cannot build this test: ${personaProblem}`);
+  const personaCount = personasUsed(ir.steps).length;
+  // Default-user steps before the first persona leave a session on the test's page to clear.
+  const firstPersonaAt = ir.steps.findIndex((s) => s.persona);
   // Forward slashes and no trailing separator: this string is embedded in generated code and
   // has to be valid on Windows too, where path.join produces backslashes that would need
   // escaping inside a JS string literal.
@@ -1537,11 +1928,19 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
   // test.step() per IR step (executor.ts and failureAnalysis.ts map steps by position): the first
   // runs the whole login and screenshots where it landed; the rest record that it is done and take
   // no screenshot, so no login frame (with the username readable) is written (TD-173).
-  const login = fixedLoginBlock(ir);
+  const login = projectLoginOrigin ? null : fixedLoginBlock(ir);
   // A text check after a click on a record's "Details" tab first scrolls its lower sections into
   // being: Lightning draws them only when scrolled to (run 2026-10-26T07-53-42-185Z-83b50b3b).
   const detailsAt = ir.steps.findIndex((s) => s.action === "click" && s.target?.role === "tab" && s.target.name === "Details");
-  const orgConnection = ir.steps.some((s) => s.action === "navigate" && isFrontdoorRef(s.target?.url ?? ""));
+  // alert_contains (ALERT_WATCH_HELPER): the nearest earlier non-assert step of each check is the one watched.
+  const alertArmIndexes = new Set<number>();
+  ir.steps.forEach((s, j) => {
+    if (s.action !== "assert" || s.assertion !== "alert_contains") return;
+    for (let p = j - 1; p >= 0; p--) if (ir.steps[p].action !== "assert" && ir.steps[p].action !== "wait") { alertArmIndexes.add(p); break; }
+  });
+  const orgConnection = ir.steps.some((s) => s.action === "navigate" && isFrontdoorRef(s.target?.url ?? ""))
+    // Personas signing in through their own org connections are on the same Salesforce org.
+    || (ir.meta.personas ?? []).some((p) => p.login.some((s) => s.action === "navigate" && !!personaFrontdoorSlug(s.target?.url)));
   const body = ir.steps
     .map((step, i) => {
       if (login?.ids.has(i)) {
@@ -1553,8 +1952,11 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
         return `    await test.step(${q(`${stepLabel(step, i, ir.meta.baseUrl)} (done by the Salesforce login)`)}, async () => {\n` +
           `      // Performed inside salesforceLogin() in the first step.\n    });`;
       }
-      const label = stepLabel(step, i, ir.meta.baseUrl);
-      // A field's value check scrolls its label into being too, Details tab or not (Phase A).
+      const label = step.persona ? `As ${step.persona}: ${stepLabel(step, i, ir.meta.baseUrl)}` : stepLabel(step, i, ir.meta.baseUrl);
+      // PERSONAS_ENABLED: where the assigned persona changes, sign the browser out and that persona
+      // in, INSIDE this step — one test.step() per IR step stays true (executor.ts and
+      // failureAnalysis.ts map steps by position).
+      const personaLogin = startsPersonaBlock(ir.steps, i) ? personaLoginCode(ir, step.persona!) : "";
       const reveal = step.action === "assert" && step.target?.field && (step.assertion === "text_contains" || step.assertion === "text_equals" || step.assertion === "visible")
         ? `await sfReveal(page, ${q(step.target.field)});\n`
         : detailsAt >= 0 && i > detailsAt && step.action === "assert" && step.target?.text
@@ -1570,7 +1972,14 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
         ? "await sfDismissDuplicates(page);\n" : "";
       const saveThrough = orgConnection && step.action === "click" && /^save$/i.test((step.target?.name ?? "").trim())
         ? "\nawait sfSaveThroughDuplicates(page);" : "";
-      const code = dismiss + reveal + emitStep(step, ir.meta.baseUrl) + saveThrough;
+      const emitted = emitStep(step, ir.meta.baseUrl, projectLoginOrigin);
+      const action = step.action === "click" && actionSettleEnabled()
+        ? `{ const settleAfterClick = armActionSettle(page); try {\n${emitted}\n} finally { await settleAfterClick(); } }`
+        : emitted;
+      // OTP_PAUSE_ENABLED: off, nothing is added and the spec is byte-identical.
+      const otp = otpPauseEnabled() && (step.action === "click" || step.action === "press")
+        ? `\nawait answerOtpIfAsked(page, ${q(ir.meta.title)});` : "";
+      const code = personaLogin + (alertArmIndexes.has(i) ? "await armAlertWatch(page);\n" : "") + dismiss + reveal + action + otp + saveThrough;
       const indented = code.split("\n").map((l) => "    " + l).join("\n");
       return `    await test.step(${q(label)}, async () => {\n${indented}\n      await shot(page, ${q(`${shotDir}/step-${i + 1}.png`)}${step.action === "assert" ? ", true" : ""});\n    });`;
     })
@@ -1604,11 +2013,17 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
     "await waitForAuthSettle(page)"
   );
 
+  const needsTestAsset = body.includes("resolveTestAsset(");
+  const needsDropFiles = body.includes("await dropFiles(");
+
+  const serverErrorChecks = serverErrorGuardOn() ? serverErrorHelper(ir.meta.baseUrl) : "";
   const helper = [
     // Unconditional, unlike the others: every step calls shot(), so a `needsShot` flag could
     // only ever be true — and if the splice order ever shifted it could compute false and emit
     // a spec that calls an undefined function. Always-on cannot fail that way.
     SHOT_HELPER,
+    body.includes("armActionSettle(page)") ? ACTION_SETTLE_HELPER : "",
+    body.includes("armAlertWatch(page)") || body.includes("await expectAlert(") ? ALERT_WATCH_HELPER : "",
     needsLocate ? LOCATE_HELPER : "",
     needsScope ? SCOPE_HELPER : "",
     needsField ? FIELD_HELPER : "",
@@ -1618,6 +2033,27 @@ export function generateSpec(ir: IR, screenshotDir = "artifacts"): string {
     needsAssertChoice ? ASSERT_CHOICE_HELPER : "",
     needsAssertGone ? ASSERT_GONE_HELPER : "",
     needsAuthSettle ? AUTH_SETTLE_HELPER : "",
+    needsTestAsset ? `function resolveTestAsset(ref: string, fileName: string, mimeType: string) {
+  if (!/^[0-9a-f]{32}$/.test(ref)) throw new Error("Invalid Testbench asset reference");
+  const file = path.resolve(process.env.TESTBENCH_ASSET_DIR || ".testbench-assets", ref);
+  if (!existsSync(file)) throw new Error("Test file " + fileName + " is unavailable on this runner (asset " + ref + ")");
+  return { name: fileName, mimeType, buffer: readFileSync(file) };
+}` : "",
+    needsDropFiles ? `async function dropFiles(target: import("@playwright/test").Locator, files: { name: string; mimeType: string; buffer: Buffer }[]) {
+  const encoded = files.map((f) => ({ name: f.name, mimeType: f.mimeType, base64: f.buffer.toString("base64") }));
+  await target.evaluate((el, items) => {
+    const transfer = new DataTransfer();
+    for (const item of items) {
+      const raw = atob(item.base64);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      transfer.items.add(new File([bytes], item.name, { type: item.mimeType }));
+    }
+    for (const type of ["dragenter", "dragover", "drop"]) {
+      el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    }
+  }, encoded);
+}` : "",
     login ? SALESFORCE_LOGIN_HELPER : "",
     // One context per run of this spec, for every run-token value (see valueCode): the same resolver
     // source the grounding replay uses (text.ts, TD-07). The context rides in results.json as the
@@ -1634,19 +2070,21 @@ test.beforeEach(() => { test.info().annotations.push({ type: "run-tokens", descr
     // org confirms this user created during the run (salesforceCleanup.ts).
     body.includes(`process.env.${FRONTDOOR_ENV}`) ? SF_RECORDS_HELPER : "",
     body.includes("await sfReveal(") ? SF_REVEAL_HELPER : "",
+    body.includes("await answerOtpIfAsked(") ? OTP_HELPER : "",
     body.includes("await sfFieldShown(") ? SF_FIELD_SHOWN_HELPER : "",
     body.includes("await sfDismissDuplicates(") ? SF_DISMISS_DUPLICATES_HELPER : "",
     body.includes("await sfOpenRecord(") ? SF_OPEN_RECORD_HELPER : "",
     body.includes("await sfFieldValue(") ? SF_FIELD_HELPER : "",
     body.includes("await sfDateTime(") ? SF_DATETIME_HELPER : "",
     body.includes("await sfMoreItem(") ? SF_MORE_ITEM_HELPER : "",
+    serverErrorChecks,
   ]
     .filter(Boolean)
     .join("\n\n");
 
   const spec = `import { test, expect } from "@playwright/test";
-import { writeFileSync } from "node:fs";
-
+import { writeFileSync${needsTestAsset ? ", existsSync, readFileSync" : ""} } from "node:fs";
+${needsTestAsset ? 'import path from "node:path";\n' : ""}
 ${ helper }
 
 // AUTO-GENERATED from IR — do not edit by hand.
@@ -1658,16 +2096,29 @@ ${ truncNote }
 // verification code, an external OAuth provider — and a run that halts there must be reported
 // as blocked with proof, not as a pass or as a bug in the app. afterEach, not a final step, so
 // it still runs when the test fails.
-test.afterEach(async ({ page }) => {
+${ personaCount ? `let activePage;
+const EXTRA_CONTEXTS = [];
+test.afterEach(async ({ page: fixturePage }) => {
+  // A persona test moves its page variable to the persona's own page: that is where the flow ended.
+  const page = activePage || fixturePage;
   try {
     const text = await page.locator("body").innerText({ timeout: 5000 });
     writeFileSync(${q(`${shotDir}/final-page.txt`)}, page.url() + "\\n" + text.slice(0, 4000));
   } catch { /* best effort: never fail a test over its own postscript */ }
-});
+  // Closed here, not at the end of the test body, so a step that throws still releases them.
+  for (const c of EXTRA_CONTEXTS) await c.close().catch(() => {});
+  EXTRA_CONTEXTS.length = 0;
+  activePage = undefined;
+});` : `test.afterEach(async ({ page }) => {
+  try {
+    const text = await page.locator("body").innerText({ timeout: 5000 });
+    writeFileSync(${q(`${shotDir}/final-page.txt`)}, page.url() + "\\n" + text.slice(0, 4000));
+  } catch { /* best effort: never fail a test over its own postscript */ }
+});` }
 
   test(${ q(ir.meta.title)
-}, async ({ page }) => {
-${ body }
+}, async ({ page${personaCount ? ", browser" : ""} }) => {
+${ personaCount ? PERSONA_HELPER(firstPersonaAt > 0, !!serverErrorChecks) : "" }${ body }
 });
 `;
 

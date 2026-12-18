@@ -1,0 +1,72 @@
+{
+ "task": "intake-both",
+ "hash": "abd178a71140fc65",
+ "agent": "4c333587af2ae4d2",
+ "model": "azure:main",
+ "recordedAt": "2026-12-14T05:55:31.104Z",
+ "calls": [
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Applicant details\",\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant full name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number\"}]}",
+   "tokens": 1404,
+   "in": 1072,
+   "out": 332,
+   "cacheRead": 0,
+   "ms": 4726,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
+   "tokens": 1155,
+   "in": 1132,
+   "out": 23,
+   "cacheRead": 1024,
+   "ms": 2550,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Email address\"}",
+   "tokens": 1158,
+   "in": 1135,
+   "out": 23,
+   "cacheRead": 1024,
+   "ms": 2518,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
+   "tokens": 1171,
+   "in": 1148,
+   "out": 23,
+   "cacheRead": 1024,
+   "ms": 1806,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
+   "tokens": 1253,
+   "in": 1167,
+   "out": 86,
+   "cacheRead": 1024,
+   "ms": 2194,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit application\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"enter or display the chosen supporting document filename\"}]}",
+   "tokens": 1762,
+   "in": 1139,
+   "out": 623,
+   "cacheRead": 0,
+   "ms": 6076,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
+   "tokens": 1304,
+   "in": 1154,
+   "out": 150,
+   "cacheRead": 1024,
+   "ms": 3259,
+   "finish": "stop"
+  }
+ ]
+}

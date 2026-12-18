@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { singleScenarioCaseGuidance } from "./savedMapObjectives.js";
 import { llm, cacheModelDimension, providerFor, modelFor } from "../llm/client.js";
 import { parseJson, unwrapArray } from "../llm/json.js";
 import type { Plan } from "./planner.js";
 import type { AppModel } from "../schema/appModel.js";
-import { toLiteModel } from "../schema/appModel.js";
+import { toLiteModel, savedMapJourneyGuidance } from "../schema/appModel.js";
 import {
   strategyFor, unmatchedConcepts, filterByScope, ALL_SCOPES, CATEGORY_IDS,
   type ScopeFilter,
@@ -238,7 +239,8 @@ exactly one case (the plan's own literal ask) carries "fromPrompt": true:
     "steps": ["Go to the '/login' page.", "Type the given identifier into the '<the model's own identifier field>' field.", "Type an incorrect password into the '<the model's own password field>' field.", "Click the '<the model's own submit button>' button."],
     "expected": "An 'invalid credentials' error is shown and the user stays on the login page" } ]`;
   // "" unless this is a Salesforce run — then `system`, and the cache key that hashes it, differ.
-  const system = baseSystem + PRO_SYSTEM_ADDENDUM + salesforceGuidance("cases");
+  const system = baseSystem + PRO_SYSTEM_ADDENDUM + savedMapJourneyGuidance(appModel) + salesforceGuidance("cases")
+    + (opts.singleScenario ? singleScenarioCaseGuidance : "");
   const gapsLine = gaps.length
     ? `\nConcepts with NO checklist entry — apply the 5 reasoning dimensions above to these directly, do not just emit one generic case: ${gaps.join(", ")}\n`
     : "";
@@ -292,13 +294,15 @@ ${extend.latestPrompt}
 `
     : "";
 
+  const coverageInput = opts.singleScenario ? `Requested scenario and outcome:\n${opts.sourcePrompt ?? ""}`
+    : `Coverage checklist floor (produce one grounded case per applicable item):
+${strategyList}
+${gapsLine}`;
   const user =
     `Plan: ${JSON.stringify(p)}
 Application model: ${JSON.stringify(liteModel)}${screensBlock}${orgBlock}
 
-Coverage checklist floor (produce one grounded case per applicable item):
-${strategyList}
-${gapsLine}
+${coverageInput}
 ${specBlock(spec)}
 ${focusBlock}Return JSON array: [ { "title","priority","feature","steps":string[],"expected","fromPrompt","category","intent","whyItMatters","checklistTitle","targetUrl" } ]`;
 

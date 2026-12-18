@@ -1,14 +1,18 @@
 import { mkdirSync, writeFileSync, cpSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { toIR } from "./ir.js";
+import { toIR, NothingGroundedError, savedMapCompileBlock } from "./ir.js";
 import { withCaseUsage, type LlmBudget } from "../llm/llmBudget.js";
 import { Semaphore } from "../server/concurrency.js";
 import { generateSpec } from "./generator.js";
+import { VacuousAssertionError } from "./vacuousAssertionError.js";
+import { scrubRunSecrets } from "../runSecrets.js";
+import { OTP_BLOCKED_MESSAGE, otpWallOutcome, otpGateBeforeFailure, unbuildableReason } from "./otpLogin.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, extractFailureDetail } from "./executor.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { analyzeFailure } from "./failureAnalysis.js";
 import { withFlowNote } from "./salesforceOracles.js";
 import { attemptHeal, isHealable, isValueHealable } from "./heal.js";
+import { repairOnFailure, trialVerdict, honestStatus } from "./trialRun.js";
 import type { TestCase } from "./testCases.js";
 import type { AppModel } from "../schema/appModel.js";
 import type { OnEvent, StageEvent } from "../orchestrator.js";
@@ -31,6 +35,9 @@ export interface PrimaryCaseResult {
   deterministicHeal?: boolean;
   /** The orchestrator's diagnosis of the primary case (flow note included), filed as case-0's. */
   diagnosis?: unknown;
+  /** Plain-language reason the primary case was never run (its sign-in needs a person, or its test
+   *  could not be built). Set => `ir`/`result`/`specCode` are placeholders and the case is `blocked`. */
+  notRun?: string;
 }
 
 /**
@@ -107,6 +114,9 @@ export interface CaseRunResult {
    *  sign-in). Carries the proof screenshot. */
   blockedBy?: string;
   blockedScreenshot?: string;
+  /** D-87: optional, only ever `true` — a person must act (reconnect the org) before the case can
+   *  run again. Set with a sign-in `blockedBy`; absent on every other result. */
+  needsAttention?: boolean;
   irPath: string;
   resultPath: string;
   diagnosisPath?: string;
@@ -131,8 +141,6 @@ export interface CaseRunResult {
    *  from an expensive one without inspecting the heal artifact directory. Absent when the
    *  case didn't heal, or when the heal went through the LLM path. */
   deterministicHeal?: boolean;
-  /** D-89: the persona this case ran as, on a replay that allotted one. Absent otherwise. */
-  persona?: string;
 }
 
 export interface SuiteSummary {
@@ -145,6 +153,8 @@ export interface SuiteSummary {
   cases: {
     caseId: string; title: string; status: string; resultPath: string;
     llmCalls?: number; llmTokens?: number; blockedBy?: string;
+    /** D-87, additive: present (true) only on a case blocked at its sign-in. */
+    needsAttention?: boolean;
     whyItMatters?: string; intent?: string; expected?: string; healed?: boolean;
     // Already returned by buildSuiteSummary below but never declared here — the same silent
     // interface/implementation drift that let whyItMatters go missing once. Declared now so a
@@ -164,8 +174,6 @@ export interface SuiteSummary {
     errorDetail?: string;
     /** Distinguishes a deterministic (no-LLM) heal from an LLM-based one. See CaseRunResult. */
     deterministicHeal?: boolean;
-    /** D-89: the persona the case ran as. Additive; present only when it had one. */
-    persona?: string;
   }[];
 }
 
@@ -283,12 +291,12 @@ export function buildSuiteSummary(results: CaseRunResult[], runDir: string): Sui
         llmCalls: r.llmCalls,
         llmTokens: r.llmTokens,
         blockedBy: r.blockedBy,
+        // D-87: only when set, so every existing summary keeps its exact shape.
+        ...(r.needsAttention ? { needsAttention: true } : {}),
         whyItMatters: r.whyItMatters,
         intent: r.intent,
         expected: r.expected,
         healed: r.healed,
-        // D-89, additive (rule 1): only a case that ran as a persona carries the key at all.
-        ...(r.persona ? { persona: r.persona } : {}),
         // `failure` was computed above — with a comment explaining why it is read from disk — and
         // then never reached the object, so failedStep/failedStepTitle/error/errorDetail were
         // silently dropped on every summary ever written. That is TD-80's other half: the
@@ -339,11 +347,6 @@ let slots: Semaphore | null = null;
 function caseSlots(): Semaphore {
   return (slots ??= new Semaphore(maxParallelCases()));
 }
-/** The same process-wide case slots, for the replay's persona lanes (D-89): a lane's case is a
- *  browser like any suite case, so it counts against the same limit. */
-export function suiteCaseSlots(): Semaphore {
-  return caseSlots();
-}
 /** Test seam: forget the slots, so the next suite sizes them from the current env. */
 export function _resetCaseSlots(): void { slots = null; }
 
@@ -391,6 +394,18 @@ export async function runSuite(
 
   emit(runId, "suite", "started", { total: cases.length }, undefined, onEvent);
 
+  /** A case that was never run: `blocked`, with the reason in plain words on the card. */
+  const notRunCase = (caseId: string, caseDir: string, tc: TestCase, reason: string): CaseRunResult => {
+    const resultPath = path.join(caseDir, "05-result.json");
+    writeFileSync(resultPath, JSON.stringify({
+      passed: false, status: "blocked", blockedBy: reason, intent: tc.intent, expected: tc.expected,
+    }, null, 2));
+    return {
+      caseId, title: tc.title, status: "blocked", blockedBy: reason, irPath: "", resultPath,
+      whyItMatters: tc.whyItMatters, intent: tc.intent, expected: tc.expected,
+    };
+  };
+
   const runCase = async (i: number): Promise<void> => {
     const tc = cases[i];
     const caseId = `case-${i}`;
@@ -408,6 +423,13 @@ export async function runSuite(
       // Reuse the already-executed result — copy artifacts into the suite's expected location
       // so downstream consumers see a uniform cases/case-N/ structure.
       try {
+        if (primaryResult.notRun) {
+          results[i] = notRunCase(caseId, caseDir, tc, primaryResult.notRun);
+          // The primary may have been run before it was found blocked: keep its frames for the card.
+          try { cpSync(primaryResult.result.artifactsDir, path.join(caseDir, "artifacts"), { recursive: true }); } catch { /* none to keep */ }
+          emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked", reused: true }, undefined, onEvent);
+          return;
+        }
         const irPath = path.join(caseDir, "04-ir.json");
         writeFileSync(irPath, JSON.stringify(primaryResult.ir, null, 2));
 
@@ -418,8 +440,11 @@ export async function runSuite(
         // rather than re-executed, so its blocked check reads the artifacts the main pipeline
         // already produced — without this the run verdict said "blocked" while this case's own
         // card still said "passed".
-        const primaryBlocked = detectBlocked(primaryResult.result.artifactsDir, originOf(entryUrl), appModel.auth?.relatedHosts);
-        const status = primaryCaseStatus(primaryResult.ir, primaryResult.result, primaryBlocked);
+        // Plan D Phase 4 (D-102): the primary case's test-drive record sits in the run folder.
+        const primaryTrial = trialVerdict(path.dirname(primaryResult.result.artifactsDir), primaryResult.result);
+        const primaryBlocked = detectBlocked(primaryResult.result.artifactsDir, originOf(entryUrl), appModel.auth?.relatedHosts)
+          ?? primaryTrial?.blocked ?? null;
+        const status = honestStatus(primaryCaseStatus(primaryResult.ir, primaryResult.result, primaryBlocked), primaryTrial);
 
         const resultPath = path.join(caseDir, "05-result.json");
         writeFileSync(resultPath, JSON.stringify({
@@ -454,8 +479,11 @@ export async function runSuite(
           whyItMatters: tc.whyItMatters, intent: tc.intent, expected: tc.expected,
           blockedBy: primaryBlocked?.reason,
           // Point at the copy inside the case dir — the source artifacts were copied there above.
+          // A test-drive screenshot (Phase 4) is not in the artifacts: it stays where it is.
           blockedScreenshot: primaryBlocked?.screenshot
-            ? path.join(destArtifacts, path.basename(primaryBlocked.screenshot)) : undefined,
+            ? (primaryBlocked.screenshot === primaryTrial?.blocked?.screenshot
+              ? primaryBlocked.screenshot : path.join(destArtifacts, path.basename(primaryBlocked.screenshot)))
+            : undefined,
           // Reflects whatever orchestrator.ts's own heal already did for the primary case —
           // this branch reuses that result, not a second heal attempt.
           healed: primaryResult.healed,
@@ -476,7 +504,19 @@ export async function runSuite(
         // Counted inside this case's own async chain (withCaseUsage), not as a before/after difference
         // of the run's shared budget: with cases running at once that difference would also hold
         // every other case's calls.
-        const compiled = await withCaseUsage(() => toIR(tc, appModel, tc.rowPrompt ?? sourcePrompt, entryUrl, llmBudget, runCreds));
+        const casePrompt = tc.rowPrompt ?? tc.objectivePrompt ?? sourcePrompt;
+        let compileBlock = tc.generationBlock;
+        const compiled = compileBlock ? null : await withCaseUsage(() => toIR(tc, appModel, casePrompt, entryUrl, llmBudget, runCreds)).catch((e) => {
+          compileBlock = e instanceof NothingGroundedError && otpGateBeforeFailure(appModel, e)
+            ? OTP_BLOCKED_MESSAGE : savedMapCompileBlock(appModel, e);
+          if (!compileBlock) throw e;
+          return null;
+        });
+        if (!compiled) {
+          results[i] = notRunCase(caseId, caseDir, tc, scrubRunSecrets(runId, compileBlock!));
+          emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked" }, undefined, onEvent);
+          return;
+        }
         let { ir } = compiled.value;
         const llmCalls = llmBudget ? compiled.calls : undefined;
         const llmTokens = llmBudget ? compiled.totalTokens : undefined;
@@ -490,9 +530,28 @@ export async function runSuite(
         const irPath = path.join(caseDir, "04-ir.json");
         writeFileSync(irPath, JSON.stringify(ir, null, 2));
 
+        // A case that could not ground on a site that signs in by SMS code is blocked by that sign-in
+        // (decided from the grounding outcome and the model's otpLogin flag, never from the case's text).
+        // Not run either: its prefix would send a real SMS.
+        if (otpWallOutcome(appModel, { ir })) {
+          results[i] = { ...notRunCase(caseId, caseDir, tc, OTP_BLOCKED_MESSAGE), irPath };
+          emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked" }, undefined, onEvent);
+          return;
+        }
         console.log("Generating spec...");
         // Per-case screenshot dir, so cases in one suite don't overwrite each other.
-        let spec = generateSpec(ir, path.join(caseDir, "artifacts"));
+        let spec: string;
+        try {
+          spec = generateSpec(ir, path.join(caseDir, "artifacts"));
+        } catch (genErr) {
+          // Only a vacuous assertion is reported as one blocked case; any other generator error keeps the
+          // old path (rethrown to the case's catch below: failed, with the error emitted).
+          if (!(genErr instanceof VacuousAssertionError)) throw genErr;
+          console.warn(`[suite] ${caseId}: spec not built: ${(genErr as Error).message}`);
+          results[i] = { ...notRunCase(caseId, caseDir, tc, unbuildableReason(genErr)), irPath, ...(llmCalls !== undefined ? { llmCalls, llmTokens } : {}) };
+          emit(runId, "suite", "completed", { caseId, title: tc.title, status: "blocked" }, undefined, onEvent);
+          return;
+        }
         console.log("Spec generated");
         insight("spec", () => ({ case: caseId, ...specInsights(spec) }));
         const specPath = path.join(caseDir, "generated.spec.ts");
@@ -506,6 +565,19 @@ export async function runSuite(
           ...execInsights(result.raw, extractFailureDetail(result.raw)),
           ...artifactInsights(result.artifactsDir),
         }));
+
+        // Plan D Fail-First (TRIAL_RUN_ENABLED, default off): only test-drive when the real run fails.
+        if (!result.passed) {
+          const ff = await repairOnFailure({
+            ir, specCode: spec, result, appModel, creds: runCreds,
+            dir: caseDir, testCase: tc, irPath, specPath, artifactsDir: path.join(caseDir, "artifacts"),
+          });
+          if (ff.repaired) {
+            ir = ff.ir;
+            spec = ff.specCode;
+            result = ff.result;
+          }
+        }
 
         console.log(result);
 
@@ -527,6 +599,8 @@ export async function runSuite(
         // case threw even earlier, at `healAttempted` in the heal path, for the same net effect.
         // The primary case was never affected — it runs through orchestrator.ts, not this loop.
         let deterministicHeal = false;
+        let diagnosisCategory: string | undefined;
+        let diagnosisFailingStep: string | null | undefined;
         if (!result.passed) {
           const callsBeforeDiagnosis = llmBudget?.snapshot().calls ?? 0;
           const diagnosis = withFlowNote(await analyzeFailure(ir, result, appModel.auth?.loginUrl), ir, appModel.salesforceOrg);
@@ -537,13 +611,15 @@ export async function runSuite(
           }));
           diagnosisPath = path.join(caseDir, "06-diagnosis.json");
           writeFileSync(diagnosisPath, JSON.stringify(diagnosis, null, 2));
+          diagnosisCategory = diagnosis?.category;
+          diagnosisFailingStep = diagnosis?.failingStepId;
 
           // Same bounded, one-shot heal orchestrator.ts already runs for the primary case —
           // suite cases never got it at all until now, even though this category is exactly
           // what heal was built for. Recompute status/blocked against the HEALED ir/result, not
           // the original, or a healed-and-passing case would still get reported truncated/failed.
           const failure = extractFailureDetail(result.raw);
-          if (selfHeal && healsUsed < MAX_SUITE_HEALS && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
+          if (selfHeal && !otpWallOutcome(appModel, { ir, failed: true, category: diagnosisCategory, failingStepId: diagnosisFailingStep }) && healsUsed < MAX_SUITE_HEALS && (isHealable(diagnosis, ir) || isValueHealable(failure))) {
             healsUsed++;
             // Say that it is happening, BEFORE it happens.
             //
@@ -570,7 +646,7 @@ export async function runSuite(
             }, undefined, onEvent);
             try {
               const healedOutcome = await attemptHeal({
-                testCase: tc, ir, appModel, diagnosis, sourcePrompt: tc.rowPrompt ?? sourcePrompt, entryUrl, llmBudget,
+                testCase: tc, ir, appModel, diagnosis, sourcePrompt: casePrompt, entryUrl, llmBudget,
                 runCreds, outDir: caseDir, failure,
               });
               if (healedOutcome) {
@@ -602,7 +678,22 @@ export async function runSuite(
           }
         }
 
-        insight("case-end", { case: caseId, status, healed, blocked: !!blocked?.reason });
+        // Plan D (D-102, flag off: null): a failed run the test-drive explains is "blocked" or
+        // unconfirmed, not a site failure. A pass (healed or not) is never changed.
+        const trial = trialVerdict(caseDir, result);
+        if (trial) {
+          blocked = blocked ?? trial.blocked ?? null;
+          status = honestStatus(computeCaseStatus(ir, result, blocked), trial);
+        }
+
+        // It ran and a control was missing, on a site that signs in by SMS code: that control is what
+        // only appears after the sign-in. Blocked, not failed.
+        let blockedReason = blocked?.reason;
+        if (!healed && status === "failed" && otpWallOutcome(appModel, { ir, failed: true, category: diagnosisCategory, failingStepId: diagnosisFailingStep })) {
+          status = "blocked";
+          blockedReason = OTP_BLOCKED_MESSAGE;
+        }
+        insight("case-end", { case: caseId, status, healed, blocked: !!blockedReason });
         const resultPath = path.join(caseDir, "05-result.json");
         writeFileSync(resultPath, JSON.stringify({
           // Safe now, and only because computeCaseStatus checks `!result.passed` BEFORE
@@ -610,7 +701,7 @@ export async function runSuite(
           // browser, so counting it as passed no longer hides a real failure. A truncated case
           // still ran its surviving steps green — that is what this records.
           passed: status === "passed" || status === "truncated",
-          blockedBy: blocked?.reason,
+          blockedBy: blockedReason,
           status: status !== "passed" ? status : undefined,
           exitCode: result.exitCode,
           artifactsDir: result.artifactsDir,
@@ -621,7 +712,7 @@ export async function runSuite(
         results[i] = {
           caseId, title: tc.title, status, irPath, resultPath, diagnosisPath, llmCalls, llmTokens, healed,
           whyItMatters: tc.whyItMatters, intent: tc.intent, expected: tc.expected,
-          blockedBy: blocked?.reason, blockedScreenshot: blocked?.screenshot ?? undefined,
+          blockedBy: blockedReason, blockedScreenshot: blocked?.screenshot ?? undefined,
           ...(deterministicHeal ? { deterministicHeal: true } : {}),
         };
 

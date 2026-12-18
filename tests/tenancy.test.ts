@@ -183,6 +183,7 @@ const RUN_SCOPED_ROUTES: { name: string; method: "get" | "post" | "delete"; path
   { name: "GET  case-selection-status", method: "get",    path: `/api/runs/${RUN_A}/case-selection-status` },
   { name: "GET  spec-warnings",         method: "get",    path: `/api/runs/${RUN_A}/spec-warnings` },
   { name: "POST credentials",           method: "post",   path: `/api/runs/${RUN_A}/credentials`, body: { skip: true } },
+  { name: "POST otp",                   method: "post",   path: `/api/runs/${RUN_A}/otp`, body: { skip: true } },
   { name: "POST case-selection",        method: "post",   path: `/api/runs/${RUN_A}/case-selection`, body: { action: "done", selectedIndexes: [0] } },
   { name: "POST case-selection/rewrite", method: "post",  path: `/api/runs/${RUN_A}/case-selection/rewrite`, body: { title: "t", steps: ["s"], instruction: "change it" } },
   { name: "GET  page-elements",         method: "get",    path: `/api/runs/${RUN_A}/page-elements` },
@@ -195,10 +196,14 @@ const RUN_SCOPED_ROUTES: { name: string; method: "get" | "post" | "delete"; path
   // reachable and the DESTINATION project must be too — so it belongs in this table like any
   // other run-scoped route.
   { name: "POST save case",             method: "post",   path: `/api/runs/${RUN_A}/cases/case-0/save`, body: { projectId: PROJ_A1 } },
-  // D-86: the bug draft is built from the run's artifacts, and the create files an issue from them.
+  { name: "POST heal-proposal",         method: "post",   path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal`, body: {} },
+  { name: "GET  heal-proposal",         method: "get",    path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal` },
+  { name: "POST heal-proposal/approve", method: "post",   path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/approve`, body: { expectedVersion: 1 } },
+  { name: "POST heal-proposal/reject",  method: "post",   path: `/api/runs/${RUN_A}/cases/case-0/heal-proposal/reject`, body: {} },
+  // D-94: the bug draft is built from the run's artifacts, and the create files an issue from them.
   { name: "GET  jira bug draft",        method: "get",    path: `/api/runs/${RUN_A}/cases/case-0/jira-bug` },
   { name: "POST create jira bug",       method: "post",   path: `/api/runs/${RUN_A}/cases/case-0/jira-bug`, body: { projectId: "10000", issueTypeId: "10004", fields: {} } },
-  // D-87: notes which Jira ticket a run came from, in that run's folder.
+  // D-95: notes which Jira ticket a run came from, in that run's folder.
   { name: "POST note jira ticket",      method: "post",   path: `/api/runs/${RUN_A}/jira-ticket`, body: { key: "SHOP-1" } },
   { name: "GET  artifact",              method: "get",    path: `/runs/${RUN_A}/00-input.json` },
 ];

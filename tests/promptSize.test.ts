@@ -67,11 +67,12 @@ describe("capElementsList — the concept-labeling prompt", () => {
 
   /**
    * The regression, replayed against the real artifact rather than a synthetic stand-in. Skips
-   * itself if that run has been pruned from `runs/` — the corpus is gitignored.
+   * itself if that run has been pruned from `runs/` — the corpus is gitignored. It is a real
+   * skip (reported as skipped), not an early return that counts as a pass.
    */
-  it("cuts the real amazon.in run's element list by >90%", () => {
-    const f = "runs/2026-09-03T11-49-04-132Z-f568ba48/02-appmodel.json";
-    if (!existsSync(f)) return;
+  const amazonRun = "runs/2026-09-03T11-49-04-132Z-f568ba48/02-appmodel.json";
+  it.skipIf(!existsSync(amazonRun))("cuts the real amazon.in run's element list by >90%", () => {
+    const f = amazonRun;
     const model = JSON.parse(readFileSync(f, "utf8"));
     const home = model.pages[0];
 

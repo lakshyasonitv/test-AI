@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 // The case pool holds MAX_ACCUMULATED_CASES (5). A pick past it used to be accepted by the panel and
 // the route, then silently dropped by appendAcceptedCases as "did not fit — pool was full". Now the
@@ -13,10 +13,12 @@ const request = (await import("supertest")).default;
 const RUN = `2026-11-17T09-00-00-000Z-${Date.now().toString(16).slice(-8).padStart(8, "0")}`;
 const tc = (i: number) => ({ title: `Case ${i}`, priority: "high", feature: "F", steps: ["s"], expected: "e", category: "valid" });
 const batch = Array.from({ length: 8 }, (_, i) => tc(i)) as any[];
+const runFolder = `runs/${RUN}`;
 
 afterEach(() => {
   // Close a round a test left parked, so its timer does not hold the process open.
   if (getPendingSelection(RUN)) resolveCaseSelection(RUN, { action: "done", selectedIndexes: [0] } as any);
+  rmSync(runFolder, { recursive: true, force: true });
 });
 
 describe("POST /api/runs/:runId/case-selection refuses more cases than the pool holds", () => {
@@ -42,6 +44,20 @@ describe("POST /api/runs/:runId/case-selection refuses more cases than the pool 
     const res = await request(app).post(`/api/runs/${RUN}/case-selection`)
       .send({ action: "not_satisfied", selectedIndexes: [0, 1, 2, 3, 4, 5, 6], newPrompt: "more" });
     expect(res.status).toBe(400);
+  });
+
+  it("uses the number of explicitly planned scenarios above the default pool cap", async () => {
+    mkdirSync(runFolder, { recursive: true });
+    writeFileSync(`${runFolder}/01-plan.json`, JSON.stringify({ objectives: batch.slice(0, 6) }));
+    const decision = awaitCaseSelection(RUN, batch, 1);
+    const status = await request(app).get(`/api/runs/${RUN}/accepted-cases`);
+    expect(status.body).toMatchObject({ cap: 6, remainingCapacity: 6 });
+    const selectedIndexes = [0, 1, 2, 3, 4, 5];
+    const response = await request(app).post(`/api/runs/${RUN}/case-selection`).send({ action: "done", selectedIndexes });
+    expect(response.status).toBe(200);
+    expect((await decision).selectedIndexes).toEqual(selectedIndexes);
+    const { appendAcceptedCases } = await import("../src/server/caseAccumulator.js");
+    expect(appendAcceptedCases(RUN, 1, "story", batch, selectedIndexes).accepted).toHaveLength(6);
   });
 });
 

@@ -133,10 +133,11 @@ export function resolvedDeployment(role: LlmRole): string {
  * (it is not a reasoning model). Undefined means "omit the key from the request body entirely".
  */
 export function resolvedReasoningEffort(role: LlmRole): string | undefined {
-  if (role === "lite") {
-    return process.env.AZURE_OPENAI_REASONING_EFFORT_LITE || undefined;
-  }
-  return process.env.AZURE_OPENAI_REASONING_EFFORT || "low";
+  const none = (v: string | undefined) => (v?.trim().toLowerCase() === "none" ? undefined : v || undefined);
+  if (role === "lite") return none(process.env.AZURE_OPENAI_REASONING_EFFORT_LITE);
+  // "none" omits the key, so a non-reasoning deployment can serve 'main'; unset still means "low".
+  const main = process.env.AZURE_OPENAI_REASONING_EFFORT;
+  return main?.trim().toLowerCase() === "none" ? undefined : main || "low";
 }
 
 /** Default Claude model for both roles when `ANTHROPIC_MODEL` is unset (D-66). */

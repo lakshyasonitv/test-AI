@@ -7,7 +7,7 @@ import { _resetJiraSessions, getConnection, renewableConnection, saveConnection 
 import { _resetJiraRenewals, liveConnection } from "../src/jira/refresh.js";
 
 /**
- * D-88 — the Jira sign-in renews itself with Atlassian's rotating refresh token, in memory only.
+ * D-96 — the Jira sign-in renews itself with Atlassian's rotating refresh token, in memory only.
  * Atlassian faked by stubbing global fetch. Shapes from Atlassian's OAuth 2.0 (3LO) page: POST
  * auth.atlassian.com/oauth/token { grant_type: "refresh_token", client_id, client_secret,
  * refresh_token } -> { access_token, refresh_token, expires_in }; the refresh token sent is disabled.

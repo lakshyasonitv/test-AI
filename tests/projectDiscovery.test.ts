@@ -165,3 +165,18 @@ describe("the run screen", () => {
     expect(src).toContain("options: proOptions ? { ...baseOptions, ...proOptions } : baseOptions");
   });
 });
+
+describe("isAllowedEntryUrl private-network guard", () => {
+  it("refuses *.localhost, and allows loopback only with RECORDER_ALLOW_PRIVATE_NETWORK", async () => {
+    const { isAllowedEntryUrl } = await import("../src/stages/hybridDiscovery.js");
+    const saved = process.env.RECORDER_ALLOW_PRIVATE_NETWORK;
+    try {
+      delete process.env.RECORDER_ALLOW_PRIVATE_NETWORK;
+      expect(isAllowedEntryUrl("http://greenleaf.localhost:5000/").ok).toBe(false);
+      process.env.RECORDER_ALLOW_PRIVATE_NETWORK = "true";
+      expect(isAllowedEntryUrl("http://127.0.0.1:5000/").ok).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env.RECORDER_ALLOW_PRIVATE_NETWORK; else process.env.RECORDER_ALLOW_PRIVATE_NETWORK = saved;
+    }
+  });
+});

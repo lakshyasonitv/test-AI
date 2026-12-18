@@ -3,7 +3,7 @@ import { api, getJson } from "./bugs.js";
 import type { JiraConnection, JiraSite } from "./session.js";
 
 /**
- * "Browse Jira" (D-87): list the user's Jira projects, list a project's tickets, and let the person
+ * "Browse Jira" (D-95): list the user's Jira projects, list a project's tickets, and let the person
  * tick up to 10 to run. Read-only: every call here needs only `read:jira-work`, the scope the
  * sign-in already asks for, so nobody is asked to consent again.
  *

@@ -160,7 +160,8 @@ describe("boolean env flag boot guard", () => {
           if (entry.isDirectory()) { walk(full); continue; }
           if (!entry.name.endsWith(".ts")) continue;
           const src = readFileSync(full, "utf8");
-          for (const m of src.matchAll(/process\.env\.([A-Z0-9_]+)\s*(?:===|!==)\s*"(?:true|false)"/g)) {
+          // `env.X` too: liveAgentGate.ts reads its flags from an injected env (process.env by default).
+          for (const m of src.matchAll(/\benv\.([A-Z0-9_]+)\s*(?:===|!==)\s*"(?:true|false)"/g)) {
             found.add(m[1]);
           }
         }
