@@ -955,7 +955,7 @@ function selectorsOf(elements: Element[]): Set<string> {
 
 export function groundingError(
   ir: IR, appModel: AppModel, scope?: GroundingScope,
-): { index: number; message: string; kind?: "navigate-url" | "text-target" | "screen-uncaptured" | "disabled-target" } | null {
+): { index: number; message: string; kind?: "navigate-url" | "text-target" | "screen-uncaptured" | "disabled-target"; absent?: true; pageUrl?: string } | null {
   const allElements = appModel.pages.flatMap(p => p.elements);
   // Selectors the model is allowed to address directly, because discovery captured them.
   const knownSelectors = new Set<string>();
@@ -1641,6 +1641,7 @@ export function groundingError(
       const pageUrl = trail.pageAt[index]?.url ?? appModel.baseUrl;
       return {
         index,
+        absent: true, pageUrl, // structural: lets the retry loop spot a renamed absent control without reading the message
         message: `Step ${step.id} targets role="${t.role}" name="${t.name}", which is not present under any compatible role on page "${pageUrl}". ` +
           `If this element loads dynamically, verify that the page completed hydration/API rendering; ` +
           `if it requires role-based access (e.g. Admin), verify that valid authorized credentials were provided.` +
@@ -3751,18 +3752,27 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
     // grounded prefix and records `truncationNote`, so the UI already has the reason and needs
     // no new status. TECH_DEBT.md TD-74.
     const key = rejectionKey(ungrounded, parsed.data);
-    let repeated = seenRejections.has(key);
+    // Saved-map runs: the map lacks the control and the model renames it on every retry ("19" ->
+    // "19th December"), so the exact-name key fires late. Also key a not-present rejection by the
+    // page and step index; a second miss at the same spot is a repeat.
+    const spotKey = appModel.savedSiteMap && ungrounded.absent
+      ? JSON.stringify({ absentAt: ungrounded.pageUrl, index: ungrounded.index }) : undefined;
+    let repeated = seenRejections.has(key) || (spotKey !== undefined && seenRejections.has(spotKey));
     seenRejections.add(key);
+    if (spotKey) seenRejections.add(spotKey);
     if (screenMode) {
       const rejectedTarget = targetKey(parsed.data.steps[ungrounded.index]?.target);
+      // A spot-key repeat has no entry under the new name, so fall back to the spot's last reach.
+      const lastReach = rejectedReach.get(key) ?? (spotKey ? rejectedReach.get(spotKey) : undefined) ?? Infinity;
       if (repeated && groundedTargets.has(rejectedTarget)) {
         repeated = false;
         console.log(`[ir] target rejected again, but an earlier attempt grounded it — it exists, retrying`);
-      } else if (repeated && reach(prefix) > (rejectedReach.get(key) ?? Infinity)) {
+      } else if (repeated && reach(prefix) > lastReach) {
         repeated = false;
-        console.log(`[ir] target rejected again, but this attempt got further (${reach(prefix)} grounded steps, was ${rejectedReach.get(key)}) — retrying`);
+        console.log(`[ir] target rejected again, but this attempt got further (${reach(prefix)} grounded steps, was ${lastReach}) — retrying`);
       }
       rejectedReach.set(key, reach(prefix));
+      if (spotKey) rejectedReach.set(spotKey, reach(prefix));
       for (const s of prefix) if (s.target) groundedTargets.add(targetKey(s.target));
       // Rejected twice, absent from the form, and a field the request never names: the form does not have
       // it (Contact's "New Case" quick action has no Case Origin; run 2026-11-13T22-20-23-861Z-c00631c3 was

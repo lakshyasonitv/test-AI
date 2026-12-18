@@ -28,6 +28,12 @@ export const Plan = PlannedJourney.extend({
 });
 export type Plan = z.infer<typeof Plan>;
 
+/** Same message as ever; also carries each rejected reply so a failed plan can be diagnosed without another model call. */
+export class PlanFailedError extends Error {
+  override name = "PlanFailedError";
+  constructor(message: string, public readonly attempts: { attempt: number; error: string; reply: string }[]) { super(message); }
+}
+
 export async function plan(
   prompt: string, 
   url: string, 
@@ -75,6 +81,7 @@ Example of the exact shape required:
     : '\nReturn JSON: { "goal": string, "steps": string[] }');
 
   let lastErr = "";
+  const rejected: PlanFailedError["attempts"] = [];
   for (let attempt = 0; attempt < 2; attempt++) {
     const correction = savedMap && lastErr ? `\nCorrect the previous plan: ${lastErr}` : "";
     const { content: raw } = await llm(user + correction, { systemInstruction: system, json: true, role: "lite", stage: "plan" });
@@ -98,6 +105,7 @@ Example of the exact shape required:
     } catch (err: any) {
       lastErr = err?.message ?? String(err);
     }
+    rejected.push({ attempt: attempt + 1, error: lastErr, reply: raw });
   }
-  throw new Error(`Plan failed schema validation after retry: ${lastErr}`);
+  throw new PlanFailedError(`Plan failed schema validation after retry: ${lastErr}`, rejected);
 }

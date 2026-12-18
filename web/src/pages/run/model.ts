@@ -412,6 +412,17 @@ export interface DiagCard { headline: string; description: string; fixPrompt: st
  * classic renderEnterpriseDiagnostic: "clear" empties #diagnosis, a card replaces it, and null
  * leaves whatever was there (the failure_analysis line).
  */
+/** The tip for a run-level error, chosen from our own and Playwright's error strings (never model prose). */
+export function runErrorTip(error?: string): string {
+  if (error && /^Plan failed/.test(error)) {
+    return "The planner could not turn this request into test steps. Run it again. If it fails again, write the request as short steps, or explore the site again so the map has the screens it needs.";
+  }
+  if (error && /net::ERR_|ERR_NAME_NOT_RESOLVED|ENOTFOUND|ECONNREFUSED|page\.goto: Timeout|Timeout .*page\.goto/.test(error)) {
+    return "Check that the website address is correct and reachable, then try again.";
+  }
+  return "Run the test again. If it fails the same way, share the run ID with the team.";
+}
+
 export function enterpriseDiagnostic(data: any, stage: string, error?: string): DiagCard | "clear" | null {
   if (data?.usedSavedMap && data.suite?.blocked && !data.suite.failed) return "clear";
   if (data?.passed && !data?.partial) return "clear";
@@ -460,7 +471,7 @@ export function enterpriseDiagnostic(data: any, stage: string, error?: string): 
     return {
       headline: "Something went wrong on our end",
       description: error || "We hit an unexpected problem while running this test.",
-      fixPrompt: "Check that the website address is correct and reachable, then try again.",
+      fixPrompt: runErrorTip(error),
       techDetails: error || "",
     };
   }

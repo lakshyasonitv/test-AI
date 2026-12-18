@@ -2285,7 +2285,12 @@ function renderEnterpriseDiagnostic(data, stage, error) {
   } else if (error || stage === "error") {
     headline = "Something went wrong on our end";
     description = error || "We hit an unexpected problem while running this test.";
-    fixPrompt = "Check that the website address is correct and reachable, then try again.";
+    // Same logic as runErrorTip in web/src/pages/run/model.ts.
+    fixPrompt = /^Plan failed/.test(error || "")
+      ? "The planner could not turn this request into test steps. Run it again. If it fails again, write the request as short steps, or explore the site again so the map has the screens it needs."
+      : /net::ERR_|ERR_NAME_NOT_RESOLVED|ENOTFOUND|ECONNREFUSED|page\.goto: Timeout|Timeout .*page\.goto/.test(error || "")
+        ? "Check that the website address is correct and reachable, then try again."
+        : "Run the test again. If it fails the same way, share the run ID with the team.";
     techDetails = error || "";
   } else {
     return;

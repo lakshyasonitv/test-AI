@@ -3,7 +3,7 @@ import type { DiscoveryScope } from "./kb/projectDiscovery.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { plan } from "./stages/planner.js";
+import { plan, PlanFailedError } from "./stages/planner.js";
 import { discoverSiteHybrid, discoverPagesHybrid } from "./stages/hybridDiscovery.js";
 import type { SpecModel } from "./schema/spec.js";
 import { generateCases, generatorFor } from "./stages/caseGeneration.js";
@@ -269,7 +269,7 @@ export async function runPipeline(
   // off the page. Nothing reads these two back to run them (only runStore's legacy history view),
   // so scrubbing the file changes no behaviour. 04-ir.json is deliberately NOT scrubbed here: it is
   // what runs, and its credential fills are already env references (applyCredentials).
-  const SCRUB_ON_SAVE = new Set(["01-plan.json", "03-cases.json"]);
+  const SCRUB_ON_SAVE = new Set(["01-plan.json", "01-plan-rejected.json", "03-cases.json"]);
 
   const save = (name: string, data: unknown) =>
     writeFileSync(path.join(runDir, name),
@@ -364,6 +364,10 @@ export async function runPipeline(
       const mapContext = options?.savedMap?.savedSiteMap;
       return mapContext ? plan(safePrompt, resolvedUrls[0], coverage, planStory, mapContext)
         : plan(prompt, resolvedUrls[0], coverage, planStory);
+    }).catch((err) => {
+      // Keep what the model said, so a failed plan is diagnosed from the run folder, not by calling it again.
+      if (err instanceof PlanFailedError) save("01-plan-rejected.json", err.attempts);
+      throw err;
     });
     insight("plan", () => ({
       planSteps: thePlan.steps.length, coverage: thePlan.coverage,
