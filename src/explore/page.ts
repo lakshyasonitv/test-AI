@@ -287,11 +287,18 @@ const COVER = new Function(`
     return NAME.test(n) || /^close\\b/i.test(c.getAttribute("aria-label") || "");
   })[0];
   if (close) close.setAttribute("data-tb-dismiss", "1");
-  return { covered: true, close: !!close };
-`) as () => { covered: boolean; close: boolean };
+  // The layer's backdrop: a viewport corner (inset 8px) that lands inside the layer on something that is no control and holds none.
+  var CTL = "button, [role=button], a[href], input, select, textarea, [contenteditable]", backdrop = null;
+  var pts = [[8, 8], [innerWidth - 8, 8], [8, innerHeight - 8], [innerWidth - 8, innerHeight - 8]];
+  for (var p = 0; p < pts.length && !backdrop; p++) {
+    var bh = document.elementFromPoint(pts[p][0], pts[p][1]);
+    if (bh && layer.contains(bh) && !bh.closest(CTL) && !bh.querySelector(CTL)) backdrop = { x: pts[p][0], y: pts[p][1] };
+  }
+  return backdrop ? { covered: true, close: !!close, backdrop: backdrop } : { covered: true, close: !!close };
+`) as () => { covered: boolean; close: boolean; backdrop?: { x: number; y: number } };
 
 /** Is the target covered by a layer it is not in? Undefined when the target cannot be found (the click then fails on its own, as before). */
-async function coverOf(page: Page, target: Ref): Promise<{ covered: boolean; close: boolean } | undefined> {
+async function coverOf(page: Page, target: Ref): Promise<{ covered: boolean; close: boolean; backdrop?: { x: number; y: number } } | undefined> {
   try {
     const loc = page.getByRole(target.role as "button", { name: target.name, exact: true }).nth((target.nth ?? 1) - 1);
     if (!await loc.count()) return undefined;
@@ -306,7 +313,7 @@ async function coverOf(page: Page, target: Ref): Promise<{ covered: boolean; clo
  * ever closes the layer that covers the target: it submits nothing (D-27's "the model proposes" is untouched: no step is recorded).
  * Returns what it did, for the evidence; "still" when the layer would not close (the caller backtracks).
  */
-export async function clearCover(page: Page, target: Ref): Promise<"clear" | "escape" | "close" | "still"> {
+export async function clearCover(page: Page, target: Ref): Promise<"clear" | "escape" | "close" | "backdrop" | "still"> {
   const first = await coverOf(page, target);
   if (!first?.covered) return "clear";
   const unmark = () => (deepDom() ? page.evaluate(UNDISMISS_DEEP) : page.evaluate(() => document.querySelectorAll("[data-tb-dismiss]").forEach((e) => e.removeAttribute("data-tb-dismiss")))).catch(() => {});
@@ -318,7 +325,13 @@ export async function clearCover(page: Page, target: Ref): Promise<"clear" | "es
   if (second.close) await page.locator("[data-tb-dismiss]").first().click({ timeout: 3000 }).catch(() => {});
   await unmark();
   await page.waitForTimeout(250);
-  return (await coverOf(page, target))?.covered ? "still" : "close";
+  const third = await coverOf(page, target);
+  if (!third?.covered) return "close";
+  if (!third.backdrop) return "still";
+  // Last resort: a click on the layer's own backdrop (no control, no panel), the way a person dismisses a modal with no Close.
+  await page.mouse.click(third.backdrop.x, third.backdrop.y).catch(() => {});
+  await page.waitForTimeout(250);
+  return (await coverOf(page, target))?.covered ? "still" : "backdrop";
 }
 
 /** A page whose run is following a link that opened a new tab: set (before any await) by the session, resolved when the run's own page has been moved on. */

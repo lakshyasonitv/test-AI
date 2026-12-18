@@ -154,7 +154,7 @@ function wrap(page: Page, env: Engine, inner: Choose): Choose {
     const t = action as { action?: unknown; role?: unknown; name?: unknown; nth?: unknown };
     if (exploreRecoveryEnabled() && t && typeof t.action === "string" && TARGET.has(t.action) && typeof t.role === "string" && typeof t.name === "string") {
       const c = await clearCover(page, { role: t.role, name: t.name, ...(typeof t.nth === "number" ? { nth: t.nth } : {}) });
-      if (c !== "clear") cleared = c === "still" ? "a dialog covers it and would not close" : `closed the dialog covering it (${c === "escape" ? "Escape" : "its close button"})`;
+      if (c !== "clear") cleared = c === "still" ? "a dialog covers it and would not close" : `closed the dialog covering it (${c === "escape" ? "Escape" : c === "backdrop" ? "clicking outside it" : "its close button"})`;
     }
     try {
       writeFileSync(path.join(env.dir, "turns", n + ".json"), JSON.stringify(redactDeep({ n, item: item?.id ?? null, code, prompt, reply: raw, action, ...(repeated && repeated !== "ok" ? { repeat: repeated } : {}), ...(cleared ? { cleared } : {}) }, secretValuesOf(page)), null, 1));
