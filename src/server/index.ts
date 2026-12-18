@@ -125,7 +125,7 @@ import { insight } from "../insights.js";
 import { withRunId } from "../runContext.js";
 import { regroundEditedIr } from "../stages/caseEdit.js";
 import {
-  credentialKindsNeeded, credentialsFromEnv, restoreCredentialRefs, isEnvValueRef, SECRET_INPUT_ENV,
+  credentialKindsNeeded, credentialsFromEnv, restoreCredentialRefs, isEnvValueRef, personaEnvVars, SECRET_INPUT_ENV,
   type Credentials,
 } from "../stages/credentials.js";
 import { resolveCredentialsVia, resolvePersonaCredentialsVia } from "./resolveCredentials.js";
@@ -177,7 +177,8 @@ import { registerHealRoutes } from "./healRoutes.js";
 import { runExploreCases } from "../explore/cases.js";
 import { agentSettings, testSiteHostFor, testSiteSetting } from "../kb/projectMap.js";
 import { replaySalesforceChecksEnabled } from "../stages/salesforcePostRun.js";
-import { loginOrigin, openProjectSecrets, projectReplayLoginEnabled, removeTestInput, removeTestLogin, saveTestInput, saveTestLogin, testSecretsStatus } from "./projectSecrets.js";
+import { planRunAs, setSuiteRunAs, suiteRunAs } from "./suiteRunAs.js";
+import { loginOrigin, openProjectSecrets, projectReplayLoginEnabled, removeTestInput, removeTestLogin, removeTestPersona, saveTestInput, saveTestLogin, saveTestPersona, savedLoginForPersona, savedPersonaLogins, savedPersonasEnabled, testSecretsStatus } from "./projectSecrets.js";
 import { registerApiTestRoutes } from "./apiTestRoutes.js";
 import { registerHttpTestRoutes, httpApiTestsEnabled } from "./httpTestRoutes.js";
 import { apiTestsEnabled } from "../apiTest/schema.js";
@@ -1161,6 +1162,7 @@ app.get("/api/health", (_req, res) => {
     // ADDITIVE, only with HTTP_API_TESTS_ENABLED: the web app then shows the HTTP API tests tab (any website).
     ...(httpApiTestsEnabled() ? { httpApiTests: true } : {}),
     ...(projectReplayLoginEnabled() ? { replayProjectLogin: true } : {}),
+    ...(savedPersonasEnabled() ? { savedPersonas: true } : {}),
     ...(liveStoreEnabled() ? {liveStoreTrial:true} : {}),
     ...(livePdfEnabled() ? {salesforcePdfTrial:true} : {}),
     // ADDITIVE, only with SITE_MAP_GRAPH_ENABLED: the React app then draws the site map as a connected picture (SiteMapGraph).
@@ -2137,6 +2139,9 @@ app.put(`${SECRETS}/login`, ...secretsRoute("admin", async (a, req, res) => { re
 app.delete(`${SECRETS}/login`, ...secretsRoute("admin", async (a, _q, res) => { await removeTestLogin(...a); res.status(204).end(); }));
 app.put(`${SECRETS}/inputs/:name`, ...secretsRoute("admin", async (a, req, res) => { res.json(await saveTestInput(...a, req.params.name, req.body?.value)); }));
 app.delete(`${SECRETS}/inputs/:name`, ...secretsRoute("admin", async (a, req, res) => { await removeTestInput(...a, req.params.name); res.status(204).end(); }));
+// SAVED_PERSONAS_ENABLED (D-103): a persona's sealed login. 404 while the flag is off; status objects only.
+app.put(`${SECRETS}/personas/:name`, ...secretsRoute("admin", async (a, req, res) => { res.json(await saveTestPersona(...a, req.params.name, req.body)); }));
+app.delete(`${SECRETS}/personas/:name`, ...secretsRoute("admin", async (a, req, res) => { await removeTestPersona(...a, req.params.name); res.status(204).end(); }));
 
 app.post("/api/projects/:projectId/site-model/cases", siteModelGate, requireRole("tester"), async (req, res) => {
   try {
@@ -2504,6 +2509,19 @@ app.delete("/api/suites/:suiteId/cases/:caseId", requireRole("tester"), async (r
   try {
     await removeCaseFromSuite(...libraryCtx(req), req.params.suiteId, req.params.caseId);
     res.status(204).end();
+  } catch (err) { sendAccessError(res, err); }
+});
+
+// SAVED_PERSONAS_ENABLED (D-103): which saved persona each suite case replays as. Names only. 404 while off.
+app.get("/api/suites/:suiteId/run-as", requireRole("viewer"), async (req, res) => {
+  try {
+    if (!savedPersonasEnabled()) return res.status(404).json({ error: "not found" });
+    res.json({ runAs: Object.fromEntries(await suiteRunAs(...libraryCtx(req), req.params.suiteId)) });
+  } catch (err) { sendAccessError(res, err); }
+});
+app.put("/api/suites/:suiteId/cases/:caseId/run-as", requireRole("tester"), async (req, res) => {
+  try {
+    res.json(await setSuiteRunAs(...libraryCtx(req), req.params.suiteId, req.params.caseId, req.body?.persona));
   } catch (err) { sendAccessError(res, err); }
 });
 
@@ -3724,7 +3742,7 @@ export function replaySecrets(runId: string, cases: { projectId: string; ir: { s
   return { secretInputs, blockedFor };
 }
 
-async function replayProjectSecrets(runId: string, orgId: string, cases: { projectId: string; ir: { steps: { value?: string }[]; meta: { source?: { secretInput?: string } } } }[], unattended: boolean, bodyInputs: Record<string, string>) {
+async function replayProjectSecrets(runId: string, orgId: string, cases: { projectId: string; ir: { steps: { value?: string }[]; meta: { source?: { secretInput?: string } } } }[], unattended: boolean, bodyInputs: Record<string, string>, ownLogin?: (index: number) => boolean) {
   const needsInput = (c: (typeof cases)[number]) => c.ir.steps.some((st) => isEnvValueRef(st.value) === SECRET_INPUT_ENV);
   const needsLogin = (c: (typeof cases)[number]) => credentialKindsNeeded(c.ir.steps).length > 0;
   const nameOf = (c: (typeof cases)[number]) => c.ir.meta.source?.secretInput ?? "";
@@ -3746,7 +3764,8 @@ async function replayProjectSecrets(runId: string, orgId: string, cases: { proje
       if (other) return ONE_PROJECT;
       if (!secretInputs[nameOf(c)]) return `Blocked, needs input: ${nameOf(c) || "secret input"}.`;
     }
-    if (!unattended || !needsLogin(c)) return undefined;
+    // D-103: a case that signs in with its own saved persona login ("Run as") needs no project login.
+    if (!unattended || !needsLogin(c) || ownLogin?.(i)) return undefined;
     if (login) return other && sealedLogin ? "Run one project's cases at a time to use its saved login." : undefined;
     return opened && "unavailable" in opened && opened.unavailable === "no-key" ? NO_KEY_REASON : NO_LOGIN;
   };
@@ -3808,7 +3827,22 @@ async function startReplay(req: express.Request, res: express.Response, unattend
     }
     const sfReplay = "error" in sfChecked ? { session: null } : sfChecked;
 
-    const credentialFields = credentialKindsNeeded(cases.flatMap((c) => c.ir.steps));
+    // SAVED_PERSONAS_ENABLED (D-103): the project's saved persona logins, and each suite case's
+    // "Run as". Read only when the flag is on and every case is from one project (saved logins are
+    // per project); otherwise both are empty and this replay is exactly what it was.
+    const oneProject = cases.length > 0 && cases.every((c) => c.projectId === cases[0].projectId);
+    const savedPersonas = savedPersonasEnabled() && oneProject
+      ? await savedPersonaLogins(req.organisationId!, cases[0].projectId).catch(() => new Map<string, Credentials>())
+      : new Map<string, Credentials>();
+    const runAs = savedPersonasEnabled() && typeof suiteId === "string" && suiteId
+      ? await suiteRunAs(userId, req.organisationId!, req.organisationRole!, suiteId)
+      : new Map<string, string>();
+    const runAsPlan = planRunAs(cases, runAs, savedPersonas);
+    const caseLogins = runAsPlan.caseLogins;
+
+    // Cases that sign in as a saved persona, or that "Run as" blocks, do not need the shared prompt or
+    // the project login.
+    const credentialFields = credentialKindsNeeded(cases.filter((_, i) => !caseLogins[i] && !runAsPlan.blocked[i]).flatMap((c) => c.ir.steps));
     let projectLogin: { origin: string; creds: Credentials } | undefined;
     if (useProjectLogin && credentialFields.length) {
       const projectId = cases[0].projectId;
@@ -3852,8 +3886,16 @@ async function startReplay(req: express.Request, res: express.Response, unattend
       ? label.trim()
       : `Replayed ${cases.length} saved case${cases.length === 1 ? "" : "s"}`;
     // Opened in memory, registered for scrubbing before anything runs (AC26-AC29).
-    const secrets = await replayProjectSecrets(runId, req.organisationId!, cases, unattended, bodyInputs.data);
+    const secrets = await replayProjectSecrets(runId, req.organisationId!, cases, unattended, bodyInputs.data, (i) => !!caseLogins[i]);
     rememberRunSecrets(runId, projectLogin?.creds);
+    // D-103: every saved persona login this run may type is registered for scrubbing before it runs.
+    for (const creds of savedPersonas.values()) {
+      rememberRunSecrets(runId, creds);
+      rememberRunSecretStrings(runId, [creds.username, creds.password]);
+    }
+    const blockedFor = runAsPlan.blocked.some(Boolean)
+      ? (c: unknown, i: number) => runAsPlan.blocked[i] ?? secrets.blockedFor(c, i)
+      : secrets.blockedFor;
 
     // Same dual-write as a normal run, so the replay is a first-class run: it appears in history,
     // is scoped to its organisation, and its artifacts are guarded exactly like any other.
@@ -3930,8 +3972,13 @@ async function startReplay(req: express.Request, res: express.Response, unattend
           "prompt-first");
       // PERSONAS_ENABLED: one prompt per persona the cases sign in as (none when no case uses a
       // persona, so every other replay is unchanged). Same event, plus the persona's name.
-      const personasToAsk = personasNeedingCredentials(cases.map((c) => c.ir));
-      const personaEnv = unattended || personasToAsk.length === 0 ? {} : await resolvePersonaCredentialsVia(
+      // D-103: a persona with a saved login is filled from it and never asked for — on an unattended
+      // replay too, which otherwise has no way to sign a persona in.
+      const personasNeeded = personasNeedingCredentials(cases.map((c) => c.ir));
+      const savedPersonaEnv: Record<string, string> = {};
+      for (const p of personasNeeded) Object.assign(savedPersonaEnv, personaEnvVars(p.slug, savedLoginForPersona(savedPersonas, p.name)));
+      const personasToAsk = personasNeeded.filter((p) => !savedLoginForPersona(savedPersonas, p.name));
+      const askedPersonaEnv = unattended || personasToAsk.length === 0 ? {} : await resolvePersonaCredentialsVia(
         runId, cases[0]?.ir.meta.baseUrl ?? "", personasToAsk,
         (status, data) => {
           const ev = {
@@ -3945,6 +3992,7 @@ async function startReplay(req: express.Request, res: express.Response, unattend
           onEvent(ev);
         },
         "prompt-first");
+      const personaEnv = { ...savedPersonaEnv, ...askedPersonaEnv };
       // A replay can spend real LLM calls (REPLAY_REGROUND), so it bills to the same organisation
       // a fresh run would. Entered here because runReplay is not runPipeline and has no options
       // object of its own; the ambient config covers everything downstream of this point.
@@ -3964,7 +4012,7 @@ async function startReplay(req: express.Request, res: express.Response, unattend
       }
       return withRunId(runId, () => withTargetApp(sfReplay.session ? "salesforce" : null, () =>
         // D-87: `signInBlocked` only on an unattended replay whose connection is unusable.
-        withFrontdoor(sfReplay.session, async () => runReplay({ runId, cases, label: runLabel, creds, personaEnv, ...(await replayTestSiteHost(req.organisationId ?? null, cases)), suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}), secretInputs: secrets.secretInputs, blockedFor: secrets.blockedFor, ...(cleanupAllowed === false ? { cleanupAllowed } : {}), ...(projectLogin ? { projectLoginOrigin: projectLogin.origin } : {}) }, onEvent))));
+        withFrontdoor(sfReplay.session, async () => runReplay({ runId, cases, label: runLabel, creds, personaEnv, ...(await replayTestSiteHost(req.organisationId ?? null, cases)), suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}), secretInputs: secrets.secretInputs, blockedFor, ...(caseLogins.some(Boolean) ? { caseLogins } : {}), ...(cleanupAllowed === false ? { cleanupAllowed } : {}), ...(projectLogin ? { projectLoginOrigin: projectLogin.origin } : {}) }, onEvent))));
     })
       .then((outcome) => {
         // Surface each case's latest verdict on the library row, so the Suite screen can show a
@@ -4120,6 +4168,10 @@ export const BOOLEAN_ENV_FLAGS = [
   "AGENT_VERIFY_CALENDAR_REMINDER",
   "NEW_TEST_SITE_MAP_ENABLED",
   "REPLAY_PROJECT_LOGIN_ENABLED",
+  // D-103: saved, sealed per-persona logins per project; they fill a replay's persona slots and a
+  // suite case's "Run as". Off: the persona routes answer 404, /api/health has no `savedPersonas`
+  // field, test-secrets status has no `personas` field, and every replay asks exactly as before.
+  "SAVED_PERSONAS_ENABLED",
   "OTP_WALL_ENABLED",
   "ASSERTION_LIVE_VERIFY_ENABLED",
   "ACTION_SETTLE_ENABLED",

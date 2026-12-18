@@ -5,6 +5,7 @@ import { caseHash, JSON_HEADERS } from "../../lib/library";
 import { canAuthor as canAuthorFor, canDelete as canDeleteFor, useMe } from "../../lib/useMe";
 import { AddCasesPanel } from "./components/AddCasesPanel";
 import { ReplayLoginChoice } from "./components/ReplayLoginChoice";
+import { RunAsPicker } from "./components/RunAsPicker";
 import { useSiteModel } from "../../lib/useSiteModel";
 import "../../styles/library.css";
 
@@ -61,6 +62,23 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
   const [needed, setNeeded] = useState<string[]>([]);
   const [inputValues, setInputValues] = useState<Record<string, string>>({});
   const [loginProject, setLoginProject] = useState("");
+  // D-103: who each case runs as, and the project's saved personas. Both null while the feature is off
+  // (the routes answer 404 / the status has no `personas`), and then nothing below is drawn.
+  const [runAs, setRunAs] = useState<Record<string, string> | null>(null);
+  const [personaNames, setPersonaNames] = useState<string[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api<{ runAs: Record<string, string> }>(`/api/suites/${encodeURIComponent(suiteId)}/run-as`)
+      .then((r) => { if (alive) setRunAs(r.runAs); }, () => { if (alive) setRunAs(null); });
+    return () => { alive = false; };
+  }, [suiteId, ver]);
+  useEffect(() => {
+    if (!projectId || runAs === null) { setPersonaNames(null); return; }
+    let alive = true;
+    api<{ personas?: { name: string }[] }>(`/api/projects/${encodeURIComponent(projectId)}/test-secrets`)
+      .then((r) => { if (alive) setPersonaNames(r.personas ? r.personas.map((p) => p.name) : null); }, () => { if (alive) setPersonaNames(null); });
+    return () => { alive = false; };
+  }, [projectId, runAs === null, ver]);
 
   // Names of the secret inputs this suite's cases need, read from each case's saved source.
   useEffect(() => {
@@ -226,10 +244,15 @@ export function SuitePage({ suiteId }: { suiteId: string }) {
               <Badge status={c.lastRunStatus} />
               <div className="hrow-main">
                 <div className="hrow-label">{c.title}{stale.has(c.id) && <> <span className="case-badge badge-truncated" title="The screen this case tests was not found in the last full explore.">CHECK THIS CASE</span></>}</div>
-                <div className="hrow-meta">v{c.currentVersion}{c.feature ? ` · ${c.feature}` : ""}{c.lastRunAt ? ` · last run ${formatWhen(c.lastRunAt)}` : ""}</div>
+                <div className="hrow-meta">v{c.currentVersion}{c.feature ? ` · ${c.feature}` : ""}{c.lastRunAt ? ` · last run ${formatWhen(c.lastRunAt)}` : ""}{runAs?.[c.id] ? ` · runs as ${runAs[c.id]}` : ""}</div>
                 {shot && <Shot src={shot.src} label={`${c.title} · ${shot.when} · final screenshot`} maxWidth={200} />}
               </div>
               <div className="hrow-actions">
+                {canAuthor && runAs && personaNames && (personaNames.length > 0 || runAs[c.id]) && (
+                  <RunAsPicker suiteId={suiteId} caseId={c.id} title={c.title} value={runAs[c.id]} personas={personaNames} disabled={busy}
+                    onSaved={(p) => setRunAs((prev) => { const next = { ...(prev ?? {}) }; if (p) next[c.id] = p; else delete next[c.id]; return next; })}
+                    onError={(msg) => say(msg, true)} />
+                )}
                 {canAuthor && <button type="button" className="dl-btn-inline" title="Move up" disabled={i === 0 || busy} onClick={() => move(c.id, -1)}>↑</button>}
                 {canAuthor && <button type="button" className="dl-btn-inline" title="Move down" disabled={i === cases.length - 1 || busy} onClick={() => move(c.id, 1)}>↓</button>}
                 <a className="dl-btn-inline" href={caseHash(suite.projectId || c.projectId, c.id)}>Open</a>

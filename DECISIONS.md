@@ -3164,3 +3164,42 @@ checks from `<main>`-first live changes, save `04-ir-before-trial.json`, and re-
 Consolidated all Plan D sub-flags (`TRIAL_FIX_CHECKS_ENABLED`, `TRIAL_REPAIR_STEPS_ENABLED`) into the single
 `TRIAL_RUN_ENABLED` flag (default off, plus `MAX_TRIAL_REPAIRS=3`) and reverted `src/stages/ir.ts` to baseline so current
 runs with the flag off have zero behaviour change.
+
+## D-103. Saved persona logins fill main's persona slots; a suite case can "Run as" one, in parallel lanes (SAVED_PERSONAS_ENABLED)
+
+**Context.** The user asked to create personas once per project, store their credentials safely, and have a Salesforce
+suite open them in different browsers, each with its own test cases. `PERSONAS_ENABLED` (TD-218) already runs several
+personas inside ONE test, one browser context each, but asks every persona's password on every replay (or reads server
+env vars), so an unattended replay of a persona test cannot sign in at all. A first design on this branch (a
+`project_personas` table and its own UI) was written before main grew both personas and an encrypted project login
+(`projectSecrets.ts`, `REPLAY_PROJECT_LOGIN_ENABLED`); it was set aside in favour of building on those.
+
+**Decision.** Behind `SAVED_PERSONAS_ENABLED` (default off):
+- A persona login is one more entry in the project's existing sealed secrets (`project_signin.sealed`, AES-256-GCM via
+  `secretStore.ts`, key outside the database), keyed by persona NAME. No new table for credentials. Admin-only, like the
+  project login; routes answer status objects only (names and dates). Two names with the same slug are refused, as
+  `personaProblems` refuses them inside a test.
+- Replay (attended and unattended): a persona whose slug has a saved login gets its `TEST_USERNAME__<SLUG>` /
+  `TEST_PASSWORD__<SLUG>` from it and is not asked; the rest are asked as before. Every saved login is registered with
+  `rememberRunSecrets`/`rememberRunSecretStrings` before anything runs, and traces are off for a case using one.
+- `suite_cases.run_as` (a name, not a secret): a suite case that types the default login and has no in-test personas
+  signs in with that persona's saved login instead of the shared prompt. A Run-as with no saved login BLOCKS the case
+  with a reason; it is never run as someone else. `planRunAs` decides this from structure (`credentialKindsNeeded`,
+  `meta.personas`), not from text.
+- When any case has a Run-as, `runReplay` runs persona LANES: one persona's cases one after another (one account is
+  never signed in twice at once by this run), different personas at the same time, bounded by
+  `SAVED_PERSONAS_MAX_PARALLEL` (default 3) and the process-wide case slots (D-73). Without Run-as the loop is the
+  plain sequential one, unchanged.
+
+**Why encryption, not hashing.** The user first asked for hashed credentials. A hash cannot be typed into a login form;
+the stored value must be recoverable by the server, so it is sealed (as main's project login already is). This is
+within CLAUDE.md rule 5's sealed-secret allowance (D-87).
+
+**Rejected.** *A separate `project_personas` table* (the first design): a second place for sealed logins beside
+`project_signin`, with its own key handling to keep in step. *Re-using `PERSONAS_ENABLED`*: that flag already ships on
+main; turning it on would silently start storing credentials. *Running every case of a suite in parallel*: two cases of
+one persona at once would sign the same account in twice, which many apps (Salesforce included) answer by ending the
+first session. *Run-as overriding a test's own personas*: those already have their own slots.
+
+**Known limits.** `TECH_DEBT.md` TD-229.
+

@@ -110,7 +110,7 @@ export function parseIr(value: unknown, context: string): IR {
 // ---------------------------------------------------------------------------
 
 /** The project a suite belongs to, proven to be visible to this caller. */
-async function projectOfSuite(
+export async function projectOfSuite(
   userId: string, orgId: string, role: Role, suiteId: string,
 ): Promise<string> {
   const client = requireClient();

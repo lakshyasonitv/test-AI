@@ -11,7 +11,7 @@ import { credentialEnvVars, credentialKindsNeeded, type Credentials } from "./cr
 import { regroundEditedIr } from "./caseEdit.js";
 import { recordedFailingStepId } from "./failureAnalysis.js";
 import { proposeReplayHeal, replayHealEnabled } from "./replayHeal.js";
-import { buildSuiteSummary, computeCaseStatus, type CaseRunResult } from "./suiteRunner.js";
+import { buildSuiteSummary, computeCaseStatus, forEachInOrder, inCaseSlot, personaLaneLimit, personaLanes, type CaseRunResult } from "./suiteRunner.js";
 import { store } from "../runStore.js";
 import type { IR } from "../schema/ir.js";
 import type { OnEvent, StageEvent, StageName } from "../orchestrator.js";
@@ -198,11 +198,18 @@ export async function runReplay(
     projectLoginOrigin?: string;
     /** REPLAY_SALESFORCE_CHECKS: false = the checks run but nothing is deleted (a project's cleanup setting is off). Absent = allowed. */
     cleanupAllowed?: boolean;
+    /**
+     * SAVED_PERSONAS_ENABLED (D-103), by case index: the saved persona a case signs in as ("Run as"),
+     * and its login, which replaces `creds` for that case only. In memory only. When present, cases run
+     * in persona LANES: each persona's cases one after another, different personas at the same time
+     * (each case is already its own browser process). Absent: one case after another, as before.
+     */
+    caseLogins?: ({ persona: string; creds: Credentials } | undefined)[];
   },
   onEvent: OnEvent = () => { },
 ): Promise<ReplayOutcome> {
   const startedAt = new Date();
-  const { runId, cases, label, creds, suiteId, personaEnv, signInBlocked, testSiteHost, videoOnPass, secretInput, secretInputs, blockedFor, cleanupAllowed } = opts;
+  const { runId, cases, label, suiteId, personaEnv, signInBlocked, testSiteHost, videoOnPass, secretInput, secretInputs, blockedFor, cleanupAllowed } = opts;
   const runDir = path.join("runs", runId);
   mkdirSync(runDir, { recursive: true });
 
@@ -243,18 +250,23 @@ export async function runReplay(
 
     emit("suite", "started", { total: cases.length });
 
-    const results: CaseRunResult[] = [];
-    let firstArtifactsDir: string | null = null;
+    const slotResults: (CaseRunResult | undefined)[] = new Array(cases.length);
+    const artifactsDirs: (string | undefined)[] = new Array(cases.length);
+    // Written by index, so lanes finishing out of order still report in run order.
+    const byIndex = { push: (r: CaseRunResult) => { const i = Number(r.caseId.slice(5)); slotResults[i] = r; } };
 
-    for (let i = 0; i < cases.length; i++) {
+    const runCase = async (i: number): Promise<void> => {
       const c = cases[i];
+      const login = opts.caseLogins?.[i];
+      const creds = login?.creds ?? opts.creds;
+      const withPersona = (r: CaseRunResult): CaseRunResult => (login ? { ...r, persona: login.persona } : r);
       // `case-N`, matching what runSuite writes: buildSuiteSummary and the frontend both address
       // artifacts as `cases/<caseId>/...`, so a different id here would break both.
       const caseId = `case-${i}`;
       const caseDir = path.join(runDir, "cases", caseId);
       mkdirSync(caseDir, { recursive: true });
 
-      emit("suite", "started", { caseId, title: c.title });
+      emit("suite", "started", { caseId, title: c.title, ...(login ? { persona: login.persona } : {}) });
 
       const overridden = typeof c.scriptOverride === "string" && c.scriptOverride.trim().length > 0;
 
@@ -266,12 +278,12 @@ export async function runReplay(
         writeFileSync(path.join(caseDir, "05-result.json"), JSON.stringify({
           passed: false, exitCode: null, artifactsDir: "", resultsJsonPath: "", raw: null,
         }, null, 2));
-        results.push({
+        byIndex.push(withPersona({
           caseId, title: c.title, status: "blocked", blockedBy: blockedReason, needsAttention: true,
           irPath, resultPath: path.join(caseDir, "05-result.json"), expected: c.ir.meta.title,
-        });
+        }));
         emit("suite", "completed", { caseId, title: c.title, status: "blocked" });
-        continue;
+        return;
       }
 
       // A saved test never places a real order by itself: on a site that is not a sandbox it stops here, before any browser starts.
@@ -282,12 +294,12 @@ export async function runReplay(
         writeFileSync(path.join(caseDir, "05-result.json"), JSON.stringify({
           passed: false, exitCode: null, artifactsDir: "", resultsJsonPath: "", raw: null,
         }, null, 2));
-        results.push({
+        byIndex.push(withPersona({
           caseId, title: c.title, status: "blocked", blockedBy: REPLAY_BLOCKED_REASON + ": '" + orderStep.slice(0, 80) + "'", needsAttention: true,
           irPath, resultPath: path.join(caseDir, "05-result.json"), expected: c.ir.meta.title,
-        });
+        }));
         emit("suite", "completed", { caseId, title: c.title, status: "blocked" });
-        continue;
+        return;
       }
 
       try {
@@ -335,7 +347,8 @@ export async function runReplay(
         const caseCreds = opts.projectLoginOrigin && !credentialKindsNeeded(irToRun.steps).length ? undefined : creds;
         const runEnv = {
           ...credentialEnvVars(caseCreds), ...(personaEnv ?? {}),
-          ...((opts.omitCredentialTrace || opts.projectLoginOrigin) && caseCreds ? { PLAYWRIGHT_TRACE: "off" } : {}),
+          // A saved login (project or persona, D-103) is never written into a trace.
+          ...((opts.omitCredentialTrace || opts.projectLoginOrigin || login) && caseCreds ? { PLAYWRIGHT_TRACE: "off" } : {}),
           ...(inputValue ? { TEST_SECRET_INPUT: inputValue } : {}),
           ...(videoOnPass ? { PLAYWRIGHT_VIDEO: "on" } : {}),
         };
@@ -348,7 +361,7 @@ export async function runReplay(
           artifactsDir: result.artifactsDir, resultsJsonPath: result.resultsJsonPath, raw: result.raw,
         }, null, 2));
 
-        if (firstArtifactsDir === null) firstArtifactsDir = result.artifactsDir;
+        artifactsDirs[i] = result.artifactsDir;
 
         // THE shared ladder, not a copy of it. This was a hand-kept duplicate whose comment said
         // "same verdict rules the suite runner applies" — and it was, until TD-101 changed them.
@@ -417,7 +430,7 @@ export async function runReplay(
           }
         }
 
-        results.push({
+        byIndex.push(withPersona({
           caseId,
           title: c.title,
           status,
@@ -431,7 +444,7 @@ export async function runReplay(
           // spent tokens to recover would defeat the one property this path exists for. The only
           // heal here is the structural one above (REPLAY_HEAL_ENABLED), which calls no model.
           ...(healed ? { healed: true, deterministicHeal: true } : {}),
-        });
+        }));
 
         emit("suite", "completed", { caseId, title: c.title, status });
       } catch (err: any) {
@@ -440,22 +453,34 @@ export async function runReplay(
         const refusedSignIn = signsInThroughConnection(c.ir.steps, c.ir.meta.personas)
           && (err?.refused === true || /^Salesforce refused the token request/.test(String(err?.message ?? "")));
         if (refusedSignIn) {
-          results.push({
+          byIndex.push(withPersona({
             caseId, title: c.title, status: "blocked", blockedBy: SIGN_IN_BLOCKED.refused, needsAttention: true,
             irPath: path.join(caseDir, "04-ir.json"),
             resultPath: path.join(caseDir, "05-result.json"),
-          });
+          }));
           emit("suite", "completed", { caseId, title: c.title, status: "blocked" });
-          continue;
+          return;
         }
-        results.push({
+        byIndex.push(withPersona({
           caseId, title: c.title, status: "failed",
           irPath: path.join(caseDir, "04-ir.json"),
           resultPath: path.join(caseDir, "05-result.json"),
-        });
+        }));
         emit("suite", "failed", { caseId, title: c.title }, err?.message ?? String(err));
       }
+    };
+
+    // D-103: lanes only when some case runs as a saved persona; otherwise the plain loop, unchanged.
+    if (opts.caseLogins?.some(Boolean)) {
+      const lanes = personaLanes(cases.map((_, i) => opts.caseLogins?.[i]?.persona ?? ""));
+      await forEachInOrder(lanes.length, personaLaneLimit(), async (l) => {
+        for (const i of lanes[l]) await inCaseSlot(() => runCase(i));
+      });
+    } else {
+      for (let i = 0; i < cases.length; i++) await runCase(i);
     }
+    const results = slotResults.filter((r): r is CaseRunResult => !!r);
+    const firstArtifactsDir = artifactsDirs.find((d) => d !== undefined) ?? null;
 
     const summary = buildSuiteSummary(results, runDir);
     // REPLAY_SALESFORCE_CHECKS (off): read back what the saved cases created in the org, and delete it (no model).

@@ -1,5 +1,14 @@
 # Open tasks
 
+## Saved persona logins (SAVED_PERSONAS_ENABLED, D-103)
+
+- [x] Seal one login per persona in the project's secrets; fill replay persona slots from them, unattended too.
+- [x] Suite "Run as" per case, blocked when the login is missing; persona lanes in parallel.
+- [x] React screens: Persona logins on the Test login card, Run-as picker on the suite page.
+- [ ] Apply `20261218120000_suite_cases_run_as.sql` when the user approves a database change.
+- [ ] Run a Run-as suite against a real Salesforce org with two personas (TD-229 a).
+- [ ] Hide the Run-as picker on cases with their own in-test personas (TD-229 f).
+
 - [x] Prevent repeat scrolling without progress and verify recovery on a nested Calendar fixture (TD-225).
 - [x] Confirm where the live LMS reminder run stops after operator sign-in. It reached the form and asked for help.
 - [x] Bind the requested title and verify the exact Calendar record in Chromium and generated replay (TD-226).
