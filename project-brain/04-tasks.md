@@ -5,6 +5,19 @@
 - [x] Bind the requested title and verify the exact Calendar record in Chromium and generated replay (TD-226).
 - [x] Verify the exact title in the live LMS retry on port 3011 after sign-in and assisted date selection.
 
+## Saved-map tests and explore robustness (2026-12-18, release branch)
+
+- [x] Saved-map planner drops unsupported scenarios (1221d6d)
+- [x] Explore records role-less clickables + allows editor openers, two flags (771eeca)
+- [x] Saved-map IR stops at second miss at same page+step; rejected plan replies saved; error tip by kind (748fc31)
+- [x] Explore recovery closes a pop-up by clicking its backdrop (8555336)
+- [ ] User re-explores LMS with EXPLORE_RECOVERY_ENABLED, EXPLORE_GENERIC_CLICKABLES, EXPLORE_OPENERS on; check /calendar cells + Add Reminder; rerun saved-map reminder test
+- [ ] Item 2: live re-ground of a control the map lacks (one page, saved login) — recommended next
+- [ ] Stronger outcome checks in suggested cases (not just "see heading")
+- [ ] Goal-run rollback to the last good step
+- [ ] Item 6 relative dates; item 3 numbered request sentences; icon-only button naming; one-screen map refresh; LMS-style bench case
+- [ ] Azure: same 3 explore flags for the deployed app
+
 ## Saved-case replay and site map generation
 
 - [x] Add an exact button instruction for stuck goal runs and cover dialog targeting, duplicate names, and destructive refusals in Chromium.

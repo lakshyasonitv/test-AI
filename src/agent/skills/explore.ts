@@ -4,6 +4,7 @@ import { fieldValue, fillFormHandler, keyOf, newFormState } from "./fillForm.js"
 import { playbookRules, skillFor } from "../skills.js";
 import { clickRefusal, clickRefused, controlPath, submitNameRefused, targetKey } from "../guards.js";
 import { exploreGenericClickables, exploreOpeners } from "../../llm/agentFlags.js";
+import { exploreRecoveryEnabled } from "../../explore/recovery.js";
 import { controlIdentity } from "../identity.js";
 import { screenNames } from "../../explore/screenName.js";
 import { holdSubmit, isTestSiteUrl, purchaseGuard } from "../purchaseGuard.js";
@@ -220,6 +221,17 @@ const SECRET = /card|password|secret|\bcvv\b|\bcvc\b|\bcode\b|\bpin\b|token/i;
 const sameHeads = (a: string[], b: string[]) => a.join("|") === b.join("|");
 const matches = (e: MapEntry, f: Facts) => (f.route === e.route && sameHeads(e.heads, f.heads)) || e.instances.includes(f.route);
 const ctlKey = (c: { role: string; name: string }) => c.role + "|" + c.name;
+
+/**
+ * EXPLORE_RECOVERY_ENABLED: a screen recorded while half-rendered (a tab's own heading not drawn yet) can never be matched again by route and
+ * headings. When the path led to the entry's own route and the item's control is on screen now, the screen reached is accepted, and the move
+ * starts from the entry that does match what is on screen. Undefined (today's "path no longer leads here") when recovery is off, the route
+ * differs, the item has no control (a form: its fields are not checked, it keeps the old rule) or no known entry matches the reached screen.
+ */
+export function reachedInstead(entries: readonly MapEntry[], want: Pick<MapEntry, "route">, reached: Pick<Facts, "route" | "heads">, controlVisible: boolean, on: boolean): MapEntry | undefined {
+  if (!on || !controlVisible || reached.route !== want.route) return undefined;
+  return entries.find((e) => matches(e, reached as Facts));
+}
 
 /** What a native alert said, as the lines the model reads. An alert is a page message, not validation: it never makes a state or a case. */
 export const alertLines = (f: Pick<Facts, "alerts">): string[] => (f.alerts ?? []).map((a) => "Alert: " + a);
@@ -489,11 +501,15 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       item.status = "blocked"; item.unlock = `reaching it again needs repeating: ${(t?.actions ?? []).join(", ")}`;
       return false;
     }
+    let last: Facts | undefined;
     for (const plan of attemptPlans(map, p)) {
       try { for (const w of plan) await walk(w.url, w.steps); } catch { /* try the next way */ }
       if (await ctx.signedOut()) return "waiting";
-      if (matches(e, await readFacts(page))) { map.current = e.id; return true; }
+      last = await readFacts(page);
+      if (matches(e, last)) { map.current = e.id; return true; }
     }
+    const real = last && item.control ? reachedInstead(map.entries, e, last, visibleNow(last, item), exploreRecoveryEnabled()) : undefined;
+    if (real) { map.current = real.id; return true; }
     return false;
   }
 

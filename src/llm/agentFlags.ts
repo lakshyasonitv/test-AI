@@ -33,6 +33,8 @@ export const goalLiterals = (): boolean => on("AGENT_GOAL_LITERALS");
 export const exploreGenericClickables = (): boolean => process.env.EXPLORE_GENERIC_CLICKABLES === "true";
 /** EXPLORE_OPENERS: explore may click a button named new, create or edit that submits no form (it only opens an editor); controls revealed together with a new field stay unclicked (guards.ts controlPath, map.ts addItems). */
 export const exploreOpeners = (): boolean => process.env.EXPLORE_OPENERS === "true";
+/** EXPLORE_DEPTH_FIRST: when nothing open is on the current screen, explore goes to the open item whose screen is nearest in the screen tree, not the oldest open item (map.ts nextItem). */
+export const exploreDepthFirst = (): boolean => process.env.EXPLORE_DEPTH_FIRST === "true";
 
 // What Azure refused at run time (azureOpenAI.ts): "schema:<name>" per strict schema, "effort". Kept here so flagsKey can report the effective state.
 const refused = new Set<string>();
@@ -58,5 +60,6 @@ export function flagsKey(effective = true): string {
   if (verifyCalendarReminder()) set.push("verify-calendar-reminder");
   if (exploreGenericClickables()) set.push("explore-generic-clickables");
   if (exploreOpeners()) set.push("explore-openers");
+  if (exploreDepthFirst()) set.push("explore-depth-first");
   return set.length ? "agent-flags:" + set.join(",") : "";
 }

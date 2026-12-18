@@ -4,7 +4,7 @@ import type { ScreenMapControl } from "../stages/screenMap.js";
 import { labelOverlap } from "../stages/screens.js";
 import { backNamed } from "../agent/guards.js";
 import { screenNames } from "./screenName.js";
-import { exploreOpeners } from "../llm/agentFlags.js";
+import { exploreDepthFirst, exploreOpeners } from "../llm/agentFlags.js";
 
 /** EXPLORE_OPENERS: why a control that appeared together with a new field is never clicked (it belongs to the editor an opener showed; clicking it would save). */
 export const EDITOR_WHY = "belongs to an editor the walk opened (it would save)";
@@ -360,9 +360,34 @@ export function pickLists(map: Pick<ExploreMap, "entries" | "frontier" | "budget
   return late ? [forms, rest, repeats] : [rest, forms, repeats];
 }
 
-export function nextItem(map: Pick<ExploreMap, "entries" | "frontier" | "budget" | "used">, here: { entry: string; visible: Set<string> }): FrontierItem | undefined {
+/** The entry and its ancestors up to its root: an entry's parent is the `from` of the transition that made it. Stops on a cycle or a missing link. */
+function entryChain(map: Pick<ExploreMap, "entries" | "transitions">, id: string): string[] {
+  const chain: string[] = [];
+  for (let cur: string | undefined = id; cur && !chain.includes(cur) && map.entries.some((e) => e.id === cur); ) {
+    chain.push(cur);
+    const via: string | null | undefined = map.entries.find((e) => e.id === cur)?.from;
+    cur = via ? map.transitions.find((t) => t.id === via)?.from : undefined;
+  }
+  return chain;
+}
+
+/** Steps between two entries in the entry tree (up to the lowest common ancestor, then down); two different roots are depth(a)+depth(b)+1 apart. Infinity for an unknown entry. */
+export function entryDistance(map: Pick<ExploreMap, "entries" | "transitions">, a: string, b: string): number {
+  const ca = entryChain(map, a), cb = entryChain(map, b);
+  if (!ca.length || !cb.length) return Infinity;
+  const i = ca.findIndex((x) => cb.includes(x));
+  return i < 0 ? ca.length - 1 + cb.length - 1 + 1 : i + cb.indexOf(ca[i]);
+}
+
+export function nextItem(map: Pick<ExploreMap, "entries" | "frontier" | "budget" | "used"> & Partial<Pick<ExploreMap, "transitions">>, here: { entry: string; visible: Set<string> }): FrontierItem | undefined {
+  const tree = { entries: map.entries, transitions: map.transitions ?? [] };
   for (const list of pickLists(map)) {
-    const hit = list.find((i) => here.visible.has(i.key)) ?? list.find((i) => i.entry === here.entry && !i.via.length) ?? list[0];
+    const near = (): FrontierItem | undefined => { // EXPLORE_DEPTH_FIRST: the open item whose screen is nearest the current one, the older item on a tie
+      let best: FrontierItem | undefined, bd = Infinity;
+      for (const i of list) { const d = entryDistance(tree, here.entry, i.entry); if (d < bd) { best = i; bd = d; } }
+      return best ?? list[0];
+    };
+    const hit = list.find((i) => here.visible.has(i.key)) ?? list.find((i) => i.entry === here.entry && !i.via.length) ?? (exploreDepthFirst() ? near() : list[0]);
     if (hit) return hit;
   }
   return undefined;

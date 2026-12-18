@@ -21,7 +21,7 @@ import { requestValues, stepsMissingValues } from "./requestValues.js";
 import { hollowPassGuardsEnabled, isPositiveCase, describeMarkers } from "./hollowPassGuards.js";
 import { applyTestData, dateTimeFills, datedFieldChecks, testDataEnabled } from "./testData.js";
 import {
-  applyCredentials, credentialPolicyFor, promptCarriesCredentials,
+  redactCredentials, applyCredentials, credentialPolicyFor, promptCarriesCredentials,
   credentialFieldMap, credentialKindForTarget, credentialFieldsNeeded, envValueRef, isEnvValueRef,
   NEGATIVE_CATEGORIES, type Credentials, type CredentialFieldMap,
 } from "./credentials.js";
@@ -953,6 +953,9 @@ function selectorsOf(elements: Element[]): Set<string> {
   return out;
 }
 
+/** Saved-map runs: the page the latest live walk added or replaced, keyed by the model that walk returned. */
+const walkReached = new WeakMap<AppModel, string>();
+
 export function groundingError(
   ir: IR, appModel: AppModel, scope?: GroundingScope,
 ): { index: number; message: string; kind?: "navigate-url" | "text-target" | "screen-uncaptured" | "disabled-target"; absent?: true; pageUrl?: string } | null {
@@ -1638,7 +1641,8 @@ export function groundingError(
     }
     const matchedName = matched?.name ?? null;
     if (!matchedName) {
-      const pageUrl = trail.pageAt[index]?.url ?? appModel.baseUrl;
+      // Saved-map runs: after a non-link click the flow cursor is null; name the page the live walk reached instead of the bare base URL.
+      const pageUrl = trail.pageAt[index]?.url ?? (appModel.savedSiteMap ? walkReached.get(appModel) : undefined) ?? appModel.baseUrl;
       return {
         index,
         absent: true, pageUrl, // structural: lets the retry loop spot a renamed absent control without reading the message
@@ -2935,6 +2939,10 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
   const capturedByPrefix = new Map<string, string>();
   /** TD-153: exact step lists live-extend has already replayed in this compile. */
   const replayedPrefixes = new Set<string>();
+  /** Saved-map runs only: why the last live walk failed (first line, credentials redacted). Appended to the block note. */
+  let lastWalkFailure = "";
+  const walkFailureNote = (): string =>
+    appModel.savedSiteMap && lastWalkFailure ? ` The live check of that page failed: ${lastWalkFailure}.` : "";
   const prefixSignature = (steps: Step[]): string => JSON.stringify(steps
     // waits and assertions do not move the flow, so a retry adding or dropping one is the same path
     .filter((s) => s.action !== "wait" && s.action !== "assert")
@@ -3423,10 +3431,21 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
         break;
       }
       replayedPrefixes.add(exactPrefix);
+      // The live walk's own page: the one the walk added or replaced, so a later "not present" message can name it.
+      // Both walks append the page they reached last (mergePageInto, extendAppModel).
+      const noteWalk = (): void => {
+        const url = currentModel.pages.at(-1)?.url;
+        if (url) walkReached.set(currentModel, url);
+      };
+      const walkFailed = (msg: string): void => {
+        lastWalkFailure = redactCredentials(msg.split("\n")[0], creds).replace(/[.\s]+$/, "").slice(0, 300);
+        budget?.recordRetry({ stage: "ir", caseTitle: testCase.title, attempt: attempt + 1, kind: "live-walk-failed", reason: lastWalkFailure });
+      };
       try {
         const before = currentModel.pages.length;
         console.log("[ir] calling extendAppModel...");
         currentModel = await extendAppModel(currentModel, prefix, creds, credPolicy);
+        noteWalk();
         console.log("[ir] extendAppModel returned,", currentModel.pages.length, "pages");
         extensions++;
         console.log(`[ir] live-extend: replayed ${prefix.length} step(s) past "${ungrounded.message.split(",")[0]}" — app model ${before} -> ${currentModel.pages.length} pages (${currentModel.pages.at(-1)?.url})`);
@@ -3436,11 +3455,13 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
             const before = currentModel.pages.length;
             console.log("[ir] calling refreshPageModel...");
             currentModel = await refreshPageModel(currentModel, prefix, creds, credPolicy);
+            noteWalk();
             console.log("[ir] refreshPageModel returned,", currentModel.pages.length, "pages");
             extensions++;
             console.log(`[ir] refresh-page: refreshed page model at step ${prefix.length} — app model ${before} -> ${currentModel.pages.length} pages`);
           } catch (refreshErr: any) {
             lastErr = `could not refresh state for step ${parsed.data.steps[ungrounded.index]?.id}: ${refreshErr?.message ?? refreshErr}`;
+            walkFailed(String(refreshErr?.message ?? refreshErr));
             break; // extension genuinely can't proceed — fall through to truncation below
           }
         } else {
@@ -3448,6 +3469,7 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
           // Logged: this failure used to leave only "calling extendAppModel..." in the server log,
           // with no reason anywhere (run 2026-11-17T07-29-08-639Z-b4c58d1e).
           console.log("[ir] live-extend failed:", lastErr.split("\n")[0]);
+          walkFailed(String(err?.message ?? err));
           break;
         }
       }
@@ -3813,7 +3835,7 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
         ...parsed.data.meta, truncated: true,
         truncationNote: captureBudgetSpent
           ? `${lastErr} The screen-capture budget (MAX_SCREEN_CAPTURES=${MAX_SCREEN_CAPTURES}) was spent before this step.`
-          : lastErr,
+          : lastErr + walkFailureNote(),
         // Structured, so isHealable can decide without reading the prose note (TD-83).
         // Always set for a grounding truncation (the default is the plain role+name miss), so a reader can tell
         // "a control was never found" from the other truncations by kind alone.
@@ -3878,7 +3900,7 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
     return { ir: finalize(await guardExit(fromBestPartial(bestPartial))), updatedAppModel: currentModel };
   }
 
-  const failure = `IR failed schema validation after retry: ${lastErr}`;
+  const failure = `IR failed schema validation after retry: ${lastErr}${walkFailureNote()}`;
   // Typed, so a caller can tell "no step could be grounded" from a parse failure or a provider error.
   throw nothingGrounded ? new NothingGroundedError(failure, nothingGrounded.steps, nothingGrounded.index) : new Error(failure);
 }

@@ -129,7 +129,7 @@ under `## History` is frozen. From 2026-11-19 on, the journal is the history.
 
 ## Start here next time
 
-0. *2026-12-18, release branch `lakshya/release-agentic-api-react`:* explore fix (EXPLORE_GENERIC_CLICKABLES, EXPLORE_OPENERS, both off) built and verified, cassettes re-recorded, awaiting commit approval. Then IR items 1 (stop after same step rejected twice) and 4 (save rejected plan replies). User must re-explore LMS Calendar signed in with both flags on. Merge with main conflicts only in journal 2026-12-18.md.
+0. *2026-12-18, release branch `lakshya/release-agentic-api-react` (771eeca, 748fc31, 8555336 pushed):* user re-explores LMS on localhost with EXPLORE_RECOVERY_ENABLED, EXPLORE_GENERIC_CLICKABLES, EXPLORE_OPENERS on; check /calendar date cells + Add Reminder, then rerun the saved-map reminder test. Open: list items 2, 3, 6. Merge with main conflicts only in journal 2026-12-18.md.
 1. Run local tests / UI check on `feat/test-drive` with `TRIAL_RUN_ENABLED=true` (or off to confirm baseline).
 2. *From main:* `applyCredentials` password leak fixed in default path (TD-222); API tests next items (per-role permissions, 200 records, duplicate rules, OpenAPI import).
 
