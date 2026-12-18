@@ -3,7 +3,8 @@
 ## Multi-persona testing (D-89, 2026-12-08)
 
 - [x] Phase A built and tested on `vaibhav/friendly-euler-absxxa` (uncommitted): personas, encrypted logins, Run as per suite case, lanes.
-- [ ] USER: say "commit" / "push".
+- [x] Committed and pushed: 856fdea on `vaibhav/friendly-euler-absxxa` (2026-12-18).
+- [ ] USER: PR into main (merging deploys to Azure).
 - [ ] USER: apply `supabase/migrations/20261208120000_project_personas.sql`; make sure `LLM_KEY_FILE` is set on Azure; then `PERSONAS_ENABLED=true` (and `MAX_PARALLEL_CASES` >= personas for side-by-side).
 - [ ] One live run on a Salesforce scratch org with two profiles (TD-205).
 - [ ] Phase B: discover per persona, diff AppModels, propose allowed/denied checks behind a review gate.
