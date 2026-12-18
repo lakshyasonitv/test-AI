@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { answerTrial, closeRecording, finalSteps, getRecording, resumePdfTrial, startRecording } from "../src/server/recorderSessions.js";
 import { clickRefused, goalClickPath } from "../src/agent/guards.js";
+import { fieldCorrectionOf } from "../src/agent/loop.js";
 import type { SuccessCheck } from "../src/agent/checks.js";
 import { generateSpec } from "../src/stages/generator.js";
 import { recordingIr } from "../src/stages/recorder.js";
@@ -174,6 +175,67 @@ document.getElementById("save").onclick = () => {
 };
 </script></body></html>`;
 
+const DOMAIN = `<!doctype html><html lang="en"><body><main><h1>Join</h1>
+<form><label for="e">Email</label><input id="e" type="email" required><button type="submit">Create</button></form></main>
+<script>
+document.querySelector("form").addEventListener("submit", event => {
+  event.preventDefault();
+  if (document.getElementById("e").value.endsWith("@acme.test")) { document.body.insertAdjacentHTML("beforeend", "<h2>Joined</h2>"); return; }
+  if (!document.getElementById("note")) document.body.insertAdjacentHTML("beforeend", '<p id="note">Use your @acme.test address. Questions: help@other.test</p>');
+});
+</script></body></html>`;
+
+const TEAM = `<!doctype html><html lang="en"><body><main><h1>Team members</h1>
+<button type="button" id="open">Invite people</button>
+<table><tbody id="rows"><tr><td>Alex Doe</td><td>alex@example.test</td><td><button type="button">Remove</button></td></tr>
+<tr><td>Sam Roe</td><td>sam@example.test</td><td><button type="button">Remove</button></td></tr></tbody></table>
+<dialog id="dlg"><h2>Invite a teammate</h2><form>
+  <label for="e">Email</label><input id="e" type="email" required>
+  <label for="r">Role</label><select id="r"><option>Viewer</option><option>Editor</option></select>
+  <button type="submit">Invite</button></form></dialog></main>
+<script>
+document.body.dataset.saves = "0";
+document.getElementById("open").onclick = () => document.getElementById("dlg").showModal();
+document.querySelector("form").onsubmit = event => {
+  event.preventDefault();
+  document.body.dataset.saves = Number(document.body.dataset.saves) + 1;
+  const email = document.getElementById("e").value;
+  document.getElementById("dlg").close();
+  setTimeout(() => document.getElementById("rows").insertAdjacentHTML("beforeend", "<tr><td>New</td><td></td><td><button type='button'>Remove</button></td></tr>"), 300);
+  setTimeout(() => { document.querySelector("#rows tr:last-child td:nth-child(2)").textContent = email; }, 400);
+};
+</script></body></html>`;
+
+const CONTACT = `<!doctype html><html lang="en"><body><main><h1>Contact us</h1>
+<form><label for="e">Email</label><input id="e" type="email" required><button type="submit">Submit</button></form></main>
+<script>
+document.querySelector("form").addEventListener("submit", event => {
+  event.preventDefault();
+  document.body.insertAdjacentHTML("beforeend", "<h2>Thanks for contacting us</h2>");
+});
+</script></body></html>`;
+
+const TASKS = `<!doctype html><html lang="en"><body><main>
+<h1>Tasks</h1><button type="button" id="new">New task</button>
+<div id="editor" hidden><label for="t">Task name</label><input id="t"><button type="button" id="save">Save</button><button type="button" id="cancel">Cancel</button></div>
+<ul id="list"><li><span>Old task</span><button type="button">Remove</button></li></ul></main>
+<script>
+const editor = document.getElementById("editor");
+const mode = new URL(location.href).searchParams.get("mode");
+document.body.dataset.saves = "0";
+document.getElementById("new").onclick = () => { editor.hidden = false; };
+document.getElementById("cancel").onclick = () => { editor.hidden = true; };
+document.getElementById("save").onclick = () => {
+  const name = document.getElementById("t").value;
+  document.body.dataset.saves = Number(document.body.dataset.saves) + 1;
+  editor.hidden = true;
+  document.getElementById("list").insertAdjacentHTML("beforeend", "<li><span></span><button type='button'>Remove</button></li>");
+  document.querySelector("#list li:last-child span").textContent = mode === "wrong-text" ? name + " (draft)" : name;
+  if (mode === "wrong-text") document.querySelector("main").insertAdjacentHTML("beforeend", '<p role="status"></p>');
+  if (mode === "wrong-text") document.querySelector('[role="status"]').textContent = name;
+};
+</script></body></html>`;
+
 let server: Server;
 let base = "";
 const KEYS = ["RECORDER_ALLOW_PRIVATE_NETWORK", "AGENT_GOAL_CLICKS", "AGENT_GOAL_LITERALS", "AGENT_GOAL_CLICK_HINTS", "AGENT_GOAL_SCROLL_RECOVERY", "AGENT_GOAL_VISIBLE_FIELD_LABELS", "AGENT_GOAL_FIELD_CORRECTIONS", "AGENT_VERIFY_NEW_USER", "AGENT_VERIFY_CALENDAR_REMINDER"] as const;
@@ -183,7 +245,7 @@ const flags = (set: Partial<Record<(typeof KEYS)[number], string>>) => { for (co
 beforeAll(async () => {
   server = createServer((req, res) => {
     res.setHeader("content-type", "text/html");
-    const pages: Record<string, string> = { "/names": NAMES, "/users": USERS, "/unnamed": UNNAMED, "/new-user": NEW_USER, "/calendar": CALENDAR, "/inline-calendar": INLINE_CALENDAR };
+    const pages: Record<string, string> = { "/names": NAMES, "/users": USERS, "/unnamed": UNNAMED, "/new-user": NEW_USER, "/calendar": CALENDAR, "/inline-calendar": INLINE_CALENDAR, "/domain": DOMAIN, "/team": TEAM, "/contact": CONTACT, "/tasks": TASKS };
     res.end(pages[(req.url ?? "").split("?")[0]] ?? ITEMS);
   });
   await new Promise<void>(r => server.listen(0, "127.0.0.1", () => r()));
@@ -370,7 +432,7 @@ describe("exact Calendar reminder titles", () => {
       (_prompt, n) => actions[n] ?? { action: "click", role: "button", name: "Save" });
     try {
       expect(s.trial!.status, s.trial!.report?.observed || s.trial!.actions.join(" | ")).toBe("inconclusive");
-      expect(s.trial!.report?.observed).toContain(`could not verify a new Calendar entry titled "${title}"`);
+      expect(s.trial!.report?.observed).toContain(`could not verify a new entry titled "${title}"`);
       expect(await s.page.locator("body").getAttribute("data-saves")).toBe("1");
       expect(await s.page.getByRole("status").textContent()).toBe(title);
       expect(await s.page.locator("#list").getByText(title + " copy", { exact: true }).count()).toBe(1);
@@ -400,14 +462,14 @@ describe("new user verification", () => {
       for (let i = 0; i < 600 && s.trial!.status === "running"; i++) await new Promise(r => setTimeout(r, 100));
     };
     try {
-      expect(s.trial!.question?.text, s.trial!.detail || s.trial!.actions.join(" | ")).toContain("already appears in Users");
+      expect(s.trial!.question?.text, s.trial!.detail || s.trial!.actions.join(" | ")).toContain("already appears in the list on this page");
       expect(await saves()).toBe("0");
       await answer("Try existing@example.test instead.");
-      expect(s.trial!.question?.text).toContain("already appears in Users");
+      expect(s.trial!.question?.text).toContain("already appears in the list on this page");
       expect(await saves()).toBe("0");
       await answer("Replace the current email with fresh+user@example.test please.");
       expect(s.trial!.status, s.trial!.report?.observed).toBe("passed");
-      expect(s.trial!.report?.observed).toContain("exactly once in Users");
+      expect(s.trial!.report?.observed).toContain("exactly once in the list");
       expect(s.trial!.approvedChecks).toEqual([{ type: "text_visible", text: "Created fresh+user@example.test" }]);
       expect(await saves()).toBe("1");
       const steps = await finalSteps(s);
@@ -470,6 +532,121 @@ it("uses a named button after getting stuck and refuses ambiguous or destructive
     expect((await finalSteps(s)).filter(step => step.action === "click" && step.target?.name === "Create User")).toHaveLength(1);
   } finally { await closeRecording(s); }
 }, 120_000);
+
+describe("generalized record checks (no site wording)", () => {
+  const emailField = { role: "textbox", name: "Email" };
+  const emailPlan = { action: "plan", fields: [{ ...emailField, purpose: "email" }] };
+
+  it("asks for the domain a differently worded rejection names, and ignores a full address in the same text", async () => {
+    flags({ AGENT_GOAL_VISIBLE_FIELD_LABELS: "true", AGENT_GOAL_LITERALS: "1", AGENT_GOAL_FIELD_CORRECTIONS: "true" });
+    const steps = [emailPlan, { action: "fill", ...emailField }, { action: "submit", role: "button", name: "Create" }];
+    const s = await run(base + "/domain", 'Email: "asha@example.test".', [{ type: "text_visible", text: "Joined" }], (_p, n) => steps[n] ?? { action: "stop" });
+    try {
+      expect(s.trial!.question?.kind, s.trial!.detail || s.trial!.actions.join(" | ")).toBe("ask");
+      expect(s.trial!.question?.text).toContain("only accepts @acme.test");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("verifies a new record on a Team page that is not the LMS", async () => {
+    flags({ AGENT_GOAL_CLICKS: "1", AGENT_GOAL_VISIBLE_FIELD_LABELS: "true", AGENT_GOAL_LITERALS: "1", AGENT_VERIFY_NEW_USER: "true" });
+    const steps = [{ action: "click", role: "button", name: "Invite people" }, emailPlan, { action: "fill", ...emailField }, { action: "click", role: "button", name: "Invite" }];
+    const s = await run(base + "/team", 'Invite a teammate. Email: "new.hire@example.test".', [], (_p, n) => steps[n] ?? { action: "done" });
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed || s.trial!.actions.join(" | ")).toBe("passed");
+      expect(s.trial!.report?.observed).toContain("exactly once in the list");
+      expect(await s.page.locator("body").getAttribute("data-saves")).toBe("1");
+      const out = (await finalSteps(s)).map(st => st.assertion + ":" + st.value);
+      expect(out).toEqual(expect.arrayContaining(["count_equals:0", "count_equals:1"]));
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("takes the normal submit path on a contact form with no list of emails", async () => {
+    flags({ AGENT_GOAL_VISIBLE_FIELD_LABELS: "true", AGENT_GOAL_LITERALS: "1", AGENT_VERIFY_NEW_USER: "true" });
+    const steps = [emailPlan, { action: "fill", ...emailField }, { action: "submit", role: "button", name: "Submit" }];
+    const s = await run(base + "/contact", 'Email: "a@example.test".', [{ type: "text_visible", text: "Thanks for contacting us" }], (_p, n) => steps[n] ?? { action: "done" });
+    try {
+      expect(s.trial!.status, s.trial!.report?.observed || s.trial!.actions.join(" | ")).toBe("passed");
+      expect(s.trial!.report?.observed ?? "").not.toContain("could not verify a new record");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  describe("inline editor on a Tasks page", () => {
+    const goal = 'Add a task called "Pay invoice 42".';
+    const field = { role: "textbox", name: "Task name" };
+    const steps = [{ action: "click", role: "button", name: "New task" }, { action: "plan", fields: [{ ...field, purpose: "task name" }] }, { action: "fill", ...field }];
+    const enable = () => flags({ AGENT_GOAL_CLICKS: "1", AGENT_GOAL_LITERALS: "1", AGENT_VERIFY_CALENDAR_REMINDER: "true" });
+
+    it("passes once the new row shows exactly the quoted text", async () => {
+      enable();
+      const s = await run(base + "/tasks", goal, [], (_p, n) => steps[n] ?? { action: "submit", role: "button", name: "Save" });
+      try {
+        expect(s.trial!.status, s.trial!.report?.observed || s.trial!.actions.join(" | ")).toBe("passed");
+        expect(s.trial!.report?.observed).toContain("The list shows the new entry");
+        expect(await s.page.locator("body").getAttribute("data-saves")).toBe("1");
+      } finally { await closeRecording(s); }
+    }, 120_000);
+
+    it("stays inconclusive when the row differs and a status toast echoes the right text", async () => {
+      enable();
+      const s = await run(base + "/tasks?mode=wrong-text", goal, [], (_p, n) => steps[n] ?? { action: "submit", role: "button", name: "Save" });
+      try {
+        expect(s.trial!.status, s.trial!.report?.observed || s.trial!.actions.join(" | ")).toBe("inconclusive");
+        expect(s.trial!.report?.observed).toContain('could not verify a new entry titled "Pay invoice 42"');
+        expect(await s.page.locator("body").getAttribute("data-saves")).toBe("1");
+      } finally { await closeRecording(s); }
+    }, 120_000);
+
+    it("does not type a quoted literal that is the page's own heading; it asks what to type", async () => {
+      enable();
+      const s = await run(base + "/tasks", 'Open "Tasks" and add a task', [], (_p, n) => steps[n] ?? { action: "submit", role: "button", name: "Save" });
+      try {
+        expect(s.trial!.question?.kind).toBe("ask");
+        expect(JSON.stringify(s.trial!.question)).toContain("What should I type in");
+        expect(await s.page.locator("body").getAttribute("data-saves")).toBe("0");
+        expect(await s.page.locator("#t").inputValue()).toBe("");
+      } finally { await closeRecording(s); }
+    }, 120_000);
+  });
+});
+
+describe("replies that only look like commands reach the model", () => {
+  it("fieldCorrectionOf still parses its intended inputs", () => {
+    expect(fieldCorrectionOf("Change the email to a@b.test")).toEqual({ label: "email", value: "a@b.test" });
+    expect(fieldCorrectionOf('set "Full Name" field as "Asha Lee" please')).toEqual({ label: "Full Name", value: "Asha Lee" });
+    expect(fieldCorrectionOf("fill it to a@b.test and remove the current email")).toEqual({ label: "Email", value: "a@b.test" });
+    expect(fieldCorrectionOf("Looks fine, continue")).toBeUndefined();
+  });
+
+  const stuck = async () => run(base + "/users", "Create a user", [{ type: "text_visible", text: "User created" }], () => ({ action: "click", role: "button", name: "Retry" }));
+  const reply = async (s: Awaited<ReturnType<typeof run>>, text: string) => {
+    const prompts: string[] = [];
+    await answerTrial(s, text, false, async prompt => { prompts.push(prompt); return { action: "done" }; });
+    for (let i = 0; i < 600 && s.trial!.status === "running"; i++) await new Promise(r => setTimeout(r, 100));
+    return prompts;
+  };
+
+  it("'Change it to Friday' names no field: no stuck error, the model sees the answer", async () => {
+    flags({ AGENT_GOAL_FIELD_CORRECTIONS: "true" });
+    const s = await stuck();
+    try {
+      expect(s.trial!.question?.kind).toBe("stuck");
+      const prompts = await reply(s, "Change it to Friday");
+      expect(prompts.length).toBeGreaterThan(0);
+      expect(prompts[0]).toContain("The person answered: Change it to Friday");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+
+  it("a click instruction naming no button is prose: the model sees the answer", async () => {
+    flags({ AGENT_GOAL_CLICK_HINTS: "true" });
+    const s = await stuck();
+    try {
+      expect(s.trial!.question?.kind).toBe("stuck");
+      const prompts = await reply(s, "click on the first row and then save");
+      expect(prompts.length).toBeGreaterThan(0);
+      expect(prompts[0]).toContain("The person answered: click on the first row and then save");
+    } finally { await closeRecording(s); }
+  }, 120_000);
+});
 
 describe("goalClickPath (structure first)", () => {
   it("clicks save, submit, new, create and edit when the button submits no form; refuses the destructive and sending names", () => {

@@ -16,12 +16,15 @@ export const actionCache = (): boolean => on("AGENT_ACTION_CACHE");
 
 /** A goal run (not explore) may click a script button named save, submit, new, create or edit; destructive and send-like names stay refused (guards.ts goalClickPath). */
 export const goalClicks = (): boolean => on("AGENT_GOAL_CLICKS");
-/** A stuck goal can use a person's exact button instruction before asking the model again. */
+/** A stuck goal can use a person's exact button instruction before asking the model again. A reply that names no control on the page is read as an ordinary answer instead. */
 export const goalClickHints = (): boolean => process.env.AGENT_GOAL_CLICK_HINTS === "true";
 export const goalScrollRecovery = (): boolean => process.env.AGENT_GOAL_SCROLL_RECOVERY === "true";
 export const goalVisibleFieldLabels = (): boolean => process.env.AGENT_GOAL_VISIBLE_FIELD_LABELS === "true";
+/** A stuck or asked goal accepts "change/set <field> to <value>" and a domain the site names after a rejected email ("@acme.test" in new text); a reply naming no field is an ordinary answer. */
 export const goalFieldCorrections = (): boolean => process.env.AGENT_GOAL_FIELD_CORRECTIONS === "true";
+/** After Save on a form with one email input (no password) that adds to a list already showing other emails, the new address must appear exactly once in a list record (recordCheck.ts). Any other form takes the normal submit path. */
 export const verifyNewUser = (): boolean => process.env.AGENT_VERIFY_NEW_USER === "true";
+/** An inline create editor (one text input, Save/Add/Create/Done/OK, Cancel; no form) is saved only when its text equals the goal's one quoted literal or the person's answer, and the new entry then appears exactly once in a list record (recordCheck.ts). */
 export const verifyCalendarReminder = (): boolean => process.env.AGENT_VERIFY_CALENDAR_REMINDER === "true";
 /** A goal run types a value the goal states before the field's label ("Type Asha in the Name box") when it is in the goal, the field is not secret and it fits (fillForm.ts goalLiteral). */
 export const goalLiterals = (): boolean => on("AGENT_GOAL_LITERALS");

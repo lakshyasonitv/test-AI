@@ -554,3 +554,12 @@ Moved from pre-run test-drive to Fail-First (`repairOnFailure`): passing cases n
 with speed fixes, 5 safety guards, and volatile-item fallback, and all Plan D sub-flags were consolidated under
 `TRIAL_RUN_ENABLED` (default off, plus `MAX_TRIAL_REPAIRS=3`), keeping `ir.ts` at baseline so flag-off runs have zero
 behaviour change.
+
+## 2026-12-18 — Generalize the LMS-specific agent checks by structure, keep the flag names
+The email-domain correction, new-user verification and Calendar reminder verification matched one LMS's exact
+sentence, headings and button names (against TD-01 and "Salesforce work is general-purpose"). User chose to
+generalize instead of removing or only recording debt. New triggers use structure: a form with one email input and no
+password input whose email the agent typed, a page that already lists other emails in record rows, an inline editor
+with one text box plus confirm and Cancel buttons; the domain hint is any bare `@domain` token in text new since the
+submit. Flag names AGENT_VERIFY_NEW_USER / AGENT_VERIFY_CALENDAR_REMINDER stay, because deployed configs use them.
+Rejected: removal (loses working LMS coverage); debt-only (keeps site-specific code in the general agent).

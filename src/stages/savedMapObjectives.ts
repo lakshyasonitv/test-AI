@@ -41,10 +41,12 @@ expansion above. Other outcomes receive their own calls. Use the saved map for t
 controls. Return an empty array only if there is no grounded starting route or observable outcome.`;
 
 const normalize = (value: string) => value.trim().replace(/\s+/g, " ");
+/** Quote matching ignores only curly vs straight quotes, dashes and letter case; anything else must still match verbatim. */
+const fold = (value: string) => normalize(value).replace(/[\u2018\u2019\u201B\u2032]/g, "'").replace(/[\u201C\u201D\u2033]/g, '"').replace(/[\u2013\u2014]/g, "-").toLowerCase();
 
 /** Check references against the actual input, and surface omitted spec criteria instead of losing them. */
 export function scenarioPlan(prompt: string, draft: z.infer<typeof ScenarioDraft>, spec?: SpecModel): Pick<Plan, "goal" | "steps" | "objectives" | "uncoveredRequirements"> {
-  const request = normalize(prompt);
+  const foldedRequest = fold(prompt);
   const requirements = new Map(indexedRequirements(spec).map(requirement => [requirement.id, requirement.text]));
   const goals = new Set<string>();
   const covered = new Set<string>();
@@ -52,7 +54,7 @@ export function scenarioPlan(prompt: string, draft: z.infer<typeof ScenarioDraft
     const key = normalize(goal).toLowerCase().replace(/[.!?]+$/, "");
     if (goals.has(key)) throw new Error("Give each independent scenario a distinct title.");
     goals.add(key);
-    if (quotes.some(quote => !request.includes(normalize(quote))) || requirementIds.some(id => !requirements.has(id))) {
+    if (quotes.some(quote => !foldedRequest.includes(fold(quote))) || requirementIds.some(id => !requirements.has(id))) {
       throw new Error("Use only verbatim quotes from Request or IDs from Numbered requirements.");
     }
     const ids = [...new Set(requirementIds)];
@@ -65,7 +67,7 @@ export function scenarioPlan(prompt: string, draft: z.infer<typeof ScenarioDraft
   const uncovered = new Map<string, string>();
   for (const { source, reason } of draft.uncovered) {
     const criterion = requirements.get(source);
-    if (!criterion && !request.includes(normalize(source))) throw new Error("An uncovered item needs a real request quote or requirement ID.");
+    if (!criterion && !foldedRequest.includes(fold(source))) throw new Error("An uncovered item needs a real request quote or requirement ID.");
     if (!covered.has(source)) uncovered.set(source, `${criterion ?? source} — ${reason}`);
   }
   for (const [id, criterion] of requirements) {

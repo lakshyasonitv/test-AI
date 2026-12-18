@@ -7,7 +7,7 @@ import { goalNameRefused, StuckError, unsafeNamed } from "../guards.js";
 import { completesOrder, isSandboxUrl, isTestSiteUrl, purchaseGuard } from "../purchaseGuard.js";
 import { goalClicks, verifyCalendarReminder } from "../../llm/agentFlags.js";
 import { pickFromCustomDropdown, rolelessControls } from "../customDropdown.js";
-import { calendarReminderEditor, reminderRecordSelector, reminderTitleField, requestedReminderTitle } from "../calendarReminderCheck.js";
+import { entryRecordSelector, inlineEditor, quotedLiteral } from "../recordCheck.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
 import { hasRunToken, resolveRunTokens } from "../../text.js";
 
@@ -24,14 +24,21 @@ const quickMs = 2500;
 const wired = new WeakSet<Page>();
 
 export function generalHandler(page: Page, run: PdfRun, startUrl: string): SkillHandler<any> {
-  const reminderEnabled = verifyCalendarReminder() && /\breminder\b/i.test(run.task.goal);
-  const actualReminderTitle = (ctx: Ctx) => requestedReminderTitle(run.task.goal)
-    ?? [...ctx.state.answers].reverse().find(a => /^What should I type in "Reminder (?:text|title)[.…:* ]*"\?$/i.test(a.question))?.answer.trim();
-  const reminderEditor = () => reminderEnabled ? calendarReminderEditor(page) : Promise.resolve(undefined);
-  const base = fillFormHandler(page, run, startUrl, reminderEnabled ? async (ctx, target) => {
-    const editor = await reminderEditor();
+  const inlineEnabled = verifyCalendarReminder();
+  /** The text the inline editor's input must hold: the goal's one quoted literal, else the person's answer to the question asked for that input. */
+  let editorField = "";
+  // A quoted literal that is a visible link, button, tab or heading name on the page is navigation ("Open "Tasks""), not the entry text.
+  const expectedEntry = async (ctx: Ctx) => {
+    const quoted = quotedLiteral(run.task.goal);
+    const named = quoted ? await ["link", "button", "tab", "heading"].map(r => page.getByRole(r as "link", { name: quoted, exact: true }))
+      .reduce((a, b) => a.or(b)).count() > 0 : false;
+    return (named ? undefined : quoted) ?? [...ctx.state.answers].reverse().find(a => a.question === 'What should I type in "' + editorField + '"?')?.answer.trim();
+  };
+  const base = fillFormHandler(page, run, startUrl, inlineEnabled ? async (ctx, target, name) => {
+    const editor = await inlineEditor(page, target);
     if (!editor || await target.and(editor.field).count() !== 1) return undefined;
-    return actualReminderTitle(ctx) || null;
+    editorField = name;
+    return await expectedEntry(ctx) || null;
   } : undefined);
   const origin = new URL(startUrl).origin;
   const form = () => run.form ??= newFormState();
@@ -149,11 +156,11 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     for (;;) {
       const error = await siteError();
       if (error) return fail(ctx, results, error);
-      found = await reminderTitleField(page).count() === 0 && await page.locator(saved.css).count() === 1;
+      found = await saved.field.count() === 0 && await page.locator(saved.css).count() === 1;
       if (found && results.every(r => r.met)) {
         await ctx.emit({ kind: "verified_css_count", css: saved.css, count: 1 });
-        return pass(ctx, results, [], `Calendar shows the new reminder "${saved.title}".`, [
-          ...results, { check: "The exact reminder title appears once in Calendar", met: true, evidence: "The entry appeared after Save." },
+        return pass(ctx, results, [], `The list shows the new entry "${saved.title}".`, [
+          ...results, { check: "The exact text appears once in the list", met: true, evidence: "The entry appeared after Save." },
         ]);
       }
       if (Date.now() >= end) break;
@@ -161,8 +168,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       results = await track(ctx, undefined, false);
     }
     ctx.state.checkResults = results;
-    const detail = found ? "Calendar shows the reminder, but an approved check did not pass."
-      : `Save was clicked. I could not verify a new Calendar entry titled "${saved.title}".`;
+    const detail = found ? "The list shows the entry, but an approved check did not pass."
+      : `Save was clicked. I could not verify a new entry titled "${saved.title}".`;
     ctx.finish("inconclusive", "unverified", "runner", [detail, unmetText(results)].filter(Boolean).join(" "));
   };
 
@@ -288,13 +295,15 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     async guardClick(ctx, target) { return await base.guardClick!(ctx, target) || dropdownsLeft(); },
     async useSubmitForClick(target) {
       if (await base.useSubmitForClick?.(target)) return true;
-      const editor = await reminderEditor();
+      const editor = inlineEnabled ? await inlineEditor(page, target) : undefined;
       return !!editor && await target.and(editor.save).count() === 1;
     },
     keepOpen,
     offSite,
     async observe(ctx) {
-      roleless = await reminderEditor() ? [] : await rolelessControls(page);
+      // An inline editor on the screen (found from its one visible Cancel button) has no dropdowns for the roleless scan to find.
+      const cancel = page.getByRole("button", { name: /^cancel$/i }).and(page.locator(":visible"));
+      roleless = inlineEnabled && await cancel.count() === 1 && await inlineEditor(page, cancel) ? [] : await rolelessControls(page);
       return base.observe(ctx);
     },
     planRequired: false,
@@ -322,8 +331,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
           userRecordVisible = !formVisible && await page.locator(userCheck.css).count() === 1;
           if (userRecordVisible && results.every(r => r.met)) {
             await ctx.emit({ kind: "verified_css_count", css: userCheck.replayCss, count: 1 });
-            await pass(ctx, results, [], "The submitted email now appears exactly once in Users.", [
-              ...results, { check: "The submitted email appears once in Users", met: true, evidence: "The record was absent before Save and is now visible." },
+            await pass(ctx, results, [], "The submitted email now appears exactly once in the list.", [
+              ...results, { check: "The submitted email appears once in the list", met: true, evidence: "The record was absent before Save and is now visible." },
             ]);
             return true;
           }
@@ -336,8 +345,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       if (userCheck) {
         ctx.state.checkResults = results;
         const observed = userRecordVisible
-          ? "The submitted email appeared in Users, but an approved check did not pass."
-          : "Save was clicked. I could not verify a new record for the submitted email in Users.";
+          ? "The submitted email appeared in the list, but an approved check did not pass."
+          : "Save was clicked. I could not verify a new record for the submitted email in the list.";
         ctx.finish("inconclusive", "unverified", "runner", observed + (unmetText(results) ? " " + unmetText(results) : ""));
         return true;
       }
@@ -430,19 +439,19 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       }
 
       if (action.action === "submit") {
-        const editor = await reminderEditor();
+        const editor = inlineEnabled && target ? await inlineEditor(page, target) : undefined;
         if (editor && target && await target.and(editor.save).count() === 1) {
           if (new URL(page.url()).origin !== origin) throw new StuckError("Save is outside this run's site.");
-          const title = actualReminderTitle(ctx);
+          const title = await expectedEntry(ctx);
           if (!title || await editor.field.inputValue() !== title) {
-            throw new StuckError("I stopped before Save because the editor does not contain the exact requested reminder title.");
+            throw new StuckError("I stopped before Save because the editor does not contain the exact requested text.");
           }
           if (await editor.editor.locator(":is(input,textarea,select):required:invalid:visible").count()) {
-            throw new StuckError("A required reminder field is missing or invalid. Please complete it before saving.");
+            throw new StuckError("A required field in the editor is missing or invalid. Please complete it before saving.");
           }
-          const css = reminderRecordSelector(title);
-          if (await page.locator(css).count()) throw new StuckError(`Calendar already shows a reminder titled "${title}". I did not click Save.`);
-          f.reminderSave = { css, title };
+          const css = entryRecordSelector(title);
+          if (await page.locator(css).count()) throw new StuckError(`The list already shows an entry titled "${title}". I did not click Save.`);
+          f.reminderSave = { css, title, field: editor.field };
           await ctx.emit({ kind: "verified_css_count", css, count: 0 });
           await ctx.emit({ kind: "click", role: action.role, name: action.name });
           await target.click({ timeout: actionTimeout });

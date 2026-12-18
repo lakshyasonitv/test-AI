@@ -10,7 +10,7 @@ import { formFieldValue } from "../../stages/testData.js";
 import { rememberSecret } from "../secrets.js";
 import { actionCache, goalFieldCorrections, goalLiterals, goalVisibleFieldLabels, verifyNewUser } from "../../llm/agentFlags.js";
 import { newRunTokenContext, resolveRunTokens, type RunTokenContext } from "../../text.js";
-import { isNewUserForm, replaceCheckedEmail, userRecordSelector } from "../userCreationCheck.js";
+import { isNewRecordForm, replaceCheckedEmail, userRecordSelector } from "../recordCheck.js";
 
 /**
  * Everything specific to filling in and submitting an ordinary web form, on any site. The model only
@@ -278,7 +278,7 @@ export type FormRunState = {
   submitButton?: string;
   emailCorrection?: { label: string; domain?: string; previousAddress?: string };
   newUserCheck?: { css: string; replayCss: string };
-  reminderSave?: { css: string; title: string };
+  reminderSave?: { css: string; title: string; field: Locator };
   /** AGENT_ACTION_CACHE. A same-origin non-GET request was answered 2xx/3xx after fields were filled (any button, fetch or form): the page may have taken the data. */
   posted?: boolean;
   /** AGENT_ACTION_CACHE. The submit count at each screen's last code refill: one refill per screen per submit. */
@@ -358,7 +358,7 @@ const submitFacts = (el: HTMLButtonElement) => {
 const watchedPosts = new WeakSet<Page>();
 export function fillFormHandler(
   page: Page, run: PdfRun, startUrl: string,
-  fixedText?: (ctx: Ctx, target: Locator) => Promise<string | null | undefined>,
+  fixedText?: (ctx: Ctx, target: Locator, name: string) => Promise<string | null | undefined>,
 ): SkillHandler<FileInput[]> {
   const origin = new URL(startUrl).origin;
   // Only the action cache reads `posted` (its refill gate): with the flag off no listener is added (rule 7: flag off = today's path).
@@ -391,7 +391,7 @@ export function fillFormHandler(
     return matches.length === 1 ? matches[0] : undefined;
   };
   const useNewUserCheck = (target: Locator) => verifyNewUser() && run.task.kind === "general"
-    ? isNewUserForm(page, target) : Promise.resolve(false);
+    ? isNewRecordForm(target) : Promise.resolve(false);
   const next = () => {
     const todo = form().plan.filter(p => !done(p)).map(p => p.name);
     return todo.length ? "Still to fill: " + todo.join(", ") + ". Use fill, select or check for the next one."
@@ -402,8 +402,9 @@ export function fillFormHandler(
     if (!goalFieldCorrections() || !f.submitForm || f.submitUrl !== page.url()) return false;
     const before = new Set(f.beforeBody.split("\n").map(line => line.trim()));
     const body = await page.locator("body").innerText();
+    // A bare domain token ("@acme.test" with no local part before the @) in text that is new since the submit: the site naming the domain it accepts.
     const domains = new Set(body.split("\n").map(line => line.trim()).filter(line => !before.has(line))
-      .flatMap(line => /^Only @([a-z0-9-]+(?:\.[a-z0-9-]+)+) email addresses are allowed\.?$/i.exec(line)?.[1]?.toLowerCase() ?? []));
+      .flatMap(line => Array.from(line.matchAll(/(?<![A-Za-z0-9._%+-])@([a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi), m => m[1].toLowerCase().replace(/\.+$/, ""))));
     if (domains.size !== 1) return false;
     const email = await emailInForm(f.submitForm);
     if (!email || !f.filled.includes(keyOf(email.field.role, email.field.name))) return false;
@@ -610,7 +611,7 @@ export function fillFormHandler(
           if (!info.required && !info.inForm && (info.type === "select" || field.role === "combobox") && !labelParts(field.name).some(l => valuesNamed(run.task.goal, l).after.length)) { unasked.push(field.name); if (!f.skipped.includes(field.name)) f.skipped.push(field.name); continue; }
           const siblings = [...action.fields.map(x => x.name), ...f.plan.map(p => p.name)].filter(n => n !== field.name);
           const facts: FieldFacts = { ...info, label: field.name, purpose: field.purpose, siblings, ...(goalLiterals() && run.task.kind !== "explore" ? { literals: true } : {}) };
-          const fixed = await fixedText?.(ctx, control);
+          const fixed = await fixedText?.(ctx, control, field.name);
           const planned: FormPlanned = {
             role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group, facts,
             ...(adjacentLabel ? { adjacentLabel } : {}),
@@ -719,7 +720,7 @@ export function fillFormHandler(
             ctx.feedback = '"' + control.name + '" was updated as requested. ' + next();
             return "continue";
           }
-          const fixed = await fixedText?.(ctx, target!);
+          const fixed = await fixedText?.(ctx, target!, control.name);
           if (fixed !== undefined) planned.token = fixed ?? "";
           if (fixed === undefined && !planned.token && typeable.has(planned.kind)) planned.token = await pageFieldValue(page, run.task.goal, state.answers, planned.facts) ?? "";
           if (!planned.token && typeable.has(planned.kind)) {
@@ -768,24 +769,22 @@ export function fillFormHandler(
       if (facts.fileRequired && !run.file) { state.status = "needs_pdf"; state.detail = "Choose the file this form requires."; return "return"; }
       const refusal = submitRefusal({ inForm: facts.inForm, sameOrigin: postsToSite(facts.action), unfilled, fileWaiting: facts.fileEmpty && !!run.file && !f.uploadedName });
       if (refusal) { ctx.note(refusal); return "continue"; }
-      const verifyingUser = await useNewUserCheck(target!);
+      const verifying = await useNewUserCheck(target!);
       f.newUserCheck = undefined;
+      const owner = verifying ? await target!.evaluateHandle(el => (el as HTMLButtonElement).form ?? el) : undefined;
+      const email = owner ? await emailInForm(owner) : undefined;
+      const value = await email?.live.inputValue({ timeout: actionTimeout }) ?? "";
+      // The agent must have filled that email itself in this run; anything else takes the ordinary submit path.
+      const verifyingUser = !!owner && !!email && f.filled.includes(keyOf(email.field.role, email.field.name)) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+      if (owner && !verifyingUser) await owner.dispose();
       if (verifyingUser) {
-        const owner = await target!.evaluateHandle(el => (el as HTMLButtonElement).form ?? el);
-        const email = await emailInForm(owner);
-        const value = await email?.live.inputValue({ timeout: actionTimeout }) ?? "";
-        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-          await owner.dispose();
-          ctx.didNotResolve("Plan and fill the Email field before saving so I can check the Users list.");
-          return "continue";
-        }
         const css = userRecordSelector(value);
         if (await page.locator(css).count() > 0) {
           f.submitForm = owner;
           f.submitButton = control.name;
           f.submitUrl = page.url();
           f.emailCorrection = { label: email.field.name, previousAddress: value };
-          state.question = { kind: "ask", text: "That email already appears in Users. Enter a different approved test email before saving.", options: [] };
+          state.question = { kind: "ask", text: "That email already appears in the list on this page. Enter a different approved test email before saving.", options: [] };
           state.status = "needs_input";
           state.detail = "";
           return "return";

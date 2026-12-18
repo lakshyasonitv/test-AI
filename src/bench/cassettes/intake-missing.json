@@ -1,17 +1,17 @@
 {
  "task": "intake-missing",
  "hash": "ae7ab096350811c9",
- "agent": "ccbc3abcee47604c",
+ "agent": "fba014cd5a27d7c3",
  "model": "azure:main",
- "recordedAt": "2026-12-18T04:06:56.475Z",
+ "recordedAt": "2026-12-18T06:35:12.261Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Applicant details\",\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email address\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number\"}]}",
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill applicant details\",\"attach file\",\"submit application\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
    "tokens": 1468,
    "in": 1072,
    "out": 396,
    "cacheRead": 1024,
-   "ms": 4448,
+   "ms": 4749,
    "finish": "stop"
   },
   {
@@ -20,7 +20,7 @@
    "in": 1132,
    "out": 87,
    "cacheRead": 0,
-   "ms": 1854,
+   "ms": 1436,
    "finish": "stop"
   },
   {
@@ -29,52 +29,61 @@
    "in": 1135,
    "out": 87,
    "cacheRead": 1024,
-   "ms": 1897,
+   "ms": 1376,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
-   "tokens": 1234,
-   "in": 1147,
-   "out": 87,
-   "cacheRead": 0,
-   "ms": 1408,
+   "tokens": 1171,
+   "in": 1148,
+   "out": 23,
+   "cacheRead": 1024,
+   "ms": 1113,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
-   "tokens": 1252,
-   "in": 1166,
+   "tokens": 1253,
+   "in": 1167,
    "out": 86,
    "cacheRead": 1024,
-   "ms": 2026,
+   "ms": 1277,
    "finish": "stop"
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"holds the filename of the attached supporting document\"}]}",
-   "tokens": 1953,
+   "content": "{\"action\":\"plan\",\"steps\":[\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"file name or path for the supporting document\"}]}",
+   "tokens": 1761,
    "in": 1139,
-   "out": 814,
+   "out": 622,
+   "cacheRead": 0,
+   "ms": 4448,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"Fill application\",\"Attach file\",\"Submit\"],\"fields\":[]}",
+   "tokens": 1819,
+   "in": 1151,
+   "out": 668,
    "cacheRead": 1024,
-   "ms": 8789,
+   "ms": 5055,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 1301,
-   "in": 1151,
+   "tokens": 1320,
+   "in": 1170,
    "out": 150,
    "cacheRead": 1024,
-   "ms": 2478,
+   "ms": 2100,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"done\"}",
-   "tokens": 1333,
+   "tokens": 1205,
    "in": 1191,
-   "out": 142,
+   "out": 14,
    "cacheRead": 1024,
-   "ms": 2290,
+   "ms": 2274,
    "finish": "stop"
   }
  ]

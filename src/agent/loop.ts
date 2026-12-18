@@ -659,13 +659,18 @@ export async function runAgentTask(
 
       if (!snapshot.trim()) throw Error("The workspace has no accessible controls yet.");
       const observed = await handler.observe(ctx);
-      const correction = state.pendingFieldCorrection;
-      if (correction) {
-        state.pendingFieldCorrection = undefined;
+      let correction = state.pendingFieldCorrection;
+      state.pendingFieldCorrection = undefined;
+      const field = correction ? handler.correctionTarget?.(correction.label) : undefined;
+      if (correction && (!field || !skill.tools.includes("fill"))) {
+        // "Change it to Friday" reads like a field command but names no field: it was ordinary prose, so the model sees it like any answer.
+        const marked = [...state.answers].reverse().find(a => a.fieldCorrection);
+        if (marked) marked.fieldCorrection = undefined;
+        correction = undefined;
+      }
+      if (correction && field) {
         await endQuiet(page);
         if (await smsWall()) { waitForPerson(); return; }
-        const field = handler.correctionTarget?.(correction.label);
-        if (!field || !skill.tools.includes("fill")) throw new StuckError('No unique editable field in the plan matches "' + correction.label + '".');
         ctx.feedback = "";
         ctx.fieldCorrection = correction.value;
         try {
@@ -685,9 +690,16 @@ export async function runAgentTask(
         }
         continue;
       }
-      const clickHint = state.pendingClickHint;
+      let clickHint = state.pendingClickHint;
+      state.pendingClickHint = undefined;
+      if (clickHint && skill.tools.includes("click")
+        && await page.getByRole("button", { name: clickHint, exact: true }).or(page.getByRole("link", { name: clickHint, exact: true })).count() === 0) {
+        // No control carries that name: the reply was prose ("click on the first row and then save"), so the model reads it like any answer.
+        const marked = [...state.answers].reverse().find(a => a.directClick);
+        if (marked) marked.directClick = undefined;
+        clickHint = undefined;
+      }
       if (clickHint) {
-        state.pendingClickHint = undefined;
         await endQuiet(page);
         if (await smsWall()) { waitForPerson(); return; }
         ctx.feedback = "";

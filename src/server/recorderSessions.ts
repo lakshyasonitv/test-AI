@@ -52,7 +52,7 @@ import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from 
 
 import { clickHintName, fieldCorrectionOf, notSignInKey, pageSignInWall } from "../agent/loop.js";
 import { goalClickHints, goalFieldCorrections, goalScrollRecovery, verifyNewUser } from "../llm/agentFlags.js";
-import { addressesIn } from "../agent/userCreationCheck.js";
+import { addressesIn } from "../agent/recordCheck.js";
 import { asksToScrollToBottom } from "../agent/goalScroll.js";
 import { exploreScope, hasUnsuppliedInputs, isLoginForm, signingIn, supplyInputs } from "../explore/run.js";
 import { inScope } from "../explore/map.js";

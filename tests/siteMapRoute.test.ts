@@ -88,6 +88,18 @@ describe("New test from the saved map", () => {
     expect(JSON.stringify(h.runPipeline.mock.calls[0][0])).not.toContain("${env:TEST_PASSWORD}");
   });
 
+  it("sends an edited Jira prompt once, without re-appending the original story text", async () => {
+    vi.stubEnv("JIRA_ENABLED", "true");
+    const text = "Criterion one. Criterion two.";
+    const options = { ...payload.options, jiraStory: { key: "LMS-1", text } };
+    expect((await request(app).post("/api/runs").send({ ...payload, prompt: "Criterion one.", options })).status).toBe(202);
+    await vi.waitFor(() => expect(h.runPipeline).toHaveBeenCalledOnce());
+    const sent = h.runPipeline.mock.calls[0][0].prompt as string;
+    expect(sent).toBe("Cover the acceptance criteria from Jira story LMS-1 first.\n\nCriterion one.");
+    expect(sent).not.toContain("Criterion two");
+    expect(sent).not.toContain("Additional test request");
+  });
+
   it("rejects cross-origin maps and inaccessible projects before queuing", async () => {
     expect((await request(app).post("/api/runs").send({ ...payload, url: "https://other.example" })).status).toBe(409);
     h.visible.ok = false;

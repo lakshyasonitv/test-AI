@@ -426,3 +426,12 @@ and may be stale.*
 - [ ] (2026-12-04) Agentic discovery D1-D3 build (discovery/sprint1): slices 1-2 done; 3-4 building; then 5-6, 7; then regression phase incl. Sprint 4 resume
 
 - [ ] Northwind gets no gain from EXPLORE_STRONG_CHECKS or REPLAY_FAIL_ON_SERVER_ERROR (2/12 both ways): find why before trusting the Greenleaf number (2026-12-14)
+
+## Review fixes (2026-12-18, release branch)
+- [x] Jira saved-map prompt uses the submitted text; saved-account scrub parity; tolerant planner quotes; README flags.
+- [x] src/agent: misread replies fall back to the model; generalize email-domain, new-record and inline-editor checks (recordCheck.ts); quoted page-name literal no longer typed (2026-12-18).
+- [x] Re-record intake, intake-missing, wall with all AGENT_* and EXPLORE_TEST_SITE_REMOVE off; bench.test 37/37 (2026-12-18).
+- [ ] Ask before commit and push on lakshya/release-agentic-api-react.
+- [ ] Confirm tests/generalAgent.test.ts on CI (crashes locally on the stand-in browser).
+- [ ] After deploy: turn on AGENT_GOAL_FIELD_CORRECTIONS, AGENT_GOAL_CLICK_HINTS, AGENT_VERIFY_NEW_USER, AGENT_VERIFY_CALENDAR_REMINDER on Azure.
+- [ ] Install the Playwright 1.51.1 Chromium on this laptop (`npx playwright install chromium`).

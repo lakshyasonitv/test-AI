@@ -1,5 +1,9 @@
 # Progress - where we are
 
+*Update 2026-12-18: review fixes for main (f48b8d2) done and tested on lakshya/release-agentic-api-react, uncommitted: misread replies, generalized LMS checks (recordCheck.ts), Jira prompt, scrub parity, planner quotes, README/.env.example, TD-229, 3 cassettes re-recorded. Waiting for commit/push OK. See journal/2026-12-18.md Session 3.*
+
+# Progress - where we are
+
 *Update 2026-12-17: fixed repeat scrolling in goal runs and bound the exact quoted title in the Calendar editor behind AGENT_VERIFY_CALENDAR_REMINDER. Chromium verified exact-title creation, generated replay, and a wrong-title result. The live LMS retry passed after assisted date selection and the agent verified one matching Calendar entry after Save. See TD-225, TD-226, and journal/2026-12-17.md.*
 
 *LMS map update 2026-12-16: recovered the December 16 exploration into the signed-in map and fixed merges for runs that sign in from a Visitor seed. LMS has 26 stored signed-in screens. The project tab can load the latest saved map and refresh on demand. Changes are local.*

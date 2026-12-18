@@ -512,8 +512,8 @@ app.post("/api/runs", requireRole("tester"), async (req, res) => {
       if (jiraEnabled() && options.jiraStory !== undefined) {
         const story = z.object({ key: z.string().max(80), text: z.string().trim().min(1).max(20_000) }).safeParse(options.jiraStory);
         if (!story.success || !parseIssueKey(story.data.key)) return res.status(400).json({ error: "Load the Jira story again before starting this run." });
-        const request = prompt.trim() === story.data.text ? "" : "\n\nAdditional test request: " + prompt;
-        generationPrompt = `Cover the acceptance criteria from Jira story ${story.data.key} first.\n\n${story.data.text}${request}`;
+        // The submitted prompt is the source of truth: the web app pre-fills it with the story, so a person's edit (a deleted criterion) must win.
+        generationPrompt = `Cover the acceptance criteria from Jira story ${story.data.key} first.\n\n${prompt}`;
       }
     } catch (err) { return sendAccessError(res, err); }
   }
@@ -3854,6 +3854,7 @@ async function startReplay(req: express.Request, res: express.Response, unattend
     // Opened in memory, registered for scrubbing before anything runs (AC26-AC29).
     const secrets = await replayProjectSecrets(runId, req.organisationId!, cases, unattended, bodyInputs.data);
     rememberRunSecrets(runId, projectLogin?.creds);
+    if (projectLogin) rememberRunSecretStrings(runId, [projectLogin.creds.username, projectLogin.creds.password]);
 
     // Same dual-write as a normal run, so the replay is a first-class run: it appears in history,
     // is scoped to its organisation, and its artifacts are guarded exactly like any other.
