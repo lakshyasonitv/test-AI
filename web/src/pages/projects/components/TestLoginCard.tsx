@@ -7,6 +7,8 @@ import { errText } from "../helpers";
 interface Status {
   available: boolean; sealing: boolean; testSite: boolean; salesforce: boolean;
   login: { savedAt: string; origin?: string } | null; inputs: { name: string; savedAt: string }[];
+  /** SAVED_PERSONAS_ENABLED only (D-103): which personas have a saved login. Absent while off. */
+  personas?: { name: string; savedAt: string }[];
 }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
@@ -24,6 +26,9 @@ export function TestLoginCard({ project }: { project: LibProject }) {
   const [password, setPassword] = useState("");
   const [inputName, setInputName] = useState("");
   const [inputValue, setInputValue] = useState("");
+  const [personaName, setPersonaName] = useState("");
+  const [personaUser, setPersonaUser] = useState("");
+  const [personaPass, setPersonaPass] = useState("");
   const base = `/api/projects/${encodeURIComponent(project.id)}/test-secrets`;
   const { data } = useLoad(`test-secrets:${project.id}:${ver}`, () => api<Status>(base).catch(() => null));
 
@@ -93,6 +98,34 @@ export function TestLoginCard({ project }: { project: LibProject }) {
               <input className="team-select" aria-label="Secret input value" type="password" autoComplete="new-password" placeholder="Value"
                 value={inputValue} disabled={off} maxLength={500} onChange={(e) => setInputValue(e.target.value)} />
               <button type="submit" className="dl-btn" disabled={off || !inputName.trim() || !inputValue}>Save input</button>
+            </form>
+          </div>
+        )}
+        {data.personas && (
+          <div style={{ marginTop: 8 }}>
+            <div className="hrow-label">Persona logins</div>
+            <div className="hrow-meta">One login per persona (e.g. Admin, Sales Manager). A test's persona with the same name signs in with it, and a suite case can be set to run as it. Saving an existing name replaces it.</div>
+            {data.personas.map((p) => (
+              <div className="hrow" key={p.name}>
+                <div className="hrow-main"><div className="hrow-label">{p.name}</div><div className="hrow-meta">Saved on {day(p.savedAt)}</div></div>
+                <div className="hrow-actions">
+                  <button type="button" className="dl-btn-inline hrow-del" disabled={off}
+                    onClick={() => change(() => del(`personas/${encodeURIComponent(p.name)}`), () => {})}>Remove</button>
+                </div>
+              </div>
+            ))}
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              void change(() => put(`personas/${encodeURIComponent(personaName.trim())}`, { username: personaUser, password: personaPass }),
+                () => { setPersonaName(""); setPersonaUser(""); setPersonaPass(""); });
+            }}>
+              <input className="team-select" aria-label="Persona name" autoComplete="off" placeholder="Persona name" value={personaName} disabled={off}
+                maxLength={30} onChange={(e) => setPersonaName(e.target.value)} />
+              <input className="team-select" aria-label="Persona username" autoComplete="off" placeholder="Username" value={personaUser} disabled={off}
+                maxLength={200} onChange={(e) => setPersonaUser(e.target.value)} />
+              <input className="team-select" aria-label="Persona password" type="password" autoComplete="new-password" placeholder="Password" value={personaPass}
+                disabled={off} maxLength={200} onChange={(e) => setPersonaPass(e.target.value)} />
+              <button type="submit" className="dl-btn" disabled={off || !personaName.trim() || !personaUser || !personaPass}>Save persona</button>
             </form>
           </div>
         )}
