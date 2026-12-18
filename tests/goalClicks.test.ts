@@ -236,6 +236,10 @@ document.getElementById("save").onclick = () => {
 };
 </script></body></html>`;
 
+const PROFILE = (extra: string) => `<!doctype html><html lang="en"><head><title>Profile</title></head><body><main>
+<form onsubmit="return false"><label for="n">Full Name</label><input id="n"><label for="e">Email</label><input id="e" type="email">${extra}
+<button type="submit">Save</button></form></main></body></html>`;
+
 let server: Server;
 let base = "";
 const KEYS = ["RECORDER_ALLOW_PRIVATE_NETWORK", "AGENT_GOAL_CLICKS", "AGENT_GOAL_LITERALS", "AGENT_GOAL_CLICK_HINTS", "AGENT_GOAL_SCROLL_RECOVERY", "AGENT_GOAL_VISIBLE_FIELD_LABELS", "AGENT_GOAL_FIELD_CORRECTIONS", "AGENT_VERIFY_NEW_USER", "AGENT_VERIFY_CALENDAR_REMINDER"] as const;
@@ -245,7 +249,7 @@ const flags = (set: Partial<Record<(typeof KEYS)[number], string>>) => { for (co
 beforeAll(async () => {
   server = createServer((req, res) => {
     res.setHeader("content-type", "text/html");
-    const pages: Record<string, string> = { "/names": NAMES, "/users": USERS, "/unnamed": UNNAMED, "/new-user": NEW_USER, "/calendar": CALENDAR, "/inline-calendar": INLINE_CALENDAR, "/domain": DOMAIN, "/team": TEAM, "/contact": CONTACT, "/tasks": TASKS };
+    const pages: Record<string, string> = { "/names": NAMES, "/users": USERS, "/unnamed": UNNAMED, "/new-user": NEW_USER, "/calendar": CALENDAR, "/inline-calendar": INLINE_CALENDAR, "/domain": DOMAIN, "/team": TEAM, "/contact": CONTACT, "/tasks": TASKS, "/profile": PROFILE(""), "/profile2": PROFILE('<label for="b">Backup email</label><input id="b" type="email">') };
     res.end(pages[(req.url ?? "").split("?")[0]] ?? ITEMS);
   });
   await new Promise<void>(r => server.listen(0, "127.0.0.1", () => r()));
@@ -615,6 +619,65 @@ describe("replies that only look like commands reach the model", () => {
     expect(fieldCorrectionOf('set "Full Name" field as "Asha Lee" please')).toEqual({ label: "Full Name", value: "Asha Lee" });
     expect(fieldCorrectionOf("fill it to a@b.test and remove the current email")).toEqual({ label: "Email", value: "a@b.test" });
     expect(fieldCorrectionOf("Looks fine, continue")).toBeUndefined();
+  });
+
+  it("fieldCorrectionOf leaves loosely worded replies for the structural email rule", () => {
+    expect(fieldCorrectionOf("in place of the current email please put fresh@example.test")).toBeUndefined();
+    expect(fieldCorrectionOf("Replace the current email with fresh@example.test")).toEqual({ label: "current email", value: "fresh@example.test" });
+  });
+
+  describe("a loosely worded email replacement", () => {
+    const fullName = { role: "textbox", name: "Full Name" };
+    const email = { role: "textbox", name: "Email" };
+    const plan = (extra: unknown[] = []) => ({ action: "plan", fields: [{ ...fullName, purpose: "person name" }, { ...email, purpose: "email" }, ...extra] });
+    const goal = 'Full Name: "Asha Lee". Email: "asha@example.test".';
+    const asking = async (path: string, extra: unknown[] = []) => {
+      const steps = [plan(extra), { action: "fill", ...fullName }, { action: "fill", ...email }, { action: "ask", question: "Anything else to change?" }];
+      return run(base + path, goal, [{ type: "text_visible", text: "never shown" }], (_p, n) => steps[n] ?? { action: "stop" });
+    };
+    const answer = async (s: Awaited<ReturnType<typeof run>>, text: string) => {
+      const prompts: string[] = [];
+      await answerTrial(s, text, false, async prompt => { prompts.push(prompt); return { action: "stop" }; });
+      for (let i = 0; i < 600 && s.trial!.status === "running"; i++) await new Promise(r => setTimeout(r, 100));
+      return prompts;
+    };
+    const enable = () => flags({ AGENT_GOAL_VISIBLE_FIELD_LABELS: "true", AGENT_GOAL_LITERALS: "1", AGENT_GOAL_FIELD_CORRECTIONS: "true" });
+
+    for (const text of ["in place of the current email please put fresh@example.test", "Replace the current email with fresh@example.test"]) {
+      it(`'${text}' sets the one Email field with no model call`, async () => {
+        enable();
+        const s = await asking("/profile");
+        try {
+          expect(s.trial!.question?.kind, s.trial!.actions.join(" | ")).toBe("ask");
+          const prompts = await answer(s, text);
+          expect(await s.page.locator("#e").inputValue()).toBe("fresh@example.test");
+          expect(await s.page.locator("#n").inputValue()).toBe("Asha Lee");
+          expect(prompts.join("\n")).not.toContain("The person answered");
+        } finally { await closeRecording(s); }
+      }, 120_000);
+    }
+
+    it("two email fields: the reply goes to the model and nothing is overwritten", async () => {
+      enable();
+      const s = await asking("/profile2", [{ role: "textbox", name: "Backup email", purpose: "email" }]);
+      try {
+        expect(s.trial!.question?.kind, s.trial!.actions.join(" | ")).toBe("ask");
+        const prompts = await answer(s, "in place of the current email please put fresh@example.test");
+        expect(prompts[0]).toContain("The person answered: in place of the current email please put fresh@example.test");
+        expect(await s.page.locator("#e").inputValue()).toBe("asha@example.test");
+      } finally { await closeRecording(s); }
+    }, 120_000);
+
+    it("flag off: the reply goes to the model", async () => {
+      flags({ AGENT_GOAL_VISIBLE_FIELD_LABELS: "true", AGENT_GOAL_LITERALS: "1" });
+      const s = await asking("/profile");
+      try {
+        expect(s.trial!.question?.kind, s.trial!.actions.join(" | ")).toBe("ask");
+        const prompts = await answer(s, "in place of the current email please put fresh@example.test");
+        expect(prompts[0]).toContain("The person answered: in place of the current email please put fresh@example.test");
+        expect(await s.page.locator("#e").inputValue()).toBe("asha@example.test");
+      } finally { await closeRecording(s); }
+    }, 120_000);
   });
 
   const stuck = async () => run(base + "/users", "Create a user", [{ type: "text_visible", text: "User created" }], () => ({ action: "click", role: "button", name: "Retry" }));

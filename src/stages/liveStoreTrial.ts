@@ -38,7 +38,7 @@ export function trialState() {
     answers: [] as { question: string; answer: string; ticked?: string[]; directClick?: boolean; fieldCorrection?: boolean }[],
     pendingClickHint: undefined as string | undefined,
     pendingBottomScroll: false,
-    pendingFieldCorrection: undefined as { label: string; value: string } | undefined,
+    pendingFieldCorrection: undefined as { label: string; value: string; byEmail?: true } | undefined,
     // Steps the agent planned for the goal (written by the loop), shown ticked in the Steps panel.
     goalSteps: undefined as { name: string; done: boolean }[] | undefined,
     // Set when the person chose to stop (or never answered a stuck run): the loop ends inconclusive with this.

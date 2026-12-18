@@ -185,7 +185,7 @@ export interface SkillHandler<Observed = unknown> {
   /** False: the run need not open with a plan of form fields (a general goal may start on a page with none). */
   planRequired?: boolean;
   plannedFieldAddress?(control: Extract<AgentAction, { role: string }>): Promise<string | undefined>;
-  correctionTarget?(label: string): Extract<AgentAction, { action: "fill" }> | undefined;
+  correctionTarget?(label: string, byEmail?: boolean):Extract<AgentAction, { action: "fill" }> | undefined;
   useSubmitForClick?(target: Locator): Promise<boolean>;
   requestEmailCorrection?(ctx: Ctx): Promise<boolean>;
   /** True: the run revisits known screens by design, so NoProgress (turn, acted, proposed) and the goal steps are not used. The handler caps its own items. */
@@ -665,7 +665,7 @@ export async function runAgentTask(
       const observed = await handler.observe(ctx);
       let correction = state.pendingFieldCorrection;
       state.pendingFieldCorrection = undefined;
-      const field = correction ? handler.correctionTarget?.(correction.label) : undefined;
+      const field = correction ? handler.correctionTarget?.(correction.label, correction.byEmail) : undefined;
       if (correction && (!field || !skill.tools.includes("fill"))) {
         // "Change it to Friday" reads like a field command but names no field: it was ordinary prose, so the model sees it like any answer.
         const marked = [...state.answers].reverse().find(a => a.fieldCorrection);

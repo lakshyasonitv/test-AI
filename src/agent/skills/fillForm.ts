@@ -467,9 +467,14 @@ export function fillFormHandler(
     limitMessage: "The run reached its action limit before the site confirmed the submission.",
     useSubmitForClick: useNewUserCheck,
     requestEmailCorrection,
-    correctionTarget(label) {
-      const matches = form().plan.filter(p => !p.facts.secret && typeable.has(p.kind)
-        && p.name.trim().toLowerCase() === label.toLowerCase());
+    correctionTarget(label, byEmail) {
+      const open = form().plan.filter(p => !p.facts.secret && typeable.has(p.kind));
+      const named = (l: string) => open.filter(p => p.name.trim().toLowerCase() === l.toLowerCase());
+      let matches = named(label);
+      // Describing words in the PERSON'S reply label ("the current email") are not part of a field name; a word list over their own reply, never page text. Accept only a single match.
+      if (matches.length === 0) matches = named(label.replace(/^(?:(?:the|current|existing|old|present|new)\s+)+/i, ""));
+      // A reply that carries exactly one address and names no usable field: aim it at the form's one email field the run already filled, by structure (kind email; a correction replaces a value, so "send it to a@b.test" never fills an empty box). Zero or 2+ such fields: the reply goes to the model.
+      if (matches.length === 0 && byEmail) { const mails = open.filter(p => p.kind === "email"); matches = mails.length === 1 && form().filled.includes(keyOf(mails[0].role, mails[0].name)) ? mails : []; }
       if (matches.length !== 1) return undefined;
       const p = matches[0];
       if (p.role !== "textbox" && p.role !== "spinbutton" && p.role !== "searchbox") return undefined;

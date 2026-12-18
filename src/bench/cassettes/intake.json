@@ -1,17 +1,17 @@
 {
  "task": "intake",
  "hash": "a5073922ae612519",
- "agent": "90d4dd5c31bf7ea1",
+ "agent": "72cffab4a13d6d2a",
  "model": "azure:main",
- "recordedAt": "2026-12-18T09:52:03.908Z",
+ "recordedAt": "2026-12-18T11:18:42.043Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"fill fields\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone number\"}]}",
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill details\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant full name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
    "tokens": 1403,
    "in": 1072,
    "out": 331,
-   "cacheRead": 1024,
-   "ms": 4031,
+   "cacheRead": 0,
+   "ms": 4939,
    "finish": "stop"
   },
   {
@@ -20,7 +20,7 @@
    "in": 1132,
    "out": 23,
    "cacheRead": 1024,
-   "ms": 1631,
+   "ms": 1606,
    "finish": "stop"
   },
   {
@@ -28,44 +28,53 @@
    "tokens": 1222,
    "in": 1135,
    "out": 87,
-   "cacheRead": 1024,
-   "ms": 1688,
+   "cacheRead": 0,
+   "ms": 1415,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
-   "tokens": 1235,
-   "in": 1148,
-   "out": 87,
-   "cacheRead": 1024,
-   "ms": 2594,
+   "tokens": 1170,
+   "in": 1147,
+   "out": 23,
+   "cacheRead": 0,
+   "ms": 1188,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
-   "tokens": 1253,
-   "in": 1167,
+   "tokens": 1252,
+   "in": 1166,
    "out": 86,
-   "cacheRead": 1024,
-   "ms": 1238,
+   "cacheRead": 0,
+   "ms": 2430,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1352,
+   "tokens": 1736,
    "in": 1139,
-   "out": 213,
+   "out": 597,
    "cacheRead": 1024,
-   "ms": 2392,
+   "ms": 5004,
+   "finish": "stop"
+  },
+  {
+   "content": "{\"action\":\"plan\",\"steps\":[\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"attach supporting document (native file input)\"}]}",
+   "tokens": 1709,
+   "in": 1151,
+   "out": 558,
+   "cacheRead": 0,
+   "ms": 5358,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 1240,
-   "in": 1154,
+   "tokens": 1266,
+   "in": 1180,
    "out": 86,
    "cacheRead": 1024,
-   "ms": 1523,
+   "ms": 1664,
    "finish": "stop"
   }
  ]

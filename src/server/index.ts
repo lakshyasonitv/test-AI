@@ -4139,6 +4139,10 @@ export const BOOLEAN_ENV_FLAGS = [
   "SAVED_TEST_HEAL",
   // Explore recovery (src/explore/recovery.ts): plain-div pop-ups, backtracking, asking the person. Off: the earlier explore behaviour.
   "EXPLORE_RECOVERY_ENABLED",
+  // Explore (src/llm/agentFlags.ts): role-less clickable elements, editor openers, nearest-screen order. Off: the earlier explore behaviour.
+  "EXPLORE_GENERIC_CLICKABLES",
+  "EXPLORE_OPENERS",
+  "EXPLORE_DEPTH_FIRST",
   // Hide links to the classic UI when enabled.
   "REACT_UI_ONLY",
 ] as const;

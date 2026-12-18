@@ -1295,6 +1295,9 @@ export function answerTrial(s: Session, answer: string, remember = false, choose
         correction = { label: requiredEmail.label, value: addresses[0] };
       } else if (goalFieldCorrections() && !secret && (q.kind === "ask" || q.kind === "stuck") && s.pdfRun.task.kind !== "explore") {
         correction = fieldCorrectionOf(text);
+        // Exactly one address in the reply is a new email whatever the wording ("in place of the current email put …"): flag it so the email field is found by structure when no label matches.
+        const only = addressesIn(text);
+        if (only.length === 1 && (!correction || correction.value === only[0])) correction = { label: correction?.label ?? "", value: only[0], byEmail: true };
       }
       t.pendingClickHint = clickHint;
       t.pendingFieldCorrection = correction;
