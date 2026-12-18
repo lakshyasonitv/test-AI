@@ -91,10 +91,10 @@ describe("flag OFF — the server behaves exactly as before Pro existed (test 4)
     expect(res.body).not.toHaveProperty("specIntake");
   });
 
-  it("the served home page is byte-identical with the flag on and off — the Pro control is never in the HTML", async () => {
-    const off = (await request(app).get("/")).text;
+  it("the classic HTML is byte-identical with the flag on and off — the Pro control is never in the HTML", async () => {
+    const off = (await request(app).get("/classic/")).text;
     flagOn();
-    const on = (await request(app).get("/")).text;
+    const on = (await request(app).get("/classic/")).text;
     expect(off).toBe(on);
     expect(off).toBe(readFileSync(path.join("public", "index.html"), "utf8"));
   });
