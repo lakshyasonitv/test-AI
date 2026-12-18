@@ -6648,3 +6648,22 @@ reported" record lives in `runs/<id>/cases/<case>/jira-bugs.json`, so it is lost
 permanent storage (the Azure note of 2026-11-03), and a second issue can then be filed for the same case. (3) Never
 run against a real Atlassian site. Remediation when it bites: add `read:jira-user` and a user search for person
 fields; keep the record in the database; one live check on a real Jira project before clients use it.
+
+### TD-205. Persona lanes share one org, and personas are not yet proven on a real one — Medium / Deliberate — **Open**
+
+D-89, version one. (1) Lanes run side by side against the SAME site: an Admin case that edits or deletes a record
+while a Sales-rep case reads it can make either fail for a reason that is not a permission at all. Nothing orders
+cases across lanes. (2) On Azure, `MAX_PARALLEL_CASES` defaults to `MAX_CONCURRENT_RUNS` (=1 there on 2026-11-03),
+so lanes run one case at a time until that is raised — correct, but not "side by side". (3) Never run against a
+real Supabase (the migration is not applied) or a real Salesforce org; MFA or a verification code on a persona's
+first sign-in shows as `blocked`, as any login does. Remediation: give each persona its own records (or a "run
+lanes one after another" switch) when (1) bites; set `MAX_PARALLEL_CASES` deliberately; one live run on a scratch
+org with two profiles before clients use it.
+
+### TD-206. `specRoutes` test 15 can fail when another test file deletes its run folder mid-walk — Low / Test-only — **Open**
+
+Seen 2026-12-08 in a full `vitest run`: `tests/specRoutes.test.ts` ("no file under runs/ contains the document's
+bytes") lists every file under `runs/`, then reads each; `tests/jiraBugs.test.ts`, running in parallel, deleted its
+fixture `runs/2026-11-17T00-00-00-000Z-d85d85d8/` between the two, so the read threw ENOENT. Passes alone and on
+reruns (3/3). Not a product bug — the same shape as TD-185, in a test. Remediation: in that walk, skip a file that
+no longer exists (ENOENT) instead of failing, since a vanished file cannot contain the document.

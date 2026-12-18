@@ -65,7 +65,7 @@ Everything under `docs/phases/` was built to a standing set of rules. They still
    allowed to do that, and its comment documents a real bug this caused.
 5. **Real credentials never touch disk or the database.** They stay in process memory for the
    length of one walk. Stored steps keep `${env:...}` references. Do not weaken
-   `scrubServedSecrets` or `redactCredentials`.
+   `scrubServedSecrets` or `redactCredentials`. Sole exception: persona logins, sealed (D-89).
 6. **A model proposes, it never writes** (`DECISIONS.md` D-27). Every model-authored change to a
    saved test comes back as step *text*, is re-checked by the real parser, is shown as a diff, and
    is approved by a person before it enters the ordinary save path.

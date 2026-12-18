@@ -103,6 +103,8 @@ const auth = {
 
 /** D-84: /api/health reports `platformAdmins: true` when the platform-admin model is on. */
 let platformModel = false;
+/** D-89: PERSONAS_ENABLED on the server (health `personas: true`). Off: no persona control is drawn. */
+let personasOn = false;
 
 /** Role ladder, mirrored from src/server/authz.ts. Kept in sync by hand — it is only ever used
  *  to hide controls, so a drift shows up as a visible affordance the server then refuses. */
@@ -1094,7 +1096,7 @@ function renderSuiteProgress(suiteSummary, runningCaseId) {
       <div class="suite-progress-item ${statusClass}">
         <span class="suite-progress-icon">${statusIcon}</span>
         <span class="suite-progress-label">Case ${i + 1} / ${suiteSummary.cases.length}</span>
-        <span class="suite-progress-title">${escapeHtml(c.title)}</span>
+        <span class="suite-progress-title">${escapeHtml(c.title)}${c.persona ? ` · as ${escapeHtml(c.persona)}` : ""}</span>
       </div>`;
   }).join("");
 }
@@ -1228,6 +1230,7 @@ function renderCaseCard(c, runId, index) {
         <span class="case-status-icon ${statusBadge}">${statusIcon}</span>
         <span class="case-heading">
           <span class="case-title">${escapeHtml(c.title)}</span>
+          ${c.persona ? `<p class="case-expected"><span>Signed in as:</span> ${escapeHtml(c.persona)}</p>` : ""}
           ${whyItMatters ? `<p class="case-intent">${escapeHtml(whyItMatters)}</p>` : ""}
           ${expected && expected !== whyItMatters ? `<p class="case-expected"><span>What should happen:</span> ${escapeHtml(expected)}</p>` : ""}
         </span>
@@ -3770,7 +3773,9 @@ function applyEvent(event, runId) {
         item.className = "suite-progress-item running";
         item.querySelector(".suite-progress-icon").innerHTML = icon("loader", { size: 14 });
         if (event.data.title) {
-          item.querySelector(".suite-progress-title").textContent = event.data.title;
+          // D-89: a case that runs as a persona says so while it runs (lanes run side by side).
+          item.querySelector(".suite-progress-title").textContent =
+            event.data.title + (event.data.persona ? ` · as ${event.data.persona}` : "");
         }
         // A heal re-runs the whole case in a real browser, so the user watches the tests run a
         // second time after the run looked finished. Say why, while it is happening — until now
@@ -4455,6 +4460,7 @@ async function renderSuiteView(suiteId) {
         <div class="hrow-main">
           <div class="hrow-label">${escapeHtml(c.title)}</div>
           <div class="hrow-meta">v${c.currentVersion}${c.feature ? ` · ${escapeHtml(c.feature)}` : ""}${c.lastRunAt ? ` · last run ${formatWhen(c.lastRunAt)}` : ""}</div>
+          ${personasOn ? `<div data-case-persona="${escapeHtml(c.id)}"></div>` : ""}
           <div data-case-shot="${i}"></div>
         </div>
         <div class="hrow-actions">
@@ -4493,6 +4499,7 @@ async function renderSuiteView(suiteId) {
   }
 
   void paintSuiteRuns(suiteId, cases);
+  if (personasOn && cases.length) void paintSuitePersonas(suite, cases, canAuthor);
 
   const feedback = (msg, isError) => {
     document.getElementById("suiteFeedback").innerHTML =
@@ -4653,7 +4660,9 @@ async function renderSuiteView(suiteId) {
         }
         if (act === "run-one") {
           const title = row.querySelector(".hrow-label").textContent;
-          return startReplay({ caseIds: [caseId] }, `Replayed "${title}"`);
+          // D-89: with personas on, one case run from its suite runs as its persona there, so the
+          // suite is sent too (the server intersects it with the case). Off: the call it always was.
+          return startReplay(personasOn ? { suiteId, caseIds: [caseId] } : { caseIds: [caseId] }, `Replayed "${title}"`);
         }
         if (act === "open") return navigate(caseHash(suite.projectId, caseId));
         if (act === "add-cases") return openAddPanel();
@@ -6841,6 +6850,11 @@ fetch("/api/health")
     if (h && h.projectDiscovery === true) renderProjectFreshBox();
     if (h && typeof h.landingUrl === "string") renderLandingLink(h.landingUrl);
     if (h && h.platformAdmins === true) { platformModel = true; renderProjectPicker(); }
+    // D-89: a project or suite page drawn before health answered is drawn again with its personas.
+    if (h && h.personas === true) {
+      personasOn = true;
+      if (/^#\/(projects\/|suite\/)/.test(location.hash)) applyRoute();
+    }
     if (!h || !h.defaults) return;
     Object.assign(optionDefaults, h.defaults);
     if (!("gateReview" in runOptions)) paintToggle(gateToggleEl, optionDefaults.gateReview);
@@ -9272,6 +9286,7 @@ async function renderProjectsView(projectId) {
   if (!body) return;
   const gen = ++pvGen;
   pvForm = null;
+  personaForm = null;   // D-89: a half-filled persona form never survives leaving the page
   pvSuiteCases = new Map();   // D-82: a fresh visit reads each suite's cases again
   if (pvSearch.projectId !== projectId) pvSearch = { projectId: null, q: "" };
   body.innerHTML = `<div class="tree-empty" style="padding:24px 4px">${loadingHtml()}</div>`;
@@ -9492,6 +9507,16 @@ function drawOneProject(body, projectId) {
       <div data-dash="card-head"><span data-dash="ico">${icon("list", { size: 15 })}</span><h2>Who can see this project</h2></div>
       <div data-pv-members><div class="tree-empty" style="padding:12px 4px">${loadingHtml()}</div></div>
     </div>` : "";
+  // D-89: the project's personas — named logins of the site under test. Everyone who can see the
+  // project sees the names; admins and owners add, change and delete them. No login is ever shown.
+  const personasCard = personasOn && !projectsUnavailable ? `
+    <div data-dash="card">
+      <div data-dash="card-head"><span data-dash="ico">${icon("list", { size: 15 })}</span><h2>Personas</h2>
+        ${canManage ? `<button type="button" class="dl-btn-inline" data-persona-act="new">+ New persona</button>` : ""}</div>
+      <div class="hrow-meta" style="margin:-6px 0 6px">Logins for this site, one per kind of user (Admin, Sales rep, Read-only…).
+        In a suite, give each case a persona and it runs in its own browser, signed in as that user.</div>
+      <div data-pv-personas><div class="tree-empty" style="padding:12px 4px">${loadingHtml()}</div></div>
+    </div>` : "";
   const summary = projectsUnavailable
     ? pvPlural(runCount, "recent run")
     : `${pvPlural(cases, "saved case")} · ${pvPlural(suites.length, "suite")} · ${pvPlural(runCount, "run")}`;
@@ -9520,9 +9545,11 @@ function drawOneProject(body, projectId) {
     </div>
     <div data-dash="row">${suitesCard}${unfiledCard}</div>
     ${membersCard}
+    ${personasCard}
     ${runsCard}`;
   bindProjectsView(body, p);
   if (membersCard) renderProjectMembers(body, p);
+  if (personasCard) renderProjectPersonas(body, p, canManage);
   bindProjectSearch(body, p, suites);
 }
 
@@ -10032,6 +10059,175 @@ function fillProjectPicker() {
 
 /** D-84: who can see this project — on a project page, for owners and admins. The project's own
  *  member routes (admin+ on the server, which an owner is). Testers and viewers only: owners see all. */
+// -----------------------------------------------------------------------------
+// Personas (D-89, PERSONAS_ENABLED): named logins of the site under test, per project.
+//
+// A login goes TO the server from the form below and never comes back: the list shows a name, a
+// description and a hint ("al•••@acme.com"). The password box is emptied by every redraw, so a
+// typed password lives in the page only until Save. Hiding a control is a courtesy; the server's
+// role check is the control.
+// -----------------------------------------------------------------------------
+
+/** The open persona form on the project page: null, { mode: "new" } or { mode: "edit", id }. */
+let personaForm = null;
+
+function personaFormHtml(existing) {
+  const editing = !!existing;
+  return `
+    <div class="case-save-panel" data-persona-form style="margin:8px 0">
+      <input type="text" class="project-form-input" data-pf="name" maxlength="60" placeholder="Name, e.g. Admin or Sales rep"
+             aria-label="Persona name" value="${escapeHtml(existing?.name ?? "")}" />
+      <input type="text" class="project-form-input" data-pf="description" maxlength="300"
+             placeholder="What this user can do (optional)" aria-label="Description, optional"
+             value="${escapeHtml(existing?.description ?? "")}" />
+      <input type="text" class="project-form-input" data-pf="username" autocomplete="off" spellcheck="false"
+             placeholder="${editing ? "New username (leave both empty to keep the current login)" : "Username"}" aria-label="Username" />
+      <input type="password" class="project-form-input" data-pf="password" autocomplete="new-password"
+             placeholder="${editing ? "New password" : "Password"}" aria-label="Password" />
+      <div class="hrow-meta">The login is stored encrypted and is never shown again, not even to you.</div>
+      <div data-pf-err></div>
+      <div class="hrow-actions" style="margin-top:6px">
+        <button type="button" class="dl-btn-inline" data-persona-act="${editing ? "save" : "create"}">${editing ? "Save" : "Add persona"}</button>
+        <button type="button" class="dl-btn-inline" data-persona-act="cancel">Cancel</button>
+      </div>
+    </div>`;
+}
+
+async function renderProjectPersonas(body, p, canManage) {
+  const host = body.querySelector("[data-pv-personas]");
+  if (!host) return;
+  let personas = [];
+  try {
+    personas = (await api(`/api/projects/${encodeURIComponent(p.id)}/personas`)).personas ?? [];
+  } catch (err) {
+    if (document.body.contains(host)) host.innerHTML = `<p class="team-error">${escapeHtml(err.message)}</p>`;
+    return;
+  }
+  if (!document.body.contains(host)) return;
+  const redraw = () => renderProjectPersonas(body, p, canManage);
+  const forThis = personaForm && personaForm.projectId === p.id ? personaForm : null;
+
+  host.innerHTML = `
+    ${forThis?.mode === "new" ? personaFormHtml(null) : ""}
+    ${personas.map((x) => forThis?.mode === "edit" && forThis.id === x.id ? personaFormHtml(x) : `
+      <div class="hrow" data-persona-row="${escapeHtml(x.id)}">
+        <div class="hrow-main">
+          <div class="hrow-label">${escapeHtml(x.name)}</div>
+          <div class="hrow-meta">${escapeHtml([x.usernameHint, x.description].filter(Boolean).join(" · "))}</div>
+        </div>
+        ${canManage ? `<div class="hrow-actions">
+          <button type="button" class="dl-btn-inline" data-persona-act="edit" data-id="${escapeHtml(x.id)}">Edit</button>
+          <button type="button" class="dl-btn-inline hrow-del" data-persona-act="delete" data-id="${escapeHtml(x.id)}">Delete</button>
+        </div>` : ""}
+      </div>`).join("")}
+    ${personas.length || forThis?.mode === "new" ? "" : `<div class="hrow-meta" style="padding:6px 0">No personas yet.${canManage ? " Add one for each kind of user you want to test as." : ""}</div>`}`;
+
+  const card = host.closest("[data-dash='card']");
+  const formEl = host.querySelector("[data-persona-form]");
+  const val = (k) => formEl?.querySelector(`[data-pf="${k}"]`)?.value ?? "";
+  const showErr = (msg) => {
+    const el = formEl?.querySelector("[data-pf-err]");
+    if (el) el.innerHTML = `<div class="suite-new-err">${escapeHtml(msg)}</div>`;
+  };
+  formEl?.querySelector('[data-pf="name"]')?.focus();
+
+  // The card head's "+ New persona" survives this redraw, so it is bound by assignment (once, never
+  // stacked); everything inside `host` is new markup and gets a fresh listener.
+  const buttons = [...host.querySelectorAll("[data-persona-act]")];
+  const newBtn = card?.querySelector('[data-persona-act="new"]');
+  if (newBtn) newBtn.onclick = () => { personaForm = { mode: "new", projectId: p.id }; redraw(); };
+  buttons.forEach((b) => b.addEventListener("click", async () => {
+    const act = b.dataset.personaAct;
+    try {
+      if (act === "cancel") { personaForm = null; return redraw(); }
+      if (act === "edit") { personaForm = { mode: "edit", id: b.dataset.id, projectId: p.id }; return redraw(); }
+      if (act === "delete") {
+        const x = personas.find((y) => y.id === b.dataset.id);
+        if (!confirm(`Delete the persona "${x?.name ?? ""}"? Cases set to run as it go back to the login asked for when a suite runs.`)) return;
+        await api(`/api/personas/${encodeURIComponent(b.dataset.id)}`, { method: "DELETE" });
+        toast("Persona deleted.");
+        return redraw();
+      }
+      if (act === "create" || act === "save") {
+        const name = val("name").trim();
+        if (!name) return showErr("Give the persona a name.");
+        const username = val("username");
+        const password = val("password");
+        const payload = { name, description: val("description").trim() };
+        if (act === "create" || username || password) {
+          if (!username.trim() || !password) return showErr("Enter both the username and the password.");
+          Object.assign(payload, { username, password });
+        }
+        await api(act === "create"
+          ? `/api/projects/${encodeURIComponent(p.id)}/personas`
+          : `/api/personas/${encodeURIComponent(personaForm.id)}`, {
+          method: act === "create" ? "POST" : "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        personaForm = null;
+        toast(act === "create" ? "Persona added." : "Persona saved.");
+        return redraw();
+      }
+    } catch (err) {
+      if (formEl) showErr(err.message); else toast(err.message, "error");
+    }
+  }));
+}
+
+/**
+ * The "Run as" control on each case of a suite (D-89). Testers and up pick from the project's
+ * personas; everyone else reads which persona a case runs as. A change saves at once
+ * (PUT /api/suites/:id/cases/:caseId/persona); the server refuses a case that never signs in with a
+ * username and password, and that refusal is shown, with the picker put back.
+ */
+async function paintSuitePersonas(suite, cases, canAuthor) {
+  let personas = [];
+  let assignments = {};
+  try {
+    const [pRes, aRes] = await Promise.all([
+      api(`/api/projects/${encodeURIComponent(suite.projectId)}/personas`),
+      api(`/api/suites/${encodeURIComponent(suite.id)}/personas`),
+    ]);
+    personas = pRes.personas ?? [];
+    assignments = aRes.assignments ?? {};
+  } catch { return; /* the suite still runs with the shared login */ }
+
+  for (const c of cases) {
+    const slot = document.querySelector(`[data-case-persona="${CSS.escape(c.id)}"]`);
+    if (!slot) continue;
+    const current = assignments[c.id]?.personaId ?? "";
+    if (!canAuthor || !personas.length) {
+      slot.innerHTML = current
+        ? `<div class="hrow-meta">Runs as <b>${escapeHtml(assignments[c.id].personaName)}</b></div>`
+        : "";
+      continue;
+    }
+    slot.innerHTML = `
+      <label class="hrow-meta" style="display:flex;gap:6px;align-items:center;margin-top:4px">Run as
+        <select class="team-select" data-persona-pick aria-label="Run ${escapeHtml(c.title)} as">
+          <option value="">The login asked for when the suite runs</option>
+          ${personas.map((x) => `<option value="${escapeHtml(x.id)}"${x.id === current ? " selected" : ""}>${escapeHtml(x.name)}</option>`).join("")}
+        </select>
+      </label>`;
+    const select = slot.querySelector("[data-persona-pick]");
+    select.addEventListener("change", async () => {
+      const personaId = select.value || null;
+      try {
+        await api(`/api/suites/${encodeURIComponent(suite.id)}/cases/${encodeURIComponent(c.id)}/persona`, {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ personaId }),
+        });
+        assignments[c.id] = personaId ? { personaId, personaName: select.selectedOptions[0].textContent } : undefined;
+        toast(personaId ? `"${c.title}" will run as ${select.selectedOptions[0].textContent}.` : `"${c.title}" will use the suite's login.`);
+      } catch (err) {
+        select.value = assignments[c.id]?.personaId ?? "";
+        toast(err.message, "error");
+      }
+    });
+  }
+}
+
 async function renderProjectMembers(body, p) {
   const host = body.querySelector("[data-pv-members]");
   if (!host || !auth.organisationId) return;

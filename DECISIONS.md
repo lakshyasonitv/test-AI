@@ -2760,3 +2760,58 @@ annoyance. *A setting to turn it off* — the user asked for none.
 
 **Not verified yet.** Never run against a real Atlassian site; Atlassian was faked in `tests/jiraRefresh.test.ts`
 (renewal body, rotation, one shared renewal, refusal, outage, no token, disconnect, nothing in logs).
+
+## D-89. Personas: named logins per project, stored sealed, each suite case run as its own user in its own browser
+
+**Context.** The user asked for multi-persona testing (2026-12-08) and chose, of the four kinds discussed, **A**
+(named personas) and **B** (an access diff between personas), with A first. Their choices: personas are created in
+the app and their credentials are **stored** (they asked for "hashed"; a hash is one-way and a test cannot type a
+hash into a login form, so they chose **encrypted** instead, key outside the database); when a saved suite runs on
+Salesforce, each case is allotted a persona and runs in a **separate browser session of the same engine**
+(Chromium), personas side by side. Admins and owners manage personas.
+
+**The rule-5 exception, stated.** CLAUDE.md rule 5 says real credentials never touch disk or the database. Persona
+logins do: the user chose that over typing N passwords on every re-run. Contained exactly as the two existing
+stored secrets are (an organisation's API key, a Salesforce refresh token): AES-256-GCM via `secretStore.ts`, key
+file named by `LLM_KEY_FILE` (never in the database, never in `.env`); username and password sealed together; the
+only plaintext is a hint (`al•••@acme.com`). Write-only: no route returns a login, and it is opened in exactly one
+place (`personaLoginsForReplay`) for one replay, in memory. From there the existing rails are unchanged: the
+replay registers it with `rememberRunSecrets` (every event scrubbed), hands it only to that case's spec process
+(`credentialEnvVars`), and `scrubServedSecrets` cleans the served artifacts. Saved steps keep `${env:TEST_USERNAME}`.
+
+**Decision.** Behind `PERSONAS_ENABLED` (default off):
+- `project_personas` (per project, unique name) and `suite_cases.persona_id` (on the JOIN row, so one case can be
+  "as Admin" in one suite and "as Read-only" in another — the shape of an access suite). Migration
+  `20261208120000_project_personas.sql`; deleting a persona clears its allotments, never the cases.
+- A persona is the login a case's browser receives — nothing in the IR changes. Both the generic login prefix
+  (D-24) and the Salesforce fixed login (D-65) already read `process.env.TEST_USERNAME`/`TEST_PASSWORD`, and every
+  case is already its own Playwright process, so "a different browser per persona" is per-case env injection.
+- **Which cases can have one is decided from structure** (the project's central rule): a step whose value is
+  `${env:TEST_USERNAME}`/`${env:TEST_PASSWORD}`, and no `${env:SF_FRONTDOOR_URL}` navigation (an org-connection case
+  is always the connected user). Checked when allotted AND again when the replay starts (a case edited since is
+  refused by name), never from a title like "log in as admin".
+- `POST /api/replay` with a `suiteId` opens the suite's personas; only cases WITHOUT one share the login the replay
+  asks for (and the multi-site refusal applies to those only). A login that cannot be opened (key replaced) refuses
+  the run naming the persona — never "ran as Admin" about a run signed in as nobody.
+- Lanes: with any persona allotted, `runReplay` runs one lane per persona (plus one for the shared login), lanes in
+  parallel up to `PERSONA_MAX_PARALLEL` (default 3), suite order inside a lane (a persona's "create" still precedes
+  its "edit"), each case inside the process-wide case slots (`MAX_PARALLEL_CASES`). No personas: the old loop.
+- Additive outputs only (rule 1): `persona` on suite events, `05-result.json`, the summary's cases and
+  `00-input.json`; `personas: true` on `/api/health`. Six NEW routes, all 404 when off, all in the isolation tables.
+- UI: a Personas card on the project page (names for everyone, add/edit/delete for admins and owners), a "Run as"
+  picker on each case of a suite (testers and up), "· as Admin" on progress rows and "Signed in as: Admin" on result
+  cards. "▸ Run" on one case of a suite sends the suite too (only when the flag is on), so its persona applies.
+
+**Rejected.** *Hashing* — cannot be reversed into a password to type. *Server env vars per persona* — no UI to add
+one. *Typing each persona's password per run* — offered; the user chose storage. *A persona per test case
+(on `test_cases`)* — loses "same case, different user", which is what an access suite is. *Different engines per
+persona* — mixes role with browser. *Persona switching inside one case (maker-checker)* — kind D, not chosen; the
+org-connection "second user" (Phase C, `SF_FRONTDOOR_URL_2`) remains the only in-case switch.
+
+**Phase B, not built yet (the next step).** Discover the site once per persona (D-72 already keys discovery per
+login), diff the AppModels (pages, controls, form fields one persona reaches and another does not), and propose
+allowed/denied checks from that STRUCTURE — confirmed by a person at a review gate before any become cases, since
+the diff records what the app does today, including its bugs.
+
+**Not verified yet.** Never run against a real database or a real Salesforce org (in-memory Supabase in
+`tests/personas.test.ts`; the UI checked in a real browser against stubbed routes). See `TECH_DEBT.md` TD-205.

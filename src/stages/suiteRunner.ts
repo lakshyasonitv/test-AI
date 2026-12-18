@@ -131,6 +131,8 @@ export interface CaseRunResult {
    *  from an expensive one without inspecting the heal artifact directory. Absent when the
    *  case didn't heal, or when the heal went through the LLM path. */
   deterministicHeal?: boolean;
+  /** D-89: the persona this case ran as, on a replay that allotted one. Absent otherwise. */
+  persona?: string;
 }
 
 export interface SuiteSummary {
@@ -162,6 +164,8 @@ export interface SuiteSummary {
     errorDetail?: string;
     /** Distinguishes a deterministic (no-LLM) heal from an LLM-based one. See CaseRunResult. */
     deterministicHeal?: boolean;
+    /** D-89: the persona the case ran as. Additive; present only when it had one. */
+    persona?: string;
   }[];
 }
 
@@ -283,6 +287,8 @@ export function buildSuiteSummary(results: CaseRunResult[], runDir: string): Sui
         intent: r.intent,
         expected: r.expected,
         healed: r.healed,
+        // D-89, additive (rule 1): only a case that ran as a persona carries the key at all.
+        ...(r.persona ? { persona: r.persona } : {}),
         // `failure` was computed above — with a comment explaining why it is read from disk — and
         // then never reached the object, so failedStep/failedStepTitle/error/errorDetail were
         // silently dropped on every summary ever written. That is TD-80's other half: the
@@ -332,6 +338,11 @@ let slots: Semaphore | null = null;
 /** The process-wide case slots, sized on first use (so the env is read after it is loaded). */
 function caseSlots(): Semaphore {
   return (slots ??= new Semaphore(maxParallelCases()));
+}
+/** The same process-wide case slots, for the replay's persona lanes (D-89): a lane's case is a
+ *  browser like any suite case, so it counts against the same limit. */
+export function suiteCaseSlots(): Semaphore {
+  return caseSlots();
 }
 /** Test seam: forget the slots, so the next suite sizes them from the current env. */
 export function _resetCaseSlots(): void { slots = null; }

@@ -137,6 +137,11 @@ import { proStoryPromptEnabled, storyPromptText } from "../stages/storyPrompt.js
 import { authorizeUrl, connect as connectJira, fetchStory, jiraBugsEnabled, jiraConfig, jiraEnabled, JiraError, parseIssueKey } from "../jira/client.js";
 import { attachFile, buildIssueFields, createIssue, getCreateFields, JiraBugError, linkRelates, listCreatableProjects, listIssueTypes } from "../jira/bugs.js";
 import { bugScreenshotFile, buildBugDraft, filedBugs, recordFiledBug } from "./jiraBugDraft.js";
+import {
+  assignPersona, createPersona, deletePersona, listPersonas, personaIneligibleReason, personaLoginsForReplay, personasEnabled,
+  suitePersonaAssignments, updatePersona, type PersonaLogin,
+} from "./personas.js";
+import { rememberRunSecrets } from "../runSecrets.js";
 import { buildTicketJql, jiraBrowseEnabled, listBrowseProjects, MAX_BATCH_TICKETS, PROJECT_KEY, searchTickets } from "../jira/browse.js";
 import { beginSignIn, dropConnection, finishSignIn, saveConnection } from "../jira/session.js";
 import { liveConnection } from "../jira/refresh.js";
@@ -983,6 +988,9 @@ app.get("/api/health", (_req, res) => {
     // ADDITIVE, only with PLATFORM_ADMIN_ENABLED (D-84): app.js then shows the New user form, the
     // company roles, and (for an admin) the Admin page and the organisation picker.
     ...(platformAdminEnabled() ? { platformAdmins: true } : {}),
+    // ADDITIVE, only with PERSONAS_ENABLED (D-89): app.js then shows a project's Personas panel and
+    // a "Run as" picker on each case of a suite. Off: the body is unchanged.
+    ...(personasEnabled() ? { personas: true } : {}),
   });
 });
 
@@ -2053,6 +2061,70 @@ app.patch("/api/suites/:suiteId/order", requireRole("tester"), async (req, res) 
   } catch (err) { sendAccessError(res, err); }
 });
 
+// --------------------------------------------------------------------------
+// Personas (D-89), behind PERSONAS_ENABLED (default off): named logins of the application under test,
+// per project, allotted to the cases of a suite. Every route is NEW (rule 1); off, each one is 404.
+// A login goes IN through POST/PATCH and is never returned by any route — see personas.ts.
+// --------------------------------------------------------------------------
+
+const PERSONAS_OFF = { error: "Personas are not enabled on this server (PERSONAS_ENABLED is off)." };
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+app.get("/api/projects/:projectId/personas", requireRole("viewer"), async (req, res) => {
+  if (!personasEnabled()) return res.status(404).json(PERSONAS_OFF);
+  try {
+    res.json({ personas: await listPersonas(...libraryCtx(req), req.params.projectId) });
+  } catch (err) { sendAccessError(res, err); }
+});
+
+// `admin` (admins and owners, the user's choice): a persona is a stored login for someone's site.
+app.post("/api/projects/:projectId/personas", requireRole("admin"), async (req, res) => {
+  if (!personasEnabled()) return res.status(404).json(PERSONAS_OFF);
+  try {
+    const { name, description, username, password } = req.body ?? {};
+    res.status(201).json(await createPersona(...libraryCtx(req), req.params.projectId, { name, description, username, password }));
+  } catch (err) { sendAccessError(res, err); }
+});
+
+app.patch("/api/personas/:personaId", requireRole("admin"), async (req, res) => {
+  if (!personasEnabled()) return res.status(404).json(PERSONAS_OFF);
+  if (!UUID_SHAPE.test(req.params.personaId)) return res.status(400).json({ error: "invalid personaId" });
+  try {
+    const { name, description, username, password } = req.body ?? {};
+    res.json(await updatePersona(...libraryCtx(req), req.params.personaId, { name, description, username, password }));
+  } catch (err) { sendAccessError(res, err); }
+});
+
+app.delete("/api/personas/:personaId", requireRole("admin"), async (req, res) => {
+  if (!personasEnabled()) return res.status(404).json(PERSONAS_OFF);
+  if (!UUID_SHAPE.test(req.params.personaId)) return res.status(400).json({ error: "invalid personaId" });
+  try {
+    await deletePersona(...libraryCtx(req), req.params.personaId);
+    res.status(204).end();
+  } catch (err) { sendAccessError(res, err); }
+});
+
+/** caseId -> { personaId, personaName } for the cases of this suite that have one. */
+app.get("/api/suites/:suiteId/personas", requireRole("viewer"), async (req, res) => {
+  if (!personasEnabled()) return res.status(404).json(PERSONAS_OFF);
+  try {
+    res.json({ assignments: await suitePersonaAssignments(...libraryCtx(req), req.params.suiteId) });
+  } catch (err) { sendAccessError(res, err); }
+});
+
+/** Allot a persona to one case of a suite (`{ personaId }`), or clear it (`{ personaId: null }`). */
+app.put("/api/suites/:suiteId/cases/:caseId/persona", requireRole("tester"), async (req, res) => {
+  if (!personasEnabled()) return res.status(404).json(PERSONAS_OFF);
+  const personaId = (req.body ?? {}).personaId;
+  if (personaId !== null && (typeof personaId !== "string" || !UUID_SHAPE.test(personaId))) {
+    return res.status(400).json({ error: "send a personaId, or null to clear it" });
+  }
+  try {
+    const assignment = await assignPersona(...libraryCtx(req), req.params.suiteId, req.params.caseId, personaId);
+    res.json({ assignment });
+  } catch (err) { sendAccessError(res, err); }
+});
+
 app.get("/api/cases", requireRole("viewer"), async (req, res) => {
   try {
     const projectId = typeof req.query.projectId === "string" ? req.query.projectId : undefined;
@@ -2730,12 +2802,32 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
       : { session: null };
     if ("error" in sfReplay) return res.status(400).json({ code: sfReplay.code, error: sfReplay.error });
 
-    const credentialFields = credentialKindsNeeded(cases.flatMap((c) => c.ir.steps));
+    // D-89: the personas allotted to this suite's cases, opened for this replay only. Empty with
+    // PERSONAS_ENABLED off, for a hand-picked selection (no suite), or when nothing is allotted —
+    // and then everything below is exactly what it was.
+    const personaLogins: Map<string, PersonaLogin> = personasEnabled() && typeof suiteId === "string" && suiteId
+      ? await personaLoginsForReplay(userId, req.organisationId!, req.organisationRole!, suiteId, cases.map((c) => c.id))
+      : new Map();
+    // Re-checked against the steps as they are NOW: a case edited after it was allotted may no
+    // longer sign in with a username and password, and "ran as Admin" must never describe a run
+    // that never signed in as Admin. Refused before anything starts, naming the case.
+    for (const c of cases) {
+      const why = personaLogins.has(c.id) ? personaIneligibleReason(c.ir) : null;
+      if (why) {
+        return res.status(400).json({
+          error: `"${c.title}" is set to run as ${personaLogins.get(c.id)!.personaName}, but ${why}. Clear its persona in the suite, then run again.`,
+        });
+      }
+    }
+    // Only the cases WITHOUT a persona share the one login the replay asks for.
+    const sharedLoginCases = cases.filter((c) => !personaLogins.has(c.id));
+
+    const credentialFields = credentialKindsNeeded(sharedLoginCases.flatMap((c) => c.ir.steps));
     if (credentialFields.length > 0) {
       // Origins, not raw baseUrls: two cases on the same host with different paths are the same
       // site and must not be refused.
       const origins = [...new Set(
-        cases.map((c) => originOf(c.ir.meta.baseUrl ?? "")).filter((o): o is string => !!o)
+        sharedLoginCases.map((c) => originOf(c.ir.meta.baseUrl ?? "")).filter((o): o is string => !!o)
       )];
       if (origins.length > 1) {
         return res.status(400).json({
@@ -2750,6 +2842,9 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
     }
 
     const runId = makeRunId();
+    // D-89: every persona login is a secret of THIS run from its first event on, so the shared
+    // scrubber (runSecrets.ts) cleans it out of every event, exactly like a typed login.
+    for (const p of personaLogins.values()) rememberRunSecrets(runId, p.creds);
     const runLabel = typeof label === "string" && label.trim()
       ? label.trim()
       : `Replayed ${cases.length} saved case${cases.length === 1 ? "" : "s"}`;
@@ -2798,7 +2893,7 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
         // No case in this replay signs in. Nothing is asked, no event is emitted, and the run is
         // byte-for-byte the one that ran before this change.
         ? undefined
-        : await resolveCredentialsVia(runId, cases[0]?.ir.meta.baseUrl ?? "", fields,
+        : await resolveCredentialsVia(runId, sharedLoginCases[0]?.ir.meta.baseUrl ?? "", fields,
           // The same event shape a run emits, so app.js draws the same prompt with no change:
           // its postUrl already defaults to /api/runs/<runId>/credentials, and a replay's runId
           // is a real run id that the existing route settles.
@@ -2835,7 +2930,7 @@ app.post("/api/replay", requireRole("tester"), async (req, res) => {
       // scrubbed; the target app and the session, so the executor mints the sign-in for
       // `${env:SF_FRONTDOOR_URL}`. Null on an ordinary replay.
       return withRunId(runId, () => withTargetApp(sfReplay.session ? "salesforce" : null, () =>
-        withFrontdoor(sfReplay.session, () => runReplay({ runId, cases, label: runLabel, creds, suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined }, onEvent))));
+        withFrontdoor(sfReplay.session, () => runReplay({ runId, cases, label: runLabel, creds, suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(personaLogins.size ? { personas: personaLogins } : {}) }, onEvent))));
     })
       .then((outcome) => {
         // Surface each case's latest verdict on the library row, so the Suite screen can show a
@@ -2950,6 +3045,8 @@ export const BOOLEAN_ENV_FLAGS = [
   // D-87: "Browse Jira" — pick a Jira project, tick up to 10 tickets, run each one (needs JIRA_ENABLED).
   // Off: no button, and every /api/jira/browse/* and .../jira-ticket route answers 404.
   "JIRA_BROWSE_ENABLED",
+  // D-89: named logins per project, allotted to the cases of a suite.
+  "PERSONAS_ENABLED",
   // D-72: a project's discovery is saved for 7 days and shared by every run of that project with the
   // same URL and login; one discovery at a time per project. Off: the global 30-minute cache as before.
   "PROJECT_DISCOVERY_SHARING",

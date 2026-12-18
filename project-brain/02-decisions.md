@@ -123,3 +123,9 @@ Reused Salesforce's screen mode for ordinary sites rather than a new mechanism, 
 (6 screens, one URL, behind a link the crawl never reached) is the same shape. Off by default (platform rule 2);
 on locally. Fixing the page tracker alone was rejected: an unknown page falls back to every page's elements, which
 still holds /home's search box.
+
+## 2026-12-08 — Persona logins may be stored (encrypted); rule 5 has one recorded exception
+The user asked to store persona credentials "hashed". A hash cannot be typed into a login form, so the choice offered
+was encrypted-at-rest (key outside the DB) vs typing passwords per run vs server env vars; the user chose encrypted.
+Recorded in DECISIONS.md D-89 and as a one-line pointer under CLAUDE.md rule 5, so a later session does not "fix" it.
+Built behind PERSONAS_ENABLED, default off.

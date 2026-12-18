@@ -4,7 +4,7 @@ import { generateSpec } from "./generator.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked } from "./executor.js";
 import { credentialEnvVars, type Credentials } from "./credentials.js";
 import { regroundEditedIr } from "./caseEdit.js";
-import { buildSuiteSummary, computeCaseStatus, type CaseRunResult } from "./suiteRunner.js";
+import { buildSuiteSummary, computeCaseStatus, forEachInOrder, suiteCaseSlots, type CaseRunResult } from "./suiteRunner.js";
 import { store } from "../runStore.js";
 import type { IR } from "../schema/ir.js";
 import type { OnEvent, StageEvent, StageName } from "../orchestrator.js";
@@ -151,6 +151,37 @@ async function maybeRegroundForReplay(
   }
 }
 
+/** D-89: how many persona lanes of ONE replay may run at once. `PERSONA_MAX_PARALLEL`, default 3,
+ *  capped at 8. The process-wide case slots still bound the browsers actually open. */
+export function personaMaxParallel(): number {
+  const n = Number(process.env.PERSONA_MAX_PARALLEL ?? 3);
+  return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), 8) : 3;
+}
+
+/**
+ * D-89: run cases in lanes — one lane per persona, `null` being the lane of the cases on the shared
+ * login. Within a lane, suite order (a persona's "create" case still runs before its "edit" case);
+ * lanes side by side, at most `personaMaxParallel()` at a time, each case inside one process-wide
+ * case slot. `runOne` catches its own errors (runReplay's body does), so one lane failing never
+ * stops another.
+ */
+export async function runPersonaLanes(
+  personaOfCase: ReadonlyArray<string | null>,
+  runOne: (i: number) => Promise<void>,
+  maxLanes = personaMaxParallel(),
+): Promise<void> {
+  const lanes = new Map<string | null, number[]>();
+  personaOfCase.forEach((p, i) => {
+    const lane = lanes.get(p) ?? [];
+    lane.push(i);
+    lanes.set(p, lane);
+  });
+  const ordered = [...lanes.values()];   // first-seen order, so the suite's first case starts first
+  await forEachInOrder(ordered.length, maxLanes, async (l) => {
+    for (const i of ordered[l]) await suiteCaseSlots().run(() => runOne(i));
+  });
+}
+
 export async function runReplay(
   opts: {
     runId: string;
@@ -158,6 +189,19 @@ export async function runReplay(
     /** Shown as the run's prompt line — "Replayed 4 cases from Smoke", etc. */
     label: string;
     creds?: Credentials;
+    /**
+     * D-89: the persona each case runs as, keyed by the case's LIBRARY id (`ReplayCase.id`). A case
+     * listed here signs in with its persona's login instead of `creds`; any other case uses `creds`
+     * exactly as before. Empty or absent (PERSONAS_ENABLED off, or nothing allotted): this function
+     * runs the one sequential loop it always ran, byte for byte.
+     *
+     * When at least one case has a persona, cases run in LANES: one lane per persona (plus one for
+     * the cases on the shared login), lanes side by side, each lane's cases in suite order. Every
+     * case is still its own spec process and so its own browser — that is what keeps two personas'
+     * sessions apart — and each case takes one of the process-wide case slots (suiteRunner's
+     * MAX_PARALLEL_CASES), so lanes never launch more browsers than the server allows.
+     */
+    personas?: ReadonlyMap<string, { personaName: string; creds: Credentials }>;
     /**
      * The saved suite this replay was started from, when it was. Written to 00-input.json only,
      * so a suite page can list its own runs; nothing else reads it. Absent for a hand-picked set.
@@ -167,6 +211,7 @@ export async function runReplay(
   onEvent: OnEvent = () => { },
 ): Promise<ReplayOutcome> {
   const { runId, cases, label, creds, suiteId } = opts;
+  const personas = opts.personas ?? new Map<string, { personaName: string; creds: Credentials }>();
   const runDir = path.join("runs", runId);
   mkdirSync(runDir, { recursive: true });
 
@@ -184,7 +229,7 @@ export async function runReplay(
   try {
     // caseIds: the saved (library) id of each case, in run order (case-0, case-1, ...), so a report
     // can name the exact test a developer should open. Additive; nothing else reads it.
-    save("00-input.json", { prompt: label, url: entryUrl, replay: true, caseCount: cases.length, ...(suiteId ? { suiteId } : {}), caseIds: cases.map((c) => c.id) });
+    save("00-input.json", { prompt: label, url: entryUrl, replay: true, caseCount: cases.length, ...(suiteId ? { suiteId } : {}), caseIds: cases.map((c) => c.id), ...(personas.size ? { personas: cases.map((c) => personas.get(c.id)?.personaName ?? null) } : {}) });
     emit("input", "completed", { prompt: label, url: entryUrl, replay: true });
 
     // The two stages a replay genuinely does not perform. Emitted completed-with-a-reason rather
@@ -207,10 +252,12 @@ export async function runReplay(
 
     emit("suite", "started", { total: cases.length });
 
-    const results: CaseRunResult[] = [];
+    // Filled by index, not pushed: with persona lanes cases finish out of order, and the summary,
+    // the UI's case list and `case-N` must all still read in the suite's order.
+    const slots: Array<CaseRunResult | undefined> = new Array(cases.length);
     let firstArtifactsDir: string | null = null;
 
-    for (let i = 0; i < cases.length; i++) {
+    const runOne = async (i: number): Promise<void> => {
       const c = cases[i];
       // `case-N`, matching what runSuite writes: buildSuiteSummary and the frontend both address
       // artifacts as `cases/<caseId>/...`, so a different id here would break both.
@@ -218,7 +265,14 @@ export async function runReplay(
       const caseDir = path.join(runDir, "cases", caseId);
       mkdirSync(caseDir, { recursive: true });
 
-      emit("suite", "started", { caseId, title: c.title });
+      // D-89: which login this case's browser signs in with. Its persona's, when it has one; the
+      // replay's own otherwise — which, with no personas, is every case, exactly as before.
+      const persona = personas.get(c.id);
+      const caseCreds = persona ? persona.creds : creds;
+      // Additive (rule 1): present only on a case that runs as a persona.
+      const as = persona ? { persona: persona.personaName } : {};
+
+      emit("suite", "started", { caseId, title: c.title, ...as });
 
       const overridden = typeof c.scriptOverride === "string" && c.scriptOverride.trim().length > 0;
 
@@ -232,7 +286,7 @@ export async function runReplay(
         // the live page before running" — a sentence that would be false.
         const { ir: irToRun, regrounded } = overridden
           ? { ir: c.ir, regrounded: 0 }
-          : await maybeRegroundForReplay(c.ir, creds, (p) =>
+          : await maybeRegroundForReplay(c.ir, caseCreds, (p) =>
             emit("ir", "started", { caseId, title: c.title, ...p }));
         if (regrounded > 0) {
           emit("ir", "completed", {
@@ -261,24 +315,27 @@ export async function runReplay(
           ...(overridden ? { scriptOverridden: true } : {}),
         });
 
-        emit("execute", "started", { caseId, title: c.title });
-        const result = await runSpec(spec, caseDir, credentialEnvVars(creds));
-        emit("execute", "completed", { caseId, title: c.title, passed: result.passed });
+        emit("execute", "started", { caseId, title: c.title, ...as });
+        const result = await runSpec(spec, caseDir, credentialEnvVars(caseCreds));
+        emit("execute", "completed", { caseId, title: c.title, passed: result.passed, ...as });
 
         const resultPath = path.join(caseDir, "05-result.json");
         writeFileSync(resultPath, JSON.stringify({
           passed: result.passed, exitCode: result.exitCode,
           artifactsDir: result.artifactsDir, resultsJsonPath: result.resultsJsonPath, raw: result.raw,
+          ...as,
         }, null, 2));
 
-        if (firstArtifactsDir === null) firstArtifactsDir = result.artifactsDir;
+        // The run's headline screenshot is case-0's, as it always was — by index, not by whichever
+        // lane happened to finish first.
+        if (i === 0) firstArtifactsDir = result.artifactsDir;
 
         // THE shared ladder, not a copy of it. This was a hand-kept duplicate whose comment said
         // "same verdict rules the suite runner applies" — and it was, until TD-101 changed them.
         const blocked = detectBlocked(path.join(caseDir, "artifacts"), originOf(entryUrl));
         const status = computeCaseStatus(c.ir, result, blocked);
 
-        results.push({
+        slots[i] = {
           caseId,
           title: c.title,
           status,
@@ -287,21 +344,31 @@ export async function runReplay(
           irPath,
           resultPath,
           expected: c.ir.meta.title,
+          ...as,
           // No diagnosis and no self-heal on a replay: both call a model, and a replay that
           // quietly spent tokens to recover would defeat the one property this path exists for.
           // A failing replay reports the failure and the evidence, which is the honest outcome.
-        });
+        };
 
-        emit("suite", "completed", { caseId, title: c.title, status });
+        emit("suite", "completed", { caseId, title: c.title, status, ...as });
       } catch (err: any) {
-        results.push({
+        slots[i] = {
           caseId, title: c.title, status: "failed",
           irPath: path.join(caseDir, "04-ir.json"),
           resultPath: path.join(caseDir, "05-result.json"),
-        });
-        emit("suite", "failed", { caseId, title: c.title }, err?.message ?? String(err));
+          ...as,
+        };
+        emit("suite", "failed", { caseId, title: c.title, ...as }, err?.message ?? String(err));
       }
+    };
+
+    if (personas.size === 0) {
+      // No personas: the one sequential loop, as it always was.
+      for (let i = 0; i < cases.length; i++) await runOne(i);
+    } else {
+      await runPersonaLanes(cases.map((c) => personas.get(c.id)?.personaName ?? null), runOne);
     }
+    const results = slots.filter((r): r is CaseRunResult => !!r);
 
     const summary = buildSuiteSummary(results, runDir);
     save("07-suite-summary.json", summary);

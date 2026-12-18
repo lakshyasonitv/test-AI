@@ -49,6 +49,8 @@ const PROJ_B2 = "b0002222-0000-4000-8000-00000000b002";
 const SUITE_A = "a0003333-0000-4000-8000-00000000a003";
 const SUITE_B = "b0003333-0000-4000-8000-00000000b003";
 const CASE_A = "a0004444-0000-4000-8000-00000000a004";
+// D-89: org A's persona — a stored (sealed) login of org A's site. Org B must not read, change or use it.
+const PERSONA_A = "a0009999-0000-4000-8000-00000000a009";
 const CASE_B = "b0004444-0000-4000-8000-00000000b004";
 
 const RUN_A = "2026-02-01T00-00-00-000Z-aaaaaaaa";
@@ -101,6 +103,9 @@ function reset(): void {
     test_case_versions: [
       { id: randomUUID(), test_case_id: CASE_A, version: 1, ir: IR, change_note: null, saved_by: OWNER_A, saved_at: null, spec: "// A" },
       { id: randomUUID(), test_case_id: CASE_B, version: 1, ir: IR, change_note: null, saved_by: OWNER_B, saved_at: null, spec: "// B" },
+    ],
+    project_personas: [
+      { id: PERSONA_A, project_id: PROJ_A1, name: "Admin", description: null, login_ct: "x", login_iv: "x", login_tag: "x", login_custody: "file:x", username_hint: "ad•••", updated_at: null },
     ],
     suite_cases: [
       { suite_id: SUITE_A, test_case_id: CASE_A, position: 0 },
@@ -243,6 +248,9 @@ beforeEach(() => {
   process.env.SUPABASE_URL = "https://fake.supabase.co";
   process.env.SUPABASE_PUBLISHABLE_KEY = "fake-publishable";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "fake-service-role";
+  // D-89: ON, so the persona routes below are refused for being another organisation's, not 404 for
+  // being switched off — a refusal for the wrong reason would prove nothing about tenancy.
+  process.env.PERSONAS_ENABLED = "true";
   reset();
   invalidateMemberships();
   materialise(RUN_A);
@@ -308,6 +316,13 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "read org A's suite cases", method: "get", path: `/api/suites/${SUITE_A}/cases`, mounted: "GET /api/suites/:suiteId/cases" },
   { name: "add a case to org A's suite", method: "post", path: `/api/suites/${SUITE_A}/cases`, body: { caseId: CASE_B }, mounted: "POST /api/suites/:suiteId/cases" },
   { name: "remove a case from org A's suite", method: "delete", path: `/api/suites/${SUITE_A}/cases/${CASE_A}`, mounted: "DELETE /api/suites/:suiteId/cases/:caseId" },
+  // D-89: personas. Each one names org A's project, suite or persona.
+  { name: "list org A's personas", method: "get", path: `/api/projects/${PROJ_A1}/personas`, mounted: "GET /api/projects/:projectId/personas" },
+  { name: "add a persona to org A's project", method: "post", path: `/api/projects/${PROJ_A1}/personas`, body: { name: "Mine", username: "u@x.io", password: "p" }, mounted: "POST /api/projects/:projectId/personas" },
+  { name: "change org A's persona", method: "patch", path: `/api/personas/${PERSONA_A}`, body: { name: "hijacked" }, mounted: "PATCH /api/personas/:personaId" },
+  { name: "delete org A's persona", method: "delete", path: `/api/personas/${PERSONA_A}`, mounted: "DELETE /api/personas/:personaId" },
+  { name: "read org A's suite personas", method: "get", path: `/api/suites/${SUITE_A}/personas`, mounted: "GET /api/suites/:suiteId/personas" },
+  { name: "allot org A's persona in org A's suite", method: "put", path: `/api/suites/${SUITE_A}/cases/${CASE_A}/persona`, body: { personaId: PERSONA_A }, mounted: "PUT /api/suites/:suiteId/cases/:caseId/persona" },
   { name: "reorder org A's suite", method: "patch", path: `/api/suites/${SUITE_A}/order`, body: { caseIds: [CASE_A] }, mounted: "PATCH /api/suites/:suiteId/order" },
 
   { name: "read org A's case", method: "get", path: `/api/cases/${CASE_A}`, mounted: "GET /api/cases/:caseId" },
