@@ -1,6 +1,6 @@
 # Progress - where we are
 
-*Update 2026-12-18: saved persona logins and suite "Run as" built on top of main's personas behind SAVED_PERSONAS_ENABLED (D-103, TD-229), on branch vaibhav/friendly-euler-absxxa. The first persona design (own table, own flag) was set aside after main gained personas and the sealed project login. Offline tests and a stubbed-API browser check pass; no live org run; the run_as migration is written, not applied. See journal/2026-12-18.md.*
+*Update 2026-12-18: saved persona logins and suite "Run as" built on top of main's personas behind SAVED_PERSONAS_ENABLED (D-103, TD-229), on branch vaibhav/friendly-euler-absxxa. The first persona design (own table, own flag) was set aside after main gained personas and the sealed project login. Offline tests and a stubbed-API browser check pass; no live org run; the run_as migration is written, not applied. Open as PR lakshyasonitv/test-AI#24. See journal/2026-12-18.md.*
 
 *Update 2026-12-17: fixed repeat scrolling in goal runs and bound the exact quoted title in the Calendar editor behind AGENT_VERIFY_CALENDAR_REMINDER. Chromium verified exact-title creation, generated replay, and a wrong-title result. The live LMS retry passed after assisted date selection and the agent verified one matching Calendar entry after Save. See TD-225, TD-226, and journal/2026-12-17.md.*
 
