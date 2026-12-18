@@ -50,24 +50,27 @@ export function scenarioPlan(prompt: string, draft: z.infer<typeof ScenarioDraft
   const requirements = new Map(indexedRequirements(spec).map(requirement => [requirement.id, requirement.text]));
   const goals = new Set<string>();
   const covered = new Set<string>();
-  const objectives = draft.objectives.map(({ goal, steps, expected, quotes, requirementIds }) => {
+  // "Request:" is our own message label, not request text. A scenario backed only by saved-map text is an unrequested variant, so it is dropped (not failed) unless nothing is left.
+  const stripLabel = (value: string) => value.replace(/^\s*request\s*:\s*/i, "");
+  const objectives = draft.objectives.flatMap(({ goal, steps, expected, quotes, requirementIds }) => {
+    // A stray reference (e.g. saved-map text) is dropped so it never reaches the compiled request.
+    const realQuotes = quotes.map(stripLabel).filter(quote => foldedRequest.includes(fold(quote)));
+    const ids = [...new Set(requirementIds.filter(id => requirements.has(id)))];
+    const sources = [...new Set([...ids.map(id => requirements.get(id)!), ...realQuotes])];
+    if (!sources.length) return [];
     const key = normalize(goal).toLowerCase().replace(/[.!?]+$/, "");
     if (goals.has(key)) throw new Error("Give each independent scenario a distinct title.");
     goals.add(key);
-    if (quotes.some(quote => !foldedRequest.includes(fold(quote))) || requirementIds.some(id => !requirements.has(id))) {
-      throw new Error("Use only verbatim quotes from Request or IDs from Numbered requirements.");
-    }
-    const ids = [...new Set(requirementIds)];
     ids.forEach(id => covered.add(id));
-    const sources = [...new Set([...ids.map(id => requirements.get(id)!), ...quotes])];
-    if (!sources.length) throw new Error("Each scenario needs at least one supporting quote or requirement ID.");
-    return { goal, steps, expected, requirementIds: ids, sources, request: [goal, `Expected: ${expected}`, ...sources].join("\n") };
+    return [{ goal, steps, expected, requirementIds: ids, sources, request: [goal, `Expected: ${expected}`, ...sources].join("\n") }];
   });
+  if (!objectives.length) throw new Error("Each scenario needs at least one verbatim quote from Request or ID from Numbered requirements.");
 
   const uncovered = new Map<string, string>();
-  for (const { source, reason } of draft.uncovered) {
+  for (const { source: rawSource, reason } of draft.uncovered) {
+    const source = stripLabel(rawSource);
     const criterion = requirements.get(source);
-    if (!criterion && !foldedRequest.includes(fold(source))) throw new Error("An uncovered item needs a real request quote or requirement ID.");
+    if (!criterion && !foldedRequest.includes(fold(source))) continue;
     if (!covered.has(source)) uncovered.set(source, `${criterion ?? source} — ${reason}`);
   }
   for (const [id, criterion] of requirements) {

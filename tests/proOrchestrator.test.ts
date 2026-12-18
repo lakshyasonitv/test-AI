@@ -290,7 +290,7 @@ it("repairs invented sources and keeps an explicitly sequential journey in one p
   const planned = await actualPlan(quoted, URL, "standard", undefined, { context: "Drafts and assignments exist." });
   expect(planned.objectives).toHaveLength(1);
   expect(planned.objectives?.[0]).toMatchObject({ steps, sources: [quoted] });
-  expect(geminiMock.mock.calls[1][0]).toContain("Use only verbatim quotes from Request");
+  expect(geminiMock.mock.calls[1][0]).toContain("at least one verbatim quote from Request");
 });
 
 // PRO_STORY_PROMPT (TD-184): a Pro run's planner reads the confirmed story; off, it never does.
