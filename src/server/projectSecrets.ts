@@ -5,6 +5,8 @@ import { AccessError, roleAtLeast, type Role } from "./authz.js";
 import { missingTable } from "./library.js";
 import { assertProjectVisible } from "./projects.js";
 import { custodyFromEnv, decryptSecret, encryptSecret, type SealedSecret } from "./secretStore.js";
+import { PERSONA_NAME, personaSlug } from "../stages/personas.js";
+import type { Credentials } from "../stages/credentials.js";
 
 /**
  * A project's sealed test secrets: the test login and secret test inputs, sealed TOGETHER as one
@@ -15,6 +17,8 @@ import { custodyFromEnv, decryptSecret, encryptSecret, type SealedSecret } from 
 export interface ProjectSecrets {
   login?: { username: string; password: string; savedAt: string; origin?: string };
   inputs?: Record<string, { value: string; savedAt: string }>;
+  /** SAVED_PERSONAS_ENABLED (D-103): one login per persona name, sealed with the rest. */
+  personas?: Record<string, { username: string; password: string; savedAt: string }>;
 }
 
 export interface SecretsStatus {
@@ -24,6 +28,8 @@ export interface SecretsStatus {
   inputs: { name: string; savedAt: string }[];
   testSite: boolean;
   salesforce: boolean;
+  /** SAVED_PERSONAS_ENABLED only (additive): which personas have a saved login, never what it is. */
+  personas?: { name: string; savedAt: string }[];
 }
 
 const NO_KEY = "Sealed logins are not set up on this server.";
@@ -32,6 +38,8 @@ const NOT_TEST_SITE = "Secret test inputs can only be saved on a project marked 
 
 const LoginBody = z.object({ username: z.string().min(1).max(200), password: z.string().min(1).max(200) });
 export const projectReplayLoginEnabled = () => process.env.REPLAY_PROJECT_LOGIN_ENABLED === "true";
+/** D-103: saved, sealed per-persona logins that fill a replay's persona slots and a suite's "Run as". */
+export const savedPersonasEnabled = () => process.env.SAVED_PERSONAS_ENABLED === "true";
 
 export function loginOrigin(url: string): string | undefined {
   try {
@@ -99,6 +107,7 @@ export async function testSecretsStatus(orgId: string, projectId: string): Promi
       ...(projectReplayLoginEnabled() && secrets.login.origin ? { origin: secrets.login.origin } : {}),
     } : null,
     inputs: Object.entries(secrets.inputs ?? {}).map(([name, v]) => ({ name, savedAt: v.savedAt })),
+    ...(savedPersonasEnabled() ? { personas: Object.entries(secrets.personas ?? {}).map(([name, v]) => ({ name, savedAt: v.savedAt })) } : {}),
   };
 }
 
@@ -119,7 +128,8 @@ async function change(
   // An unreadable value is replaced, never half kept.
   const secrets: ProjectSecrets = "secrets" in opened ? opened.secrets : {};
   edit(secrets, read.row, project.baseUrl);
-  const empty = !secrets.login && !Object.keys(secrets.inputs ?? {}).length;
+  if (secrets.personas && !Object.keys(secrets.personas).length) delete secrets.personas;
+  const empty = !secrets.login && !Object.keys(secrets.inputs ?? {}).length && !secrets.personas;
   if (secrets.inputs && !Object.keys(secrets.inputs).length) delete secrets.inputs;
   const client = getServiceClient()!;
   const at = new Date().toISOString();
@@ -167,4 +177,58 @@ export async function saveTestInput(userId: string, orgId: string, role: Role, p
 
 export async function removeTestInput(userId: string, orgId: string, role: Role, projectId: string, name: string): Promise<void> {
   await change(userId, orgId, role, projectId, (s) => { if (s.inputs) delete s.inputs[name]; });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Saved persona logins (SAVED_PERSONAS_ENABLED, D-103)
+// ---------------------------------------------------------------------------------------------
+
+const NO_PERSONAS = "Saved persona logins are not turned on on this server.";
+
+/**
+ * Save one persona's login, sealed with the project's other test secrets. The name is the one a
+ * test's personas use ("Sales Manager"), so its slug is the `TEST_USERNAME__<SLUG>` slot it fills;
+ * a name whose slug collides with another saved persona's is refused, as `personaProblems` refuses it
+ * inside a test (both would fill the same slot).
+ */
+export function saveTestPersona(userId: string, orgId: string, role: Role, projectId: string, name: string, body: unknown): Promise<SecretsStatus> {
+  if (!savedPersonasEnabled()) throw new AccessError(404, NO_PERSONAS);
+  const trimmed = String(name ?? "").trim();
+  if (!PERSONA_NAME.test(trimmed)) throw new AccessError(400, "A persona name starts with a letter and has up to 30 letters, digits, spaces, _ or -.");
+  const parsed = LoginBody.safeParse(body);
+  if (!parsed.success) throw new AccessError(400, "send a username and a password (up to 200 characters each)");
+  return change(userId, orgId, role, projectId, (s) => {
+    const slug = personaSlug(trimmed);
+    const clash = Object.keys(s.personas ?? {}).find((n) => n !== trimmed && personaSlug(n) === slug);
+    if (clash) throw new AccessError(400, `"${trimmed}" and the saved persona "${clash}" would use the same login slot (${slug}). Rename one.`);
+    (s.personas ??= {})[trimmed] = { ...parsed.data, savedAt: new Date().toISOString() };
+  });
+}
+
+export async function removeTestPersona(userId: string, orgId: string, role: Role, projectId: string, name: string): Promise<void> {
+  if (!savedPersonasEnabled()) throw new AccessError(404, NO_PERSONAS);
+  await change(userId, orgId, role, projectId, (s) => { if (s.personas) delete s.personas[String(name ?? "").trim()]; });
+}
+
+/**
+ * Server only, never routed: the project's saved persona logins as credentials, keyed by persona
+ * NAME. Empty when the flag is off, nothing is saved, or the row cannot be opened — a replay then
+ * asks for each persona exactly as it does without this feature.
+ */
+export async function savedPersonaLogins(orgId: string, projectId: string): Promise<Map<string, Credentials>> {
+  const out = new Map<string, Credentials>();
+  if (!savedPersonasEnabled()) return out;
+  const opened = await openProjectSecrets(orgId, projectId);
+  if (!opened || !("secrets" in opened)) return out;
+  for (const [name, v] of Object.entries(opened.secrets.personas ?? {})) {
+    out.set(name, { username: v.username, password: v.password, secret: true });
+  }
+  return out;
+}
+
+/** A saved login for a persona, matched by slug (the slot), so "sales manager" finds "Sales Manager". */
+export function savedLoginForPersona(saved: Map<string, Credentials>, name: string): Credentials | undefined {
+  const slug = personaSlug(name);
+  for (const [n, c] of saved) if (personaSlug(n) === slug) return c;
+  return undefined;
 }

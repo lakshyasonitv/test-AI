@@ -6,6 +6,7 @@ import { getSiteModel } from "../../record/recorderApi";
 import { Loading } from "../../../components/ui";
 import { errText } from "../helpers";
 import { historyLine } from "./siteMapText";
+import { SiteMapReadiness } from "./SiteMapReadiness";
 import "../../agentic/agentic.css";
 
 /** The project's stored site map, loaded by project (not by run), so it is there after a restart too. */
@@ -35,6 +36,7 @@ export function SiteMapTab({ projectId, canStart }: { projectId: string; canStar
     </div>}
     <button type="button" className="dl-btn-inline" onClick={() => setRefresh((n) => n + 1)}>Refresh map</button>
     {canStart && <a className="dl-btn-inline" href={`#/agentic/${encodeURIComponent(projectId)}/explore/${model.login}`}>Explore again</a>}
+    <SiteMapReadiness model={model} onSuggest={canStart && !suggest ? () => setSuggest(true) : undefined} />
     <ul className="rx-ag-list">{[...model.history].reverse().map((h) => <li key={h.runId}>{historyLine(h)}</li>)}</ul>
     {canStart && <button type="button" className="dl-btn-inline" aria-pressed={suggest} onClick={() => setSuggest(!suggest)}>Suggest cases</button>}
     {canStart && suggest && <ExploreCases map={model.map} onPick={() => {}} save={{ projectId, login: model.login, host: new URL(model.map.startUrl).host }} />}

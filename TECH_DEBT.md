@@ -6803,11 +6803,27 @@ Saved-map runs now compile each planned scenario with its own request and the re
 
 The planner now reads the entire saved-map request in one call and produces independently grounded scenarios. Each scenario retains its source excerpts or confirmed requirements and its own expected outcome. Dependent steps stay together. The review shows confirmed criteria without a planned case and can hold more than the default five selections. The planner bounds one run at 16 scenarios and asks the model to report any excess. An explicitly configured review cap still applies. In local tests, a six-scenario paragraph reached review and six selections passed through the real route and accumulator. The tests use scripted model responses. Free-form coverage still depends on the model recognizing the user's intended outcomes, which users can inspect at review.
 
-### TD-229. The generalized new-record and inline-entry checks skip two page shapes — Low / Coverage — **Open (known limits)**
+### TD-229. Saved persona logins and suite "Run as" (SAVED_PERSONAS_ENABLED): built and tested offline, not yet run against a live org — Medium / Unverified — **Open**
+
+Built per D-103 and covered by `tests/savedPersonas.test.ts` (real routes, real sealing, real `runReplay`; Playwright
+captured) and the isolation tables. Not done yet:
+(a) No live run. Neither a Salesforce org nor any real site has run a Run-as suite; lanes were checked by counting
+concurrent `runSpec` calls, not by watching two real browsers.
+(b) Migration `20261218120000_suite_cases_run_as.sql` is written, not applied. Until it is, Run-as reads as empty and
+saving one answers 503; saved persona logins themselves need no migration.
+(c) Lanes interleave events. `generate`/`execute` events of two cases can alternate in the run log; each carries a
+caseId except `generate started`. Not checked on the React run page beyond tests.
+(d) Saved logins are per project, so a replay whose cases span projects fills nothing from them (it asks, as before),
+and a Run-as case there is blocked.
+(e) Two DIFFERENT persona names saved with the same account would still run at the same time.
+(f) Run-as is ignored on a case that has its own in-test personas, but the suite page still offers the picker there.
+(g) No screens in the classic UI (`public/app.js`); the React UI only.
+
+### TD-231. The generalized new-record and inline-entry checks skip two page shapes — Low / Coverage — **Open (known limits)**
 
 Since 2026-12-18, AGENT_VERIFY_NEW_USER and AGENT_VERIFY_CALENDAR_REMINDER trigger on page structure (`src/agent/recordCheck.ts`), not on one LMS's headings and button names. Two shapes fall outside them and take the ordinary path. Neither produces a wrong pass. (1) `submitNameRefused` refuses a create form whose submit name contains "send" ("Send invite") before the new-record check runs. (2) `entryRecordSelector` does not count a list row that holds its own visible Cancel button, so such a list ends inconclusive. Remediation when a real site needs it: allow a create-form "Send ..." submit behind the same flag, and exclude only the open editor instead of any row with Cancel.
 
-### TD-230. A saved step that clicks a role-less cell by its text breaks when the cell's text changes — Low / Correctness — **Open (known limit)**
+### TD-232. A saved step that clicks a role-less cell by its text breaks when the cell's text changes — Low / Correctness — **Open (known limit)**
 
 With EXPLORE_GENERIC_CLICKABLES (2026-12-18), explore records a clickable element that has no role, such as a `<div onClick>` date cell, as `button` plus its first text leaf ("19"). The generated spec finds it through the locate helper's exact `getByText` fallback. That text can change: on the day itself the same cell reads "19 · Today", so a saved "click 19" step does not resolve on that day. The fallback also needs exactly one exact-text match on the page. A cell whose number appears once more elsewhere resolves to `.first()` of nothing and fails. Neither case passes silently: the step fails. Remediation when it bites: record such cells with a structural address (grid position from the visible month) and re-ground on replay (`REPLAY_REGROUND`).
 

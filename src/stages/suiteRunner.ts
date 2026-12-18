@@ -141,6 +141,8 @@ export interface CaseRunResult {
    *  from an expensive one without inspecting the heal artifact directory. Absent when the
    *  case didn't heal, or when the heal went through the LLM path. */
   deterministicHeal?: boolean;
+  /** SAVED_PERSONAS_ENABLED (D-103): the saved persona this replayed case signed in as. Absent otherwise. */
+  persona?: string;
 }
 
 export interface SuiteSummary {
@@ -155,6 +157,8 @@ export interface SuiteSummary {
     llmCalls?: number; llmTokens?: number; blockedBy?: string;
     /** D-87, additive: present (true) only on a case blocked at its sign-in. */
     needsAttention?: boolean;
+    /** D-103, additive: the saved persona a replayed case ran as ("Run as"). */
+    persona?: string;
     whyItMatters?: string; intent?: string; expected?: string; healed?: boolean;
     // Already returned by buildSuiteSummary below but never declared here — the same silent
     // interface/implementation drift that let whyItMatters go missing once. Declared now so a
@@ -293,6 +297,7 @@ export function buildSuiteSummary(results: CaseRunResult[], runDir: string): Sui
         blockedBy: r.blockedBy,
         // D-87: only when set, so every existing summary keeps its exact shape.
         ...(r.needsAttention ? { needsAttention: true } : {}),
+        ...(r.persona ? { persona: r.persona } : {}),
         whyItMatters: r.whyItMatters,
         intent: r.intent,
         expected: r.expected,
@@ -347,6 +352,29 @@ let slots: Semaphore | null = null;
 function caseSlots(): Semaphore {
   return (slots ??= new Semaphore(maxParallelCases()));
 }
+/** Run `task` holding one of the process-wide case slots (D-73) — for a replay's persona lanes (D-103). */
+export function inCaseSlot<T>(task: () => Promise<T>): Promise<T> { return caseSlots().run(task); }
+
+/**
+ * D-103: how many persona lanes one replay may run at once. `SAVED_PERSONAS_MAX_PARALLEL`, default 3,
+ * capped at 8. Each lane is one persona's cases, one after another; the process-wide case slots above
+ * still bound the real number of browsers.
+ */
+export function personaLaneLimit(): number {
+  const n = Number(process.env.SAVED_PERSONAS_MAX_PARALLEL ?? 3);
+  return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), 8) : 3;
+}
+
+/**
+ * Group case indexes into lanes by their persona key, keeping run order inside each lane and
+ * ordering lanes by first appearance. Cases with no persona share the "" lane.
+ */
+export function personaLanes(keys: string[]): number[][] {
+  const lanes = new Map<string, number[]>();
+  keys.forEach((k, i) => { const l = lanes.get(k); if (l) l.push(i); else lanes.set(k, [i]); });
+  return [...lanes.values()];
+}
+
 /** Test seam: forget the slots, so the next suite sizes them from the current env. */
 export function _resetCaseSlots(): void { slots = null; }
 

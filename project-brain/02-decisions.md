@@ -555,6 +555,13 @@ with speed fixes, 5 safety guards, and volatile-item fallback, and all Plan D su
 `TRIAL_RUN_ENABLED` (default off, plus `MAX_TRIAL_REPAIRS=3`), keeping `ir.ts` at baseline so flag-off runs have zero
 behaviour change.
 
+## 2026-12-18 — Persona work rebuilt on main's personas, under its own flag (D-103)
+main already had personas inside one test (PERSONAS_ENABLED) and a sealed project login. The user chose "Rebuild on
+main": keep main's personas as the base; add saved persona logins (sealed in the same project secrets, not a new table),
+a suite "Run as" per case and parallel persona lanes, behind SAVED_PERSONAS_ENABLED. Why: one persona system, one place
+for sealed logins, and no change to what PERSONAS_ENABLED already means. Credentials are encrypted, not hashed: a hash
+cannot be typed into a login form (user agreed earlier).
+
 ## 2026-12-18 — Generalize the LMS-specific agent checks by structure, keep the flag names
 The email-domain correction, new-user verification and Calendar reminder verification matched one LMS's exact
 sentence, headings and button names (against TD-01 and "Salesforce work is general-purpose"). User chose to

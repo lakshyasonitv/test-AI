@@ -1,8 +1,8 @@
 # Progress - where we are
 
-*Update 2026-12-18: review fixes for main (f48b8d2) done and tested on lakshya/release-agentic-api-react, uncommitted: misread replies, generalized LMS checks (recordCheck.ts), Jira prompt, scrub parity, planner quotes, README/.env.example, TD-229, 3 cassettes re-recorded. Waiting for commit/push OK. See journal/2026-12-18.md Session 3.*
+*Update 2026-12-18: review fixes for main (f48b8d2) done and tested on lakshya/release-agentic-api-react, uncommitted: misread replies, generalized LMS checks (recordCheck.ts), Jira prompt, scrub parity, planner quotes, README/.env.example, TD-231, 3 cassettes re-recorded. Waiting for commit/push OK. See journal/2026-12-18.md Session 3.*
 
-# Progress - where we are
+*Update 2026-12-18: saved persona logins and suite "Run as" built on top of main's personas behind SAVED_PERSONAS_ENABLED (D-103, TD-229), on branch vaibhav/friendly-euler-absxxa. The first persona design (own table, own flag) was set aside after main gained personas and the sealed project login. Offline tests and a stubbed-API browser check pass; no live org run; the run_as migration is written, not applied. Open as PR lakshyasonitv/test-AI#24. See journal/2026-12-18.md.*
 
 *Update 2026-12-17: fixed repeat scrolling in goal runs and bound the exact quoted title in the Calendar editor behind AGENT_VERIFY_CALENDAR_REMINDER. Chromium verified exact-title creation, generated replay, and a wrong-title result. The live LMS retry passed after assisted date selection and the agent verified one matching Calendar entry after Save. See TD-225, TD-226, and journal/2026-12-17.md.*
 
@@ -117,8 +117,9 @@ last_log: 2026-12-18
 
 # Progress — where we are
 
-`/brain` reads this file down to `## History`; `/brain log` rewrites the two sections below. Everything
-under `## History` is frozen. From 2026-11-19 on, the journal is the history.
+`/brain` reads this file down to `## History
+
+Previous state before the local main update:
 
 ## Current state
 
@@ -133,7 +134,50 @@ under `## History` is frozen. From 2026-11-19 on, the journal is the history.
 1. Run local tests / UI check on `feat/test-drive` with `TRIAL_RUN_ENABLED=true` (or off to confirm baseline).
 2. *From main:* `applyCredentials` password leak fixed in default path (TD-222); API tests next items (per-role permissions, 200 records, duplicate rules, OpenAPI import).
 
+`; `/brain log` rewrites the two sections below. Everything
+under `## History
+
+Previous state before the local main update:
+
+## Current state
+
+*2026-12-10 (main) + 2026-12-17 (feat/test-drive merged with main).*
+- **Working branch `feat/test-drive`:** `origin/main` merged cleanly (`D-99..D-102` for Plan D), with single-flag Fail-First `TRIAL_RUN_ENABLED` (default off, zero impact on current runs) ready for local verification.
+- *From main (2026-12-10):* `80add99` is the API testing work (`D-92`/`D-93` on main), plus React UI, agentic runner, live recorder, and personas.
+- `local/run-creds-from-env` (`d4b66d6`) stays **local only: never push it.**
+
+## Start here next time
+
+1. Run local tests / UI check on `feat/test-drive` with `TRIAL_RUN_ENABLED=true` (or off to confirm baseline).
+2. *From main:* `applyCredentials` password leak fixed in default path (TD-222); API tests next items (per-role permissions, 200 records, duplicate rules, OpenAPI import).
+
+` is frozen. From 2026-11-19 on, the journal is the history.
+
+## Current state
+
+*2026-12-18.* Local main matches origin/main at 087f6bb. HTTP API testing is enabled in the local .env; the web build passed and the local health endpoint reports httpApiTests true. Four previous IR edits are saved in a Git stash. Existing untracked files remain. No external API request was sent.
+
+## Start here next time
+
+1. Open API testing in the local UI and configure a request for a test website.
+
 ## History
+
+Previous state before the local main update:
+
+## Current state
+
+*2026-12-10 (main) + 2026-12-17 (feat/test-drive merged with main).*
+- **Working branch `feat/test-drive`:** `origin/main` merged cleanly (`D-99..D-102` for Plan D), with single-flag Fail-First `TRIAL_RUN_ENABLED` (default off, zero impact on current runs) ready for local verification.
+- *From main (2026-12-10):* `80add99` is the API testing work (`D-92`/`D-93` on main), plus React UI, agentic runner, live recorder, and personas.
+- `local/run-creds-from-env` (`d4b66d6`) stays **local only: never push it.**
+
+## Start here next time
+
+1. Run local tests / UI check on `feat/test-drive` with `TRIAL_RUN_ENABLED=true` (or off to confirm baseline).
+2. *From main:* `applyCredentials` password leak fixed in default path (TD-222); API tests next items (per-role permissions, 200 records, duplicate rules, OpenAPI import).
+
+
 
 *Last updated: 2026-12-17 (later). `feat/test-drive` committed + pushed on top of `e26928e`: reverted `src/stages/ir.ts` (`30551e4`), removed extra sub-flags (`TRIAL_FIX_CHECKS_ENABLED`, `TRIAL_REPAIR_STEPS_ENABLED`) and duplicate helpers (`controlsFromSnapshot`, `phases`), extracted `tryRepairStep`, and put all of Plan D under the single `TRIAL_RUN_ENABLED` flag (default off, zero impact on current runs). Verified: `tsc` clean, `trialRun.test.ts` 41/41, unit suites 128/128. See `journal/2026-12-17.md`.*
 

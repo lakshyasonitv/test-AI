@@ -433,6 +433,16 @@ Routes (`src/server/index.ts`, all new, all 404 when the flag is off): `GET /api
 `GET /api/jira/issue/:issueKey[?site=<cloudId>]`, `POST /api/jira/disconnect`. `/api/health` gains
 `jira: true` only when on. The browser (`app.js`, "Jira, Phase 1" block) only fills `#prompt`.
 
+Saved persona logins and suite "Run as" (D-103, behind `SAVED_PERSONAS_ENABLED`, default off):
+`src/server/projectSecrets.ts` keeps one login per persona name inside the project's existing sealed secrets
+(`project_signin.sealed`); `savedPersonaLogins` is the only reader of values and is never routed.
+`src/server/suiteRunAs.ts` stores a suite case's persona name in `suite_cases.run_as` and `planRunAs` turns names into
+per-case logins (or a blocked reason). In the replay route, saved logins fill `TEST_USERNAME__<SLUG>` slots and per-case
+logins go to `runReplay({ caseLogins })`, which then runs persona lanes (`personaLanes`, `inCaseSlot`,
+`SAVED_PERSONAS_MAX_PARALLEL`). Routes: `PUT|DELETE /api/projects/:projectId/test-secrets/personas/:name`,
+`GET /api/suites/:suiteId/run-as`, `PUT /api/suites/:suiteId/cases/:caseId/run-as`. React: `TestLoginCard.tsx`,
+`suite/components/RunAsPicker.tsx`.
+
 "Create Jira bug" (D-94, behind `JIRA_BUGS_ENABLED`): `src/server/jiraBugDraft.ts` builds the prefilled bug from
 a run's scrubbed files (`07-suite-summary.json`, the case IR, `06-diagnosis.json`; never the prompt), resolves the
 screenshot inside the run's directory, and keeps `runs/<id>/cases/<case>/jira-bugs.json`. Routes:

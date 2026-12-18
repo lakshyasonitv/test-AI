@@ -240,6 +240,8 @@ function materialise(runId: string): void {
 beforeEach(() => {
   process.env.AUTH_ENABLED = "true";
   process.env.SITE_MODEL_ENABLED = "true";
+  // D-103: on, so the persona routes below are reached and refused by isolation, not by a 404 flag gate.
+  process.env.SAVED_PERSONAS_ENABLED = "true";
   process.env.DB_ENABLED = "true";
   process.env.SUPABASE_URL = "https://fake.supabase.co";
   process.env.SUPABASE_PUBLISHABLE_KEY = "fake-publishable";
@@ -318,6 +320,9 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "remove org A's project test login", method: "delete", path: `/api/projects/${PROJ_A1}/test-secrets/login`, mounted: "DELETE /api/projects/:projectId/test-secrets/login" },
   { name: "save a test input into org A's project", method: "put", path: `/api/projects/${PROJ_A1}/test-secrets/inputs/code`, body: { value: "v" }, mounted: "PUT /api/projects/:projectId/test-secrets/inputs/:name" },
   { name: "remove a test input from org A's project", method: "delete", path: `/api/projects/${PROJ_A1}/test-secrets/inputs/code`, mounted: "DELETE /api/projects/:projectId/test-secrets/inputs/:name" },
+  // D-103: a persona login saved into another org's project would make its tests sign in as the caller's account.
+  { name: "save a persona login into org A's project", method: "put", path: `/api/projects/${PROJ_A1}/test-secrets/personas/Admin`, body: { username: "u", password: "p" }, mounted: "PUT /api/projects/:projectId/test-secrets/personas/:name" },
+  { name: "remove a persona login from org A's project", method: "delete", path: `/api/projects/${PROJ_A1}/test-secrets/personas/Admin`, mounted: "DELETE /api/projects/:projectId/test-secrets/personas/:name" },
   { name: "bind a connection to org A's project", method: "put", path: `/api/projects/${PROJ_A1}/signin`, body: { salesforceConnectionId: "zq-conn-b" }, mounted: "PUT /api/projects/:projectId/signin" },
   { name: "clear org A's project sign-in", method: "delete", path: `/api/projects/${PROJ_A1}/signin`, mounted: "DELETE /api/projects/:projectId/signin" },
 
@@ -328,6 +333,8 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "add a case to org A's suite", method: "post", path: `/api/suites/${SUITE_A}/cases`, body: { caseId: CASE_B }, mounted: "POST /api/suites/:suiteId/cases" },
   { name: "remove a case from org A's suite", method: "delete", path: `/api/suites/${SUITE_A}/cases/${CASE_A}`, mounted: "DELETE /api/suites/:suiteId/cases/:caseId" },
   { name: "reorder org A's suite", method: "patch", path: `/api/suites/${SUITE_A}/order`, body: { caseIds: [CASE_A] }, mounted: "PATCH /api/suites/:suiteId/order" },
+  { name: "read org A's suite run-as", method: "get", path: `/api/suites/${SUITE_A}/run-as`, mounted: "GET /api/suites/:suiteId/run-as" },
+  { name: "set run-as on org A's suite case", method: "put", path: `/api/suites/${SUITE_A}/cases/${CASE_A}/run-as`, body: { persona: "Admin" }, mounted: "PUT /api/suites/:suiteId/cases/:caseId/run-as" },
 
   { name: "read org A's case", method: "get", path: `/api/cases/${CASE_A}`, mounted: "GET /api/cases/:caseId" },
   { name: "read org A's case script", method: "get", path: `/api/cases/${CASE_A}/script`, mounted: "GET /api/cases/:caseId/script" },
@@ -401,6 +408,9 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "run org A's API tests", method: "post", path: `/api/projects/${PROJ_A1}/api-tests/run`, body: { connectionId: "x" }, mounted: "POST /api/projects/:projectId/api-tests/run" },
   // HTTP_API_TESTS_ENABLED: HTTP API tests (any website) name a project; every route proves it is the caller's organisation's (the gate answers 404 while the flag is off).
   { name: "read org A's HTTP API tests", method: "get", path: `/api/projects/${PROJ_A1}/http-tests`, mounted: "GET /api/projects/:projectId/http-tests" },
+  { name: "read org A's HTTP authentication settings", method: "get", path: `/api/projects/${PROJ_A1}/http-tests/auth`, mounted: "GET /api/projects/:projectId/http-tests/auth" },
+  { name: "change org A's HTTP authentication settings", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/auth`, body: { settings: { kind: "none" } }, mounted: "PUT /api/projects/:projectId/http-tests/auth" },
+  { name: "generate HTTP drafts for org A's project", method: "post", path: `/api/projects/${PROJ_A1}/http-tests/draft`, body: { baseUrl: "https://example.com" }, mounted: "POST /api/projects/:projectId/http-tests/draft" },
   { name: "save an HTTP API test into org A's project", method: "post", path: `/api/projects/${PROJ_A1}/http-tests`, body: { tests: [] }, mounted: "POST /api/projects/:projectId/http-tests" },
   { name: "reorder org A's HTTP API tests", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/order`, body: { ids: [] }, mounted: "PUT /api/projects/:projectId/http-tests/order" },
   { name: "set org A's HTTP API test variables", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/vars`, body: { vars: [] }, mounted: "PUT /api/projects/:projectId/http-tests/vars" },

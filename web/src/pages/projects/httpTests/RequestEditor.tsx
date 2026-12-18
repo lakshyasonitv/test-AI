@@ -20,6 +20,16 @@ export function RequestEditor({ item, onChange }: { item: Item; onChange: (next:
           onChange={(e) => onChange(setRequest(item, { url: e.target.value }))} />
       </div>
       <div className="hrow-meta">Any part can be a {"{{variable}}"}, filled in from the Variables card when the request is sent.</div>
+      <div className="rx-http-field">
+        <label htmlFor={`${uid}-auth`}>Authentication</label>
+        <select id={`${uid}-auth`} className="team-select" value={r.authMode ?? "inherit"}
+          onChange={(e) => onChange(setRequest(item, { authMode: e.target.value as typeof r.authMode }))}>
+          <option value="inherit">Inherit project authentication</option>
+          <option value="none">No authentication</option>
+          <option value="custom">Custom headers or parameters</option>
+        </select>
+        <span className="hrow-meta">Use No authentication for negative tests. Custom sends the headers and parameters you enter.</span>
+      </div>
       <div className="rx-api-hdrs">
         <b className="hrow-meta">Headers</b>
         {r.headers.map((h, i) => (

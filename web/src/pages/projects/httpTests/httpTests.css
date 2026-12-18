@@ -23,8 +23,37 @@
 .rx-api-move { display: flex; flex-direction: column; gap: 2px; flex: none; }
 .rx-api-url { overflow-wrap: anywhere; }
 .rx-api .rx-http input[type=file] { max-width: 100%; }
+
+.rx-http { gap: 20px; }
+.rx-http .rx-http-nav { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.rx-http-nav button { border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; background: transparent; color: var(--text-2); font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
+.rx-http-nav button:hover, .rx-http-nav button:focus-visible { background: var(--surface); border-color: var(--line); color: var(--text); }
+.rx-http-nav button span { margin-left: 4px; font-size: .72rem; }
+.rx-http-section { display: flex; flex-direction: column; gap: 10px; min-width: 0; scroll-margin-top: 20px; }
+.rx-http-section:focus { outline: none; }
+.rx-http-section-head h2 { margin: 0; font-size: 1.1rem; }
+.rx-http-section-head p, .rx-http-intro { margin: 4px 0 10px; color: var(--text-2); font-size: .85rem; }
+.rx-http-prompt-grid, .rx-http-setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.rx-http-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.rx-http-field label { font-size: .82rem; font-weight: 600; }
+.rx-http-field label span { margin-left: 4px; font-weight: 400; color: var(--text-2); }
+.rx-http-field textarea { resize: vertical; font-family: inherit; }
+.rx-http-field > input, .rx-http-field > textarea { width: 100%; max-width: none; min-width: 0; box-sizing: border-box; }
+.rx-http-auth-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.rx-http-auth-fields > p { grid-column: 1 / -1; margin: 0; }
+.rx-http-wide { grid-column: 1 / -1; }
+.rx-http-prompt-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.rx-http-manual { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--surface); }
+.rx-http-manual > summary { cursor: pointer; color: var(--text-2); font-size: .84rem; font-weight: 600; }
+.rx-http-manual[open] > summary { margin-bottom: 10px; }
+.rx-http-setup-grid > * { min-width: 0; }
+.rx-http-empty { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; border: 1px dashed var(--line); border-radius: 10px; padding: 12px 14px; color: var(--text-2); font-size: .82rem; }
+.rx-http-empty strong { color: var(--text); }
 @media (max-width: 520px) {
   .rx-api-addr, .rx-api-checkin { grid-template-columns: minmax(0, 1fr); }
   .rx-api-hdr { grid-template-columns: minmax(0, 1fr); }
   .rx-api-var { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .rx-http-prompt-grid, .rx-http-setup-grid, .rx-http-auth-fields { grid-template-columns: minmax(0, 1fr); }
 }
