@@ -401,6 +401,9 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "run org A's API tests", method: "post", path: `/api/projects/${PROJ_A1}/api-tests/run`, body: { connectionId: "x" }, mounted: "POST /api/projects/:projectId/api-tests/run" },
   // HTTP_API_TESTS_ENABLED: HTTP API tests (any website) name a project; every route proves it is the caller's organisation's (the gate answers 404 while the flag is off).
   { name: "read org A's HTTP API tests", method: "get", path: `/api/projects/${PROJ_A1}/http-tests`, mounted: "GET /api/projects/:projectId/http-tests" },
+  { name: "read org A's HTTP authentication settings", method: "get", path: `/api/projects/${PROJ_A1}/http-tests/auth`, mounted: "GET /api/projects/:projectId/http-tests/auth" },
+  { name: "change org A's HTTP authentication settings", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/auth`, body: { settings: { kind: "none" } }, mounted: "PUT /api/projects/:projectId/http-tests/auth" },
+  { name: "generate HTTP drafts for org A's project", method: "post", path: `/api/projects/${PROJ_A1}/http-tests/draft`, body: { baseUrl: "https://example.com" }, mounted: "POST /api/projects/:projectId/http-tests/draft" },
   { name: "save an HTTP API test into org A's project", method: "post", path: `/api/projects/${PROJ_A1}/http-tests`, body: { tests: [] }, mounted: "POST /api/projects/:projectId/http-tests" },
   { name: "reorder org A's HTTP API tests", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/order`, body: { ids: [] }, mounted: "PUT /api/projects/:projectId/http-tests/order" },
   { name: "set org A's HTTP API test variables", method: "put", path: `/api/projects/${PROJ_A1}/http-tests/vars`, body: { vars: [] }, mounted: "PUT /api/projects/:projectId/http-tests/vars" },
