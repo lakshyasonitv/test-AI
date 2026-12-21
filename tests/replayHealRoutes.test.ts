@@ -55,7 +55,7 @@ const write = (o: object = {}) => writeFileSync(path.join(dir, "heal-proposal.js
 
 describe("heal-proposal routes", () => {
   it("all three 404 with the flag off, even when a proposal file exists", async () => {
-    delete process.env.REPLAY_HEAL_ENABLED; write();
+    process.env.REPLAY_HEAL_ENABLED = "false"; write(); // on when unset since 2026-12-19
     expect((await request(app).get(base)).status).toBe(404);
     expect((await request(app).post(`${base}/approve`)).status).toBe(404);
     expect((await request(app).post(`${base}/reject`)).status).toBe(404);

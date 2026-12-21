@@ -3203,3 +3203,39 @@ first session. *Run-as overriding a test's own personas*: those already have the
 
 **Known limits.** `TECH_DEBT.md` TD-229.
 
+
+## D-104. A model heal keeps every check and typed value (HEAL_KEEP_CHECKS), and finished features default ON
+
+**Context.** `attemptHeal` (`src/stages/heal.ts`) lets the model regenerate a failing test, then compared only the last
+step (`conclusion()`) and the `alert_contains` checks. A check in the middle ("Total: $40", "Admin is not visible") or a
+typed value could change, vanish or appear, and the healed test would still pass. Tools in this space (Momentic,
+Stagehand, Playwright 1.56's healer) re-resolve how a step finds its element; the shared rule is never to auto-heal an
+expected value, a permission outcome, a money value or a skipped step. Separately, the user found that every new
+feature shipping OFF meant nothing reached the deployed site until the teammate who owns Azure turned it on.
+
+**Decision.** `healKeepsChecks(before, after)` rejects a model heal unless every assert keeps its order, assertion,
+value and target identity (grounding fields aside) and the ordered fill/select/check/upload values are unchanged;
+clicks, presses, waits and navigations stay free. The deterministic and replay heals already change one step's target
+only, so they are unchanged. From 2026-12-19, `HEAL_KEEP_CHECKS` and this week's goal-run and explore flags
+(`AGENT_GOAL_CLICKS`, `AGENT_GOAL_CLICK_HINTS`, `AGENT_GOAL_FIELD_CORRECTIONS`, `AGENT_GOAL_SCROLL_RECOVERY`,
+`AGENT_VERIFY_NEW_USER`, `AGENT_VERIFY_CALENDAR_REMINDER`, `NEW_TEST_SITE_MAP_ENABLED`, `EXPLORE_GENERIC_CLICKABLES`,
+`EXPLORE_OPENERS`, `EXPLORE_DEPTH_FIRST`, `EXPLORE_TEST_SITE_REMOVE`) are ON unless set to an off value. This amends
+CLAUDE.md platform rule 2 for these flags: each keeps its switch, so Azure can still turn one off without a deploy.
+New features are decided one by one with the user (no flag, default on, or default off).
+
+**Rejected.** *Comparing the last check only (today)*: lets a hollow pass in through a middle check. *Blocking every
+heal that adds a step*: a renamed menu may need one extra click to open. *Removing the flags*: loses the switch that
+turns a misbehaving feature off without a code change. *Keeping default OFF*: every feature waits on an Azure change.
+
+**Known limits.** `attemptValueHeal` (a select value the control does not offer) still picks the first offered option
+by design, before this guard runs; it is refused for a value the request names and for cases whose point is the value.
+
+**Amended 2026-12-19 (same day).** The user also turned on by default `AGENT_ACTION_CACHE`, `SAVED_TEST_HEAL`,
+`DETERMINISTIC_HEAL` and `REPLAY_HEAL_ENABLED`, and a new `GOAL_REPLAY_OFFER`: a test saved from a passed goal run
+keeps the goal (`ir.meta.goal`), and starting the same goal on the same page (origin + path of the first navigate
+step, because `meta.baseUrl` holds the origin only) offers "Replay the saved test (0 AI calls)" or "Run the agent
+anyway". The match is structural (normalised goal text, same page), never fuzzy, and never blocks a run: no project,
+a lookup error or no match starts the agent as before. The replay sends `useProjectLogin`, as the goal run used the
+project's saved test account. `AGENT_ACTION_CACHE` and `AGENT_GOAL_CLICKS` stay out of `BOOLEAN_ENV_FLAGS` on purpose:
+they have always accepted `1`/`yes`/`on`, which the boot check would refuse. *Rejected:* matching by a similar goal
+(fuzzy text): a different goal would replay the wrong test, and the person could not see why.

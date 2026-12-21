@@ -137,7 +137,15 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     const acted = newAction && /^(Clicked|Submitted|Searched) /.test(last);
     const navigated = newAction && /^Went to /.test(last);
     // The control's name comes from the loop's own action line, never from the model's words.
-    if (acted && advance) { t.act = { body: t.body, url: t.url, signals: t.signals, aria: t.aria, errs: t.errs, clicked: /^Submitted the form using (.*)\.$/.exec(last)?.[1] ?? /^(?:Clicked|Searched using) (.*)$/.exec(last)?.[1] }; t.navigated = false; }
+    if (acted && advance) { t.act = { body: t.body, url: t.url, signals: t.signals, aria: t.aria, errs: t.errs, clicked: /^Submitted the form using (.*)\.$/.exec(last)?.[1] ?? /^(?:Clicked|Searched using) (.*)$/.exec(last)?.[1], filter: /^Searched /.test(last) }; t.navigated = false; }
+    // A fill, choice or tick made after that action, in a search box or in a field outside any form, changes a filter the same way a search does: no control is meant to disappear.
+    else if (advance && newAction && t.act && !t.act.filter) {
+      const field = /^(?:Filled|Chose an option in|Ticked) (.*)\.$/.exec(last)?.[1];
+      const planned = field === undefined ? undefined : form().plan.find(p => p.name === field);
+      const origin = [...actions].reverse().find(a => /^(Clicked|Submitted|Searched) /.test(a)) ?? "";
+      // Not after a form was sent: its fields are not a filter, and "the button is still there" must keep meaning something.
+      if (planned && !/^Submitted the form using /.test(origin) && (planned.facts.searchBox || !planned.facts.inForm)) t.act.filter = true;
+    }
     // A page the agent opened itself is not the result of its earlier click: that click no longer counts.
     if (navigated) { t.act = undefined; t.navigated = true; }
     for (let i = 0; i < now.length; i++) {
@@ -214,7 +222,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     if (t.navigated) return inconclusive("The agent opened this page directly after its last click, so the result of its actions cannot be checked." + (unmet ? " Not met: " + unmet : ""));
     if (!t.act) return typed ? fail(ctx, results, "Not met: " + unmet) : inconclusive("The agent did not click or submit anything that could show a result.");
     const now = await snap();
-    if (!movedOn(t.act, now, t.act.clicked)) {
+    // A search or a filled filter leaves its own box on the page by design, so "the control is still there" proves nothing: it goes on to judge the list.
+    if (!movedOn(t.act, now, t.act.clicked) && !t.act.filter) {
       const line = (await fresh())[0];
       if (line) throw new StuckError('The page shows "' + line + '" and "' + (t.act.clicked ?? "the control") + '" is still there, so the goal is not finished.');
       return typed ? fail(ctx, results, "Not met: " + unmet) : inconclusive("The page did not change after the agent's last action.");
@@ -225,7 +234,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     const repeats = async (c: ResultCandidate) => c.kind !== "url" && await echoed(page, c.check.type === "element_visible" ? { type: "text_visible", text: c.check.name } : c.check, f.tokens);
     const offer = { ...made, candidates: (await Promise.all(made.candidates.map(async c => await repeats(c) ? undefined : c))).filter(c => !!c) };
     if (!offer.candidates.some(c => c.kind !== "text")) {
-      return typed ? fail(ctx, results, "Not met: " + unmet) : inconclusive("The page moved on, but showed no new heading, address or named element that code can check.");
+      return typed ? fail(ctx, results, "Not met: " + unmet) : inconclusive("The page moved on, but showed no new heading, address or named element that code can check." + (offer.evidence.length ? " " + offer.evidence.join("; ") + "." : ""));
     }
     run.confirm = { question: "The site now shows the items below. Tick the ones that prove the goal worked.", ...offer, from: ctx.state.answers.length };
     ctx.state.checkResults = results;
@@ -255,12 +264,14 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       const why = bad < 0 ? "needs a heading, an address or a named element" : read[bad].met ? "was already there before the agent's action" : "no longer holds";
       return ctx.finish("inconclusive", "unverified", "runner", "You ticked " + (bad >= 0 ? ticked[bad].label : "only text") + ", but it " + why + ", so it cannot prove the goal. The page may have changed after the offer.");
     }
+    // A count of 0 alone passes on an empty or error page: the item of the same group that is still listed is saved with it.
+    const keeps = ticked.flatMap(x => x.keep ? [x.keep] : []).filter((k, i, all) => all.findIndex(o => JSON.stringify(o) === JSON.stringify(k)) === i && !ticked.some(x => JSON.stringify(x.check) === JSON.stringify(k)));
     const labels = ticked.map(x => x.label).join("; ");
     ctx.state.confirmedText = ticked.map(x => "value" in x.check ? x.check.value : "name" in x.check ? x.check.name : "text" in x.check ? x.check.text : "").join("; ");
-    ctx.state.approvedChecks = [...ctx.state.approvedChecks, ...ticked.map(x => x.check)];
-    run.ticked = ticked.map(x => x.check);
+    ctx.state.approvedChecks = [...ctx.state.approvedChecks, ...ticked.map(x => x.check), ...keeps];
+    run.ticked = [...ticked.map(x => x.check), ...keeps];
     const unmet = unmetText(results);
-    await pass(ctx, results, ticked.map(x => x.check), "You confirmed this result: " + labels + "." + (unmet ? " Checks that did not hold: " + unmet : ""), [...results, ...read]);
+    await pass(ctx, results, [...ticked.map(x => x.check), ...keeps], "You confirmed this result: " + labels + "." + (unmet ? " Checks that did not hold: " + unmet : ""), [...results, ...read]);
   };
 
   /** A dropdown that is not a native <select>: open it, pick the option code chose by its exact name, check the control shows it. */
@@ -271,7 +282,8 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
     if (opener) { ctx.purchase(opener); return "purchase" as const; }
     await target.click({ timeout: actionTimeout });
     const labels = (await page.locator('[role="option"]:visible').allInnerTexts()).map(t => clip(t, 100)).filter(l => l && !(goalClicks() ? goalNameRefused(l) : unsafeNamed(l)));
-    const pick = chooseOption(labels.map(label => ({ value: label, label, disabled: false })), ctx.task.goal, answersIn(ctx), name);
+    const planned = form().plan.find(p => keyOf(p.role, p.name) === keyOf(role, name));
+    const pick = chooseOption(labels.map(label => ({ value: label, label, disabled: false })), ctx.task.goal, answersIn(ctx), name, !planned?.facts.strict || (!!planned.required && !!planned.facts.inForm));
     if (pick.ask?.length) { askWhichOption(ctx, name, pick.ask); return "asked" as const; }
     const option = pick.option;
     if (!option) { ctx.didNotResolve('Opening "' + name + '" showed no safe options. Choose a different control.'); return false; }
@@ -402,7 +414,7 @@ export function generalHandler(page: Page, run: PdfRun, startUrl: string): Skill
       if (action.action === "pick") {
         const done = "pick|" + action.label;
         if (f.filled.includes(done)) { ctx.note('"' + action.label + '" is already chosen.'); return "continue"; }
-        const result = await pickFromCustomDropdown(page, action.label, opts => chooseOption(opts, ctx.task.goal, answersIn(ctx), action.label), ctx.state.testSiteHost);
+        const result = await pickFromCustomDropdown(page, action.label, (opts, c) => chooseOption(opts, ctx.task.goal, answersIn(ctx), action.label, c.inForm && c.required), ctx.state.testSiteHost);
         if (!result.ok && result.purchase) { ctx.purchase(result.purchase); return "return"; }
         if (!result.ok && result.ask) { askWhichOption(ctx, action.label, result.ask); return "return"; }
         if (!result.ok) { ctx.didNotResolve(result.why); return "continue"; }

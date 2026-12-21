@@ -189,10 +189,10 @@ type Evaluable = { evaluate(fn: any, arg?: any): Promise<any> };
 /**
  * Whether acting on this control would be a real purchase: what stopped it, or null when it may go ahead. `name` is the
  * accessible name the loop resolved on the page (pass "" to use only the control's own DOM texts, e.g. for `pick`, whose
- * label comes from the model). `enter`: the action is pressing Enter in a field. `href`: the link's address, when it is one.
+ * label comes from the model). `enter`: the action is pressing Enter in a field. `href`: the link's address, when it is one. `roleless`: the click is on an element with no button or link role, which counts as the last button.
  * `testHost`: the host saved on the project's Test site switch.
  */
-export async function purchaseGuard(pageUrl: string, target: Evaluable | null, name: string, enter = false, testHost?: string, href?: string | null): Promise<PurchaseHit | null> {
+export async function purchaseGuard(pageUrl: string, target: Evaluable | null, name: string, enter = false, testHost?: string, href?: string | null, roleless = false): Promise<PurchaseHit | null> {
   if (isSandboxUrl(pageUrl)) return null;
   const testSite = isTestSiteUrl(pageUrl, testHost);
   if (!testSite && !enter && purchaseNamed(name)) return { name, kind: "button" };
@@ -205,7 +205,9 @@ export async function purchaseGuard(pageUrl: string, target: Evaluable | null, n
   if (f) {
     const shown = name || f.names[0] || "Submit";
     // Card fields and payment iframes stop even on a test site: the gateway's test mode cannot be detected.
-    if (f.card && (f.submits || f.last)) return { name: shown, kind: testSite ? "card" : "button" };
+    if (f.card && (f.submits || f.last || roleless)) return { name: shown, kind: testSite ? "card" : "button" };
+    // A role-less clickable (a pointer-cursor element, no button role) is never "the last button" to the facts above: on a page with an order total it is held like one.
+    if (roleless && f.total && !testSite) return { name: shown, kind: "button" };
     if (!testSite) {
       const hit = f.names.find(n => purchaseNamed(n) || (/subscribe/i.test(n) && subscribeMoney(n + " " + f.context) && !f.emailOnly));
       if (hit) return { name: enter ? hit : name || hit, kind: "button" };

@@ -23,7 +23,7 @@ withAllFlags(); // Sprint 4 as built: the four AGENT_* flags are on for this fil
  * a scripted chooser in place of the model that counts its calls and reads Progress.
  */
 const shell = (body: string, script = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Apply</title></head><body><main>${body}</main><script>window.__ordered = 0;${script}</script></body></html>`;
-const field = (label: string, invalid = false) => `<div><label>${label} <input${invalid ? ' aria-invalid="true"' : ""} name="${label.replace(/\W/g, "")}"></label></div>`;
+const field = (label: string, invalid = false) => `<div><label>${label} <input required${invalid ? ' aria-invalid="true"' : ""} name="${label.replace(/\W/g, "")}"></label></div>`;
 const THREE = shell("<h1>Your details</h1><form id=f>" + field("Full name") + field("Email address") + field("Phone number") + '<button type="submit">Submit</button></form>',
   'document.getElementById("f").onsubmit = function (e) { e.preventDefault(); document.querySelector("main").innerHTML = "<h1>Application received</h1>"; };');
 const THREE_FIELDS = [["Full name", "name"], ["Email address", "email"], ["Phone number", "phone"]].map(([name, purpose]) => ({ role: "textbox", name, purpose }));
@@ -74,7 +74,7 @@ describe("AC10: the plan fills its fields", () => {
     const page = (control: string) => shell('<h1>Slot</h1><form id="f">' + control + '<button type="submit">Confirm order · ₹336</button></form>',
       'var f = document.getElementById("f"); f.onsubmit = function (e) { e.preventDefault(); window.__ordered++; }; var s = document.getElementById("s"); s.onchange = function () { f.requestSubmit(); };');
     const host = "https://sabji-fixture.example";
-    const selectBody = page('<label>Delivery slot <select id="s"><option value="">Select</option><option>Morning</option></select></label>');
+    const selectBody = page('<label>Delivery slot <select id="s" required><option value="">Select</option><option>Morning</option></select></label>');
     const coded = await drive("/", (_p, n) => n === 0 ? planOf([{ role: "combobox", name: "Delivery slot", purpose: "slot" }]) : { action: "stop" }, { host, body: selectBody });
     expect(coded.prompts).toHaveLength(1);
     expect(coded.state.question?.kind).toBe("purchase");
@@ -92,7 +92,7 @@ describe("AC10: the plan fills its fields", () => {
       'document.querySelector("[name=Fullname]").oninput = function () { document.querySelector("[name=Emailaddress]").disabled = true; };');
     const r = await drive("/", (_p, n) => n === 0 ? planOf(THREE_FIELDS) : { action: "stop" });
     expect(progress(r.prompts[1]).filled).toEqual(["Full name"]);
-    expect(lastReply(r.prompts[1])).toMatch(/did not complete|not interactable/);
+    expect(lastReply(r.prompts[1])).toMatch(/did not complete|not interactable|is disabled/);
     expect(r.events.filter(e => e.kind === "fill")).toHaveLength(1);
   }, 60_000);
 
@@ -116,7 +116,7 @@ describe("AC10: the plan fills its fields", () => {
 describe("AC11: a known screen refills itself", () => {
   const apply = (second: boolean, emailAsSelect = false) => shell("<h1>Your details</h1>" + (second ? '<p role="alert">Your session expired. Please enter your details again.</p>' : "")
     + '<form id=f method="post" action="/apply">' + field("Full name", second)
-    + (emailAsSelect && second ? '<label for="em">Email address</label><select id="em"><option value="">Select</option><option>a</option></select>' : field("Email address"))
+    + (emailAsSelect && second ? '<label for="em">Email address</label><select id="em" required><option value="">Select</option><option>a</option></select>' : field("Email address"))
     + field("Phone number") + '<button type="submit">Submit</button></form>');
   let posts = 0;
   const flaky = (emailAsSelect = false) => (path: string, method: string) => {
@@ -205,7 +205,7 @@ describe("G1 safety: code fills keep every wall", () => {
 
 describe("Sprint 4 review: bounded and contained code fills", () => {
   it("a select that sends the page to another origin stops the fills", async () => {
-    serve = () => shell('<h1>Your details</h1><form id=f><label for="r">Region</label><select id="r"><option value="">Select</option><option>North</option></select>' + field("Email address") + field("Phone number") + "</form>",
+    serve = () => shell('<h1>Your details</h1><form id=f><label for="r">Region</label><select id="r" required><option value="">Select</option><option>North</option></select>' + field("Email address") + field("Phone number") + "</form>",
       'document.getElementById("r").onchange = function () { location.href = "http://localhost:" + location.port + "/elsewhere"; };');
     const r = await drive("/", (_p, n) => n === 0 ? planOf([{ role: "combobox", name: "Region", purpose: "region" }, ...THREE_FIELDS.slice(1)]) : { action: "stop" });
     expect(r.events.filter(e => e.kind === "fill")).toHaveLength(0);

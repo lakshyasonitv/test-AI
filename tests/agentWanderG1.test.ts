@@ -6,7 +6,7 @@ import type { SuccessCheck } from "../src/agent/checks.js";
 import { withFlags } from "./sprint4Flags.js";
 
 /** G1 extras for slice 2: a long form is not re-planned, and field errors keep the old stuck wording. */
-const LONG = `<h1>Long application</h1><form novalidate>${Array.from({ length: 10 }, (_, i) => `<label for="f${i}">Field ${i}</label><input id="f${i}">`).join("")}<button type="submit">Send</button></form>`;
+const LONG = `<h1>Long application</h1><form novalidate>${Array.from({ length: 10 }, (_, i) => `<label for="f${i}">Field ${i}</label><input id="f${i}" required>`).join("")}<button type="submit">Send</button></form>`;
 const ERR = `<h1>Basket</h1><p role="alert">Email is required</p><article><span>0 items</span> <button type="button">+</button></article>`;
 const PAGES: Record<string, string> = { "/long": LONG, "/err": ERR };
 let server: Server;
@@ -36,6 +36,7 @@ async function run(path: string, kind: "general" | "fill_form", replies: (turn: 
 }
 
 describe("G1 extras", () => {
+  withFlags(); // cache off: this script picks the field by turn number, and with AGENT_ACTION_CACHE on code fills the plan itself (the cache-on twin below covers that)
   it("ten fill turns on one long form never trigger a re-plan or a stuck question", async () => {
     const fields = Array.from({ length: 10 }, (_, i) => ({ role: "textbox", name: "Field " + i, purpose: "text" }));
     const { s, prompts } = await run("/long", "fill_form", (t) => (t === 1 ? { action: "plan", fields } : t <= 11 ? { action: "fill", role: "textbox", name: "Field " + (t - 2) } : { action: "stop" }));

@@ -109,8 +109,14 @@ const CONTROL_FACTS = new Function("el", PRE + `
   for (var i = 0; i < 4 && cur; i++, cur = cur.parentElement) {
     if (cur.getAttribute("aria-disabled") === "true" || cur.hasAttribute("disabled") || cur.classList.contains("disabled") || getComputedStyle(cur).pointerEvents === "none") off = true;
   }
-  return { text: norm(el.innerText), disabled: off };
-`) as (el: Element) => { text: string; disabled: boolean };
+  // In a form, and required: the control or a field in its own small wrapper (the one ancestor level up to the first that holds more than one field) says so. Structure only.
+  var req = false, wrap = el, fields = "select, textarea, input:not([type=hidden])";
+  for (var k = 0; k < 4 && wrap && wrap !== document.body; k++, wrap = wrap.parentElement) {
+    if (k > 0 && wrap.querySelectorAll(fields).length > 1) break;
+    if (wrap.matches('[required], [aria-required="true"]') || wrap.querySelector('[required], [aria-required="true"]')) req = true;
+  }
+  return { text: norm(el.innerText), disabled: off, inForm: !!el.closest("form"), required: req };
+`) as (el: Element) => { text: string; disabled: boolean; inForm: boolean; required: boolean };
 
 /** The deepest descendant (or the element itself) that holds exactly this text: the leaf a text address names. */
 const LEAF_WITH = new Function("el", "text", PRE + `
@@ -144,7 +150,7 @@ export const rolelessControls = (page: Page): Promise<string[]> => page.evaluate
 
 const shownText = (control: ElementHandle) => control.evaluate((el: Element) => (el.isConnected ? (el as HTMLElement).innerText.replace(/\s+/g, " ").trim() : null)).catch(() => null);
 
-export async function pickFromCustomDropdown(page: Page, label: string, choose: (options: { value: string; label: string; disabled: boolean }[]) => OptionPick, testHost?: string): Promise<PickOutcome> {
+export async function pickFromCustomDropdown(page: Page, label: string, choose: (options: { value: string; label: string; disabled: boolean }[], control: { inForm: boolean; required: boolean }) => OptionPick, testHost?: string): Promise<PickOutcome> {
   if (unsafeNamed(label)) return { ok: false, why: 'Skipped "' + label + '" because its name suggests it changes data. Choose a different control.' };
   const found = await page.evaluateHandle(FIND_CONTROLS, label);
   const controls = [...(await found.getProperties()).values()].map(h => h.asElement()).filter((e): e is ElementHandle => !!e);
@@ -181,7 +187,7 @@ export async function pickFromCustomDropdown(page: Page, label: string, choose: 
     if (list.length < 2) return { ok: false, why: 'Opening "' + label + '" showed no list of options.' };
     const items = await Promise.all(list.map(async el => ({ el, ...(await el.evaluate(OPTION_FACTS)) })));
     const safe = items.filter(i => i.text && !unsafeNamed(i.text));
-    const decision = choose(safe.map(i => ({ value: i.text, label: i.text, disabled: i.disabled })));
+    const decision = choose(safe.map(i => ({ value: i.text, label: i.text, disabled: i.disabled })), { inForm: facts.inForm, required: facts.required });
     if (decision.ask?.length) {
       // The person is asked next: leave the list closed so the next attempt opens it afresh.
       await page.keyboard.press("Escape").catch(() => {});

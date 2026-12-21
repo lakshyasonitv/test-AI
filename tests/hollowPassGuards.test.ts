@@ -161,6 +161,22 @@ describe("captureErrorMarkers reads what the page marks as an error (real Chromi
   });
 });
 
+describe("captureErrorMarkers on a shadow root whose getElementById throws (an LWC synthetic root)", () => {
+  it("an aria-invalid field still returns its aria-describedby message, read by an attribute query", async () => {
+    const page = await browser.newPage();
+    try {
+      await page.setContent('<main><div id="host"></div></main>');
+      await page.evaluate(() => {
+        const root = document.getElementById("host")!.attachShadow({ mode: "open" });
+        (root as unknown as { getElementById: () => never }).getElementById = () => { throw new Error("Disallowed method getElementById on ShadowRoot"); };
+        root.innerHTML = '<input aria-invalid="true" aria-describedby="why"><span id="why">Value is not accepted</span>';
+      });
+      const markers = await captureErrorMarkers(page);
+      expect(markers.map((m) => `${m.kind}: ${m.text}`)).toEqual(["aria-describedby: Value is not accepted"]);
+    } finally { await page.close(); }
+  });
+});
+
 describe("errorMarkersOf and describeMarkers", () => {
   it("joins the capture and the page model's shown alerts inside a form, once per text, capture first", () => {
     const markers = errorMarkersOf({

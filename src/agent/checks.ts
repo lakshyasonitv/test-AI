@@ -180,7 +180,9 @@ export function checkEvents(c: SuccessCheck, matched?: string): CheckEvent[] {
 
 /** One saved reading of the page. `aria` is the whole body's ariaSnapshot (not cut), `errs` is errorTexts(page). */
 export type Shot = { url: string; body: string; aria: string; errs: string[] };
-export type ResultCandidate = { id: string; kind: "url" | "heading" | "element" | "text"; label: string; check: SuccessCheck };
+export type ResultCandidate = { id: string; kind: "url" | "heading" | "element" | "text"; label: string; check: SuccessCheck;
+  /** A count of 0 alone passes on an empty page: ticking it also saves this positive check on an item of the same group that is still listed. */
+  keep?: SuccessCheck };
 export type CheckOffer = { question: string; candidates: ResultCandidate[]; evidence: string[] };
 
 /**
@@ -276,7 +278,7 @@ export function movedOn(before: Shot, now: Shot, clicked?: string): boolean {
 const idLike = /[A-Za-z0-9-]*\d[A-Za-z0-9-]*/g;
 const digits = (s: string) => /\d/.test(s);
 export const clip = (s: string, n = 200) => s.replace(/\s+/g, " ").trim().slice(0, n);
-export const bodyLines = (body: string) => body.split("\n").map(l => clip(l, 100)).filter(l => l.length > 2);
+export const bodyLines = (body: string) => body.split("\n").map(l => clip(l, 100)).filter(l => l.length > 2 && /[\p{L}\p{N}]/u.test(l)); // a line of only glyphs (dots, bars, icons) is decoration, never fresh text
 const newLines = (now: string, ...old: string[]) => bodyLines(now).filter(l => !old.some(o => o.includes(l)));
 
 /**
@@ -308,12 +310,28 @@ export function resultCandidates(before: Shot, now: Shot, first: Shot, uid: stri
     // Kind "element", not "text": a named element is structural proof, so ticking it alone passes the "heading, address or named element" gates (UI, route, resolveConfirm).
     found.push({ kind: "element", label, check: { type: "element_visible", role: "cell", name: keep(n) } });
   }
+  // A filter or search removes items from a repeated group: each named item that was listed before and is gone now proves the list changed,
+  // but only on the same route and only while another item of that SAME before-group (same parent, matched by name) is still listed. An emptied
+  // list, an error page or a page of another route has no such survivor, and a count of 0 alone would pass on any of them.
+  const listed = listItems(now.aria, 1); // a filter can leave one item: the group is known to repeat from `before`
+  const kept = (role: string, name: string) => listed.some(n => n.role === role && n.name.toLowerCase() === name.toLowerCase());
+  const was = itemsOf(before.aria, 2);
+  const sameRoute = a.path === b.path && a.hash === b.hash;
+  const gone = !sameRoute ? [] : was.filter((it, i, all) => all.findIndex(o => o.role === it.role && o.name === it.name) === i
+    && !ariaLines(now.aria).some(l => roleLine(l.text, it.role)?.toLowerCase() === it.name.toLowerCase())
+    && was.some(o => o.group === it.group && o.role === it.role && o.name !== it.name && kept(o.role, o.name))).slice(0, 2);
+  for (const it of gone) {
+    const survivor = was.find(o => o.group === it.group && o.role === it.role && o.name !== it.name && kept(o.role, o.name))!;
+    found.push({ kind: "element", label: 'No longer listed: ' + it.role + ' "' + keep(it.name) + '"', check: { type: "count", role: it.role as (typeof roles)[number], name: keep(it.name), n: 0 },
+      keep: { type: "element_visible", role: survivor.role as (typeof roles)[number], name: keep(survivor.name) } });
+  }
   const evidence: string[] = [];
+  if (listed.length) evidence.push("Listed now: " + listed.slice(0, 8).map(it => '"' + clip(keep(it.name), 40) + '"').join(", "));
   const lines = newLines(now.body, before.body, first.body);
   for (const l of lines) for (const w of l.match(idLike) ?? []) if (/[A-Za-z]/.test(w) && !w.includes(uid) && w.replace(/\D/g, "").length >= 3 && !evidence.includes('"' + w + '" shown')) evidence.push('"' + w + '" shown');
   for (const l of lines.filter(l => !fresh.includes(l)).slice(0, 3)) found.push({ kind: "text", label: 'Text "' + keep(l) + '"', check: { type: "text_visible", text: keep(l) } });
   const candidates = found
-    .filter(c => carried.has(c.label) || !digits(JSON.stringify(c.check).split("{{uid}}").join("")))
+    .filter(c => carried.has(c.label) || !digits((c.check.type === "count" ? c.check.name : JSON.stringify(c.check)).split("{{uid}}").join("")))
     .filter(c => !heldIn(c.check, before, tokens) && !heldIn(c.check, first, tokens))
     .slice(0, 4).map((c, i) => ({ ...c, id: "c" + (i + 1) }));
   return { candidates, evidence: evidence.slice(0, 4) };
@@ -325,5 +343,41 @@ export function heldIn(check: SuccessCheck, shot: Shot, tokens: RunTokenContext)
   if (c.type === "url_contains") return shot.url.includes(c.value);
   if (c.type === "text_visible") return shot.body.toLowerCase().includes(c.text.toLowerCase());
   if (c.type === "element_visible") return ariaLines(shot.aria).some(l => roleLine(l.text, c.role)?.toLowerCase() === c.name.trim().toLowerCase());
+  if (c.type === "count") return ariaLines(shot.aria).filter(l => roleLine(l.text, c.role)?.toLowerCase() === c.name.trim().toLowerCase()).length === c.n;
   return false;
+}
+
+const itemRoles = ["article", "listitem", "row"];
+/**
+ * Pure. The named items of every repeated group in an aria snapshot: 2 or more sibling lines with the same item role under one parent.
+ * `min` is the fewest siblings that make a group (1 reads what is left of a group after a filter). An item is named by its own name, else by the first heading inside it. Structure only, no words.
+ */
+function itemsOf(aria: string, min: number): { role: string; name: string; group: number }[] {
+  const lines = ariaLines(aria);
+  const out: { role: string; name: string; group: number }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const kids: number[] = [];
+    let at = -1;
+    for (let j = i + 1; j < lines.length && lines[j].indent > lines[i].indent; j++) {
+      if (at < 0) at = lines[j].indent;
+      if (lines[j].indent === at) kids.push(j);
+    }
+    for (const role of itemRoles) {
+      const same = kids.filter(k => lines[k].text.startsWith(role + " ") || lines[k].text.startsWith(role + ":") || lines[k].text === role);
+      if (same.length < min) continue;
+      for (const k of same) {
+        const own = roleLine(lines[k].text, role);
+        let name = own;
+        let r = role;
+        if (!name) {
+          for (let j = k + 1; j < lines.length && lines[j].indent > lines[k].indent; j++) { const h = roleLine(lines[j].text, "heading"); if (h) { name = h; r = "heading"; break; } }
+        }
+        if (name && name.length <= 100) out.push({ role: r, name, group: i });
+      }
+    }
+  }
+  return out;
+}
+export function listItems(aria: string, min = 2): { role: string; name: string }[] {
+  return itemsOf(aria, min).map(({ role, name }) => ({ role, name }));
 }

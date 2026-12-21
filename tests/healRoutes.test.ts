@@ -114,7 +114,7 @@ afterEach(() => { delete process.env.SAVED_TEST_HEAL; rmSync(root, { recursive: 
 
 describe("flag and guards", () => {
   it("answers 404 on all four routes with SAVED_TEST_HEAL off, and runs no heal", async () => {
-    delete process.env.SAVED_TEST_HEAL;
+    process.env.SAVED_TEST_HEAL = "false"; // on when unset since 2026-12-19
     const app = makeApp();
     expect((await request(app).post(url)).status).toBe(404);
     expect((await request(app).get(url)).status).toBe(404);
@@ -124,7 +124,7 @@ describe("flag and guards", () => {
   });
 
   it("refuses another project's run before it looks at the flag", async () => {
-    delete process.env.SAVED_TEST_HEAL;
+    process.env.SAVED_TEST_HEAL = "false";
     const res = await request(makeApp()).post(url).set("x-project", "other");
     expect(res.status).toBe(403);
   });
@@ -263,7 +263,7 @@ describe("review fixes", () => {
   const sendSettle = async (app: express.Express) => { await startHeal(app); };
 
   it("flag-off 404 carries a structured marker, not only prose", async () => {
-    delete process.env.SAVED_TEST_HEAL;
+    process.env.SAVED_TEST_HEAL = "false";
     const res = await request(makeApp()).get(url);
     expect(res.body).toMatchObject({ off: true, code: "heal-off" });
   });

@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { withFlags } from "./sprint4Flags.js";
 import {
   answerTrial, approveChecks, closeRecording, finalSteps, getRecording, handleInput, personFillsOf, recordingState, resumePdfTrial, startRecording, supplyTrialPdf, trialSaveRefusal, VIEWPORT,
 } from "../src/server/recorderSessions.js";
@@ -80,8 +81,8 @@ if (path === "/confirm2") document.getElementById("app").innerHTML = "<h1>Done t
 
 const BOOKING = `<!doctype html><html lang="en"><head><title>Booking</title></head><body><main id="app">
 <h1>Book a stay</h1><form id="f" novalidate>
-<label for="d">Start date</label><input id="d" type="date">
-<button type="button" role="combobox" aria-label="Country" aria-haspopup="listbox" aria-expanded="false" id="c">Choose a country</button>
+<label for="d">Start date</label><input id="d" type="date" required>
+<button type="button" role="combobox" aria-label="Country" aria-required="true" aria-haspopup="listbox" aria-expanded="false" id="c">Choose a country</button>
 <ul role="listbox" id="l" hidden style="list-style:none"><li role="option">Canada</li><li role="option">Norway</li></ul>
 <fieldset><legend>Plan</legend><label><input type="radio" name="plan" value="Basic" required> Basic</label><label><input type="radio" name="plan" value="Premium" required> Premium</label></fieldset>
 <button type="submit">Book</button></form></main>
@@ -137,6 +138,7 @@ let server: Server;
 let base = "";
 let assetDir = "";
 let runDir = "";
+withFlags(); // the flags that default ON since 2026-12-19 are off here, explicitly: these tests pin the pre-flag behaviour
 const saved = { allow: process.env.RECORDER_ALLOW_PRIVATE_NETWORK, upload: process.env.TEST_ASSET_UPLOAD_ENABLED, dir: process.env.TESTBENCH_ASSET_DIR, stuck: process.env.STUCK_WAIT_MINUTES };
 const restore = (key: string, value: string | undefined) => { if (value === undefined) delete process.env[key]; else process.env[key] = value; };
 
@@ -547,11 +549,11 @@ describe("fixture (c): login, cart, checkout", () => {
     try {
       expect(s.trial!.status, s.trial!.report?.observed + s.trial!.actions.join("|")).toBe("passed");
       expect((await finalSteps(s)).filter((x) => x.action === "fill").map((x) => x.value)).toEqual(["Test", "User", "12345"]);
-      expect(s.trial!.actions.join("|")).not.toContain("Sort products");
+      expect(s.trial!.actions.join("|")).not.toContain("Chose an option in Sort products"); // the list is planned, never chosen by code
     } finally { await closeRecording(s); }
   }, 240_000);
 
-  it("types the values the goal names without quotes, and never plans an unasked sort box outside the form", async () => {
+  it("types the values the goal names without quotes, and never chooses for an unasked sort box outside the form", async () => {
     let sortPlanned = 0; const prompts: string[] = [];
     const withSort = (prompt: string) => {
       prompts.push(prompt);
@@ -564,8 +566,8 @@ describe("fixture (c): login, cart, checkout", () => {
       const all = await finalSteps(s);
       expect(all.filter((x) => x.action === "fill").slice(2).map((x) => x.value)).toEqual(["Test", "User", "12345"]);
       expect(JSON.stringify(all)).not.toContain("Sort products");
-      expect(prompts.some((p) => p.includes("is not part of the goal. Do not plan it"))).toBe(true); // the model is told, not left to plan it again
-      expect(s.trial!.actions.join("|")).not.toContain("Sort products");
+      expect(prompts.some((p) => p.includes("is not part of the goal"))).toBe(false); // code never tells the model what is part of the goal
+      expect(s.trial!.actions.join("|")).not.toContain("Chose an option in Sort products");
     } finally { await closeRecording(s); }
   }, 240_000);
 

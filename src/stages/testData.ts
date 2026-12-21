@@ -58,18 +58,43 @@ export function valueFor(f: OrgField, locale = "en-US"): string | undefined {
   return v === undefined ? undefined : fitToField(v, f, locale);
 }
 
+/** The value typed when code knows nothing about a field (no type, no label word): callers that must not type it use this to tell. */
+export const GENERIC_ENTRY = "Test entry";
+
 /**
  * What the agent's fill-form skill types into an ordinary web form field: chosen by CODE from the input's
  * type, then its label words, never by the model. The value keeps run tokens ({{uid}}, {{phone}}), so the
  * trial and every replay of the saved test each type fresh, unique data (resolveRunTokens, text.ts).
  */
-export function formFieldValue(f: { type?: string; label: string; purpose?: string; maxLength?: number; min?: string; max?: string }): string {
-  const type = (f.type ?? "text").toLowerCase();
-  const words = (f.label + " " + (f.purpose ?? "")).toLowerCase();
+export type FormFieldFacts = { type?: string; label: string; purpose?: string; maxLength?: number; min?: string; max?: string; role?: string; autocomplete?: string; inputMode?: string };
+
+/**
+ * The words a field is named by: its page LABEL, lowercased, with camelCase (after two or more lowercase letters, so "zPhone" stays one word), underscores and dots split into spaces. The model's
+ * `purpose` (prose it wrote) is read only when the label is empty, so a model's example ("e.g. cell towers") never changes a field's kind.
+ */
+export const fieldWords = (f: { label: string; purpose?: string }): string => {
+  const own = f.label.trim();
+  return (own || (f.purpose ?? "")).replace(/([a-z]{2,})([A-Z])/g, "$1 $2").replace(/[_.]+/g, " ").toLowerCase();
+};
+/** Letter-bounded word sets shared by testData and the fill-form skill: "megaphones", "zphone", "smartphone", "capacity" are not a phone or a city. */
+export const PHONE_WORDS = /(?<![a-z])(?:tele?phone|phone|mobile|cell(?:phone)?|handphone|tel)(?![a-z])/;
+export const CITY_WORDS = /(?<![a-z])(?:city|town|hometown)(?![a-z])/;
+export const EMAIL_WORDS = /(?<![a-z])e-?mail(?![a-z])/;
+/** A phone box by its structure first (type=tel, an autocomplete of tel*, inputmode=tel), by its label's words second. */
+export const isPhoneField = (f: FormFieldFacts): boolean =>
+  (f.type ?? "").toLowerCase() === "tel" || /(^|\s)(?:section-\S+\s+)?(?:(?:home|work|mobile|fax|pager)\s+)?tel/i.test(f.autocomplete ?? "") || (f.inputMode ?? "").toLowerCase() === "tel" || PHONE_WORDS.test(fieldWords(f));
+
+export function formFieldValue(f: FormFieldFacts): string {
+  const hint = (f.autocomplete ?? "").toLowerCase();
+  const words = fieldWords(f);
+  // A box that takes a number by structure (the spinbutton role, or inputmode numeric or decimal on a non-phone box) gets the number value; a zip or postal box keeps its own.
+  const numberBox = (f.role === "spinbutton" && !/^(?:number|range)$/i.test(f.type ?? "")) || (/^(?:numeric|decimal)$/i.test(f.inputMode ?? "") && (f.type ?? "text").toLowerCase() !== "tel" && !/zip|postal/.test(words));
+  const type = numberBox ? "number" : (f.type ?? "text").toLowerCase();
   const first = pick(FIRST, "first"), last = pick(LAST, "last");
   let v: string;
-  if (type === "email" || /e-?mail/.test(words)) v = "qa+" + UNIQUE_TOKEN + "@example.com";
-  else if (type === "tel" || /phone|mobile|telephone/.test(words)) v = (f.maxLength && f.maxLength < 12) || /\b10\s*digits?\b/.test(words) ? PHONE_TOKEN : "+1" + PHONE_TOKEN;
+  if (type === "email" || /(^|\s)email(\s|$)/.test(hint) || EMAIL_WORDS.test(words)) v = "qa+" + UNIQUE_TOKEN + "@example.com";
+  else if (isPhoneField(f)) v = (f.maxLength && f.maxLength < 12) || /\b10\s*digits?\b/.test(words) ? PHONE_TOKEN : "+1" + PHONE_TOKEN;
+  else if (/(^|\s)username(\s|$)/.test(hint) || /(?<![a-z])user\s*name(?![a-z])/.test(words)) v = "qa" + UNIQUE_TOKEN;
   else if (type === "url") v = "https://example.com";
   else if (type === "date") v = "2030-06-15";
   else if (type === "time") v = "10:30";
@@ -82,12 +107,13 @@ export function formFieldValue(f: { type?: string; label: string; purpose?: stri
   else if (/first name|given name/.test(words)) v = first;
   else if (/last name|surname|family name/.test(words)) v = last;
   else if (/job title|position|occupation/.test(words)) v = pick(TITLE, "title");
-  else if (/city|town/.test(words)) v = "San Francisco";
+  else if (hint.includes("address-level2") || CITY_WORDS.test(words)) v = "San Francisco";
   else if (/address|street/.test(words)) v = "1 Market Street";
   else if (/country/.test(words)) v = "United States";
-  else if (type === "textarea" || /description|message|comment|details|notes?|reason|feedback/.test(words)) v = "Automated test submission " + UNIQUE_TOKEN + ".";
-  else if (/name|applicant/.test(words)) v = first + " " + last;
-  else v = "Test entry";
+  else if (type === "textarea" || /description|message|comment|details|notes?\b|reason|feedback/.test(words)) v = "Automated test submission " + UNIQUE_TOKEN + ".";
+  // "name" only as a word of its own: "username", "filename" and "nickname" are not a person's name.
+  else if (/(?<![a-z])(?:name|applicant)(?![a-z])|full\s*name/.test(words)) v = first + " " + last;
+  else v = GENERIC_ENTRY;
   return fitToField(v, { type: "String", length: f.maxLength } as Parameters<typeof fitToField>[1]);
 }
 

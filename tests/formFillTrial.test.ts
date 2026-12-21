@@ -117,7 +117,8 @@ const scripted = (prompts: string[] = [], early = false) => async (prompt: strin
   if (snapshot.includes('heading "Applicant details"')) {
     if (early && progress.planned.length && progress.submits === 0 && !prompts.some((p) => p.includes("Skipped the submit"))) return { action: "submit", role: "button", name: "Next" };
     if (!progress.planned.length) return { action: "plan", fields, expect: "Your form was received" };
-    const next = fields.find((f) => !progress.filled.includes(f.name));
+    // An optional box (Notes) is left alone by code, so it never reaches the plan: the chooser fills only what is planned.
+    const next = fields.find((f) => progress.planned.includes(f.name) && !progress.filled.includes(f.name));
     return next ? { action: "fill", role: next.role, name: next.name } : { action: "click", role: "button", name: "Next" };
   }
   if (!progress.uploaded) return { action: "upload_input", id: "file-1" };
@@ -205,6 +206,7 @@ describe("the no-progress stop", () => {
 });
 
 describe("a form filled and submitted by the agent", () => {
+  withFlags(); // AGENT_ACTION_CACHE is on when unset since 2026-12-19; these tests drive a scripted chooser turn by turn, so it is off explicitly
   it("passes on the site's own confirmation, and its saved steps replay with no model under fresh data", async () => {
     const prompts: string[] = [];
     const s = await run(scripted(prompts, true));
@@ -216,13 +218,13 @@ describe("a form filled and submitted by the agent", () => {
       expect(trial.report!.observed).toContain("Your form was received");
       // The model never typed a value, and its early submit was refused with the reason.
       expect(prompts.some((p) => p.includes('Skipped the submit. Fill every required field first: "Full name"'))).toBe(true);
-      expect(trial.actions[0]).toMatch(/^Planned 4 fields/);
+      expect(trial.actions[0]).toMatch(/^Planned 3 fields/);
       expect(trialSaveRefusal(s)).toBeNull();
 
       const steps = await finalSteps(s);
-      expect(steps.map((x) => x.action)).toEqual(["navigate", "fill", "fill", "fill", "fill", "click", "upload", "click", "assert", "assert", "assert"]);
+      expect(steps.map((x) => x.action)).toEqual(["navigate", "fill", "fill", "fill", "click", "upload", "click", "assert", "assert", "assert"]);
       expect(steps.filter((x) => x.action === "fill").map((x) => x.value)).toEqual([
-        expect.stringMatching(/^[A-Z][a-z]+ [A-Z][a-z]+$/), "qa+{{uid}}@example.com", "+1{{phone}}", "Automated test submission {{uid}}.",
+        expect.stringMatching(/^[A-Z][a-z]+ [A-Z][a-z]+$/), "qa+{{uid}}@example.com", "+1{{phone}}", // the optional Notes box is left alone
       ]);
       expect(steps.find((x) => x.action === "upload")!.assets?.[0]).toMatchObject({ fileName: "proof-{{uid}}.pdf", mimeType: "application/pdf" });
       const state = await recordingState(s);
@@ -370,16 +372,17 @@ describe("a form filled by the agent with AGENT_ACTION_CACHE on (Sprint 4)", () 
       const trial = s.trial!;
       expect(trial.status, trial.report?.observed + " " + trial.actions.join(" | ")).toBe("passed");
       expect(trial.report!.observed).toContain("Your form was received");
-      expect(trial.actions[0]).toMatch(/^Planned 4 fields/);
+      expect(trial.actions[0]).toMatch(/^Planned 3 fields/);
       expect((await finalSteps(s)).filter((x) => x.action === "fill").map((x) => x.value)).toEqual([
-        expect.stringMatching(/^[A-Z][a-z]+ [A-Z][a-z]+$/), "qa+{{uid}}@example.com", "+1{{phone}}", "Automated test submission {{uid}}.",
+        expect.stringMatching(/^[A-Z][a-z]+ [A-Z][a-z]+$/), "qa+{{uid}}@example.com", "+1{{phone}}", // the optional Notes box is left alone
       ]);
     } finally { await closeRecording(s); }
   }, 240_000);
 
   it("stops as inconclusive when the agent plans only the optional box, then only clicks Next, naming what the form shows", async () => {
-    // Code fills every planned text field, so this plan names only the optional one: the required three stay empty for the click to show.
-    const s = await run(async (prompt) => progressOf(prompt).planned.length ? { action: "click", role: "button", name: "Next" } : { action: "plan", fields: [fields[3]], expect: "Your form was received" });
+    // Code fills every planned text field and leaves an optional one alone, so this plan names only the optional one (once): the required three stay empty for the click to show.
+    let planned = false;
+    const s = await run(async () => planned ? { action: "click", role: "button", name: "Next" } : (planned = true, { action: "plan", fields: [fields[3]], expect: "Your form was received" }));
     try {
       expect(s.trial!.status).toBe("needs_input");
       expect(s.trial!.question!.text).toContain("Enter your full name; Enter a valid email; Enter a phone number with 7 to 15 digits");

@@ -57,9 +57,9 @@ const baseIr = ir([
 
 describe("isDeterministicHealEnabled", () => {
   afterEach(() => { delete process.env.DETERMINISTIC_HEAL; });
-  it("is false when DETERMINISTIC_HEAL is unset", () => {
+  it("is true when DETERMINISTIC_HEAL is unset (on by default since 2026-12-19)", () => {
     delete process.env.DETERMINISTIC_HEAL;
-    expect(isDeterministicHealEnabled()).toBe(false);
+    expect(isDeterministicHealEnabled()).toBe(true);
   });
   it("is true when DETERMINISTIC_HEAL=true", () => {
     process.env.DETERMINISTIC_HEAL = "true";

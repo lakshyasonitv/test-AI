@@ -1,5 +1,6 @@
 import type { IR, Step, Target } from "../schema/ir.js";
 import { AppModel } from "../schema/appModel.js";
+import { onByDefault } from "../llm/agentFlags.js";
 import type { Credentials } from "./credentials.js";
 import { refreshPageModelAt } from "./liveExtend.js";
 import { diffTargets, healStepTarget, type TargetDiff } from "./deterministicHeal.js";
@@ -30,7 +31,7 @@ import { diffTargets, healStepTarget, type TargetDiff } from "./deterministicHea
  */
 
 export function replayHealEnabled(): boolean {
-  return process.env.REPLAY_HEAL_ENABLED === "true";
+  return onByDefault("REPLAY_HEAL_ENABLED"); // on by default since 2026-12-19
 }
 
 const HEALABLE = new Set(["click", "fill", "select", "check", "press"]);

@@ -1,26 +1,26 @@
 {
  "task": "intake",
  "hash": "a5073922ae612519",
- "agent": "72cffab4a13d6d2a",
+ "agent": "dc308c0b8d82d06f",
  "model": "azure:main",
- "recordedAt": "2026-12-18T11:18:42.043Z",
+ "recordedAt": "2026-12-21T11:19:53.143Z",
  "calls": [
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"fill details\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant full name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
-   "tokens": 1403,
+   "content": "{\"action\":\"plan\",\"steps\":[\"fill form\",\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Full name\",\"purpose\":\"applicant name\"},{\"role\":\"textbox\",\"name\":\"Email address\",\"purpose\":\"applicant email\"},{\"role\":\"textbox\",\"name\":\"Phone number\",\"purpose\":\"applicant phone\"}]}",
+   "tokens": 1402,
    "in": 1072,
-   "out": 331,
-   "cacheRead": 0,
-   "ms": 4939,
+   "out": 330,
+   "cacheRead": 1024,
+   "ms": 3568,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Full name\"}",
-   "tokens": 1155,
+   "tokens": 1219,
    "in": 1132,
-   "out": 23,
+   "out": 87,
    "cacheRead": 1024,
-   "ms": 1606,
+   "ms": 963,
    "finish": "stop"
   },
   {
@@ -28,53 +28,44 @@
    "tokens": 1222,
    "in": 1135,
    "out": 87,
-   "cacheRead": 0,
-   "ms": 1415,
+   "cacheRead": 1024,
+   "ms": 1453,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"fill\",\"role\":\"textbox\",\"name\":\"Phone number\"}",
-   "tokens": 1170,
-   "in": 1147,
-   "out": 23,
-   "cacheRead": 0,
-   "ms": 1188,
+   "tokens": 1235,
+   "in": 1148,
+   "out": 87,
+   "cacheRead": 1024,
+   "ms": 1193,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"click\",\"role\":\"button\",\"name\":\"Next\"}",
-   "tokens": 1252,
-   "in": 1166,
+   "tokens": 1253,
+   "in": 1167,
    "out": 86,
-   "cacheRead": 0,
-   "ms": 2430,
-   "finish": "stop"
-  },
-  {
-   "content": "{\"action\":\"upload_input\",\"id\":\"file-1\"}",
-   "tokens": 1736,
-   "in": 1139,
-   "out": 597,
    "cacheRead": 1024,
-   "ms": 5004,
+   "ms": 1100,
    "finish": "stop"
   },
   {
-   "content": "{\"action\":\"plan\",\"steps\":[\"attach file\",\"submit\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"attach supporting document (native file input)\"}]}",
-   "tokens": 1709,
-   "in": 1151,
-   "out": 558,
-   "cacheRead": 0,
-   "ms": 5358,
+   "content": "{\"action\":\"plan\",\"steps\":[\"Attach file\",\"Submit application\"],\"fields\":[{\"role\":\"textbox\",\"name\":\"Supporting document\",\"purpose\":\"file input showing the chosen filename for the supporting document\"}]}",
+   "tokens": 1572,
+   "in": 1139,
+   "out": 433,
+   "cacheRead": 1024,
+   "ms": 2901,
    "finish": "stop"
   },
   {
    "content": "{\"action\":\"submit\",\"role\":\"button\",\"name\":\"Submit\"}",
-   "tokens": 1266,
-   "in": 1180,
+   "tokens": 1240,
+   "in": 1154,
    "out": 86,
    "cacheRead": 1024,
-   "ms": 1664,
+   "ms": 1160,
    "finish": "stop"
   }
  ]

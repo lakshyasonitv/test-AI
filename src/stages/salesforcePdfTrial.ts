@@ -90,7 +90,7 @@ export type PdfRun = {
   /** A general run's proof so far: per check, whether the agent's own click or submit made it true (general.ts). */
   track?: { prev: boolean[]; proof: boolean[]; count: number; body: string; url: string; signals: string[]; aria: string; errs: string[]; first: Shot; navigated?: boolean; submittedAt?: number; status?: { submit: number; code: number };
     /** The screen before the agent's last own click or submit, and the name of that control. */
-    act?: Shot & { signals: string[]; clicked?: string } };
+    act?: Shot & { signals: string[]; clicked?: string; filter?: boolean } };
   turns: number;
   /** The session's recorded steps, read live (set by recorderSessions). The explore run slices it to get each transition's steps. */
   steps?: () => Step[];

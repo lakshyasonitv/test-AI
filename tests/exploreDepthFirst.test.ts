@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { entryDistance, newMap, nextItem, pickLists, type ControlFact, type ExploreMap, type FrontierItem, type MapEntry, type Transition } from "../src/explore/map.js";
 import { reachedInstead } from "../src/agent/skills/explore.js";
 import { flagsKey } from "../src/llm/agentFlags.js";
@@ -20,6 +20,7 @@ function mk(frontier: FrontierItem[], used = 0): ExploreMap {
   return m;
 }
 const atD = { entry: "D", visible: new Set<string>() };
+beforeEach(() => { process.env.EXPLORE_DEPTH_FIRST = "false"; }); // default ON since 2026-12-19: the off state is explicit
 afterEach(() => { delete process.env.EXPLORE_DEPTH_FIRST; });
 
 describe("EXPLORE_DEPTH_FIRST", () => {
@@ -73,7 +74,7 @@ describe("EXPLORE_DEPTH_FIRST", () => {
     const off = flagsKey();
     process.env.EXPLORE_DEPTH_FIRST = "true";
     expect(flagsKey()).toContain("explore-depth-first");
-    delete process.env.EXPLORE_DEPTH_FIRST;
+    process.env.EXPLORE_DEPTH_FIRST = "false";
     expect(flagsKey()).toBe(off);
   });
 });

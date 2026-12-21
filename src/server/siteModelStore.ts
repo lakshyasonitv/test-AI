@@ -70,10 +70,12 @@ const chains = new Map<string, Promise<void>>();
 /** An explore run ended (finished, stopped or closed): upload its folder and merge its map into the model. Never throws. */
 export async function exploreEnded(s: { orgId: string; projectId: string; runId: string }, deps: { now?: () => string } = {}): Promise<void> {
   try {
-    if (!siteModelOn(s.orgId, s.projectId)) return;
     let map: ExploreMap;
     try { map = JSON.parse(readFileSync(path.join("runs", s.runId, "explore", "map.json"), "utf8")) as ExploreMap; } catch { return; }
-    uploadRunArtifactsSoon(s.runId);
+    // The run's folder is kept whether or not the site model is on; only the merge below needs the model.
+    // Real ids only (the bench's are not); the model setting does not matter here, only for the merge below.
+    if (UUID.test(s.projectId) && (!artifactStoreEnabled() || UUID.test(s.orgId))) uploadRunArtifactsSoon(s.runId);
+    if (!siteModelOn(s.orgId, s.projectId)) return;
     const login = loginKey(map.role);
     if (!login) { console.log(`[site-model] ${s.projectId}: skipped, unknown sign-in state (run ${s.runId})`); return; }
     const file = modelPath(s.orgId, s.projectId, login);

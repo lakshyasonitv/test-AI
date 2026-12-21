@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_ON_FLAGS } from "../src/llm/agentFlags.js";
 import { fieldValue, goalLiteral } from "../src/agent/skills/fillForm.js";
 import { flagsKey } from "../src/llm/agentFlags.js";
 
@@ -64,9 +65,9 @@ describe("fieldValue with literals on: the acceptance rule", () => {
 
 describe("flagsKey", () => {
   const saved = { c: process.env.AGENT_GOAL_CLICKS, l: process.env.AGENT_GOAL_LITERALS };
-  afterEach(() => { for (const [k, v] of [["AGENT_GOAL_CLICKS", saved.c], ["AGENT_GOAL_LITERALS", saved.l]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+  afterEach(() => { for (const k of DEFAULT_ON_FLAGS) if (k !== "AGENT_GOAL_CLICKS") delete process.env[k]; for (const [k, v] of [["AGENT_GOAL_CLICKS", saved.c], ["AGENT_GOAL_LITERALS", saved.l]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
   it("names both flags when on, and is empty when they are off", () => {
-    delete process.env.AGENT_GOAL_CLICKS; delete process.env.AGENT_GOAL_LITERALS;
+    for (const k of DEFAULT_ON_FLAGS) if (k.startsWith("AGENT_")) process.env[k] = "false"; delete process.env.AGENT_GOAL_LITERALS; // default-on since 2026-12-19: off, explicitly
     expect(flagsKey()).not.toContain("goal-");
     process.env.AGENT_GOAL_CLICKS = "1"; process.env.AGENT_GOAL_LITERALS = "true";
     expect(flagsKey()).toContain("goal-clicks");

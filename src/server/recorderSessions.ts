@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type FileChooser, type Frame, type Locator, type Page } from "playwright";
 import { browserContextOptions, chromiumLaunchOptions } from "../browserLaunch.js";
 import type { PersonaDef, Step, Target } from "../schema/ir.js";
@@ -58,6 +60,7 @@ import { exploreScope, hasUnsuppliedInputs, isLoginForm, signingIn, supplyInputs
 import { inScope } from "../explore/map.js";
 import { newTabWaits } from "../explore/page.js";
 import { exploreEnded } from "./siteModelStore.js";
+import { recordRunStatus } from "../db.js";
 import type { SiteSeed } from "../explore/siteModel.js";
 import { runPdfTrial, type PdfRun, type PdfTask, type TrialEvent, type TrialPdf } from "../stages/salesforcePdfTrial.js";
 import { proposeFact } from "../kb/projectMap.js";
@@ -126,6 +129,11 @@ function mergeExplore(s: Session): void {
   const runId = s.pdfRun?.task.kind === "explore" ? s.pdfRun.task.explore?.runId : undefined;
   if (!runId || s.exploreMerged) return;
   s.exploreMerged = true;
+  // The run's row was written "incomplete" at the start and nothing else ends it: a map that finished its walk is "passed".
+  try {
+    const map = JSON.parse(readFileSync(path.join("runs", runId, "explore", "map.json"), "utf8")) as { stop?: string };
+    recordRunStatus(runId, map.stop === "complete" ? "passed" : "incomplete");
+  } catch { /* no map written: the row stays as it was */ }
   void exploreEnded({ orgId: s.orgId, projectId: s.projectId, runId });
 }
 

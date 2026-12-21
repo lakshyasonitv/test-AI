@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { chromium, type Browser, type Page } from "playwright";
 import { addedAfterSetup, ownRemoveVerdict, removeFactsOf, removeNameOk } from "../src/agent/ownRemove.js";
 import { exploreHandler } from "../src/agent/skills/explore.js";
@@ -68,6 +68,7 @@ describe("addedAfterSetup reads the map's order of moves", () => {
 let browser: Browser, page: Page;
 beforeAll(async () => { browser = await chromium.launch(); page = await browser.newPage(); });
 afterAll(async () => { await browser.close(); });
+beforeEach(() => { process.env.EXPLORE_TEST_SITE_REMOVE = "false"; }); // default ON since 2026-12-19: the off state is explicit
 afterEach(() => { delete process.env.EXPLORE_TEST_SITE_REMOVE; });
 
 const CART = `<h1>Cart</h1><ul>

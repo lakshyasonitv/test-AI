@@ -179,7 +179,7 @@ export function AgentRunView(p: Props) {
       <div className="rx-ag-steps-col rx-ag-stack">
         <section className="panel rx-ag-section rx-ag-steps" aria-label="Agent steps">
           <h2>Steps</h2>
-          {!!trial.goalSteps?.length && <ol className="rx-ag-steps-list" aria-label="Planned steps">{trial.goalSteps.map((g, i) => <li key={i}>{g.name} <span className="rx-ag-hint">{g.done ? "Done" : ""}</span></li>)}</ol>}
+          {!!trial.goalSteps?.length && <ol className="rx-ag-steps-list" aria-label="Planned steps">{trial.goalSteps.map((g, i) => <li key={i}>{g.name} <span className="rx-ag-hint">{g.done ? (over && trial.status !== "passed" ? "Screen reached" : "Done") : ""}</span></li>)}</ol>}
           {trial.actions.length ? <ol className="rx-ag-timeline" ref={steps}>
             {trial.actions.map((a, i) => { const [m, k] = marker(a); return <li key={i}><span className="rx-ag-mk" data-k={k}>{m}</span><span className="rx-ag-tl-text">{shownText(a, m)}</span></li>; })}
             {trial.detail && trial.status !== "failed" && trial.status !== "blocked" && <li className="rx-ag-skipped"><span className="rx-ag-mk" data-k="other">Now</span><span className="rx-ag-tl-text">{trial.detail}</span></li>}

@@ -24,7 +24,7 @@ withFlags();
 const on = (name: (typeof SPRINT4_FLAGS)[number]) => { process.env[name] = "1"; };
 
 const origin = "https://flags-off.invalid";
-const FORM = `<main><h1>Apply</h1><form onsubmit="return false"><label>Full name <input name="n"></label><label>Email address <input name="e"></label><button type="submit">Send</button></form></main>`;
+const FORM = `<main><h1>Apply</h1><form onsubmit="return false"><label>Full name <input name="n" required></label><label>Email address <input name="e" required></label><button type="submit">Send</button></form></main>`;
 const DIALOG = `<main><h1>Shop</h1><p>${"Long marketing prose that the narrow view drops. ".repeat(6)}</p><button type="button">Open</button><div role="dialog" aria-modal="true"><h2>Cart</h2><button type="button">Close</button></div></main>`;
 
 let browser: Browser;
@@ -138,7 +138,7 @@ describe("cache keys", () => {
       expect(flagsKey()).toContain("agent-flags:");
       expect(llmCacheDimension("main")).toBe(base);
       expect(agentFingerprint()).not.toBe(fingerprint);
-      delete process.env[name];
+      process.env[name] = "false"; // explicit off: AGENT_ACTION_CACHE is on when unset
       expect(llmCacheDimension("main")).toBe(base);
       expect(agentFingerprint()).toBe(fingerprint);
     }

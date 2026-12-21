@@ -1,6 +1,7 @@
 import type { Locator, Page } from "playwright";
 import type { ExploreMap } from "../explore/map.js";
 import { purchaseNamed } from "./purchaseGuard.js";
+import { onByDefault } from "../llm/agentFlags.js";
 
 /** The same currency amount detector purchaseGuard.ts uses (it is not exported there). A remove name that carries an amount is never allowed. */
 const AMOUNT = /(?:₹|\$|€|£|\bRs\.?\s?)\s*\d|\d\s*(?:₹|€|£|\bRs\b)/iu;
@@ -20,7 +21,7 @@ const AMOUNT = /(?:₹|\$|€|£|\bRs\.?\s?)\s*\d|\d\s*(?:₹|€|£|\bRs\b)/iu;
  *      permissive: a site that merges equal items into one row, or a foreign row that appeared after the empty cart was recorded, fits inside it
  *      (TD-222).
  */
-export const removeOwnOn = (): boolean => process.env.EXPLORE_TEST_SITE_REMOVE === "true";
+export const removeOwnOn = (): boolean => onByDefault("EXPLORE_TEST_SITE_REMOVE");
 
 const REMOVE_VERB = /^\s*(?:remove|delete)\b/i;
 /** Words that make a "Remove"/"Delete" control act on more than one row or on the account: never allowed, whatever else is true. */

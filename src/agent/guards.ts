@@ -40,8 +40,9 @@ const blockingExceptOpeners = /\b(delete|remove|send|publish|pay|sign[ -]?out|lo
  * button goes down the click path unless its name could change data. Click and submit both read this, so a refusal never sends the model to
  * a tool that would refuse the same control.
  */
-export function controlPath(role: string, name: string, submits: boolean, openers = false): "click" | "submit" | "refuse" {
-  if (!navigationRole.has(role)) return "refuse";
+export function controlPath(role: string, name: string, submits: boolean, openers = false, comboboxOpens = false): "click" | "submit" | "refuse" {
+  // `comboboxOpens` is explore's alone: a combobox click only opens a listbox there. A goal run never clicks one (that would pick a filter value without asking); select does, and asks.
+  if (!navigationRole.has(role) && !(comboboxOpens && role === "combobox")) return "refuse";
   if (submits) return submitNameRefused(name) ? "refuse" : "submit";
   return (openers ? blockingExceptOpeners : blocking).test(name) ? "refuse" : "click";
 }
@@ -83,6 +84,11 @@ export function isSkipLink(role: string, name: string): boolean {
   return (role === "link" || role === "button") && /^\s*skip to\b/i.test(name);
 }
 
+/** True when the control is disabled (the `disabled` attribute or aria-disabled): acting on it would only time out, so the model is told at once. */
+export async function isDisabled(target: Pick<Locator, "isEnabled">): Promise<boolean> {
+  return !await target.isEnabled({ timeout: 1000 }).catch(() => true);
+}
+
 /**
  * The target can really be acted on: after scrolling it into view it has a non-zero box whose centre
  * is inside the viewport. A control that is "visible" to Playwright but clipped away fails here.
@@ -109,9 +115,30 @@ export function noUniqueTarget(role: string, name: string): string {
   return 'No unique visible ' + role + ' named "' + name + '". Choose a real control or a native file input.';
 }
 
-/** Throws unless the field is a textbox-like role whose name says it searches, finds or filters. */
-export function assertSearchControl(role: string, name: string): void {
-  if (!searchRole.has(role) || !/\b(search|find|filter)\b/i.test(name)) throw Error("The selected field is not a labeled search control.");
+/**
+ * Read in the page (a STRING, TD-40: no inner named functions): is this field a search box by STRUCTURE? type=search, an explicit
+ * role=searchbox, or inside an element with role=search, looking up through shadow roots (a shadow tree's own `closest` stops at its root).
+ */
+export const SEARCH_STRUCTURE = new Function("el", `
+  var n = el, i;
+  if ((el.getAttribute("type") || "").toLowerCase() === "search" || el.getAttribute("role") === "searchbox") return true;
+  for (i = 0; i < 20 && n; i++) {
+    if (n.closest && n.closest("[role=search]")) return true;
+    var root = n.getRootNode ? n.getRootNode() : null;
+    n = root && root.host ? root.host : null;
+  }
+  return false;
+`) as (el: Element) => boolean;
+
+/** Why a search action on this field is refused, or "" when it may go ahead: a textbox-like role, and a search box by structure (`structural`) or by a name that says it searches, finds or filters. */
+export function searchControlRefusal(role: string, name: string, structural = false): string {
+  if (searchRole.has(role) && (structural || /\b(search|find|filter)\b/i.test(name))) return "";
+  return 'The ' + role + ' named "' + name + '" is not a search box, so search cannot type into it. ' + (searchRole.has(role) ? "Use fill with its value instead." : "Choose the search box.");
+}
+
+/** Throws unless the field is a textbox-like role that is a structural search box or whose name says it searches, finds or filters. */
+export function assertSearchControl(role: string, name: string, structural = false): void {
+  if (searchControlRefusal(role, name, structural)) throw Error("The selected field is not a labeled search control.");
 }
 
 /** The run is going nowhere. The loop asks a person what to do instead of ending as inconclusive. */

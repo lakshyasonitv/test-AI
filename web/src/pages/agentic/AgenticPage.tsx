@@ -125,6 +125,32 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
     setBusy(false);
   };
 
+  // GOAL_REPLAY_OFFER: a goal that matches a test saved from an earlier passed run is offered as a 0-AI-call replay before the agent runs.
+  // The lookup never blocks a run: no project, an error (the route answers 404 with the flag off) or no match starts the agent as before.
+  const [offer, setOffer] = useState<{ caseId: string; title: string } | null>(null);
+  const startGoal = async () => {
+    setOffer(null);
+    if (projectId && goal.trim() && startUrl.trim()) {
+      setBusy(true); setError("");
+      try {
+        const r = await api<{ match: { caseId: string; title: string } | null }>(`/api/projects/${encodeURIComponent(projectId)}/goal-replay?goal=${encodeURIComponent(goal.trim())}&url=${encodeURIComponent(startUrl.trim())}`);
+        if (r.match) { setOffer(r.match); setBusy(false); return; }
+      } catch { /* start the agent as before */ }
+      setBusy(false);
+    }
+    void start(false, true);
+  };
+  const replayOffered = async () => {
+    if (!offer) return;
+    setBusy(true); setError("");
+    try {
+      // The goal run signed in with the project's saved test account, so its replay does too. A test with no sign-in step ignores this;
+      // with no saved account the server answers "Sign-in required" and the offer stays open, so "Run the agent anyway" still works.
+      const { runId } = await api<{ runId: string }>("/api/replay", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ caseIds: [offer.caseId], label: `Replayed "${offer.title}"`, useProjectLogin: true }) });
+      location.hash = "#/run/" + runId;
+    } catch (e) { setError((e as Error).message); setBusy(false); }
+  };
+
   // "Explore again" for the visitor view starts here once, then the address goes back to the plain page, so a reload never starts another run.
   const again1 = useRef(false);
   useEffect(() => {
@@ -196,8 +222,15 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
         {salesforceEnabled || trialEnabled
           ? <AgentStartForm projectId={projectId} startUrl={startUrl} busy={busy} salesforceEnabled={salesforceEnabled}
               goal={goal} setGoal={setGoal} record={record} setRecord={setRecord} verification={verification} setVerification={setVerification}
-              pdf={pdf} setPdf={setPdf} checks={checks} setChecks={setChecks} onStart={() => void start(false, true)} siteMapOn={siteMapOn} siteMap={siteMap} setSiteMap={setSiteMap} seed={again === "signed-in" ? again : undefined} onExplore={(o) => void start(false, true, o)} onDemo={trialEnabled ? () => void start(true) : undefined} />
+              pdf={pdf} setPdf={setPdf} checks={checks} setChecks={setChecks} onStart={() => void startGoal()} siteMapOn={siteMapOn} siteMap={siteMap} setSiteMap={setSiteMap} seed={again === "signed-in" ? again : undefined} onExplore={(o) => void start(false, true, o)} onDemo={trialEnabled ? () => void start(true) : undefined} />
           : <p className="rx-ag-hint" style={{ marginTop: 16 }}>Agentic testing is not turned on for this server.</p>}
+        {offer && (
+          <div className="rx-ag-actions" role="group" aria-label="Replay offer">
+            <p className="rx-ag-hint" role="status" style={{ flexBasis: "100%" }}>A test saved from an earlier run matches this goal: {offer.title}.</p>
+            <button type="button" className="run-btn rx-ag-cta" disabled={busy} onClick={() => void replayOffered()}>Replay the saved test (0 AI calls)</button>
+            <button type="button" className="rx-ag-link" disabled={busy} onClick={() => { setOffer(null); void start(false, true); }}>Run the agent anyway</button>
+          </div>
+        )}
         {gone && <p className="rx-ag-hint" role="status" style={{ marginTop: 12 }}>{gone}</p>}
         {error && <ErrorNote error={error} />}
       </div>

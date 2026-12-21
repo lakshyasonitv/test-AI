@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { chromium, type Browser } from "playwright";
 
 vi.mock("../src/artifactStore.js", async (orig) => ({ ...(await orig<typeof import("../src/artifactStore.js")>()), artifactStoreEnabled: () => false }));
@@ -68,6 +68,7 @@ afterAll(async () => {
   await browser?.close();
   await new Promise<void>((r) => server.close(() => r()));
 });
+beforeEach(() => { process.env.EXPLORE_GENERIC_CLICKABLES = "false"; process.env.EXPLORE_OPENERS = "false"; }); // default ON since 2026-12-19: the off state is explicit
 afterEach(() => { delete process.env.EXPLORE_GENERIC_CLICKABLES; delete process.env.EXPLORE_OPENERS; });
 
 const facts = async (args: unknown) => {
@@ -112,14 +113,14 @@ describe("controlPath and flagsKey", () => {
     const off = flagsKey();
     process.env.EXPLORE_GENERIC_CLICKABLES = "true";
     expect(flagsKey()).toContain("explore-generic-clickables");
-    delete process.env.EXPLORE_GENERIC_CLICKABLES;
+    process.env.EXPLORE_GENERIC_CLICKABLES = "false";
     expect(flagsKey()).toBe(off);
   });
 });
 
 const explore = async (flags: boolean): Promise<ExploreMap> => {
   const runId = `test-generic-${flags}-${Date.now()}`;
-  if (flags) { process.env.EXPLORE_GENERIC_CLICKABLES = "true"; process.env.EXPLORE_OPENERS = "true"; }
+  process.env.EXPLORE_GENERIC_CLICKABLES = process.env.EXPLORE_OPENERS = flags ? "true" : "false";
   const s = getRecording(await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: base + "calendar",
     pdfTask: { goal: "Explore the site", record: "", kind: "explore", explore: { runId, budget: { turns: 60, minutes: 3, calls: 40 } } } }), "u1", "o1");
   try {

@@ -1,14 +1,15 @@
 import path from "node:path";
 import type { ElementHandle, JSHandle, Locator, Page } from "playwright";
 import type { AgentAction } from "../actions.js";
-import { actionTimeout, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
-import { isInteractable, isUniqueVisible, modalScope, submitRefusal } from "../guards.js";
+import { actionTimeout, fieldCorrectionOf, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
+import { isInteractable, isUniqueVisible, modalScope, SEARCH_STRUCTURE, submitRefusal } from "../guards.js";
 import { playbookRules, skillFor } from "../skills.js";
 import type { PdfTrialReport } from "../../schema/pdfTrialReport.js";
 import type { PdfRun } from "../../stages/salesforcePdfTrial.js";
-import { formFieldValue } from "../../stages/testData.js";
+import { formFieldValue, isPhoneField } from "../../stages/testData.js";
+import { markGenericClick } from "../genericClick.js";
 import { rememberSecret } from "../secrets.js";
-import { actionCache, goalFieldCorrections, goalLiterals, goalVisibleFieldLabels, verifyNewUser } from "../../llm/agentFlags.js";
+import { actionCache, goalClicks, goalFieldCorrections, goalLiterals, goalVisibleFieldLabels, verifyNewUser } from "../../llm/agentFlags.js";
 import { newRunTokenContext, resolveRunTokens, type RunTokenContext } from "../../text.js";
 import { isNewRecordForm, replaceCheckedEmail, userRecordSelector } from "../recordCheck.js";
 
@@ -104,9 +105,9 @@ function valuesNamed(goal: string, label: string, others: string[] = []): { quot
  * The option for one control, decided in code. The person's earlier answer, or a value the goal quotes or puts right after the
  * control's label, wins when it EQUALS an option's text (trimmed, case-insensitive). When the goal names a value that matches no
  * option exactly, or only partly ("Delhi" for "New Delhi"), the person is asked, with the visible options. When the goal names
- * nothing for this control, code takes the first real option itself.
+ * nothing for this control, code takes the first real option itself, unless `madeAllowed` is false (a goal run's filter or optional list): then the person is asked.
  */
-export function chooseOption(options: Opt[], goal: string, answers: string[], label: string): OptionPick {
+export function chooseOption(options: Opt[], goal: string, answers: string[], label: string, madeAllowed = true): OptionPick {
   const usable = usableOptions(options);
   const equal = (v: string) => usable.filter(o => normText(o.label) === normText(v));
   for (const a of [...answers].reverse()) { const hit = equal(a); if (hit.length === 1) return { option: hit[0] }; }
@@ -123,14 +124,20 @@ export function chooseOption(options: Opt[], goal: string, answers: string[], la
     for (let k = Math.min(4, words.length); k >= 1; k--) { const hit = equal(words.slice(0, k).join(" ")); if (hit.length === 1) return { option: hit[0] }; }
     asked = true; // the goal names a value for this control and no option is it
   }
-  if (asked) return { ask: usable.map(o => o.label) };
+  if (asked || (!madeAllowed && usable.length)) return { ask: usable.map(o => o.label) };
   return usable[0] ? { option: usable[0] } : { ask: [] };
 }
 
+/** The one answer that leaves an optional box the goal never filled empty. */
+export const LEAVE_EMPTY = "Leave it empty";
+const leftEmpty = (answers: { question: string; answer: string }[], label: string) => answers.some(a => a.answer.trim().toLowerCase() === LEAVE_EMPTY.toLowerCase() && wordIn(label, a.question));
+/** True when a wording of the field's label appears, as whole words, in the goal or in a person's answer: the goal names this field, so it is never skipped silently. */
+const goalNamesField = (label: string, goal: string, answers: { answer: string }[]) =>
+  labelParts(label).some(l => { const re = new RegExp(labelSrc(l), "i"); return re.test(goal) || answers.some(a => re.test(a.answer)); });
 const digitLabel = /\bpin\b|pin ?code|pincode|post ?code|postal/i;
 const digitsOnly = (v: string) => /^(?:\d|\{\{phone\}\})+$/.test(v);
 
-type FieldFacts = { label: string; purpose: string; type: string; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string; secret?: boolean; siblings?: string[]; literals?: boolean; patternFits?: (typed: string) => boolean };
+type FieldFacts = { label: string; purpose: string; type: string; role?: string; autocomplete?: string; required?: boolean; inForm?: boolean; searchBox?: boolean; strict?: boolean; maxLength?: number; minLength?: number; min?: string; max?: string; placeholder?: string; inputMode?: string; pattern?: string; secret?: boolean; siblings?: string[]; literals?: boolean; patternFits?: (typed: string) => boolean };
 
 const LIT_VERB = "(?:type|enter|input|write|put|fill(?:\\s+in)?|set|use)";
 const LIT_TOKEN = "(?!(?:in|into|as|for|to|on|and|then)\\b)[^\\s\"“”`,;]+";
@@ -167,28 +174,44 @@ export function goalLiteral(goal: string, label: string, siblings: string[]): st
   return bare.length === 1 ? literalOf(bare[0][1], bare[0][2]) : undefined;
 }
 
+/** Where a typed value came from. `made` is code's own test data; every other source is the goal's or the person's words, or the page's own example. */
+export type ValueSource = "goal" | "literal" | "answer" | "placeholder" | "made";
+export type FieldValueResult = { value?: string; source?: ValueSource };
+
+const wordIn = (w: string, q: string) => !!w.trim() && new RegExp("(?<!\\w)" + w.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\w)", "i").test(q);
+
+/** A box that takes a number, by structure: type number or range, the role spinbutton (also set explicitly on a text input), or inputmode numeric or decimal. A phone box (type tel) is not one. */
+export const isNumericField = (f: { type?: string; role?: string; inputMode?: string }): boolean =>
+  f.type === "number" || f.type === "range" || f.role === "spinbutton" || (f.type !== "tel" && /^(?:numeric|decimal)$/i.test(f.inputMode ?? ""));
+
 /**
- * The text for one typeable field, decided in code, never by the model, in this order: the value the goal quotes after the field's
- * label, then the plain words the goal puts after it (up to a stop word, a comma, or another field's label), then the person's latest
- * answer to a question naming the label, then (for a field with a digit format) a numeric placeholder, then testData's value IF it
- * fits the format. A goal value that does not fit a digit, email, number or url field is not typed.
- * undefined: a digit-format field with nothing that fits, so the run asks.
+ * The only box code may type made-up data into in a goal run: a REQUIRED field of a form (the form the goal fills and sends). A search box,
+ * a filter, a number box and anything optional or outside a form gets the goal's or the person's value, or the run asks.
  */
-export function fieldValue(goal: string, answers: { question: string; answer: string }[], f: FieldFacts): string | undefined {
-  const word = (w: string, q: string) => !!w.trim() && new RegExp("(?<!\\w)" + w.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\w)", "i").test(q);
-  const given = [...answers].reverse().find(a => word(f.label, a.question) || word(f.purpose, a.question));
+export const madeValueAllowed = (f: { required?: boolean; inForm?: boolean; searchBox?: boolean; type?: string; role?: string; inputMode?: string }): boolean =>
+  !!f.required && !!f.inForm && !f.searchBox && !isNumericField(f);
+
+/**
+ * The text for one typeable field, decided in code, never by the model, in this order: the value the person's own answer puts after the
+ * field's label, then the value the goal quotes after the label, then the plain words the goal puts after it (up to a stop word, a comma,
+ * or another field's label), then the person's latest answer to a question naming the label, then (for a field with a digit format) a
+ * numeric placeholder, then testData's value IF it fits the format. A value that does not fit a digit, email, number or url field is not
+ * typed. In a goal run (`strict`) testData's value is typed only where madeValueAllowed says so.
+ * value undefined: nothing fits, so the run asks; with source "made" the value was withheld by that rule (the caller decides: ask or leave alone).
+ */
+export function fieldValueFrom(goal: string, allAnswers: { question: string; answer: string }[], f: FieldFacts): FieldValueResult {
+  const answers = allAnswers.filter(a => a.answer.trim().toLowerCase() !== LEAVE_EMPTY.toLowerCase());
+  const given = [...answers].reverse().find(a => wordIn(f.label, a.question) || wordIn(f.purpose, a.question));
   // A secret box (password, one-time code, card number or code) is never filled by code: only the person's own answer goes in.
-  if (f.secret) return given?.answer;
+  if (f.secret) return given ? { value: given.answer, source: "answer" } : {};
+  const numeric = isNumericField(f);
   const others = (f.siblings ?? []).flatMap(labelParts);
-  const named = labelParts(f.label).flatMap(l => valuesNamed(goal, l, others).after);
-  const quoted = named.map(a => /^["“”`]([^"“”`]+)["“”`]/.exec(a)?.[1].trim()).find(Boolean);
-  if (quoted) return quoted;
-  // AGENT_GOAL_LITERALS: in "the Name box and save" the noun after the label is not the value.
-  const plains = named.filter(a => !/^["“”`]/.test(a)).map(a => f.literals ? a.replace(/^(?:text\s+)?(?:box|field|input|textbox)\b\s*/i, "") : a).map(a => { const w = a.split(/\s+/), k = w.findIndex(x => stopWords.test(x)); return (k < 0 ? w : w.slice(0, k)).join(" "); });
-  const digits = digitLabel.test(f.label + " " + f.purpose) || f.inputMode === "numeric" || /^\^?(?:\\d|\[0-9\]|\d)/.test(f.pattern ?? "");
+  // The page's label names a digit box; the model's purpose is read only when the label is empty.
+  const digits = digitLabel.test(f.label.trim() ? f.label : f.purpose) || f.inputMode === "numeric" || numeric || /^\^?(?:\\d|\[0-9\]|\d)/.test(f.pattern ?? "");
   // Strict: all digits, inside minlength..maxlength, the whole of the pattern (anchored as the browser does), and exactly maxlength long when there is a length but no pattern.
-  const phone = f.type === "tel" || /phone|mobile|\btel\b/i.test(f.label + " " + f.purpose); // a phone keeps today's "+1{{phone}}" unless a pattern or length rejects it
+  const phone = isPhoneField(f); // a phone keeps today's "+1{{phone}}" unless a pattern or length rejects it
   const fits = (v: string) => {
+    if (numeric && !phone) return /^-?\d+(?:\.\d+)?$/.test(v);
     if (!digitsOnly(phone ? v.replace(/^\+/, "") : v)) return false;
     const typed = v.replace(/\{\{phone\}\}/g, "0000000000");
     if (f.maxLength && typed.length > f.maxLength) return false;
@@ -197,37 +220,58 @@ export function fieldValue(goal: string, answers: { question: string; answer: st
     if (f.pattern && f.patternFits) return f.patternFits(typed);
     return phone || !f.maxLength || typed.length === f.maxLength;
   };
-  const typeFits = (v: string) => f.type === "email" ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) : f.type === "number" ? /^-?\d+(?:\.\d+)?$/.test(v) : f.type === "url" ? /^https?:\/\/\S+$/i.test(v) : true;
-  const plain = plains.find(v => v && (!digits || fits(v)) && typeFits(v));
-  if (plain) return plain;
+  const typeFits = (v: string) => f.type === "email" ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) : f.type === "number" || (numeric && !phone) ? /^-?\d+(?:\.\d+)?$/.test(v) : f.type === "url" ? /^https?:\/\/\S+$/i.test(v) : true;
+  const usable = (v: string | undefined): v is string => !!v && (!digits || fits(v)) && typeFits(v);
+  const plainsOf = (text: string) => labelParts(f.label).flatMap(l => valuesNamed(text, l, others).after)
+    .filter(a => !/^["“”`]/.test(a)).map(a => f.literals ? a.replace(/^(?:text\s+)?(?:box|field|input|textbox)\b\s*/i, "") : a)
+    .map(a => { const w = a.split(/\s+/), k = w.findIndex(x => stopWords.test(x)); return (k < 0 ? w : w.slice(0, k)).join(" "); });
+  const quotedOf = (text: string) => labelParts(f.label).flatMap(l => valuesNamed(text, l, others).after).map(a => /^["“”`]([^"“”`]+)["“”`]/.exec(a)?.[1].trim()).find(Boolean);
+  // The person's own newest instruction about THIS field ("Change Min price to 60", 'Type "60" into the Min price box') beats the goal's.
+  // Only a typing instruction counts (fieldCorrectionOf, goalLiteral): a remark that merely names the field ("the name is fine") is not a value.
+  for (const a of [...answers].reverse()) {
+    if (!labelParts(f.label).some(l => wordIn(l, a.answer))) continue;
+    const fix = fieldCorrectionOf(a.answer);
+    const said = [fix && labelParts(f.label).some(l => l.toLowerCase() === fix.label.toLowerCase()) ? fix.value : undefined, goalLiteral(a.answer, f.label, f.siblings ?? []) ?? undefined].find(usable);
+    if (said) return { value: said, source: "answer" };
+  }
+  const quoted = quotedOf(goal);
+  if (quoted && (!numeric || usable(quoted))) return { value: quoted, source: "goal" };
+  // AGENT_GOAL_LITERALS: in "the Name box and save" the noun after the label is not the value.
+  const plain = plainsOf(goal).find(usable);
+  if (plain) return { value: plain, source: "goal" };
   if (f.literals) {
     const lit = goalLiteral(goal, f.label, f.siblings ?? []);
-    if (lit === null) return undefined; // two fields claim one value: not guessed, the run asks
-    if (lit && (!digits || fits(lit)) && typeFits(lit)) return lit;
+    if (lit === null) return {}; // two fields claim one value: not guessed, the run asks
+    if (usable(lit)) return { value: lit, source: "literal" };
   }
-  if (given) return given.answer;
-  if (digits) {
+  if (given && (!numeric || usable(given.answer))) return { value: given.answer, source: "answer" };
+  // A goal run types a page example only where made-up data is allowed at all (a required field of a form): a number box, a filter or an optional box asks.
+  if (digits && (!f.strict || madeValueAllowed(f))) {
     const num = /^(?:e\.?g\.?\s*)?(\d+)$/i.exec((f.placeholder ?? "").trim())?.[1];
-    if (num && fits(num)) return num;
+    if (num && fits(num)) return { value: num, source: "placeholder" };
   }
   const v = formFieldValue(f);
-  return !digits || fits(v) ? v : undefined;
+  if (digits && !fits(v)) return {}; // code's own value would not fit this format: the run asks
+  return f.strict && !madeValueAllowed(f) ? { source: "made" } : { value: v, source: "made" };
 }
 
+export const fieldValue = (goal: string, answers: { question: string; answer: string }[], f: FieldFacts): string | undefined => fieldValueFrom(goal, answers, f).value;
+
 /**
- * fieldValue with the site's pattern checked by the browser, which already runs it for every person typing in that box.
+ * fieldValueFrom with the site's pattern checked by the browser, which already runs it for every person typing in that box.
  * Only the values code makes are checked; a check slower than half a second counts as "does not fit", so the person is asked.
  */
-export async function pageFieldValue(page: Page, goal: string, answers: { question: string; answer: string }[], f: FieldFacts) {
-  if (!f.pattern) return fieldValue(goal, answers, f);
+export async function pageFieldValueFrom(page: Page, goal: string, answers: { question: string; answer: string }[], f: FieldFacts): Promise<FieldValueResult> {
+  if (!f.pattern) return fieldValueFrom(goal, answers, f);
   const tried: string[] = [];
-  fieldValue(goal, answers, { ...f, patternFits: v => { tried.push(v); return false; } });
+  fieldValueFrom(goal, answers, { ...f, patternFits: v => { tried.push(v); return false; } });
   const ok = await Promise.race([
     page.evaluate(([pattern, values]) => values.filter(v => { const i = document.createElement("input"); i.pattern = pattern; i.value = v; return !i.validity.patternMismatch; }), [f.pattern, tried] as const).catch(() => [] as string[]),
     new Promise<string[]>(r => setTimeout(() => r([]), 500)),
   ]);
-  return fieldValue(goal, answers, { ...f, patternFits: v => ok.includes(v) });
+  return fieldValueFrom(goal, answers, { ...f, patternFits: v => ok.includes(v) });
 }
+export const pageFieldValue = async (page: Page, goal: string, answers: { question: string; answer: string }[], f: FieldFacts): Promise<string | undefined> => (await pageFieldValueFrom(page, goal, answers, f)).value;
 
 /** What the person answered during this run. */
 export const answersIn = (ctx: Ctx) => ctx.state.answers.map(a => a.answer);
@@ -240,7 +284,9 @@ export function askWhichOption(ctx: Ctx, name: string, labels: string[]) {
   ctx.state.detail = "";
 }
 
-export type FormPlanned = { role: string; name: string; purpose: string; kind: string; token: string; required: boolean; group?: string; facts: FieldFacts; adjacentLabel?: true };
+export type FormPlanned = { role: string; name: string; purpose: string; kind: string; token: string; required: boolean; group?: string; facts: FieldFacts; adjacentLabel?: true;
+  /** origin + path of the page this field was planned on: a field left on another page is no longer to be filled. */
+  at?: string };
 
 /** Resolve a real, unnamed control through the short label immediately before it or its wrapper.
  * Require a unique CSS address so the saved Playwright step can repeat the same lookup. */
@@ -263,6 +309,8 @@ export type FormRunState = {
   filled: string[];
   /** Lists the goal never names, refused at plan time: shown in the progress so the next plan of them is not the same turn again. */
   skipped: string[];
+  /** Per planned field (role|name): how many answers the person had given when it was last filled; a later answer that names it refills it. */
+  marks?: Record<string, number>;
   expect: string;
   submits: number;
   waited: boolean;
@@ -323,19 +371,24 @@ export async function judgeSubmission(page: Page, form: FormRunState): Promise<{
 /** The listed native file input whose label is `name`. */
 const fileNamed = (files: FileInput[], name: string) => files.find(x => x.label.trim().toLowerCase() === name.trim().toLowerCase());
 type FileInput = { id: string; label: string; accept: string; required: boolean; handle: ElementHandle };
-const describeField = (el: Element) => {
+export const describeField = (el: Element) => {
   const input = el as HTMLInputElement;
+  // In a form: the owner (the form attribute counts) or a form ancestor, also across shadow roots (host after host). No inner function: see the TD-40 note below.
+  let inForm = !!input.form;
+  for (let at: Element | null = el; at && !inForm; ) { if (at.closest("form")) inForm = true; const root = at.getRootNode(); at = root instanceof ShadowRoot ? root.host : null; }
   const tag = el.tagName.toLowerCase();
   const type = tag === "textarea" || tag === "select" ? tag : (el.getAttribute("type") || (tag === "input" ? "text" : "other")).toLowerCase();
   return {
     type, required: input.required === true || el.getAttribute("aria-required") === "true",
     maxLength: input.maxLength > 0 ? input.maxLength : undefined, minLength: input.minLength > 0 ? input.minLength : undefined, min: input.min || undefined, max: input.max || undefined,
     locked: input.disabled === true || input.readOnly === true,
-    inForm: !!el.closest("form"),
+    inForm,
     secret: (el as unknown as { __tbSecret?: boolean }).__tbSecret === true || type === "password"
       || /(^|\s)(current-password|new-password|one-time-code|cc-csc|cc-number)(\s|$)/i.test(el.getAttribute("autocomplete") || ""),
     group: input.name || el.closest("[role=radiogroup]")?.id || "",
     placeholder: el.getAttribute("placeholder") || undefined, inputMode: el.getAttribute("inputmode") || undefined, pattern: el.getAttribute("pattern") || undefined,
+    // An explicit role on the element ("spinbutton" on a text input makes it a number box) and the browser's own autofill hint.
+    role: el.getAttribute("role") || undefined, autocomplete: el.getAttribute("autocomplete") || undefined,
   };
 };
 const typeable = new Set(["text", "email", "tel", "url", "number", "search", "date", "time", "textarea", "other"]);
@@ -374,9 +427,38 @@ export function fillFormHandler(
   let stage: PdfTrialReport["stage"] = "locate_record_or_upload";
   /** What the model needs to hear after each field action, so it does not plan again. */
   /** Nothing left to do for this field: filled, refused, or a radio whose group already has its tick. */
-  const done = (p: FormPlanned) => { const f = form(); const ticked = (o: FormPlanned) => f.filled.includes(keyOf(o.role, o.name)) && !f.skipped.includes(o.name);
+  /** Origin + path (no trailing slash), plus the route of a hash-routed app ("#/step2"); a plain "#section" anchor is the same page. */
+  const here = () => { try { const u = new URL(page.url()); return u.origin + (u.pathname.replace(/\/+$/, "") || "") + (/^#!?\//.test(u.hash) ? u.hash : ""); } catch { return ""; } };
+  /** Planned fields that were planned on another page and no longer resolve here: refreshed each turn in `prepare`. */
+  const gone = new Set<string>();
+  const handled = (p: FormPlanned) => { const f = form(); const ticked = (o: FormPlanned) => f.filled.includes(keyOf(o.role, o.name)) && !f.skipped.includes(o.name);
     return ticked(p) || f.skipped.includes(p.name) || (p.kind === "radio" && !!p.group && f.plan.some(o => o.kind === "radio" && o.group === p.group && ticked(o))); };
+  const done = (p: FormPlanned) => handled(p) || gone.has(keyOf(p.role, p.name));
   const liveField = (r: { role: string; name: string }) => page.getByRole(r.role as "textbox", { name: r.name, exact: true });
+  /** A field planned on another page counts as gone only when the URL differs AND the field no longer resolves here (a client-side route change keeps the same form). */
+  const refreshGone = async () => {
+    gone.clear();
+    const now = here();
+    for (const p of form().plan) {
+      if (p.at === undefined || p.at === now) continue;
+      try {
+        const live = p.adjacentLabel ? (await adjacentFieldAddress(page, p) ? 1 : 0) : await liveField(p).count();
+        if (live === 0) gone.add(keyOf(p.role, p.name));
+      } catch { /* the page is mid-navigation: not gone yet, the next turn asks again */ }
+    }
+  };
+  /** An answer that names a field already filled replaces its value: the field is refilled from it. Marks are per field, so an answer is read once. */
+  const refreshAnswered = (ctx: Ctx) => {
+    const f = form(); const answers = ctx.state.answers;
+    for (const p of f.plan) {
+      const key = keyOf(p.role, p.name); const mark = f.marks?.[key];
+      if (mark === undefined || mark >= answers.length || !f.filled.includes(key) || p.facts.secret || !typeable.has(p.kind)) continue;
+      f.marks![key] = answers.length;
+      if (!answers.slice(mark).some(a => labelParts(p.name).some(l => wordIn(l, a.answer)))) continue;
+      const r = fieldValueFrom(run.task.goal, answers, p.facts);
+      if (r.source === "answer" && r.value !== undefined && r.value !== p.token) { f.filled = f.filled.filter(k => k !== key); p.token = r.value; }
+    }
+  };
   const emailInForm = async (owner: JSHandle) => {
     const f = form();
     const matches = [];
@@ -469,7 +551,8 @@ export function fillFormHandler(
     requestEmailCorrection,
     correctionTarget(label, byEmail) {
       const open = form().plan.filter(p => !p.facts.secret && typeable.has(p.kind));
-      const named = (l: string) => open.filter(p => p.name.trim().toLowerCase() === l.toLowerCase());
+      // Through labelParts: a reply's "Min price" names the field "Min price (X)" (a bracketed hint is not part of the name).
+      const named = (l: string) => open.filter(p => labelParts(p.name).some(x => x.toLowerCase() === l.trim().toLowerCase()));
       let matches = named(label);
       // Describing words in the PERSON'S reply label ("the current email") are not part of a field name; a word list over their own reply, never page text. Accept only a single match.
       if (matches.length === 0) matches = named(label.replace(/^(?:(?:the|current|existing|old|present|new)\s+)+/i, ""));
@@ -481,6 +564,13 @@ export function fillFormHandler(
       return { action: "fill", role: p.role, name: p.name };
     },
     async plannedFieldAddress(control) {
+      // A goal run's click on a "button" the page has no button or link role for (a pointer-cursor element with no role). Explore has its own gated rule.
+      if (control.action === "click" && control.role === "button") {
+        if (run.task.kind === "explore" || !goalClicks()) return undefined;
+        const named = { name: control.name, exact: true };
+        if (await page.getByRole("button", named).or(page.getByRole("link", named)).count() > 0) return undefined;
+        return markGenericClick(page, control.name);
+      }
       if (!goalVisibleFieldLabels() || (control.action !== "fill" && control.action !== "select")) return undefined;
       const planned = form().plan.find(p => p.role === control.role && p.name === control.name && p.adjacentLabel);
       return planned ? adjacentFieldAddress(page, planned) : undefined;
@@ -489,7 +579,7 @@ export function fillFormHandler(
       const f = form();
       stage = f.submits ? "confirm_upload" : f.uploadedName ? "submit_file" : "locate_record_or_upload";
     },
-    async prepare() { /* nothing to wait for */ },
+    async prepare() { await refreshGone(); },
     /** A plain click on a submit button posts the form too: it may not leave the authorized site. */
     async guardClick(_ctx, target) {
       const facts = await target.evaluate(submitFacts);
@@ -522,8 +612,9 @@ export function fillFormHandler(
       return true;
     },
 
-    async codeFill() {
+    async codeFill(ctx?: Ctx) {
       const f = form();
+      if (ctx) refreshAnswered(ctx);
       for (const p of f.plan) {
         if (done(p)) continue;
         const action = p.kind === "select" ? "select" : p.kind !== "other" && typeable.has(p.kind) ? "fill" : undefined;
@@ -577,15 +668,16 @@ export function fillFormHandler(
       })));
     },
 
-    prompt(_ctx, files) {
+    prompt(ctx, files) {
       const f = form();
+      refreshAnswered(ctx);
       const playbook = skillFor("fill_form");
       return {
         locate: playbookRules(playbook, "Locate"),
         navigate: playbookRules(playbook, "Navigate"),
         act: playbookRules(playbook, "Act"),
         observed: ["Native file inputs: " + JSON.stringify(files.map(({ handle: _handle, ...d }) => d))],
-        progress: { planned: f.plan.map(p => p.name), skipped: f.skipped.length ? f.skipped : undefined, filled: f.filled.map(k => k.split("|")[1]), uploaded: f.uploadedName, submits: f.submits },
+        progress: { planned: f.plan.filter(p => !gone.has(keyOf(p.role, p.name)) || f.filled.includes(keyOf(p.role, p.name))).map(p => p.name), skipped: f.skipped.length ? f.skipped : undefined, filled: f.filled.map(k => k.split("|")[1]), uploaded: f.uploadedName, submits: f.submits },
       };
     },
 
@@ -598,6 +690,8 @@ export function fillFormHandler(
         const missing: string[] = [];
         const fileFields: string[] = [];
         const unasked: string[] = [];
+        const searchBoxes: string[] = [];
+        const skillSearches = (() => { try { return skillFor(run.task.kind ?? "fill_form").tools.includes("search"); } catch { return false; } })();
         const known = action.fields.every(x => f.plan.some(p => keyOf(p.role, p.name) === keyOf(x.role, x.name)));
         for (const field of action.fields) {
           let control = page.getByRole(field.role, { name: field.name, exact: true });
@@ -608,19 +702,33 @@ export function fillFormHandler(
             control = page.locator(address);
             adjacentLabel = true;
           }
-          const info = await control.evaluate(describeField);
+          // A search box by structure (type, role, an enclosing search landmark, through shadow roots): one fact, one source (guards.ts SEARCH_STRUCTURE).
+          const info = { ...await control.evaluate(describeField), searchBox: await control.evaluate(SEARCH_STRUCTURE).catch(() => false) };
           if (info.type === "file") { fileFields.push(field.name); continue; }
           // A secret box is never asked for here: the answer would reach the action log, the model and the facts.
           if (info.type === "password" || info.secret || info.locked) { missing.push(field.name); continue; }
-          // An optional list (select or combobox) outside any form that the goal never names ("Sort products") is not part of the task.
-          if (!info.required && !info.inForm && (info.type === "select" || field.role === "combobox") && !labelParts(field.name).some(l => valuesNamed(run.task.goal, l).after.length)) { unasked.push(field.name); if (!f.skipped.includes(field.name)) f.skipped.push(field.name); continue; }
+          const strict = run.task.kind !== "explore";
+          // An optional list (select or combobox) that the goal never names. Explore leaves one outside any form alone. A goal run leaves one inside a form alone
+          // (silently: optional, no value given) and plans one outside a form, so the person is asked which option to use: a filter is never chosen by code.
+          if (!info.required && (strict ? info.inForm : !info.inForm) && (info.type === "select" || field.role === "combobox") && (!goalNamesField(field.name, run.task.goal, state.answers) || (strict && leftEmpty(state.answers, field.name)))) { unasked.push(field.name); if (!f.skipped.includes(field.name)) f.skipped.push(field.name); continue; }
           const siblings = [...action.fields.map(x => x.name), ...f.plan.map(p => p.name)].filter(n => n !== field.name);
-          const facts: FieldFacts = { ...info, label: field.name, purpose: field.purpose, siblings, ...(goalLiterals() && run.task.kind !== "explore" ? { literals: true } : {}) };
+          const facts: FieldFacts = { ...info, role: info.role ?? field.role, label: field.name, purpose: field.purpose, siblings, ...(goalLiterals() && strict ? { literals: true } : {}), ...(strict ? { strict: true } : {}) };
           const fixed = await fixedText?.(ctx, control, field.name);
+          const got: FieldValueResult = !typeable.has(info.type) ? {} : fixed === undefined ? await pageFieldValueFrom(page, run.task.goal, state.answers, facts) : { value: fixed ?? undefined, source: "answer" };
+          // A search box is always searched through the search action when this skill has it, so a search is recorded as one. Code pins the query in the loop:
+          // every word of it must come from the goal or the person (loop.ts queryPinned); a value they gave is named here.
+          if (strict && (info.searchBox || field.role === "searchbox") && skillSearches) { searchBoxes.push(field.name + (got.value !== undefined && (got.source === "goal" || got.source === "literal" || got.source === "answer") ? "\u0000" + got.value : "")); continue; }
+          const token = got.value ?? "";
+          // A goal run never makes up data for an optional text box. Inside a form it is left alone, silently (optional, no value given). Outside a form it may be
+          // the goal's own field (a filter), so it is planned with no value: the run asks, with "Leave it empty" as one answer. A number box or a required field asks too.
+          if (strict && typeable.has(info.type) && got.value === undefined && got.source === "made" && !info.required && !isNumericField(facts) && (info.inForm ? !goalNamesField(field.name, run.task.goal, state.answers) || leftEmpty(state.answers, field.name) : leftEmpty(state.answers, field.name))) {
+            unasked.push(field.name); if (!f.skipped.includes(field.name)) f.skipped.push(field.name); continue;
+          }
+          if (typeable.has(info.type) && got.value !== undefined) f.skipped = f.skipped.filter(n => n !== field.name);
           const planned: FormPlanned = {
             role: field.role, name: field.name, purpose: field.purpose, kind: info.type, required: info.required, group: info.group, facts,
             ...(adjacentLabel ? { adjacentLabel } : {}),
-            token: typeable.has(info.type) ? (fixed === undefined ? await pageFieldValue(page, run.task.goal, state.answers, facts) : fixed) ?? "" : "",
+            token, at: here(),
           };
           f.plan = f.plan.filter(p => keyOf(p.role, p.name) !== keyOf(field.role, field.name)).concat(planned);
           names.push(field.name);
@@ -639,7 +747,13 @@ export function fillFormHandler(
           }
         }
         const fileHint = fileFields.length ? " " + fileFields.join(", ") + " is a file input: use upload_input with its id from Native file inputs, never plan it." : "";
-        if (!names.length && unasked.length && !missing.length && !fileFields.length) { ctx.note(unasked.map(n => '"' + n + '"').join(", ") + " is not part of the goal. Do not plan it; " + (f.plan.some(p => !f.filled.includes(keyOf(p.role, p.name))) ? next() : "there is nothing to fill on this screen, so click the control for the next goal step instead.")); return "continue"; }
+        const searchHint = searchBoxes.map(n => { const [name, value] = n.split("\u0000"); return '"' + name + '" is a search box: use search' + (value !== undefined ? " with the query " + JSON.stringify(value) + "." : " with the words the goal searches for.") ; }).join(" ");
+        if (!names.length && (unasked.length || searchHint) && !missing.length && !fileFields.length) {
+          const pending = f.plan.some(p => !done(p));
+          ctx.note(((unasked.length ? unasked.map(n => '"' + n + '"').join(", ") + " is optional and has no value, so it stays empty; " : "") + (searchHint ? searchHint + " " : "")
+            + (pending ? next() : unasked.length ? "there is nothing to fill on this screen, so click the control for the next goal step instead." : "")).trim());
+          return "continue";
+        }
         if (!names.length) {
           ctx.didNotResolve((fileHint || (goalVisibleFieldLabels()
             ? "I could not uniquely match the planned labels to editable fields. Use the exact field labels or take control."
@@ -647,7 +761,7 @@ export function fillFormHandler(
           return "continue";
         }
         state.actions.push("Planned " + names.length + " field" + (names.length === 1 ? "" : "s") + ": " + names.join(", ") + ".");
-        ctx.note("The plan is saved." + (missing.length ? " These are not fillable fields on this screen: " + missing.join(", ") + "." : "") + fileHint + " " + next());
+        ctx.note("The plan is saved." + (missing.length ? " These are not fillable fields on this screen: " + missing.join(", ") + "." : "") + fileHint + (searchHint ? " " + searchHint : "") + " " + next());
         return "continue";
       }
 
@@ -668,6 +782,7 @@ export function fillFormHandler(
         if (fileInput) return attach(ctx, fileInput, fileInput.label);
         if (!planned) { ctx.note('"' + control.name + '" is not in the plan. Send a plan that includes it first.'); return "continue"; }
         const correction = control.action === "fill" ? ctx.fieldCorrection : undefined;
+        if (correction === undefined) refreshAnswered(ctx);
         if (f.filled.includes(key) && correction === undefined) { ctx.note('"' + control.name + '" is already filled. ' + next()); return "continue"; }
         // One answer per radio group, and the goal's own choice wins: never tick "Male" over a goal's "gender Female".
         if (planned.kind === "radio" && planned.group) {
@@ -708,6 +823,7 @@ export function fillFormHandler(
             }
             planned.token = correction;
             if (!f.filled.includes(key)) f.filled.push(key);
+            (f.marks ??= {})[key] = state.answers.length;
             if (f.emailCorrection?.label === control.name) {
               if (f.submitButton && f.submitForm && f.submitUrl === page.url()) {
                 ctx.retryCorrectedForm = { button: f.submitButton, form: f.submitForm };
@@ -728,8 +844,13 @@ export function fillFormHandler(
           const fixed = await fixedText?.(ctx, target!, control.name);
           if (fixed !== undefined) planned.token = fixed ?? "";
           if (fixed === undefined && !planned.token && typeable.has(planned.kind)) planned.token = await pageFieldValue(page, run.task.goal, state.answers, planned.facts) ?? "";
+          if (!planned.token && typeable.has(planned.kind) && !planned.required && leftEmpty(state.answers, control.name)) {
+            if (!f.skipped.includes(control.name)) f.skipped.push(control.name);
+            ctx.note('"' + control.name + '" stays empty, as you said. ' + next());
+            return "continue";
+          }
           if (!planned.token && typeable.has(planned.kind)) {
-            state.question = { kind: "ask", text: 'What should I type in "' + control.name + '"?', options: [] };
+            state.question = { kind: "ask", text: 'What should I type in "' + control.name + '"?', options: planned.required ? [] : [LEAVE_EMPTY] };
             state.status = "needs_input";
             state.detail = "";
             return "return";
@@ -744,7 +865,8 @@ export function fillFormHandler(
         } else if (control.action === "select") {
           const options = planned.kind === "select" ? await target!.evaluate((el: HTMLSelectElement) =>
             Array.from(el.options, o => ({ value: o.value, label: o.label || o.textContent || "", disabled: o.disabled }))) : [];
-          const pick = chooseOption(options, run.task.goal, answersIn(ctx), control.name);
+          // A goal run's code takes "the first option" only for a required list of a form; a filter or an optional list is the person's to choose.
+          const pick = chooseOption(options, run.task.goal, answersIn(ctx), control.name, !planned.facts.strict || (!!planned.required && !!planned.facts.inForm));
           if (pick.ask?.length) { askWhichOption(ctx, control.name, pick.ask); return "return"; }
           const option = pick.option;
           if (!option) { ctx.note('"' + control.name + '" is not a list with options. Use click for a custom list.'); return "continue"; }
@@ -755,6 +877,7 @@ export function fillFormHandler(
           await ctx.emit({ kind: "check", role: control.role, name: control.name });
         }
         if (!f.filled.includes(key)) f.filled.push(key);
+        (f.marks ??= {})[key] = state.answers.length;
         if (ctx.screen) {
           const seen = (f.screens ??= {})[ctx.screen] ??= [];
           if (!seen.some(r => keyOf(r.role, r.name) === key)) seen.push({ role: control.role, name: control.name, purpose: planned.purpose, kind: planned.kind });
@@ -769,7 +892,7 @@ export function fillFormHandler(
       const unfilled = [...facts.emptyRequired];
       for (const p of f.plan) {
         const live = page.getByRole(p.role as "textbox", { name: p.name, exact: true });
-        if (p.required && !done(p) && !unfilled.includes(p.name) && await live.count() === 1 && await live.isVisible()) unfilled.push(p.name);
+        if (p.required && !handled(p) && !unfilled.includes(p.name) && await live.count() === 1 && await live.isVisible()) unfilled.push(p.name);
       }
       if (facts.fileRequired && !run.file) { state.status = "needs_pdf"; state.detail = "Choose the file this form requires."; return "return"; }
       const refusal = submitRefusal({ inForm: facts.inForm, sameOrigin: postsToSite(facts.action), unfilled, fileWaiting: facts.fileEmpty && !!run.file && !f.uploadedName });

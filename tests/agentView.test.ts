@@ -10,7 +10,7 @@ withAllFlags(); // Sprint 4 as built: the four AGENT_* flags are on for this fil
 
 /** Sprint 4 slice 2: the model sees a narrower screen and what changed. Real pages on 127.0.0.1, a scripted chooser that records every prompt. */
 const links = (n: number, tag = "L") => Array.from({ length: n }, (_, i) => `<li><a href="#${tag}${i}">${tag}link number ${i}</a></li>`).join("");
-const FIELDS = `<label for="a">Full name</label><input id="a"><label for="b">Email address</label><input id="b"><label for="c">Phone number</label><input id="c">`;
+const FIELDS = `<label for="a">Full name</label><input id="a" required><label for="b">Email address</label><input id="b" required><label for="c">Phone number</label><input id="c" required>`;
 const secret = "hunter2secret";
 const PAGES: Record<string, string> = {
   "/dialog": `<h1>Shop</h1><p>Page behind text</p><ul>${links(100)}</ul><dialog id="d"><h2>Sign up</h2><label for="e">Your email</label><input id="e"><button type="button">Save it</button><button type="button">Dismiss</button></dialog><script>document.getElementById("d").showModal();</script>`,
@@ -23,7 +23,7 @@ const PAGES: Record<string, string> = {
   "/two": `<h1>Second page</h1><button type="button">Back</button>`,
   "/echo": `<h1>Cart</h1><input type="password" value="${secret}" style="display:none"><button type="button" onclick="document.body.insertAdjacentHTML('beforeend','<p>Card ${secret} on file</p>')">Show</button>`,
   "/cont": `<h1>Applicant details</h1><form id="f" novalidate>${FIELDS}<button type="submit">Save</button></form><p>Footer paragraph</p><button type="button" onclick="document.body.innerHTML='<h1>All done</h1>'">Continue</button>`,
-  "/pay": `<h1>Pay</h1><form id="f" novalidate><label for="a">Full name</label><input id="a"><button type="submit">Pay now</button></form><script>document.getElementById("f").onsubmit=function(e){e.preventDefault();document.body.insertAdjacentHTML("beforeend",'<p role="alert">Payment failed</p><p>Receipt ready</p>');};</script>`,
+  "/pay": `<h1>Pay</h1><form id="f" novalidate><label for="a">Full name</label><input id="a" required><button type="submit">Pay now</button></form><script>document.getElementById("f").onsubmit=function(e){e.preventDefault();document.body.insertAdjacentHTML("beforeend",'<p role="alert">Payment failed</p><p>Receipt ready</p>');};</script>`,
   "/cart": `<main id="app"></main><script>
 function show(){var h=location.hash;document.getElementById("app").innerHTML=h==="#/menu"?'<h1>Menu</h1><button id="b" type="button">Back to cart</button>':'<h1>Cart</h1><section><div>₹136 more, minimum ₹150 order</div><button type="button" id="m">Add more</button></section>';
  var b=document.getElementById("b"),m=document.getElementById("m");if(b)b.onclick=function(){location.hash="#/cart";};if(m)m.onclick=function(){location.hash="#/menu";};}

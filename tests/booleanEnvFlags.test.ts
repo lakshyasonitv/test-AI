@@ -164,6 +164,11 @@ describe("boolean env flag boot guard", () => {
           for (const m of src.matchAll(/\benv\.([A-Z0-9_]+)\s*(?:===|!==)\s*"(?:true|false)"/g)) {
             found.add(m[1]);
           }
+          // The default-on flags are read through onByDefault("NAME") (src/llm/agentFlags.ts).
+          for (const m of src.matchAll(/\bonByDefault\("([A-Z0-9_]+)"\)/g)) {
+            // AGENT_GOAL_CLICKS and AGENT_ACTION_CACHE are deliberately unregistered: they have always accepted 1/true/on/yes, which the true/false guard would refuse.
+            if (m[1] !== "AGENT_GOAL_CLICKS" && m[1] !== "AGENT_ACTION_CACHE") found.add(m[1]);
+          }
         }
       };
       walk(fileURLToPath(new URL("../src", import.meta.url)));

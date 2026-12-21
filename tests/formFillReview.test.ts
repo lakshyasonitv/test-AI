@@ -14,6 +14,10 @@ import { runAgentTask, settlePage, type AgentSkill, type SkillHandler } from "..
 import { skillFor } from "../src/agent/skills.js";
 import { fillFormHandler, newFormState } from "../src/agent/skills/fillForm.js";
 import { trialState } from "../src/stages/liveStoreTrial.js";
+import { withFlags } from "./sprint4Flags.js";
+
+// AGENT_ACTION_CACHE is on when unset since 2026-12-19; these tests exercise the handler without it, so it is off explicitly.
+withFlags();
 
 /**
  * Sprint 0 review findings for the fill-form skill, each as a "broken twin": a page that must NOT pass

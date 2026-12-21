@@ -3,8 +3,9 @@ import { isEnvValueRef, kindOfEnvVar } from "../stages/credentials.js";
 import type { SiteModel } from "./siteModel.js";
 import { digestOf } from "./testPlan.js";
 import { screenNames } from "./screenName.js";
+import { onByDefault } from "../llm/agentFlags.js";
 
-export const newTestSiteMapEnabled = () => process.env.NEW_TEST_SITE_MAP_ENABLED === "true";
+export const newTestSiteMapEnabled = () => onByDefault("NEW_TEST_SITE_MAP_ENABLED");
 
 const sameOrigin = (url: string, origin: string): boolean => {
   try { return new URL(url).origin === origin; } catch { return false; }

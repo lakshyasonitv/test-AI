@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agentAction, describeActions } from "../src/agent/actions.js";
 import {
-  assertLinkInOrigin, assertSearchControl, clickRefusal, clickRefused, FailureTracker, InvalidReplies, isUniqueVisible, leavesOrigin, tickState, backNamed,
+  assertLinkInOrigin, assertSearchControl, clickRefusal, clickRefused, controlPath, goalClickPath, FailureTracker, InvalidReplies, isUniqueVisible, leavesOrigin, tickState, backNamed,
 } from "../src/agent/guards.js";
 
 const origin = "https://app.example.com";
@@ -14,7 +14,14 @@ describe("click guard", () => {
     "allows %s %s", (role, name) => expect(clickRefused(role, name)).toBe(false));
   it("refuses a role that is not navigation", () => {
     expect(clickRefused("textbox", "Done")).toBe(true);
+    expect(clickRefused("checkbox", "Files")).toBe(true);
     expect(clickRefused("combobox", "Files")).toBe(true);
+  });
+  it("a goal run never clicks a combobox (it would pick a filter value unasked); explore's opt-in lets one open", () => {
+    expect(controlPath("combobox", "Files", false)).toBe("refuse");
+    expect(goalClickPath("combobox", "Files", false)).toBe("refuse");
+    expect(controlPath("combobox", "Files", false, false, true)).toBe("click");
+    expect(controlPath("combobox", "Delete everything", false, false, true)).toBe("refuse");
   });
   it("words the refusal the way the prompt tests pin", () => {
     expect(clickRefusal("Cancel upload", "PDF upload task")).toBe(

@@ -1,5 +1,7 @@
 # Progress - where we are
 
+*Update 2026-12-21 17:15: Lottery+Flipkart generic batch DONE, reviewed twice, live-tested ($0.11, no junk values, no false pass), cassettes fresh; uncommitted, waiting for commit OK; 5 live findings next. 15:20 (verify + re-review switched to parallel). 14:50: batch done + reviewed (14 findings); fix round wf_95f3d696-66a finishing, then verify, re-review, cassettes, capped live tests. Earlier 12:40: reader fix done (Lottery 13 controls live); batch builders B + A1 done, A2 running, then verify + review + small fix round + capped live tests ($0.20). Earlier same day: Lottery (Salesforce Experience Cloud) baseline found explore reads 0 controls and says passed (GID/getElementById on synthetic shadow). User: fix the Lottery batch BEFORE cost options 1/2; EXPLORE_DEEP_DOM default ON; made-up data only for form goals. Flipkart 9 fixes done (unreviewed); reader-fix workflow wf_eab14e25-917 running. All uncommitted. Start here: journal/2026-12-19.md, Session (2026-12-21).*
+
 *Update 2026-12-18: review fixes for main (f48b8d2) done and tested on lakshya/release-agentic-api-react, uncommitted: misread replies, generalized LMS checks (recordCheck.ts), Jira prompt, scrub parity, planner quotes, README/.env.example, TD-231, 3 cassettes re-recorded. Waiting for commit/push OK. See journal/2026-12-18.md Session 3.*
 
 *Update 2026-12-18: saved persona logins and suite "Run as" built on top of main's personas behind SAVED_PERSONAS_ENABLED (D-103, TD-229), on branch vaibhav/friendly-euler-absxxa. The first persona design (own table, own flag) was set aside after main gained personas and the sealed project login. Offline tests and a stubbed-API browser check pass; no live org run; the run_as migration is written, not applied. Open as PR lakshyasonitv/test-AI#24. See journal/2026-12-18.md.*
@@ -112,7 +114,7 @@ sign-in (TD-205). Open gaps are TD-204..TD-211. See journal/2026-12-01.md.*
 ---
 project: Testbench
 status: active
-last_log: 2026-12-18
+last_log: 2026-12-21
 ---
 
 # Progress — where we are
@@ -130,7 +132,7 @@ Previous state before the local main update:
 
 ## Start here next time
 
-0. *2026-12-18, release branch `lakshya/release-agentic-api-react` (771eeca, 748fc31, 8555336, 6d27b31 pushed):* user can try EXPLORE_DEPTH_FIRST=true locally (restart between explore runs). Then rerun the saved-map LMS reminder test on the new map (date cells now recorded). Open: list items 3, 6; stronger suggested-case checks; goal-run rollback; icon-only buttons; Azure flags. Merge with main conflicts only in journal 2026-12-18.md.
+0. *2026-12-19: main = 9e9a0cc (deployed). Uncommitted and fully verified on lakshya/release-agentic-api-react: HEAL_KEEP_CHECKS (D-104), 17 flags default ON (onByDefault), GOAL_REPLAY_OFFER (src/server/goalReplay.ts, IR meta.goal, AgenticPage offer); cassettes re-recorded with default-on flags TRUE.* Next: review that batch, full vitest alone, re-record cassettes with the new defaults (default-on flags true, others false), ask to commit. Teammate still to run the az flag command (only needed now for flags that stay default off). Open: goal-run tokens on the run page, Log Analytics, deploy kills running runs, CI merge gate, saved-personas migration.
 1. Run local tests / UI check on `feat/test-drive` with `TRIAL_RUN_ENABLED=true` (or off to confirm baseline).
 2. *From main:* `applyCredentials` password leak fixed in default path (TD-222); API tests next items (per-role permissions, 200 records, duplicate rules, OpenAPI import).
 

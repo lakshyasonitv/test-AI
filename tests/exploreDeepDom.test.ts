@@ -20,7 +20,8 @@ beforeEach(async () => { await page.goto("about:blank"); await page.setContent(P
 afterEach(() => { delete process.env.EXPLORE_DEEP_DOM; });
 
 describe("EXPLORE_DEEP_DOM", () => {
-  it("flag off: shadow content and frames are invisible, exactly as before", async () => {
+  it("flag off (EXPLORE_DEEP_DOM=false; it is on by default): shadow content and frames are invisible, exactly as before", async () => {
+    process.env.EXPLORE_DEEP_DOM = "false";
     expect(deepDom()).toBe(false);
     const f = await readFacts(page);
     expect(f.fields).toEqual([]);

@@ -1,11 +1,12 @@
 import type { ElementHandle, JSHandle, Locator, Page } from "playwright";
-import { actionJsonSchema, agentAction, controlRoles, describeActions, fromReply, targetKinds, type AgentAction } from "./actions.js";
+import { actionJsonSchema, agentAction, controlRoles, describeActions, fieldRoleMisuse, fromReply, targetKinds, type AgentAction } from "./actions.js";
 import { changeBlock, compactView, formView } from "./view.js";
 import { actionCache, exploreOpeners, goalClickHints, goalClicks, goalScrollRecovery, narrowView, PLAN_EFFORT, ROUTINE_EFFORT, strictAnswer, turnEffort } from "../llm/agentFlags.js";
-import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, assertSearchControl, clickRefusal, clickRefused, controlPath, goalClickPath, goalNameRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState } from "./guards.js";
+import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, clickRefusal, clickRefused, controlPath, goalClickPath, goalNameRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState, isDisabled, SEARCH_STRUCTURE, searchControlRefusal } from "./guards.js";
 import { holdSubmit, PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion, type PurchaseHit } from "./purchaseGuard.js";
 import type { Skill } from "./skills.js";
 import { controlIdentity } from "./identity.js";
+import { genericReplayAddress } from "./genericClick.js";
 import { scrollGoal } from "./goalScroll.js";
 import { installSecretWatch, markSecrets, redactDeep, redactSecrets, secretValuesOf } from "./secrets.js";
 import { waitForNetworkSettle, waitForScreenSettle } from "../stages/networkSettle.js";
@@ -89,12 +90,28 @@ export function fieldCorrectionOf(answer: string): { label: string; value: strin
   const text = answer.trim();
   const emailRetry = /^(?:please\s+)?fill\s+it\s+(?:to|with|as)\s+([^\s@]+@[^\s@]+\.[^\s@]+)\s+and\s+remove\s+the\s+current\s+email(?:\s+please)?[.!]?$/i.exec(text);
   if (emailRetry) return { label: "Email", value: emailRetry[1] };
-  const parts = /^(?:please\s+)?(?:replace|update|change|set|fill)\s+(?:the\s+)?(.+?)\s+(?:with|to|as)\s+(.+)$/i.exec(text);
-  if (!parts) return undefined;
-  const label = parts[1].replace(/\s+(?:field|box)$/i, "").replace(/^["“](.+)["”]$/, "$1").trim();
-  const requested = parts[2].replace(/(?:\s+only)?\s+ple+a+s+e+[.!]?$/i, "").replace(/\s+only[.!]?$/i, "").trim();
-  const value = requested.replace(/^["“](.+)["”][.!]?$/, "$1");
-  return label && value ? { label, value } : undefined;
+  // "Yes, ..." / "Yes - ..." in front of an instruction is only an acknowledgement.
+  const body = text.replace(/^(?:yes|yep|yeah|sure|ok(?:ay)?)\b[\s,.:;!\-\u2013\u2014]*/i, "");
+  const clean = (label: string, requested: string) => {
+    const name = label.replace(/\s+(?:field|box|input|textbox)$/i, "").replace(/^["“'](.+)["”']$/, "$1").trim();
+    const raw = requested.replace(/(?:\s+only)?\s+ple+a+s+e+[.!]?$/i, "").replace(/\s+only[.!]?$/i, "").trim();
+    const value = raw.replace(/^["“'](.+)["”'][.!]?$/, "$1");
+    return name && value ? { label: name, value } : undefined;
+  };
+  // "VERB VALUE into|in LABEL": Type "60" into the "Min price" box. Typing verbs only; a quoted value is taken as written.
+  const valueFirst = /^(?:please\s+)?(?:type|enter|put|input|write)\s+(?:the\s+(?:value|text)\s+)?("[^"]+"|“[^”]+”|'[^']+'|.+?)\s+(?:into|in)\s+(?:the\s+)?(.+?)[.!]?$/i.exec(body);
+  // An unquoted value that starts like a description ("a valid email", "your name") is not a value.
+  if (valueFirst && (/^["“']/.test(valueFirst[1]) || !/^(?:a|an|the|any|some|your|my|his|her|their|its|this|that|valid|invalid|random|correct|wrong|new|test|sample|dummy|fake|something|anything|it|them|these|those|here|there)$/i.test(valueFirst[1].split(/\s+/)[0]))) return clean(valueFirst[2], valueFirst[1]);
+  // "VERB LABEL to|with|as VALUE": Change the Min price to 60.
+  const labelFirst = /^(?:please\s+)?(?:replace|update|change|set|fill|type|enter|put)\s+(?:the\s+)?(.+?)\s+(?:with|to|as)\s+(.+)$/i.exec(body);
+  return labelFirst ? clean(labelFirst[1], labelFirst[2]) : undefined;
+}
+
+/** Pure. A goal run searches only for words the goal or the person gave: every word (letters and digits, any case) of the query must be one of theirs. An empty query clears the box. */
+export function queryPinned(query: string, goal: string, answers: { answer: string }[]): boolean {
+  const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const given = new Set([...words(goal), ...answers.flatMap(a => words(a.answer))]);
+  return words(query).every(w => given.has(w));
 }
 
 /** A locator count that survives a navigation: the page destroys the execution context under it, so wait for the new document and ask once more; 0 when it still fails. */
@@ -127,6 +144,42 @@ export async function clickWatchingNavigation(page: Page, target: Pick<Locator, 
     clearTimeout(timer);
     await page.waitForLoadState("load", { timeout: loadWait }).catch(() => {});
   } finally { page.off("request", seen); page.off("framenavigated", navigated); }
+}
+
+/**
+ * A click on an element with no role (a script may send the browser anywhere): while it runs, the page's own navigation API cancels a
+ * navigation to another origin, so the browser never leaves the authorized site. A string, not a function: TD-40. True: the click tried to leave it.
+ */
+const BLOCK_LEAVING = new Function("origin", `
+  var nav = window.navigation;
+  if (!nav || !nav.addEventListener) return false;
+  window.__tbLeft = false;
+  window.__tbBlock = function (e) {
+    var to = ""; try { to = new URL(e.destination.url).origin; } catch (x) { to = ""; }
+    if (e.destination && to && to !== origin && /^https?:/.test(e.destination.url)) { window.__tbLeft = true; if (e.cancelable) e.preventDefault(); }
+  };
+  nav.addEventListener("navigate", window.__tbBlock);
+  return true;
+`) as (origin: string) => boolean;
+const UNBLOCK_LEAVING = new Function(`
+  var left = window.__tbLeft === true;
+  if (window.navigation && window.__tbBlock) window.navigation.removeEventListener("navigate", window.__tbBlock);
+  window.__tbBlock = undefined; window.__tbLeft = false;
+  return left;
+`) as () => boolean;
+
+export async function clickKeepingOrigin(page: Page, target: Pick<Locator, "click">, origin: string): Promise<boolean> {
+  let left = false;
+  await page.evaluate(BLOCK_LEAVING, origin).catch(() => false);
+  try { await target.click({ timeout: actionTimeout }); }
+  finally {
+    await page.waitForTimeout(150); // a script's navigation fires just after the click returns
+    left = await page.evaluate(UNBLOCK_LEAVING).catch(() => false);
+  }
+  // A browser without the navigation API (or a navigation it could not cancel) is already elsewhere: bring it back and say so.
+  let at = ""; try { at = new URL(page.url()).origin; } catch { at = ""; }
+  if (at && at !== origin && /^https?:/.test(page.url())) { await page.goBack({ timeout: actionTimeout }).catch(() => {}); return true; }
+  return left;
 }
 
 export type Verdict = PdfTrialReport["verdict"];
@@ -483,6 +536,11 @@ export async function runAgentTask(
         ctx.didNotResolve("A dialog is open; close it to reach the page.");
         return "continue";
       }
+      // A disabled control would only time out after the click's own wait: say so at once.
+      if (await isDisabled(target)) {
+        ctx.didNotResolve('The ' + control.role + ' named "' + control.name + '" is disabled. Do the step that enables it first, or choose a different control.');
+        return "continue";
+      }
       if (!await isInteractable(target, page)) {
         ctx.didNotResolve('The ' + control.role + ' named "' + control.name + '" is not interactable on screen. Choose a different control.');
         return "continue";
@@ -499,13 +557,28 @@ export async function runAgentTask(
       const enters = control.action === "search" && control.submit;
       if (control.action === "click" || control.action === "submit" || control.action === "upload" || enters) {
         const linkHref = control.role === "link" ? await target.getAttribute("href") : null;
-        const orders = await purchaseGuard(page.url(), target, control.name, enters, state.testSiteHost, linkHref);
+        const orders = await purchaseGuard(page.url(), target, control.name, enters, state.testSiteHost, linkHref, !!fieldAddress?.startsWith(TRANSIENT_ADDRESS));
         if (orders) { ctx.purchase(orders); return "return"; }
       }
 
       // A replay sees every exact role+name match, visible or not: more than one means it needs an address of its own.
       // A transient run-only mark (EXPLORE_GENERIC_CLICKABLES, TRANSIENT_ADDRESS) is how the click finds the element now; it is never a saved address (a replay finds it by role and name, then by its text).
-      ctx.identity = fieldAddress && fieldAddress.startsWith(TRANSIENT_ADDRESS) ? undefined : fieldAddress ? { role: control.role, name: control.name, css: fieldAddress }
+      const marked = !!fieldAddress && fieldAddress.startsWith(TRANSIENT_ADDRESS);
+      if (marked) {
+        // A role-less clickable is judged by everything it says, not only the name the model used (a name is its first text leaf or an aria-label), by the same words a button is judged by.
+        const whole = await target.evaluate(new Function("el", 'var w = document.createTreeWalker(el, 4), parts = [], n; while ((n = w.nextNode())) parts.push(n.nodeValue); return parts.join(" ").replace(/\\s+/g, " ").trim();') as (el: Element) => string).catch(() => "");
+        if ((control.action === "click" || control.action === "submit") && (goalNameRefused(whole) || goalNameRefused(control.name))) {
+          ctx.note(clickRefusal(control.name, task.scope));
+          return "continue";
+        }
+        // The mark is run-only. A goal run saves the step by an address a replay can find again (the exact visible text, unique), and refuses a control that has none.
+        const replayable = await genericReplayAddress(page, target, control.name);
+        if (!replayable && !handler.explores) {
+          ctx.didNotResolve('"' + control.name + '" is not a button or link, and a saved test could not find it again (its text is not unique on the page, or it has only an aria-label). Choose a different control.');
+          return "continue";
+        }
+        ctx.identity = replayable ? { role: control.role, name: control.name, css: replayable } : undefined;
+      } else ctx.identity = fieldAddress ? { role: control.role, name: control.name, css: fieldAddress }
         : await controlIdentity(page, target, control.role, control.name, dialog ? await allNamed.count() : total);
       lastTarget = target;
       lastBlockers = await blockers(page, target);
@@ -513,7 +586,7 @@ export async function runAgentTask(
       // goes down the submit path whatever the model called it, any other button down the click path; a refusal never names a tool that
       // would refuse the same control (guards.ts controlPath).
       if (handler.explores && (control.action === "click" || control.action === "submit")) {
-        let path = controlPath(control.role, control.name, await target.evaluate(submitsForm), exploreOpeners());
+        let path = controlPath(control.role, control.name, await target.evaluate(submitsForm), exploreOpeners(), true);
         // EXPLORE_TEST_SITE_REMOVE: the handler may let one row's own remove button through (ownRemove.ts); no handler hook (or the flag off): refused as before.
         if (path === "refuse" && control.action === "click" && await handler.allowOwnRemove?.(ctx, target, control)) path = "click";
         if (path === "refuse") { ctx.note(clickRefusal(control.name, task.scope)); return "continue"; }
@@ -523,7 +596,16 @@ export async function runAgentTask(
         control = { ...control, action: "submit" };
       }
       if (control.action === "search") {
-        assertSearchControl(control.role, control.name);
+        // A search box by structure (type, role, an enclosing search landmark), else by the word in its name; a refusal asks the model again, it never ends the run.
+        const refusal = searchControlRefusal(control.role, control.name, await target.evaluate(SEARCH_STRUCTURE).catch(() => false));
+        if (refusal) { ctx.didNotResolve(refusal); return "continue"; }
+        // A goal run never searches for words code or the model made up: the query comes from the goal or the person, else the person is asked.
+        if (!handler.explores && !queryPinned(control.query, task.goal, state.answers)) {
+          state.question = { kind: "ask", text: 'What should I search for in "' + control.name + '"?', options: [] };
+          state.status = "needs_input";
+          state.detail = "";
+          return "return";
+        }
         await target.fill(control.query, { timeout: actionTimeout });
         if (control.submit) await target.press("Enter", { timeout: actionTimeout });
         await ctx.emit({ kind: "search", role: control.role, name: control.name, query: control.query, submit: control.submit });
@@ -539,7 +621,7 @@ export async function runAgentTask(
         if (!handler.explores && !clickable && clickRefused(control.role, control.name)) {
           // Submit is recommended only for a control the submit path would take: a form's submit button whose name it does not refuse.
           const viaSubmit = control.role === "button" && skill.tools.includes("submit") && controlPath(control.role, control.name, submits) === "submit";
-          ctx.note(clickRefusal(control.name, task.scope) + (viaSubmit ? " To send a form, use submit with this button." : ""));
+          ctx.note(clickRefusal(control.name, task.scope) + (viaSubmit ? " To send a form, use submit with this button." : "") + (control.role === "combobox" ? " To set a list's value, use select on it." : ""));
           return "continue";
         }
         const href = control.role === "link" ? await target.getAttribute("href") : null;
@@ -556,7 +638,9 @@ export async function runAgentTask(
         repeats.before(clickKey);
         const effect = await clickEffect(page, target);
         if (handler.explores) await clickWatchingNavigation(page, target);
-        else await target.click({ timeout: actionTimeout });
+        else if (marked) {
+          if (await clickKeepingOrigin(page, target, origin)) { ctx.note('"' + control.name + '" tried to open another site, so the click was blocked. Choose a different control.'); return "continue"; }
+        } else await target.click({ timeout: actionTimeout });
         pending = { key: clickKey, digest: effect.digest, container: effect.container };
         await ctx.emit({ kind: "click", role: control.role, name: control.name });
       } else {
@@ -697,7 +781,9 @@ export async function runAgentTask(
       let clickHint = state.pendingClickHint;
       state.pendingClickHint = undefined;
       if (clickHint && skill.tools.includes("click")
-        && await page.getByRole("button", { name: clickHint, exact: true }).or(page.getByRole("link", { name: clickHint, exact: true })).count() === 0) {
+        && await page.getByRole("button", { name: clickHint, exact: true }).or(page.getByRole("link", { name: clickHint, exact: true })).count() === 0
+        // A role-less clickable the page itself shows by that exact text (a pointer-cursor div) still counts as naming a control.
+        && !await handler.plannedFieldAddress?.({ action: "click", role: "button", name: clickHint })) {
         // No control carries that name: the reply was prose ("click on the first row and then save"), so the model reads it like any answer.
         const marked = [...state.answers].reverse().find(a => a.directClick);
         if (marked) marked.directClick = undefined;
@@ -803,9 +889,10 @@ export async function runAgentTask(
       // A kind the skill does not list is refused like any other invalid reply.
       const unlisted = proposed.success && proposed.data.action !== "ask" && !skill.tools.includes(proposed.data.action);
       if (!proposed.success || unlisted) {
+        const reply = strictAnswer() ? fromReply(modelTurn.response) : modelTurn.response;
         ctx.feedback = proposed.success
           ? "action: " + proposed.data.action + " is not available for this task"
-          : proposed.error.issues.map(issue => (issue.path.join(".") || "response") + ": " + issue.message).join("; ").slice(0, 240);
+          : fieldRoleMisuse(reply) ?? proposed.error.issues.map(issue => (issue.path.join(".") || "response") + ": " + issue.message).join("; ").slice(0, 240);
         invalid.bad(ctx.feedback);
         wasInvalid = true;
         state.detail = "The model returned an invalid action. Retrying with feedback.";

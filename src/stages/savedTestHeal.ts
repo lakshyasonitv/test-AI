@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { AppModel, type Element } from "../schema/appModel.js";
 import type { IR, Step, Target } from "../schema/ir.js";
+import { onByDefault } from "../llm/agentFlags.js";
 import { healDiffAllowed, healStepDiffLines } from "../agent/healDiff.js";
 import { destructiveNamed, unsafeNamed } from "../agent/guards.js";
 import { replayPurchaseStep } from "../agent/purchaseGuard.js";
@@ -31,7 +32,7 @@ import { computeCaseStatus } from "./suiteRunner.js";
  */
 
 export function savedTestHealEnabled(): boolean {
-  return process.env.SAVED_TEST_HEAL === "true";
+  return onByDefault("SAVED_TEST_HEAL"); // on by default since 2026-12-19
 }
 
 const HEALABLE = new Set(["click", "fill", "select", "check", "press"]);

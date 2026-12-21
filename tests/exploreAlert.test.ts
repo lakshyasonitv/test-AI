@@ -6,6 +6,7 @@ import { agentAction } from "../src/agent/actions.js";
 import { rewrite } from "../src/explore/run.js";
 import { newMap, observe, type FieldFact } from "../src/explore/map.js";
 import { rememberSecret } from "../src/agent/secrets.js";
+import { withFlags } from "./sprint4Flags.js";
 
 let browser: Browser, page: Page;
 beforeAll(async () => { browser = await chromium.launch(); page = await browser.newPage(); });
@@ -53,6 +54,7 @@ describe("native alerts are the page's message, not validation", () => {
 });
 
 describe("a plan's need", () => {
+  withFlags(); // the handler below gets a fake {} page; with AGENT_ACTION_CACHE on (default since 2026-12-19) the form filler adds a page.on listener
   const field = (name: string, extra: Partial<FieldFact> = {}): FieldFact => ({ role: "textbox", name, required: false, filled: false, ...extra });
   const onScreen = [field("Name"), field("Credit card:"), field("Coupon code")];
 

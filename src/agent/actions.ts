@@ -10,19 +10,43 @@ import { z } from "zod";
 export const controlRoles = ["button", "link", "tab", "menuitem", "option", "textbox", "combobox", "searchbox"] as const;
 const control = {
   role: z.enum(controlRoles),
-  name: z.string().min(1).max(250),
+  name: z.string().min(1).max(1000),
   /** Only when several visible controls share the exact name (six "Add to cart" buttons): which one, counting from 1 at the top. */
   nth: z.number().int().min(1).max(30).optional(),
 };
 
 /** Fields the fill-form skill types into, picks from or ticks. Kept apart from controlRoles, which the prompt prints. */
 export const fieldRoles = ["textbox", "combobox", "searchbox", "spinbutton", "checkbox", "radio"] as const;
-const field = { role: z.enum(fieldRoles), name: z.string().min(1).max(250), nth: z.number().int().min(1).max(30).optional() };
+const field = { role: z.enum(fieldRoles), name: z.string().min(1).max(1000), nth: z.number().int().min(1).max(30).optional() };
 
 const clipStep = (s: string): string => {
   if (s.length <= 60) return s;
   const cut = s.slice(0, 59), space = cut.lastIndexOf(" ");
   return (space >= 20 ? cut.slice(0, space) : cut).trimEnd() + "…";
+};
+
+/** A question or option is cut at the last space before `max` with an ellipsis (never refused: a refused ask wastes a turn and the person never sees it). Counted and cut in code points, so a character made of two UTF-16 units is never split. */
+const clipTo = (max: number) => (s: string): string => {
+  const chars = Array.from(s);
+  if (chars.length <= max) return s;
+  const cut = chars.slice(0, max - 1).join(""), space = cut.lastIndexOf(" ");
+  return (space >= max / 2 ? cut.slice(0, space) : cut).trimEnd() + "…";
+};
+
+/** Options clipped to `max`, with two different options that clip to the same text told apart by " (2)", " (3)" within the cap; an option repeated word for word is dropped. */
+const clippedOptions = (max: number) => (xs: string[]): string[] => {
+  const clip = clipTo(max), out: string[] = [], raw = new Set<string>();
+  for (const x of xs) {
+    if (raw.has(x)) continue;
+    raw.add(x);
+    let text = clip(x);
+    for (let n = 2; out.includes(text); n++) {
+      const tag = " (" + n + ")";
+      text = Array.from(clip(x)).slice(0, max - tag.length).join("").trimEnd() + tag;
+    }
+    out.push(text);
+  }
+  return out;
 };
 
 export const actionSchemas = [
@@ -47,7 +71,7 @@ export const actionSchemas = [
   z.object({ action: z.literal("submit"), ...control }),
   z.object({ action: z.literal("click"), ...control }),
   z.object({ action: z.literal("search"), ...control, query: z.string().trim().min(1).max(150), submit: z.boolean().default(false) }),
-  z.object({ action: z.literal("scroll"), name: z.string().min(1).max(250).optional() }),
+  z.object({ action: z.literal("scroll"), name: z.string().min(1).max(1000).optional() }),
   z.object({ action: z.literal("upload"), ...control }),
   z.object({ action: z.literal("upload_input"), id: z.string().regex(/^file-\d+$/) }),
   z.object({ action: z.literal("reopen") }),
@@ -62,9 +86,17 @@ export const actionSchemas = [
   z.object({ action: z.literal("need"), input: z.string().trim().min(1).transform((s) => s.slice(0, 200)), why: z.string().trim().max(200).default("") }),
   z.object({ action: z.literal("skip"), why: z.string().trim().min(1).max(200) }),
   // Allowed for every skill: the loop owns it. The question and options are shown to a person; page text never fills them.
-  z.object({ action: z.literal("ask"), question: z.string().trim().min(1).max(300), options: z.array(z.string().trim().min(1).max(80)).max(4).default([]) }),
+  z.object({ action: z.literal("ask"), question: z.string().trim().min(1).transform(clipTo(300)), options: z.array(z.string().trim().min(1)).max(4).transform(clippedOptions(80)).default([]) }),
   z.object({ action: z.literal("stop") }),
 ] as const;
+
+/** A click, submit, search or upload that names a FIELD role (spinbutton, checkbox, radio) is not a control to press: the short message that says so, else undefined. */
+export function fieldRoleMisuse(raw: unknown): string | undefined {
+  const r = raw && typeof raw === "object" ? raw as { action?: unknown; role?: unknown } : {};
+  if (typeof r.action !== "string" || !["click", "submit", "search", "upload"].includes(r.action) || typeof r.role !== "string") return undefined;
+  if (!(fieldRoles as readonly string[]).includes(r.role) || (controlRoles as readonly string[]).includes(r.role)) return undefined;
+  return "role: " + r.role + " is a field, not a button. Use fill (or select, check, uncheck) with its name; " + r.action + " is for buttons, links and the like.";
+}
 
 export const agentAction = z.discriminatedUnion("action", actionSchemas);
 export type AgentAction = z.infer<typeof agentAction>;

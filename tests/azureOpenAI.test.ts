@@ -12,7 +12,7 @@ vi.mock("../src/llm/backoff.js", async (orig) => {
 
 import { isRateLimitError } from "../src/llm/backoff.js";
 import { azureOpenAI, resetStrictFallback } from "../src/llm/azureOpenAI.js";
-import { flagsKey } from "../src/llm/agentFlags.js";
+import { DEFAULT_ON_FLAGS, flagsKey } from "../src/llm/agentFlags.js";
 import { actionJsonSchema, actionKinds, actionSchemas, agentAction, fromReply } from "../src/agent/actions.js";
 
 /**
@@ -329,8 +329,10 @@ describe("azureOpenAI — strict answer and effort (AC7, AC8, AC12)", () => {
   const bodyOf = (i: number) => JSON.parse(fetchMock.mock.calls[i][1].body);
   const flagsFor = (env: Record<string, string>) => {
     const was = { s: process.env.AGENT_STRICT_ANSWER, e: process.env.AGENT_TURN_EFFORT };
+    const wasDefaults = Object.fromEntries([...DEFAULT_ON_FLAGS].map((k) => [k, process.env[k]]));
+    for (const k of DEFAULT_ON_FLAGS) process.env[k] = "false"; // default-on since 2026-12-19: off, explicitly
     Object.assign(process.env, env);
-    try { return flagsKey(); } finally { for (const [k, v] of [["AGENT_STRICT_ANSWER", was.s], ["AGENT_TURN_EFFORT", was.e]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+    try { return flagsKey(); } finally { for (const [k, v] of [["AGENT_STRICT_ANSWER", was.s], ["AGENT_TURN_EFFORT", was.e], ...Object.entries(wasDefaults)] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
   };
   const reject = (text: string, status = 400) => new Response(text, { status });
   const ok = () => new Response(JSON.stringify({ choices: [{ message: { content: "{}" } }], usage: {} }), { status: 200 });

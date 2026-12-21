@@ -122,7 +122,10 @@ export async function captureErrorMarkers(page: Page, pageAlertsBefore?: string[
         for (const kind of ["aria-errormessage", "aria-describedby"] as const) {
           if (kind === "aria-describedby" && !invalid) continue;
           for (const id of (el.getAttribute(kind) ?? "").split(" ").filter((s) => s.length > 0)) {
-            const t = root.getElementById(id) as HTMLElement | null;
+            // A synthetic ShadowRoot (LWC) defines getElementById but throws when it is called: try it, then an attribute query on the root.
+            let t: HTMLElement | null = null;
+            try { t = root.getElementById(id) as HTMLElement | null; } catch { t = null; }
+            if (!t) { try { t = root.querySelector<HTMLElement>('[id="' + CSS.escape(id) + '"]'); } catch { t = null; } }
             if (!t) continue;
             const cs = getComputedStyle(t);
             const box = t.getBoundingClientRect();

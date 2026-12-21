@@ -36,6 +36,7 @@ document.getElementById("f").onsubmit = function (ev) {
 
 let server: Server;
 let base = "";
+withFlags(); // the flags that default ON since 2026-12-19 are off here, explicitly: these tests pin the pre-flag behaviour
 const saved = { allow: process.env.RECORDER_ALLOW_PRIVATE_NETWORK, stuck: process.env.STUCK_WAIT_MINUTES };
 const restore = (key: string, value: string | undefined) => { if (value === undefined) delete process.env[key]; else process.env[key] = value; };
 
@@ -291,8 +292,9 @@ describe("a stuck run with AGENT_ACTION_CACHE on (Sprint 4)", () => {
   // Plan only the optional box (code fills every planned text field), then keep clicking Next on a form whose required boxes are empty.
   const stuck = async () => {
     const s = await start();
-    expect(await runFrom(s, async (p) => progressOf(p).planned.length ? { action: "click", role: "button", name: "Next" }
-      : { action: "plan", fields: [{ role: "textbox", name: "Notes", purpose: "free text" }], expect: "Your form was received" })).toBe("needs_input");
+    let planned = false; // an optional box is left alone by code, so the plan is sent once
+    expect(await runFrom(s, async () => planned ? { action: "click", role: "button", name: "Next" }
+      : (planned = true, { action: "plan", fields: [{ role: "textbox", name: "Notes", purpose: "free text" }], expect: "Your form was received" }))).toBe("needs_input");
     return s;
   };
 

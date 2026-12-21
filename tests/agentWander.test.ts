@@ -36,7 +36,7 @@ function show(){var h=location.hash,n=next[h],t=h.slice(2)||"home";
  var g=document.getElementById("g");if(g)g.onclick=function(){location.hash=n[1];};}
 addEventListener("hashchange",show);show();</script>`;
 const BIG = `<h1>Long list</h1><ul>${Array.from({ length: 700 }, (_, i) => `<li><a href="#i${i}">Product number ${i} with a long descriptive name</a></li>`).join("")}</ul><button type="button">Next page</button>`;
-const FORM = `<h1>Applicant details</h1><form novalidate><label for="n">Full name</label><input id="n"><button type="submit">Next</button></form>`;
+const FORM = `<h1>Applicant details</h1><form novalidate><label for="n">Full name</label><input id="n" required><button type="submit">Next</button></form>`;
 
 const secret = "hunter2secret";
 const LONGSECRET = "S3cr3t-" + "k9".repeat(26);

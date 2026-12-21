@@ -54,7 +54,7 @@ const TWOPW = `<!doctype html><html lang="en"><head><title>Passwords</title></he
 <form id="f"><label for="a">First password</label><input id="a" type="password"><label for="b">Second password</label><input id="b" type="password"></form></main></body></html>`;
 
 const PLAN = `<!doctype html><html lang="en"><head><title>Plan</title></head><body><main><h1>Pick a plan</h1>
-<form id="f" novalidate><label for="p">Plan</label><select id="p"><option value="">Select</option><option>Alpha</option><option>No</option><option>Other</option></select><button type="submit">Send</button></form></main></body></html>`;
+<form id="f" novalidate><label for="p">Plan</label><select id="p" required><option value="">Select</option><option>Alpha</option><option>No</option><option>Other</option></select><button type="submit">Send</button></form></main></body></html>`;
 
 const CHANGE = `<!doctype html><html lang="en"><head><title>Change</title></head><body><main><h1>Change password</h1>
 <form id="f"><label for="op">Current password</label><input id="op" type="password" autocomplete="current-password"><label for="np">New password</label><input id="np" type="password" autocomplete="new-password"><label for="cp">Confirm password</label><input id="cp" type="password" autocomplete="new-password"><button type="submit">Save</button></form></main>

@@ -308,6 +308,8 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   // D-87: a project's Salesforce sign-in for saved tests. Reading it says which connection org A's
   // saved tests use; writing it would make org A's tests sign in as someone else.
   { name: "read org A's project sign-in", method: "get", path: `/api/projects/${PROJ_A1}/signin`, mounted: "GET /api/projects/:projectId/signin" },
+  // GOAL_REPLAY_OFFER: whether org A has a saved test for a goal tells another tenant what org A tested.
+  { name: "read org A's goal-replay match", method: "get", path: `/api/projects/${PROJ_A1}/goal-replay?goal=x&url=https%3A%2F%2Fa.example.com%2F`, mounted: "GET /api/projects/:projectId/goal-replay" },
   { name: "read org A's project site model", method: "get", path: `/api/projects/${PROJ_A1}/site-model`, mounted: "GET /api/projects/:projectId/site-model" },
   { name: "read org A's project suggestions", method: "get", path: `/api/projects/${PROJ_A1}/site-model/suggestions?login=visitor`, mounted: "GET /api/projects/:projectId/site-model/suggestions" },
   { name: "save cases into org A's project", method: "post", path: `/api/projects/${PROJ_A1}/site-model/cases`, body: { login: "visitor", picks: [], suite: null }, mounted: "POST /api/projects/:projectId/site-model/cases" },

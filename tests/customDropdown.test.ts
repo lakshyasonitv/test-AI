@@ -25,10 +25,10 @@ import type { SuccessCheck } from "../src/agent/checks.js";
  * control shows it; the saved steps replay with no model. Twin "stuck": the control never shows the choice.
  */
 const FORM = `<!doctype html><html lang="en"><head><title>Practice form</title></head><body><main><h1>Student Registration Form</h1><form id="f" novalidate>
-<div id="div_id_state"><label for="state">State</label><select id="state" name="state" style="display:none"><option value="">Select State</option><option>NCR</option><option>Haryana</option></select>
+<div id="div_id_state"><label for="state">State</label><select id="state" name="state" required style="display:none"><option value="">Select State</option><option>NCR</option><option>Haryana</option></select>
  <div class="custom-dropdown"><div class="custom-dropdown-control" style="cursor:pointer"><span class="selected-value placeholder">Select State</span><span class="arrow"></span></div>
  <div class="custom-dropdown-menu" style="display:none"><div class="custom-dropdown-option">NCR</div><div class="custom-dropdown-option">Haryana</div></div></div></div>
-<div id="div_id_city"><label for="city">City</label><select id="city" name="city" style="display:none"><option value="">Select City</option></select>
+<div id="div_id_city"><label for="city">City</label><select id="city" name="city" required style="display:none"><option value="">Select City</option></select>
  <div class="custom-dropdown"><div class="custom-dropdown-control disabled"><span class="selected-value placeholder">Select City</span><span class="arrow"></span></div>
  <div class="custom-dropdown-menu" style="display:none"></div></div></div>
 <button type="submit">Submit</button></form></main>

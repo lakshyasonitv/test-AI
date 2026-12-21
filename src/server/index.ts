@@ -96,6 +96,7 @@ import {
   listCaseRuns,
   suiteRunHistory,
   listCases,
+  listGoalCases,
   listSuiteCases,
   listSuites,
   loadCasesForReplay,
@@ -118,6 +119,9 @@ import {
 import { estimateRegrounding, formatIrStep, parseIrSteps } from "../stages/stepText.js";
 import { enterWithLlmConfig, resolvedProvider } from "../llm/llmContext.js";
 import { LLM_PROVIDERS } from "../llm/client.js";
+import { onByDefault, DEFAULT_ON_FLAGS, goalReplayOffer } from "../llm/agentFlags.js";
+import { redactDeep, secretValuesOf } from "../agent/secrets.js";
+import { findGoalMatch } from "./goalReplay.js";
 import { orgWarning } from "../stages/salesforceOrgLogin.js";
 import { approvalsEnabled } from "../stages/salesforceOrgModel.js";
 import { extendedLoggingEnabled } from "../logging.js";
@@ -605,7 +609,7 @@ app.post("/api/runs", requireRole("tester"), async (req, res) => {
   insight("queue", () => ({
     inFlight: runLimit.inFlight, queued: runLimit.queued, max: runLimit.capacity,
     // This project's own on/off settings that are on — names only (BOOLEAN_ENV_FLAGS, below).
-    flagsOn: BOOLEAN_ENV_FLAGS.filter((f) => process.env[f] === "true"),
+    flagsOn: booleanFlagsOn(),
   }), runId);
   runLimit.run(async () => {
     insight("slot", () => ({ waitedMs: Date.now() - queuedAt, inFlight: runLimit.inFlight, queued: runLimit.queued }), runId);
@@ -1995,6 +1999,21 @@ app.get("/api/projects/:projectId/signin", requireRole("tester"), async (req, re
   }
 });
 
+// GOAL_REPLAY_OFFER: is there a test saved from an earlier agent goal run with this goal on this page? Read only; { match: null } when none.
+// The goal is compared after trim, whitespace collapse and lower-casing; the page by origin plus path (goalReplay.ts). 400 without goal or url; 404 with the flag off.
+app.get("/api/projects/:projectId/goal-replay", requireRole("tester"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const rows = goalReplayOffer() ? await listGoalCases(userId, req.organisationId!, req.organisationRole!, req.params.projectId) : null;
+    if (!rows) return res.status(404).json({ error: "The replay offer is off.", off: true });
+    const { goal, url } = req.query;
+    if (typeof goal !== "string" || !goal.trim() || typeof url !== "string" || !url.trim()) return res.status(400).json({ error: "goal and url are required" });
+    res.json({ match: findGoalMatch(rows, goal, url) });
+  } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
 // The stored site model of a project (Phase 1): one model per login, kept across runs. `login` picks one
 // (visitor | signed-in); without it the first that exists, visitor first. Off or none: { model: null }, still 200.
 app.get("/api/projects/:projectId/site-model", siteModelGate, requireRole("viewer"), async (req, res) => {
@@ -3347,6 +3366,7 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
     let signIn: FrontdoorSession | undefined;
     let signInNotice: string | undefined;
     let seed: SiteSeed | undefined;
+    let startedRow: string | undefined; // the explore run row written before the recording starts
     // Only a record test on a Salesforce address signs in this way (acceptance and round-trip tests do not).
     const startHost = (() => { try { return new URL(start).hostname; } catch { return ""; } })();
     if (task?.success && !isFormKind(task.data.kind) && task.data.kind !== "explore" && (task.data.verification ?? "record") === "record" && isSalesforceHost(startHost) && salesforceOAuthEnabled()) {
@@ -3375,15 +3395,18 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
       task.data.explore = { ...task.data.explore, runId: resume ?? exploreRunId };
       // The project in the same write: a separate update can land before the row exists, and a run with no
       // project is refused to every non-admin (canViewRun), its own tester included.
-      if (!resume) recordRunStarted({ id: exploreRunId, organisation_id: req.organisationId!, project_id: projectId, started_by: userId, prompt: "Explore " + start, url: start, status: "incomplete", started_at: new Date().toISOString() });
+      if (!resume) { startedRow = exploreRunId; recordRunStarted({ id: exploreRunId, organisation_id: req.organisationId!, project_id: projectId, started_by: userId, prompt: "Explore " + start, url: start, status: "incomplete", started_at: new Date().toISOString() }); }
     }
     const siteMap = await siteMapFor({ orgId: req.organisationId!, projectId, startUrl: start, task: task?.data });
-    const recordingId = await startRecording({
+    let recordingId: string;
+    try {
+    recordingId = await startRecording({
       userId, orgId: req.organisationId!, projectId, url: start, demo: demo && !task, pdfTask: task?.data,
       ...(task ? await testSiteHostFor(req.organisationId!, projectId, start) : {}),
       ...(signIn ? { signIn } : {}), ...(signInNotice ? { signInNotice } : {}), ...(seed ? { seed } : {}),
       ...(siteMap ? { siteMap } : {}),
     });
+    } catch (e) { if (startedRow) deleteRunRow(startedRow); throw e; } // a refused start (session cap, browser launch) must not leave a run row
     res.status(201).json({ recordingId });
   } catch (err) { sendAccessError(res, err); }
 });
@@ -3612,6 +3635,12 @@ app.post("/api/recordings/:id/save", requireRole("tester"), async (req, res) => 
     // would run as the wrong user — refused before anything is saved.
     const personaProblem = personaProblems(ir);
     if (personaProblem) return res.status(400).json({ error: personaProblem });
+    // GOAL_REPLAY_OFFER: a test saved from an agent goal run (kind "general"; explore and hand recordings never) remembers the goal,
+    // so the same goal on the same page can be offered this test as a 0-AI-call replay. A goal that holds a value the run treated as secret is not stored.
+    if (goalReplayOffer() && s.pdfRun?.task.kind === "general") {
+      const goal = s.pdfRun.task.goal.trim().slice(0, 500);
+      if (goal && redactDeep(goal, secretValuesOf(s.page)) === goal) (ir.meta as { goal?: string }).goal = goal;
+    }
     const userId = req.user?.id ?? LOCAL_USER_ID;
     const role = await assertOrgAccess(userId, req.organisationId!, "tester");
     const saved = await saveCaseFromIr(userId, req.organisationId!, role, s.projectId, ir, {
@@ -4055,6 +4084,11 @@ const port = Number(process.env.PORT ?? 3000);
  * Kept as data, not scattered `if`s, so that adding a flag without adding it here is the only way
  * to get an unchecked flag — and `.env.example` can be diffed against this list.
  */
+/** The registered boolean flags that are on right now: "true", or (for the default-on set) anything but an explicit off. Names only. */
+export function booleanFlagsOn(): string[] {
+  return BOOLEAN_ENV_FLAGS.filter((f) => (DEFAULT_ON_FLAGS.has(f) ? onByDefault(f) : process.env[f] === "true"));
+}
+
 export const BOOLEAN_ENV_FLAGS = [
   "AUTH_ENABLED",
   "AUTH_TOKEN_REFRESH",
@@ -4063,7 +4097,11 @@ export const BOOLEAN_ENV_FLAGS = [
   // list, which is the one thing the comment above says cannot happen. `=1`/`=True` booted clean,
   // read false, and silently skipped the cheap structural heal so every heal paid for a full LLM
   // IR regeneration — invisible, because the expensive path produces a correct-looking result.
+  // Since 2026-12-19 it is read through onByDefault (on unless explicitly off) and is in DEFAULT_ON_FLAGS;
+  // staying registered means a typo here still stops boot instead of silently reading as on.
   "DETERMINISTIC_HEAL",
+  // heal.ts healKeepsChecks: a model heal may not change an assert or a typed value.
+  "HEAL_KEEP_CHECKS",
   // Live-DOM discovery (src/stages/liveDomDiscovery.ts): element lists read from the live page.
   "DISCOVERY_LIVE_DOM",
   "ENABLE_CASE_SELECTION_GATE",
@@ -4195,6 +4233,8 @@ export const BOOLEAN_ENV_FLAGS = [
   "EXPLORE_GENERIC_CLICKABLES",
   "EXPLORE_OPENERS",
   "EXPLORE_DEPTH_FIRST",
+  // A goal that matches a test saved from an earlier passed run is offered as a 0-AI-call replay (GET /api/projects/:id/goal-replay). Off: that route answers 404 and a saved goal test carries no meta.goal.
+  "GOAL_REPLAY_OFFER",
   // Hide links to the classic UI when enabled.
   "REACT_UI_ONLY",
 ] as const;

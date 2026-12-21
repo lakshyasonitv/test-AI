@@ -244,12 +244,12 @@ let server: Server;
 let base = "";
 const KEYS = ["RECORDER_ALLOW_PRIVATE_NETWORK", "AGENT_GOAL_CLICKS", "AGENT_GOAL_LITERALS", "AGENT_GOAL_CLICK_HINTS", "AGENT_GOAL_SCROLL_RECOVERY", "AGENT_GOAL_VISIBLE_FIELD_LABELS", "AGENT_GOAL_FIELD_CORRECTIONS", "AGENT_VERIFY_NEW_USER", "AGENT_VERIFY_CALENDAR_REMINDER"] as const;
 const saved = Object.fromEntries(KEYS.map(k => [k, process.env[k]]));
-const flags = (set: Partial<Record<(typeof KEYS)[number], string>>) => { for (const k of KEYS.slice(1)) delete process.env[k]; Object.assign(process.env, set); };
+const flags = (set: Partial<Record<(typeof KEYS)[number], string>>) => { for (const k of KEYS.slice(1)) process.env[k] = "false"; /* default-on flags (2026-12-19): the off state is explicit */ Object.assign(process.env, set); };
 
 beforeAll(async () => {
   server = createServer((req, res) => {
     res.setHeader("content-type", "text/html");
-    const pages: Record<string, string> = { "/names": NAMES, "/users": USERS, "/unnamed": UNNAMED, "/new-user": NEW_USER, "/calendar": CALENDAR, "/inline-calendar": INLINE_CALENDAR, "/domain": DOMAIN, "/team": TEAM, "/contact": CONTACT, "/tasks": TASKS, "/profile": PROFILE(""), "/profile2": PROFILE('<label for="b">Backup email</label><input id="b" type="email">') };
+    const pages: Record<string, string> = { "/names": NAMES, "/users": USERS, "/unnamed": UNNAMED, "/new-user": NEW_USER, "/calendar": CALENDAR, "/inline-calendar": INLINE_CALENDAR, "/domain": DOMAIN, "/team": TEAM, "/contact": CONTACT, "/tasks": TASKS, "/profile": PROFILE(""), "/profile2": PROFILE('<label for="b">Backup email</label><input id="b" type="email" required>') };
     res.end(pages[(req.url ?? "").split("?")[0]] ?? ITEMS);
   });
   await new Promise<void>(r => server.listen(0, "127.0.0.1", () => r()));

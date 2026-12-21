@@ -1,8 +1,9 @@
 import type { Page } from "playwright";
-import { actionTimeout, settlePage, TRANSIENT_ADDRESS, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
+import { actionTimeout, settlePage, type AgentSkill, type AgentTask, type Ctx, type SkillHandler } from "../loop.js";
 import { fieldValue, fillFormHandler, keyOf, newFormState } from "./fillForm.js";
 import { playbookRules, skillFor } from "../skills.js";
 import { clickRefusal, clickRefused, controlPath, submitNameRefused, targetKey } from "../guards.js";
+import { markGenericClick } from "../genericClick.js";
 import { exploreGenericClickables, exploreOpeners } from "../../llm/agentFlags.js";
 import { exploreRecoveryEnabled } from "../../explore/recovery.js";
 import { controlIdentity } from "../identity.js";
@@ -274,42 +275,6 @@ export function coverageSentence(map: ExploreMap): string {
   return parts.join(" ");
 }
 
-/**
- * EXPLORE_GENERIC_CLICKABLES, read in the page (a STRING, TD-40; no inner named functions): marks the ONE role-less clickable element
- * whose name is `args.name` with a fresh `data-tb-generic` and returns that attribute's value, else "". The same rule as SCREEN_FACTS' generic
- * block: outermost pointer/tabindex/onclick element, no role, not inside a real control, name = aria-label else its first text leaf.
- */
-const MARK_GENERIC = new Function("args", `
-  var shown = function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
-  var text = function (e) { return (e.textContent || "").replace(/\\s+/g, " ").trim(); };
-  var SKIP = { A: 1, BUTTON: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1, LABEL: 1, SUMMARY: 1, OPTION: 1, SVG: 1, SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, HTML: 1, BODY: 1, HEAD: 1, BR: 1, HR: 1 };
-  var INSIDE = "a, button, label, summary, input, select, textarea, svg, [role]";
-  var nameOf = function (e) {
-    var al = (e.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim();
-    if (al) return al;
-    var all = e.querySelectorAll("*"), k;
-    for (k = 0; k < all.length; k++) { if (all[k].children.length === 0 && shown(all[k]) && text(all[k])) return text(all[k]); }
-    return text(e);
-  };
-  var old = document.querySelectorAll("[data-tb-generic]"), i;
-  for (i = 0; i < old.length; i++) old[i].removeAttribute("data-tb-generic");
-  var all = document.querySelectorAll("*"), hits = [];
-  for (i = 0; i < all.length; i++) {
-    var e = all[i];
-    if (SKIP[e.tagName.toUpperCase()] || e.hasAttribute("role") || e.closest(INSIDE) || !shown(e)) continue;
-    var r = e.getBoundingClientRect();
-    if (r.width > 500 || r.height > 200) continue;
-    if (!(getComputedStyle(e).cursor === "pointer" || (e.hasAttribute("tabindex") && e.tabIndex >= 0) || e.hasAttribute("onclick"))) continue;
-    var p = e.parentElement;
-    if (p && getComputedStyle(p).cursor === "pointer") continue;
-    var n = nameOf(e);
-    if (n && n.length <= 40 && n === args.name) hits.push(e);
-  }
-  if (hits.length !== 1) return "";
-  hits[0].setAttribute("data-tb-generic", args.n);
-  return args.n;
-`) as (args: { name: string; n: string }) => string;
-let genericMarks = 0;
 
 export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: ExploreEnv): SkillHandler<any> {
   const base = fillFormHandler(page, run, startUrl);
@@ -368,7 +333,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       }
       if (i.status !== "open" || !i.control) continue;
       // A button that submits a form keeps the old name rule (code never clicks one on its own); any other follows the shared verdict.
-      if (i.control.submits ? clickRefused(i.control.role, i.control.name) : controlPath(i.control.role, i.control.name, false, exploreOpeners()) === "refuse") {
+      if (i.control.submits ? clickRefused(i.control.role, i.control.name) : controlPath(i.control.role, i.control.name, false, exploreOpeners(), true) === "refuse") {
         // EXPLORE_TEST_SITE_REMOVE: a remove button on a screen first recorded after this run's own setup move stays open; the click itself is judged against the live row (allowOwnRemove).
         const own = removeOwnOn() && !i.control.submits && isTestSiteUrl(f.url, env.testHost) && removeNameOk(i.control.name) && addedAfterSetup(map, i.entry, i.control.name, env.ownSetupAt);
         if (!own) { i.status = "refused"; i.why = "name suggests it changes data"; continue; }
@@ -544,8 +509,7 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
       const own = await base.plannedFieldAddress?.(control);
       if (own || !exploreGenericClickables() || control.action !== "click" || control.role !== "button") return own;
       if (await page.getByRole("button", { name: control.name, exact: true }).count() > 0) return undefined;
-      const mark = await page.evaluate(MARK_GENERIC, { name: control.name, n: String(++genericMarks) }).catch(() => "");
-      return mark ? `${TRANSIENT_ADDRESS}"${mark}"]` : undefined;
+      return markGenericClick(page, control.name);
     },
     explores: true,
     planRequired: false,
@@ -567,7 +531,8 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         const known = map.entries.find((e) => matches(e, f));
         if (known) map.current = known.id;
         const item = await pick(f);
-        if (!item) return finish(ctx, "complete");
+        // A map where no screen has a single control or field read is a reader that saw nothing, not a site with nothing to do: that is not "complete".
+        if (!item) return finish(ctx, map.entries.every((e) => !e.controls.length && !e.fields.length) ? "no_progress" : "complete");
         item.status = "active"; item.tries = 0; item.turns = 0;
         reloaded.delete(item.id);
         env.active = item;

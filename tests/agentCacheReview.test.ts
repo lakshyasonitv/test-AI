@@ -15,7 +15,7 @@ withFlags("AGENT_ACTION_CACHE");
 
 /** Review round on the action cache (D-94): the sign-in exemption, the turn count, explore and general, and the refill after a submit. */
 const shell = (body: string, script = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Apply</title></head><body><main>${body}</main><script>${script}</script></body></html>`;
-const field = (label: string, invalid = false) => `<div><label>${label} <input${invalid ? ' aria-invalid="true"' : ""} name="${label.replace(/\W/g, "")}"></label></div>`;
+const field = (label: string, invalid = false) => `<div><label>${label} <input required${invalid ? ' aria-invalid="true"' : ""} name="${label.replace(/\W/g, "")}"></label></div>`;
 const NAME_EMAIL = [["Full name", "name"], ["Email address", "email"]].map(([name, purpose]) => ({ role: "textbox", name, purpose }));
 const THREE = [...NAME_EMAIL, { role: "textbox", name: "Phone number", purpose: "phone" }];
 const planOf = (fields: object[]) => ({ action: "plan", fields, expect: "Application received" });
@@ -65,7 +65,7 @@ describe("review 1: a page the person said is not a sign-in is not a wall for co
 
 describe("review 1: a return from a code fill counts the turn", () => {
   // The list needs a choice the goal does not name, so the select asks the person: a return inside the code fills.
-  const FORM = shell('<h1>Apply</h1><form onsubmit="return false">' + field("Full name") + '<label>Tier <select name="x"><option value="">Choose</option><option>Gold</option><option>Silver</option></select></label><button type="submit">Send</button></form>');
+  const FORM = shell('<h1>Apply</h1><form onsubmit="return false">' + field("Full name") + '<label>Tier <select name="x" required><option value="">Choose</option><option>Gold</option><option>Silver</option></select></label><button type="submit">Send</button></form>');
   it("run.turns is not 0 after the question, so a resume does not plan again", async () => {
     serve = () => FORM;
     const r = await drive(local + "/", (_p, n) => n === 0 ? planOf([{ role: "textbox", name: "Full name", purpose: "name" }, { role: "combobox", name: "Tier", purpose: "tier" }]) : { action: "stop" }, { goal: "Apply with my details, Tier: Platinum" });

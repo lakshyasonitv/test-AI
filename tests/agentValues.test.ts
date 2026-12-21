@@ -74,7 +74,7 @@ describe("fieldValue order", () => {
   it("a digit field with nothing to type is undefined, never junk", () => {
     expect(fieldValue("Enter the address", [], { ...pin, maxLength: 6, placeholder: "e.g. city" })).toBeUndefined();
     expect(fieldValue("Enter the address", [], { ...pin, placeholder: "302017654", maxLength: 6 })).toBeUndefined();
-    expect(fieldValue("Enter the address", [], { label: "Code", purpose: "code", type: "text", inputMode: "numeric" })).toBeUndefined();
+    expect(fieldValue("Enter the address", [], { label: "Code", purpose: "code", type: "text", inputMode: "numeric" })).toBe("5"); // a numeric box takes the number value (formFieldValue)
     expect(fieldValue("Enter the address", [], { label: "Code", purpose: "code", type: "text", pattern: "[0-9]{6}" })).toBeUndefined();
   });
   it("tel, number, zip and plain fields keep today's values", () => {
@@ -95,7 +95,7 @@ let price = "336";
 const replayRuns: string[] = [];
 const saved = { allow: process.env.RECORDER_ALLOW_PRIVATE_NETWORK };
 const FORM = (placeholder: string) => `<!doctype html><html lang="en"><body><main><h1>Delivery</h1><form id="f" novalidate>
-<label for="pin">PIN code</label><input id="pin" name="pin" maxlength="6" placeholder="${placeholder}">
+<label for="pin">PIN code</label><input id="pin" name="pin" required maxlength="6" placeholder="${placeholder}">
 <button type="submit">Save address</button></form></main>
 <script>document.getElementById("f").onsubmit = function (e) { e.preventDefault();
  document.querySelectorAll(".err").forEach(function (n) { n.remove(); });

@@ -121,8 +121,10 @@ describe("heal refusals (pure)", () => {
     expect(!d.ok && d.reason).toMatch(/check/);
   });
 
-  it("the flag is off unless SAVED_TEST_HEAL is exactly true", () => {
+  it("the flag is on unless SAVED_TEST_HEAL is an explicit off value (on by default since 2026-12-19)", () => {
     delete process.env.SAVED_TEST_HEAL;
+    expect(savedTestHealEnabled()).toBe(true);
+    process.env.SAVED_TEST_HEAL = "false";
     expect(savedTestHealEnabled()).toBe(false);
     process.env.SAVED_TEST_HEAL = "true";
     expect(savedTestHealEnabled()).toBe(true);
@@ -246,7 +248,7 @@ describe("heal a saved test, run for real", () => {
   }, 120_000);
 
   it("flag off: no heal, nothing written", async () => {
-    delete process.env.SAVED_TEST_HEAL;
+    process.env.SAVED_TEST_HEAL = "false";
     version = "v2";
     const dir = caseDir("off");
     const out = await healSavedTest({ ir: savedIr(), failedStep: 3, savedCaseId: "c", caseDir: dir });

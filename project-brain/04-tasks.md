@@ -1,5 +1,22 @@
 # Open tasks
 
+## Lottery + Flipkart generic fix batch (2026-12-21, before cost options 1/2)
+
+- [x] Flipkart 9 fixes built (search box, word-bounded phone/city, long names, ask clip, role-less click, stale plan, replay offer status, Screen reached)
+- [x] Explore reader on synthetic shadow DOM + explore final run status (2026-12-21; runStore artifactsAvailable change reverted)
+- [x] Review Flipkart diff + independent site-specific review (2026-12-21, scratchpad/fkreview)
+- [ ] EXPLORE_DEEP_DOM default ON
+- [ ] Made-up data only for required fields of form goals (rework Flipkart fix #3); numeric boxes never get text
+- [x] Filter goals: done-guard + fail before throw + count n:0 proof (builder B)
+- [ ] Typed corrections: type/enter/put, VALUE into LABEL, labelParts match
+- [ ] isInteractable: disabled check
+- [x] Explore empty first screen -> no_progress (builder B)
+- [x] testData.ts notes 0x08 corruption (A1)
+- [ ] Full suite, re-record cassettes, restart :3001, live Lottery/Flipkart/Amazon reruns
+- [ ] Small fix round: guards navigationRole combobox, combobox label name, memoise text(), hollowPassGuards test, deep-off tests explicit
+- [ ] Then cost options 1 (cache order + cachedTokens) and 2 (dialog-only view, default ON)
+- [ ] User decisions pending: leftover cases f4e58167 and a24faffb-f185-41e8-b94a-ad08447177b4; 6 LMS cases with plain passwords; second dev server on :3016
+
 ## Saved persona logins (SAVED_PERSONAS_ENABLED, D-103)
 
 - [x] Seal one login per persona in the project's secrets; fill replay persona slots from them, unattended too.
@@ -231,6 +248,9 @@
 and may be stale.*
 
 ## Now
+- [x] (2026-12-19) Reviewed + verified the 4-flag default-ON + GOAL_REPLAY_OFFER batch (suite, cassettes, browser check). Waiting: user OK to commit.
+- [ ] (2026-12-19) Show goal-run token count on the agentic run page (TrialState.tokens is counted, not shown).
+- [ ] (2026-12-19) Production: keep server logs (Log Analytics); a push to main restarts the app and kills running runs; make CI a merge gate (TD-20); apply main's saved-personas migration.
 
 - [ ] USER: give Manager credentials for LearnVibes; then write the Manager-role cases.
 - [ ] USER: decide on case `621fc78e`: it stores a literal admin email/password in its steps (rule 5).

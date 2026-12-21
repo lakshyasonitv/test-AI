@@ -1,5 +1,6 @@
 import { exploreRecoveryEnabled } from "./recovery.js";
-import { exploreGenericClickables } from "../llm/agentFlags.js";
+import { exploreGenericClickables, onByDefault } from "../llm/agentFlags.js";
+import { GENERIC_LIMITS } from "../agent/genericLimits.js";
 /** The browser half of explore: what the page shows (facts), a tree with references, a text search, a masked screenshot. No site-specific rule. */
 import type { Page } from "playwright";
 import { QUIET_REGIONS, screenSignals } from "../agent/guards.js";
@@ -31,7 +32,18 @@ export const SCREEN_FACTS = new Function("args", `
   var recovery = Array.isArray(args) ? args[1] : true;
   var generic = Array.isArray(args) ? args[2] === true : false;
   var shown = function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
-  var text = function (e) { return (e.textContent || "").replace(/\\s+/g, " ").trim(); };
+  // The words of an element, spaced as the page lays them out: innerText puts a space between adjacent blocks where textContent glues them
+  // ("Q" + "Example Items"), as the accessible name does. When both read the same words (only the case or the spacing differs by CSS), the
+  // textContent form is kept, since a text-transform changes innerText's case but never the accessible name. Empty innerText: textContent.
+  // Read once per element in this read (innerText forces layout): the Map lives and dies with this one evaluation.
+  var memo = new Map();
+  var text = function (e) {
+    if (memo.has(e)) return memo.get(e);
+    var tc = (e.textContent || "").replace(/\\s+/g, " ").trim(), it = (e.innerText || "").replace(/\\s+/g, " ").trim();
+    var out = !it || it.toLowerCase() === tc.toLowerCase() ? tc : it;
+    memo.set(e, out);
+    return out;
+  };
   var origin = location.origin;
   var norm = function (u) {
     try {
@@ -98,7 +110,7 @@ export const SCREEN_FACTS = new Function("args", `
     if (t === "input" && /^(submit|button|image|reset)$/i.test(e.type)) return "button";
     return "";
   };
-  var ROLES = { button: 1, link: 1, tab: 1, menuitem: 1 };
+  var ROLES = { button: 1, link: 1, tab: 1, menuitem: 1, combobox: 1 };
   var modal = Array.prototype.filter.call(document.querySelectorAll('dialog:modal, [aria-modal="true"]'), shown)[0];
   // A layer's name: the text of the element its aria-labelledby points at, else its aria-label, else its first heading (h1 to h6); "" when none.
   var layerName = function (l) {
@@ -159,6 +171,9 @@ export const SCREEN_FACTS = new Function("args", `
   var fieldFact = function (e) {
     var t = e.tagName.toLowerCase(), ty = (e.type || "").toLowerCase();
     var role = t === "select" ? "combobox" : ty === "checkbox" ? "checkbox" : ty === "radio" ? "radio" : ty === "number" ? "spinbutton" : ty === "search" ? "searchbox" : "textbox";
+    // An explicit role attribute wins (it is the role Playwright resolves), but only a field role; any other keeps the derived one.
+    var er = (e.getAttribute("role") || "").trim().toLowerCase();
+    if (/^(textbox|combobox|searchbox|spinbutton|checkbox|radio)$/.test(er)) role = er;
     var f = { role: role, name: nameOf(e).slice(0, 120), required: !!e.required || e.getAttribute("aria-required") === "true",
       filled: ty === "checkbox" || ty === "radio" ? !!e.checked : !!e.value, secret: ty === "password" || e.__tbSecret === true };
     if (t === "select") f.options = Array.prototype.map.call(e.options, function (o) { return (o.label || o.textContent || "").trim(); }).slice(0, 20);
@@ -169,10 +184,20 @@ export const SCREEN_FACTS = new Function("args", `
   var dialogFields = fieldDialog ? shownFields.filter(function (e) { return fieldDialog.contains(e); }).map(fieldFact) : [];
   var seen = {};
   var controls = [];
-  Array.prototype.forEach.call(document.querySelectorAll("a[href], button, [role=button], [role=tab], [role=menuitem], [role=link], input[type=submit], input[type=button]"), function (e) {
+  // A control's name. A combobox CONTROL is named by its label (aria-labelledby text, else aria-label, else its first label), never by its current value; no label: no name.
+  var ctlName = function (e, role) {
+    if (role === "combobox") {
+      var lt = "", lids = (e.getAttribute("aria-labelledby") || "").split(/\\s+/).filter(Boolean);
+      for (var q = 0; q < lids.length; q++) { var lel = document.getElementById(lids[q]); if (lel) lt += (lt ? " " : "") + text(lel); }
+      return (lt || e.getAttribute("aria-label") || (e.labels && e.labels[0] ? text(e.labels[0]) : "") || "").trim().slice(0, 120);
+    }
+    return (e.getAttribute("aria-label") || text(e) || e.value || e.getAttribute("title") || "").slice(0, 120);
+  };
+  Array.prototype.forEach.call(document.querySelectorAll("a[href], button, [role=button], [role=tab], [role=menuitem], [role=link], [role=combobox], input[type=submit], input[type=button]"), function (e) {
     var role = roleOf(e);
-    if (!ROLES[role] || !shown(e)) return;
-    var name = (e.getAttribute("aria-label") || text(e) || e.value || e.getAttribute("title") || "").slice(0, 120);
+    // A combobox INPUT, select or textarea is a field (read above), not a control; a button or other element with role=combobox is a control.
+    if (!ROLES[role] || !shown(e) || (role === "combobox" && e.matches(FIELD))) return;
+    var name = ctlName(e, role);
     if (!name) return;
     var c = { role: role, name: name, region: regionOf(e) };
     if (role === "link") {
@@ -197,8 +222,8 @@ export const SCREEN_FACTS = new Function("args", `
     var k = role + "|" + name;
     seen[k] = (seen[k] || 0) + 1;
     if (seen[k] > 1) return;
-    c.dups = Array.prototype.filter.call(document.querySelectorAll("a[href], button, [role=button], [role=tab], [role=menuitem], [role=link]"), function (x) {
-      return shown(x) && roleOf(x) === role && (x.getAttribute("aria-label") || text(x) || x.value || "").slice(0, 120) === name;
+    c.dups = Array.prototype.filter.call(document.querySelectorAll("a[href], button, [role=button], [role=tab], [role=menuitem], [role=link], [role=combobox]"), function (x) {
+      return shown(x) && roleOf(x) === role && ctlName(x, role) === name;
     }).length;
     controls.push(c);
   });
@@ -224,13 +249,13 @@ export const SCREEN_FACTS = new Function("args", `
       if (GSKIP[ge.tagName.toUpperCase()] || ge.hasAttribute("role") || ge.closest(GINSIDE)) continue;
       if (!shown(ge)) continue;
       var gr = ge.getBoundingClientRect();
-      if (gr.width > 500 || gr.height > 200) continue;
+      if (gr.width > ${GENERIC_LIMITS.width} || gr.height > ${GENERIC_LIMITS.height}) continue;
       var gstyle = getComputedStyle(ge);
       if (!(gstyle.cursor === "pointer" || (ge.hasAttribute("tabindex") && ge.tabIndex >= 0) || ge.hasAttribute("onclick"))) continue;
       var gp = ge.parentElement;
       if (gp && getComputedStyle(gp).cursor === "pointer") continue;
       var gnm = gname(ge);
-      if (!gnm || gnm.length > 40 || gseen["button|" + gnm]) continue;
+      if (!gnm || gnm.length > ${GENERIC_LIMITS.name} || gseen["button|" + gnm]) continue;
       gseen["button|" + gnm] = 1;
       gn++;
       controls.push({ role: "button", name: gnm, region: regionOf(ge), generic: true });
@@ -399,6 +424,7 @@ const titleOnly = new WeakMap<Page, Set<string>>();
 /** The address last settled for each page, and whether the network actually went quiet. */
 const settled = new WeakMap<Page, { url: string; idle: boolean }>();
 
+const warnedReads = new Set<string>();
 /** Facts, with the visible validation messages. A page that is mid-navigation reads as empty. */
 export async function readFacts(page: Page): Promise<Facts> {
   const wait = newTabWaits.get(page);
@@ -407,6 +433,7 @@ export async function readFacts(page: Page): Promise<Facts> {
     await Promise.race([wait, new Promise((r) => { timer = setTimeout(r, 10_000); })]);
     clearTimeout(timer);
   }
+  let lastErr: unknown;
   for (let i = 0; i < 3; i++) {
     try {
       // A page whose data request is still in flight reads half-empty: on a new address, let the network go quiet first.
@@ -444,8 +471,11 @@ export async function readFacts(page: Page): Promise<Facts> {
       // Deep mode only: same-origin frames are noted (never read as clickable items, see FrameFact), so the map can say what it did not reach.
       const frames = deepDom() ? await frameFacts(page) : [];
       return { ...f, controls, errors, alerts: seenAlerts, ...(frames.length ? { frames } : {}) };
-    } catch { await page.waitForTimeout(300); }
+    } catch (err) { lastErr = err; await page.waitForTimeout(300); }
   }
+  // A reader that crashed must not look like an empty page: say so, once per distinct message.
+  const why = String((lastErr as Error | undefined)?.message ?? lastErr ?? "").split("\n")[0].slice(0, 200);
+  if (why && !warnedReads.has(why)) { warnedReads.add(why); console.warn("[explore] page read failed, treating the screen as empty:", why); }
   return { url: page.url(), route: page.url(), heads: [], dialog: "", menu: "", tab: "", fields: [], controls: [], errors: [], signInWall: false, counts: "" };
 }
 
@@ -512,7 +542,18 @@ export function annotate(snapshot: string): { tree: string; refs: Map<string, Re
 
 const FIND = new Function("needle", `
   var shown = function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
-  var text = function (e) { return (e.textContent || "").replace(/\\s+/g, " ").trim(); };
+  // The words of an element, spaced as the page lays them out: innerText puts a space between adjacent blocks where textContent glues them
+  // ("Q" + "Example Items"), as the accessible name does. When both read the same words (only the case or the spacing differs by CSS), the
+  // textContent form is kept, since a text-transform changes innerText's case but never the accessible name. Empty innerText: textContent.
+  // Read once per element in this read (innerText forces layout): the Map lives and dies with this one evaluation.
+  var memo = new Map();
+  var text = function (e) {
+    if (memo.has(e)) return memo.get(e);
+    var tc = (e.textContent || "").replace(/\\s+/g, " ").trim(), it = (e.innerText || "").replace(/\\s+/g, " ").trim();
+    var out = !it || it.toLowerCase() === tc.toLowerCase() ? tc : it;
+    memo.set(e, out);
+    return out;
+  };
   var n = needle.toLowerCase(), out = [], seen = {};
   var roleOf = function (e) {
     var r = e.getAttribute("role"), t = e.tagName.toLowerCase(), ty = (e.type || "").toLowerCase();
@@ -593,8 +634,8 @@ const UNMARK = new Function(`
   for (var i = 0; i < list.length; i++) list[i].removeAttribute("data-tb-mask");
 `) as () => void;
 
-/** Flag: read open shadow roots and note same-origin frames (default off; off is exactly the plain-document reading above). */
-export const deepDom = (): boolean => process.env.EXPLORE_DEEP_DOM === "true";
+/** Flag: read open shadow roots and note same-origin frames (default ON; EXPLORE_DEEP_DOM=false is exactly the plain-document reading above). */
+export const deepDom = (): boolean => onByDefault("EXPLORE_DEEP_DOM");
 
 /**
  * Text rewrite of the plain-document sources above into their shadow-piercing twin: every query, `closest`, `contains`, parent step,
@@ -634,7 +675,16 @@ export const DEEP_PRELUDE = `
   var Q1 = function (root, sel) { return QA(root, sel)[0] || null; };
   var CL = function (e, sel) { for (var a = e; a; a = UP(a)) { if (a.matches && a.matches(sel)) return a; } return null; };
   var CT = function (a, b) { for (var x = b; x; x = UP(x)) { if (x === a) return true; } return false; };
-  var GID = function (e, id) { var r = e.getRootNode && e.getRootNode(); return (r && r.getElementById ? r.getElementById(id) : null) || document.getElementById(id); };
+  // A shadow root's own lookup first, in a try (an LWC synthetic ShadowRoot defines getElementById but throws when it is called), then an
+  // attribute query on that root, then the document.
+  var GID = function (e, id) {
+    var r = e.getRootNode && e.getRootNode(), f = null;
+    if (r && r !== document) {
+      try { f = r.getElementById ? r.getElementById(id) : null; } catch (x) { f = null; }
+      if (!f && r.querySelector) { try { f = r.querySelector('[id="' + CSS.escape(id) + '"]'); } catch (x) { f = null; } }
+    }
+    return f || document.getElementById(id);
+  };
   var EP = function (x, y) { var h = document.elementFromPoint(x, y); while (h && h.shadowRoot) { var n = h.shadowRoot.elementFromPoint(x, y); if (!n || n === h) break; h = n; } return h; };
 `;
 

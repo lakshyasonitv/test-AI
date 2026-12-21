@@ -139,6 +139,9 @@ export const IR = z.object({
     priority: Priority,
     sourcePrompt: z.string(),
     baseUrl: z.string(),
+    // The person's goal text, set only when a test is saved from a passed agent goal run (GOAL_REPLAY_OFFER); a later
+    // goal with the same text on the same page is offered this test as a 0-AI-call replay. Never read by the generator or executor.
+    goal: z.string().optional(),
     // Set by toIR when it couldn't ground the full flow and fell back to the grounded
     // prefix — the test is real but partial. Optional so the model never has to emit them.
     truncated: z.boolean().optional(),

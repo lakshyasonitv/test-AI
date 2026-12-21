@@ -431,6 +431,30 @@ export async function listCases(
   return rows.sort((a, b) => a.title.localeCompare(b.title));
 }
 
+/**
+ * The saved cases of one project that carry a goal (ir.meta.goal, GOAL_REPLAY_OFFER): id, title, save time and the
+ * two meta fields the replay offer compares. Project visibility is checked first, as in listCases. The whole IR is
+ * read but only these fields leave; a row whose IR is not an object is skipped, never an error.
+ */
+export async function listGoalCases(
+  userId: string, orgId: string, role: Role, projectId: string,
+): Promise<{ id: string; title: string; savedAt: string | null; goal: string; baseUrl: string; lastRunStatus: string | null }[]> {
+  await assertProjectVisible(userId, orgId, role, projectId);
+  const { data, error } = await requireClient()
+    .from("test_cases").select("id, title, ir, created_at, last_run_status").eq("project_id", projectId);
+  if (error) throw new AccessError(500, `could not list cases: ${error.message}`);
+  const out: { id: string; title: string; savedAt: string | null; goal: string; baseUrl: string; lastRunStatus: string | null }[] = [];
+  for (const r of (data ?? []) as { id: string; title: string; ir: unknown; created_at?: string | null; last_run_status?: string | null }[]) {
+    const ir = r.ir as { meta?: { goal?: unknown; baseUrl?: unknown }; steps?: { action?: unknown; target?: { url?: unknown } }[] } | null;
+    const meta = ir?.meta;
+    if (typeof meta?.goal !== "string" || typeof meta.baseUrl !== "string") continue;
+    // meta.baseUrl is the origin only (recordingIr), so the page a goal started on is the first http(s) navigate step; a test with none falls back to the origin.
+    const nav = Array.isArray(ir?.steps) ? ir!.steps.find((s) => s?.action === "navigate" && typeof s.target?.url === "string" && /^https?:\/\//i.test(s.target.url as string)) : undefined;
+    out.push({ id: r.id, title: r.title, savedAt: r.created_at ?? null, goal: meta.goal, baseUrl: (nav?.target?.url as string | undefined) ?? meta.baseUrl, lastRunStatus: r.last_run_status ?? null });
+  }
+  return out;
+}
+
 /** One case with its IR, its version history, and which suites it sits in. */
 export async function getCase(
   userId: string, orgId: string, role: Role, caseId: string,

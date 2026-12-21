@@ -579,3 +579,21 @@ Saved-map IR: a not-present rejection is also keyed by (page url, step index) vi
 
 ## 2026-12-18 — Explore: nearest-screen order (EXPLORE_DEPTH_FIRST) and same-route re-entry under recovery
 Watching explore, the user found it jumpy. nextItem's fallback took the OLDEST open item anywhere, so each jump cost a reload and a path replay. With the flag, the fallback takes the open item whose screen is nearest in the entry tree (Crawljax-style DFS with nearest backtrack). Research (Crawljax; Jiang et al. 2019; Choudhary et al. 2015) shows BFS/DFS/random reach similar coverage, so the aim is fewer restarts and a walk a person can follow, not more coverage. The "path no longer leads here" items were NOT a tab-addressing problem (tabs already reach by URL + one click): they sat on screens recorded half-rendered (heads "Admin Panel" only) that route+heads matching can never meet again; under recovery, reaching the same route with the item's control visible now counts. Rejected: loosening `matches` for everyone (would merge real different screens on one URL); waiting longer before every record (slower everywhere).
+
+## 2026-12-19 — Model heals keep every check and typed value; finished features default ON (D-104)
+User liked the industry rules (cache and replay, plan first, generate once, never auto-heal checks/values). All but the last were already built. attemptHeal compared only the last check and alert checks, so HEAL_KEEP_CHECKS now rejects a model heal that changes, adds or drops any assert, or changes any typed/chosen value. User also asked to stop shipping everything default OFF (each needs the Azure owner): HEAL_KEEP_CHECKS plus this week's 11 goal/explore flags now default ON, switch kept. Future features: ask per feature. Rejected: removing flags (no kill switch), blocking added clicks (a renamed menu needs one).
+
+## 2026-12-19 — Four more flags default ON, and a replay offer for a repeated goal
+- **What:** AGENT_ACTION_CACHE, SAVED_TEST_HEAL, DETERMINISTIC_HEAL, REPLAY_HEAL_ENABLED default ON; new GOAL_REPLAY_OFFER (default ON) offers a 0-AI-call replay of the test saved from an earlier passed run of the same goal on the same page.
+- **Why:** user decision ("default ON" for all four; "build it, default ON"); idea from other tools: generate once, replay cheaply; call the model only when needed.
+- **Rejected:** fuzzy goal matching (a near goal would replay the wrong test); storing the goal in `meta.sourcePrompt` (the credential policy and value heal read it).
+
+## 2026-12-20 — Cut prompt cost: cache order and narrow view only
+- **What:** (1) put the fixed rules first and keep them byte-identical so Azure prompt caching applies (no flag: same text, new order); (2) narrow view: send only the part of the screen around the current item, with a full-screen fallback (flag, default ON).
+- **Why:** an explore model call is ~3.2k tokens, mostly the full screen re-sent every call; the user asked to lower cost without losing accuracy.
+- **Rejected for now:** server-side conversation memory (Azure Responses API previous_response_id) and screen diffs: page content stored on Azure, possible re-billing of old turns, and risk of the model relying on old screens. User chose options 1 and 2 only.
+
+## 2026-12-20 — Lottery fix batch goes before the cost options; deep DOM default ON; made-up data only for form goals
+- **What:** The generic fixes found on the Salesforce Lottery site are built before cost options 1 and 2 (user: "Before options 1 and 2"). EXPLORE_DEEP_DOM joins DEFAULT_ON_FLAGS (it was already on in Azure; the GID fallback makes it work on LWC synthetic shadow). In goal runs, code makes up test data only for required fields of a goal that fills and sends a form; filters, search boxes and number boxes never get made-up data (the run asks the person), and fields the goal does not need are left alone.
+- **Why:** Explore on Experience Cloud reported "passed" after reading 0 controls; goal runs typed "Test entry" into a number filter and planned a ticket count for a look-only goal.
+- **Rejected:** auto-switching deep DOM only on a blind page (more moving parts, Azure already runs it on); "always ask" (form goals would ask many questions); keep inventing data (the Lottery junk-value failures stay).

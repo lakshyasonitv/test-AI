@@ -4,6 +4,7 @@ import { toIR } from "./ir.js";
 import { generateSpec } from "./generator.js";
 import { extractFailureDetail, runSpec, type ExecResult } from "./executor.js";
 import { hasRunToken } from "../text.js";
+import { onByDefault } from "../llm/agentFlags.js";
 import { refreshPageModel } from "./liveExtend.js";
 import { credentialPolicyFor, promptCarriesCredentials, credentialEnvVars, type Credentials } from "./credentials.js";
 import { healStepTarget } from "./deterministicHeal.js";
@@ -218,11 +219,45 @@ function conclusion(ir: IR): string {
   return JSON.stringify([last.action, last.assertion ?? "", last.value ?? "", target]);
 }
 
-/** True when the DETERMINISTIC_HEAL env flag is set to "true". Read per-call, not at module
+/** The fields of a target that say WHICH element a check points at. css/testId/nth/frame/lookup/
+ *  groundedAt are how grounding reaches it (a heal may re-ground), so they are left out. */
+const targetIdentity = (t: IR["steps"][number]["target"]) =>
+  JSON.stringify([t?.url ?? "", t?.role ?? "", t?.name ?? "", t?.label ?? "", t?.text ?? "", t?.placeholder ?? "", t?.field ?? ""]);
+
+const assertKey = (s: IR["steps"][number]) => JSON.stringify([s.assertion ?? "", s.value ?? "", targetIdentity(s.target)]);
+const typedKey = (s: IR["steps"][number]) =>
+  JSON.stringify([s.action, s.value ?? "", (s.assets ?? (s.asset ? [s.asset] : [])).map((a) => a.sha256)]);
+const TYPED_ACTIONS = new Set(["fill", "select", "check", "upload"]);
+
+/**
+ * HEAL_KEEP_CHECKS: a heal may re-target a step, never change what a test checks or what it types.
+ * Every assert (assertion, value, element identity) and every fill/select/check/upload (action +
+ * value/asset) of `before` must reappear in `after`, in order, none added, none dropped. Pure.
+ * navigate steps and click/press/wait counts are deliberately free: a heal may legitimately add a
+ * click to open a renamed menu. Wording follows `healDiffAllowed` (src/agent/healDiff.ts).
+ */
+export function healKeepsChecks(before: IR, after: IR): { ok: true } | { ok: false; reason: string } {
+  const no = (reason: string) => ({ ok: false as const, reason });
+  const ba = before.steps.filter((s) => s.action === "assert");
+  const aa = after.steps.filter((s) => s.action === "assert");
+  if (ba.length !== aa.length) return no(`The healed test has ${aa.length} checks but the original has ${ba.length}. A heal may not add or remove checks.`);
+  for (let i = 0; i < ba.length; i++) {
+    if (assertKey(ba[i]) !== assertKey(aa[i])) return no(`Check ${i + 1} (${ba[i].id}: ${ba[i].assertion}) changed in the heal (its assertion, expected value or the element it points at). Checks must stay identical.`);
+  }
+  const bt = before.steps.filter((s) => TYPED_ACTIONS.has(s.action));
+  const at = after.steps.filter((s) => TYPED_ACTIONS.has(s.action));
+  if (bt.length !== at.length) return no(`The healed test has ${at.length} fill/select/check/upload steps but the original has ${bt.length}. A heal may not add or remove them.`);
+  for (let i = 0; i < bt.length; i++) {
+    if (typedKey(bt[i]) !== typedKey(at[i])) return no(`${bt[i].action} step ${bt[i].id} changed what it types or chooses in the heal. Only the element may change.`);
+  }
+  return { ok: true };
+}
+
+/** True unless DETERMINISTIC_HEAL is set to an explicit off value (on by default since 2026-12-19). Read per-call, not at module
  *  load, so tests can set the env var without vi.resetModules() (same pattern as
  *  appModel.ts's liteCaps). */
 export function isDeterministicHealEnabled(): boolean {
-  return process.env.DETERMINISTIC_HEAL === "true";
+  return onByDefault("DETERMINISTIC_HEAL");
 }
 
 /**
@@ -342,6 +377,14 @@ export async function attemptHeal(args: HealArgs): Promise<HealResult | null> {
   if (codeOnlyChecks(healedIr) !== codeOnlyChecks(ir)) {
     console.log("[heal] rejected: the regenerated test lost or changed an alert check the original had");
     return null;
+  }
+
+  if (onByDefault("HEAL_KEEP_CHECKS")) {
+    const kept = healKeepsChecks(ir, healedIr);
+    if (!kept.ok) {
+      console.log(`[heal] rejected: ${kept.reason}`);
+      return null;
+    }
   }
 
   // A heal that truncates isn't a heal: it means the failing step still can't be grounded even

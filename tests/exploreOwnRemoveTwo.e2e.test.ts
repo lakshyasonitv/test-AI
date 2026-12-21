@@ -56,7 +56,7 @@ afterEach(() => { delete process.env.EXPLORE_TEST_SITE_REMOVE; });
 
 const explore = async (flag: boolean, testSite: boolean): Promise<ExploreMap> => {
   const runId = `test-own-remove2-${flag}-${testSite}-${Date.now()}`;
-  if (flag) process.env.EXPLORE_TEST_SITE_REMOVE = "true"; else delete process.env.EXPLORE_TEST_SITE_REMOVE;
+  if (flag) process.env.EXPLORE_TEST_SITE_REMOVE = "true"; else process.env.EXPLORE_TEST_SITE_REMOVE = "false";
   const s = getRecording(await startRecording({ userId: "u1", orgId: "o1", projectId: "p1", url: base, ...(testSite ? { testSiteHost: "127.0.0.1" } : {}),
     pdfTask: { goal: "Explore the site", record: "", kind: "explore", explore: { runId, budget: { turns: 60, minutes: 3, calls: 40 } } } }), "u1", "o1");
   try {
