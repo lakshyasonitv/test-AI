@@ -104,6 +104,14 @@ export function NewTests({ projectId, connectionId, orgHost, keep, savedTitles, 
             {custom && objectProblem && <p className="team-error">{objectProblem}</p>}
           </>
         )}
+        <div className="rx-api-add">
+          <button type="button" className="dl-btn-inline" disabled={!!busy || !!request.trim() || !!expected.trim() || !object}
+            onClick={() => {
+              setRequest(`Create a ${object} with required fields and test a missing required field.`);
+              setExpected("A valid record is saved. A record missing a required field is rejected.");
+            }}>Use example</button>
+          <span className="hrow-meta">Edit the example to match your org's rules before suggesting tests.</span>
+        </div>
         <label htmlFor={`${uid}-req`}>What should be tested? (optional)</label>
         <textarea id={`${uid}-req`} rows={2} maxLength={2000} className="project-form-input" value={request} onChange={(e) => setRequest(e.target.value)}
           placeholder="For example: creating a Lead from the website form" />

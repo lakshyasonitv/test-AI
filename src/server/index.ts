@@ -1161,6 +1161,7 @@ app.get("/api/health", (_req, res) => {
     ...(apiTestsEnabled() && salesforceOAuthEnabled() ? { apiTests: true } : {}),
     // ADDITIVE, only with HTTP_API_TESTS_ENABLED: the web app then shows the HTTP API tests tab (any website).
     ...(httpApiTestsEnabled() ? { httpApiTests: true } : {}),
+    ...(httpApiTestsEnabled() && process.env.HTTP_OPENAPI_IMPORT_ENABLED === "true" ? { httpOpenApiImport: true } : {}),
     ...(projectReplayLoginEnabled() ? { replayProjectLogin: true } : {}),
     ...(savedPersonasEnabled() ? { savedPersonas: true } : {}),
     ...(liveStoreEnabled() ? {liveStoreTrial:true} : {}),
@@ -4111,6 +4112,7 @@ export const BOOLEAN_ENV_FLAGS = [
   "API_TESTS_ENABLED",
   // HTTP API tests of any website (src/apiTest/http/): typed, cURL or Postman requests with checks. Off: routes answer 404.
   "HTTP_API_TESTS_ENABLED",
+  "HTTP_OPENAPI_IMPORT_ENABLED",
   // Lets HTTP API tests call localhost and private addresses. A local development server only. Off: those are refused.
   "API_TESTS_ALLOW_PRIVATE_NETWORK",
   // Phase D (src/stages/salesforceCleanup.ts): delete what a run created in the org. Off: nothing deleted.

@@ -6,6 +6,7 @@ import { ExchangeView } from "./ExchangeView";
 import { PickFromAnswer } from "./PickFromAnswer";
 import { RequestEditor } from "./RequestEditor";
 import { draftProblem, itemFromDraft, setItem, toDraft, writeProblem, type Item } from "./logic";
+import { describeTextCase } from "./textCase";
 
 export const CONVENTION_NOTE = "What HTTP APIs normally do: check that it fits yours";
 
@@ -77,6 +78,12 @@ export function HttpDraftCard({ item, saved, writeHosts, values, canManage, secr
         {onRemove && <div className="hrow-actions"><button type="button" className="dl-btn-inline hrow-del" onClick={onRemove}>Discard</button></div>}
       </div>
 
+      {item.source === "ai" && (
+        <details className="rx-api-fold" open>
+          <summary>Test case in text</summary>
+          <pre>{describeTextCase(item.title, item.request, item.rows.map((row) => row.check))}</pre>
+        </details>
+      )}
       <RequestEditor item={item} onChange={onChange} />
       {writes && <p className="team-error" role="alert">{writes}</p>}
       <div className="rx-api-add" style={{ margin: "6px 0 10px" }}>

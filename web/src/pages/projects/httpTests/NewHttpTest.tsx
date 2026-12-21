@@ -1,20 +1,35 @@
 import { useId, useState } from "react";
-import { importCurl, importPostman } from "../../../../../src/apiTest/http/importers";
+import { importCurl, importPostman, importOpenApi } from "../../../../../src/apiTest/http/importers";
 import type { Imported } from "../../../../../src/apiTest/http/schema";
 
-type Way = "type" | "curl" | "postman";
+type Way = "type" | "curl" | "postman" | "openapi";
 const MAX_FILE = 5 * 1024 * 1024;
 
 /**
  * "New test": three ways in. All three panels stay mounted (only hidden), so switching between them loses nothing. Importing
  * happens in this browser: a pasted secret is read here and goes no further than the Variables card's memory.
  */
-export function NewHttpTest({ onType, onImported }: { onType: () => void; onImported: (r: Imported, what: string) => void }) {
+export function NewHttpTest({ baseUrl, openApiEnabled, onType, onImported }: { baseUrl: string; openApiEnabled: boolean; onType: () => void; onImported: (r: Imported, what: string) => void }) {
   const uid = useId();
   const [way, setWay] = useState<Way>("type");
   const [curl, setCurl] = useState("");
+  const [apiBase, setApiBase] = useState(baseUrl);
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
   const ways: [Way, string][] = [["type", "Type a request"], ["curl", "Paste cURL"], ["postman", "Add collections"]];
+  if (openApiEnabled) ways.push(["openapi", "Import OpenAPI"]);
+
+  const fromOpenApi = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      if (!/\.json$/i.test(file.name) || file.size > MAX_FILE) throw new Error("Choose an OpenAPI 3 JSON file up to 5 MB.");
+      const result = importOpenApi(JSON.parse(await file.text()), apiBase.trim());
+      if (!result.tests.length) throw new Error(result.notes[0] ?? "No supported operations were found.");
+      onImported(result, "the OpenAPI document");
+      setMsg({ text: `${result.tests.length} drafts added for review.`, error: false });
+    } catch (e) {
+      setMsg({ text: e instanceof SyntaxError ? "That file is not valid JSON." : e instanceof Error ? e.message : "Could not import this document.", error: true });
+    }
+  };
 
   const fromCurl = () => {
     try {
@@ -60,6 +75,13 @@ export function NewHttpTest({ onType, onImported }: { onType: () => void; onImpo
         <input id={`${uid}-file`} type="file" accept=".json,application/json" onChange={(e) => { void fromFile(e.target.files?.[0]); e.target.value = ""; }} />
         <div className="hrow-meta">Collections and environment files both work. Postman scripts are never run: what they checked is shown as notes, and you decide what to expect.</div>
       </div>
+      {openApiEnabled && <div role="tabpanel" id={`${uid}-p-openapi`} aria-labelledby={`${uid}-t-openapi`} hidden={way !== "openapi"} className="rx-api-form">
+        <label htmlFor={`${uid}-api-base`}>API base URL</label>
+        <input id={`${uid}-api-base`} className="project-form-input" value={apiBase} onChange={(e) => setApiBase(e.target.value)} placeholder="https://api.example.com/v1" />
+        <label htmlFor={`${uid}-openapi-file`}>OpenAPI 3 document (.json, up to 5 MB)</label>
+        <input id={`${uid}-openapi-file`} type="file" accept=".json,application/json" disabled={!apiBase.trim()} onChange={(e) => { void fromOpenApi(e.target.files?.[0]); e.target.value = ""; }} />
+        <div className="hrow-meta">The chosen base URL is combined with each path. Fill in variables and request bodies during review. References are not fetched.</div>
+      </div>}
       {msg && <p className={msg.error ? "team-error" : "team-ok"} role={msg.error ? "alert" : "status"}>{msg.text}</p>}
     </div>
   );
