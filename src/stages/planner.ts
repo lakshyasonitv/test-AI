@@ -7,9 +7,12 @@ import { salesforceGuidance } from "./salesforceGuidance.js";
 import { llmCacheDimension } from "../llm/llmContext.js";
 import type { SpecModel } from "../schema/spec.js";
 import { storyPlanBlock } from "./storyPrompt.js";
-import { indexedRequirements, ScenarioDraft, scenarioPlan, scenarioPlanningRules } from "./savedMapObjectives.js";
+import { indexedRequirements, ScenarioDraft, scenarioPlan, scenarioPlanningRules, UnplannedRemainderError } from "./savedMapObjectives.js";
 
 export type Coverage = "minimal" | "standard" | "full";
+
+// Bump whenever scenarioPlan's acceptance rules change: it is part of the saved-map cache key.
+const PLAN_RULES_VERSION = "remainder-check-2";
 
 const PlannedJourney = z.object({
   goal: z.string(),
@@ -72,7 +75,10 @@ Example of the exact shape required:
     cacheModelDimension("lite"), llmCacheDimension("lite"), system, llmCacheVersion(),
     // The story is in the message, so it is in the key (TD-22): a plan cached without it must
     // never answer a run that has it. Appended only when present, so other keys are unchanged.
-    ...(storyBlock ? [storyBlock] : []), ...(scenarioEvidence ? [scenarioEvidence] : []));
+    ...(storyBlock ? [storyBlock] : []),
+    // Saved-map only: scenarioPlan's acceptance rules decide what gets cached, so a plan cached
+    // under older rules must not answer a request the current rules would reject (TD-22).
+    ...(scenarioEvidence ? [scenarioEvidence, PLAN_RULES_VERSION] : []));
   const cached = llmCacheGet<Plan>(cacheKey);
   if (cached) return cached;
 
@@ -82,13 +88,29 @@ Example of the exact shape required:
 
   let lastErr = "";
   const rejected: PlanFailedError["attempts"] = [];
+  // Attempt 1's draft planned without the remainder check, kept only when the check rejected it: a plan
+  // that was accepted before the check existed must not fail now because the retry did worse. Never cached.
+  let fallback: Plan | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     const correction = savedMap && lastErr ? `\nCorrect the previous plan: ${lastErr}` : "";
-    const { content: raw } = await llm(user + correction, { systemInstruction: system, json: true, role: "lite", stage: "plan" });
+    let raw: string;
+    try {
+      raw = (await llm(user + correction, { systemInstruction: system, json: true, role: "lite", stage: "plan" })).content;
+    } catch (err) {
+      if (fallback) return fallback;
+      throw err;
+    }
     try {
       const parsed = parseJson(raw);
       if (savedMap) {
-        const result = { ...scenarioPlan(prompt, ScenarioDraft.parse(parsed), story), testTypeScope, coverage };
+        const draft = ScenarioDraft.parse(parsed);
+        let result: Plan;
+        try {
+          result = { ...scenarioPlan(prompt, draft, story, { enforceRemainder: attempt === 0 }), testTypeScope, coverage };
+        } catch (err) {
+          if (err instanceof UnplannedRemainderError) fallback = { ...scenarioPlan(prompt, draft, story, { enforceRemainder: false }), testTypeScope, coverage };
+          throw err;
+        }
         if (isCacheableResult(result)) llmCacheSet(cacheKey, result);
         return result;
       }
@@ -107,5 +129,6 @@ Example of the exact shape required:
     }
     rejected.push({ attempt: attempt + 1, error: lastErr, reply: raw });
   }
+  if (fallback) return fallback;
   throw new PlanFailedError(`Plan failed schema validation after retry: ${lastErr}`, rejected);
 }

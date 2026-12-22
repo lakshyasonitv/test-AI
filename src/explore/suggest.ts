@@ -329,7 +329,7 @@ export function suggest(map: ExploreMap): Suggestion[] {
         // Strong 3c: every recorded message (4 at most; one with a long digit run is run-specific and stays out), and the screen did NOT advance: its own headings still show.
         const errs = s.errors.filter((x) => !/\d{4,}/.test(x));
         const stay = e.heads.filter((h) => usableHead(e, h) && stableText(h)).slice(0, 2).map((h) => strictHead(e, h));
-        add({ id: `required:${s.id}`, kind: "validation", title: `Submit ${label(e)} with problems`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id,
+        add({ id: `required:${s.id}`, kind: "validation", title: `Submit ${label(e)} with problems: ${s.errors[0]!.slice(0, 80)}`, entries: [e.id], transitions: by ? [by.id] : [], states: [s.id], path: e.id,
           ...submitMove, expect: { type: "text_visible", text: s.errors[0] }, needs: [],
           ...(strong ? alsoOf({ type: "text_visible", text: s.errors[0] }, errs.map((text) => ({ type: "text_visible" as const, text })).slice(0, MAX_ERROR_CHECKS), stay) : {}) });
       }
@@ -410,7 +410,9 @@ export function suggest(map: ExploreMap): Suggestion[] {
     const where = (from.states.find((s) => s.id === t.fromState && s.kind === "dialog")?.added[0]) ?? label(from);
     const needs = secrets.map((s) => ({ name: s.name, why: "filled from a supplied input during the exploration; the saved test asks for it again", secret: isSecret(s) }));
     submits.push({ t, from, to, toState, clean, expect, outcome, needs });
-    add({ id: `submit:${t.id}`, kind: "normal", title: `${where}: ${trigger(t) || "Submit"} shows ${outcome}`, entries: to.id === from.id ? [from.id] : [from.id, to.id], transitions: [t.id], states: toState ? [toState.id] : [], path: from.id,
+    // A submit whose outcome is a validation state that already has its `required:` case is that same case: not offered twice
+    // (unless a supplied input is part of it: the `required:` case does not carry that fill).
+    if (!(toState?.kind === "validation" && secrets.length === 0 && buckets.rest.some((x) => x.id === `required:${toState.id}`))) add({ id: `submit:${t.id}`, kind: "normal", title: `${where}: ${trigger(t) || "Submit"} shows ${outcome}`, entries: to.id === from.id ? [from.id] : [from.id, to.id], transitions: [t.id], states: toState ? [toState.id] : [], path: from.id,
       steps: shownClean, recorded: clean, expect, needs, needsSetup: true, ...alsoOf(expect, to.id !== from.id ? arrivedMore(to, from) : [], shownAfter(to, t, toState)) }, "submit");
   }
 

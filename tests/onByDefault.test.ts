@@ -16,7 +16,8 @@ describe("onByDefault", () => {
 });
 
 describe("DEFAULT_ON_FLAGS", () => {
-  it("has the eighteen flags", () => { expect(DEFAULT_ON_FLAGS.size).toBe(18); });
+  it("has the twenty flags", () => { expect(DEFAULT_ON_FLAGS.size).toBe(20); });
+  it("includes IR_PAGE_TRAIL_CHECK", () => { expect(DEFAULT_ON_FLAGS.has("IR_PAGE_TRAIL_CHECK")).toBe(true); });
   it("includes EXPLORE_DEEP_DOM (web components read as an empty page without it)", () => { expect(DEFAULT_ON_FLAGS.has("EXPLORE_DEEP_DOM")).toBe(true); });
   it("includes the four heal/cache flags and the goal replay offer", () => {
     for (const f of ["AGENT_ACTION_CACHE", "SAVED_TEST_HEAL", "DETERMINISTIC_HEAL", "REPLAY_HEAL_ENABLED", "GOAL_REPLAY_OFFER"]) expect(DEFAULT_ON_FLAGS.has(f), f).toBe(true);

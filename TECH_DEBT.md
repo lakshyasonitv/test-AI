@@ -6945,3 +6945,36 @@ about 25 others; `project-brain/journal/2026-12-19.md` has the list. These are t
 Remediation, when one bites: 5 is a few lines in `startOnLandedHost` plus the e2e line that pinned the old rule; 4
 needs a structural "signed in" signal that is not a password step (the wall gone AND a new origin-scoped cookie);
 7 is "delete the `addItems` case, refuse in prescreen". 1 has no code fix.
+
+### TD-234. Playwright 1.51.1 hangs merging the trace of a failed test; traces are off by default — Medium / Reliability — **Fixed locally**
+
+**Cause.** The runner-side trace finalizer (`mergeTraceFiles`, `node_modules/playwright/lib/worker/testTracing.js`)
+never resolves when a FAILED test's trace is merged and the page loaded anything from the network: both temp trace
+files are read in ~20 ms, then the `zipFile.end` / pipe / close step never completes, and the test then reports
+"Test timeout of N ms exceeded". A passing test does not hang because `retain-on-failure` discards its trace
+without merging. Trace options (snapshots / screenshots / sources off), video off, screenshot off and removing the
+spec's `afterEach` do not help; an offline page (`setContent`) does not hang.
+
+**Evidence.** In `runs/`, 133 of 158 failed cases spent 60-395 s after the failure; no passed case did. The same
+failing spec ends in 21 s with `PLAYWRIGHT_TRACE=off` and 80 s with the old default.
+
+**What was lost.** No `trace.zip` by default for a failed case (screenshots and the retain-on-failure video stay).
+
+**Remediation.** `playwright.config.ts` defaults `trace` to `"off"`; `PLAYWRIGHT_TRACE=retain-on-failure` (or `on`)
+is the opt-in and will hang failed cases on this version. Upgrade Playwright past the fix, then restore
+`retain-on-failure` as the default (`tests/playwrightTraceDefault.test.ts` pins the current default).
+
+### TD-235. Test runs that are killed leave run folders in `runs/` that push real rows out of History — Low / Test hygiene — **Open**
+
+`tests/jiraBrowse.test.ts` ("the ticket noted on a run shows in its History row") failed on 2026-12-22,
+in the full suite and alone. Its run id starts with `2099-`, so it should be the newest History row.
+But 36 leftover folders sorted above it and counted as runs: `test-suitezip-*`, `test-explorenomodel-*`
+and `r-cl`/`r-id`/`r-q`/`r-tok`. Each holds `events.ndjson` or `00-input.json`, so `allRunIds()`
+(`src/runStore.ts`) lists it, and `GET /api/runs` shows only the newest 20. With the folders moved out of
+`runs/`, the test passed 8/8. The folders date from 2026-12-09 to 2026-12-22, which matches test runs that
+were killed before their own clean-up ran.
+
+**Remediation:** have those tests write under a temporary root, or clean up in `afterAll` and also on
+start (delete stale folders with their own prefix). The jiraBrowse test could also look up its run by id
+instead of in the 20-row list. A real user's History has the same exposure only if such folders appear
+on a server, which they do not.

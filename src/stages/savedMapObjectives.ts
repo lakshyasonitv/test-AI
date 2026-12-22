@@ -44,8 +44,32 @@ const normalize = (value: string) => value.trim().replace(/\s+/g, " ");
 /** Quote matching ignores only curly vs straight quotes, dashes and letter case; anything else must still match verbatim. */
 const fold = (value: string) => normalize(value).replace(/[\u2018\u2019\u201B\u2032]/g, "'").replace(/[\u201C\u201D\u2033]/g, '"').replace(/[\u2013\u2014]/g, "-").toLowerCase();
 
-/** Check references against the actual input, and surface omitted spec criteria instead of losing them. */
-export function scenarioPlan(prompt: string, draft: z.infer<typeof ScenarioDraft>, spec?: SpecModel): Pick<Plan, "goal" | "steps" | "objectives" | "uncoveredRequirements"> {
+/**
+ * A leftover run of request text this long (in words) that no scenario quotes and nothing in `uncovered`
+ * accounts for is a requested behaviour the plan dropped (TD-227/228: "...checkout flow and also check ...
+ * add five products to the cart" planned only the checkout half). Chosen by the cases in
+ * tests/planSplit.test.ts: the dropped second request is 14 words; the longest filler around a quoted
+ * request ("hi, can you please" + "thanks") is 4. 8 sits between them. It is measured on the longest single
+ * unquoted run (the text between two quotes), not the total, so scattered filler words never add up.
+ * This is a count over the request's own text outside verified quotes: no wording list.
+ */
+export const MIN_UNPLANNED_WORDS = 8;
+const wordCount = (value: string) => value.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+
+/** Our own label between a source prompt and a review round's requested changes (caseGeneration.ts). Prompts containing it skip the remainder check. */
+export const REVIEW_ROUND_LABEL = "The user asks for these changes in this review round:";
+
+/** Distinct so the planner can tell "the plan contradicted itself" from any other rejection and keep a fallback. */
+export class UnplannedRemainderError extends Error {
+  override name = "UnplannedRemainderError";
+  constructor(public readonly unplanned: string[]) {
+    super(`Part of the Request has no scenario: ${unplanned.map(text => `"${text}"`).join("; ")}. Plan it as its own scenario if it is a distinct behaviour, or add it to the quotes of the scenario whose journey it belongs to, or list exactly that excerpt (not the whole request) in uncovered with a reason.`);
+  }
+}
+
+/** Check references against the actual input, and surface omitted spec criteria instead of losing them. With `enforceRemainder`, request text no scenario covers throws so the planner's retry can plan it; without it the remainder is only listed as uncovered. */
+export function scenarioPlan(prompt: string, draft: z.infer<typeof ScenarioDraft>, spec?: SpecModel, opts: { enforceRemainder?: boolean } = {}): Pick<Plan, "goal" | "steps" | "objectives" | "uncoveredRequirements"> {
+  const enforceRemainder = opts.enforceRemainder ?? true;
   const foldedRequest = fold(prompt);
   const requirements = new Map(indexedRequirements(spec).map(requirement => [requirement.id, requirement.text]));
   const goals = new Set<string>();
@@ -72,6 +96,27 @@ export function scenarioPlan(prompt: string, draft: z.infer<typeof ScenarioDraft
     const criterion = requirements.get(source);
     if (!criterion && !foldedRequest.includes(fold(source))) continue;
     if (!covered.has(source)) uncovered.set(source, `${criterion ?? source} — ${reason}`);
+  }
+  // Free-text requests only (a spec's criteria are accounted for by ID above), and never a review-round prompt: its label is ours, not request text.
+  if (!requirements.size && !prompt.includes(REVIEW_ROUND_LABEL)) {
+    const quoted = objectives.flatMap(objective => objective.sources).map(fold).filter(Boolean);
+    // The only contradiction checked: an `uncovered` entry that contains a planned quote. The model planned part of
+    // the request, then declared a span including it uncovered (TD-227/228: the whole prompt). Anything else, such
+    // as unquoted context or run instructions, was accepted before and still is.
+    const swallowing = [...uncovered.keys()].filter(key => { const text = fold(key); return text && quoted.some(quote => text.includes(quote)); });
+    if (swallowing.length) {
+      const swallowed = new Set(swallowing.map(fold));
+      const accounted = [...uncovered.keys()].map(fold).filter(text => text && !swallowed.has(text));
+      let segments = [foldedRequest];
+      for (const text of [...quoted, ...accounted].sort((a, b) => b.length - a.length)) segments = segments.flatMap(segment => segment.split(text));
+      const unplanned = segments.map(segment => segment.trim()).filter(segment => wordCount(segment) >= MIN_UNPLANNED_WORDS);
+      if (unplanned.length) {
+        if (enforceRemainder) throw new UnplannedRemainderError(unplanned);
+        // Last attempt: replace the entries that swallowed a planned scenario with the precise leftover excerpts.
+        for (const key of swallowing) uncovered.delete(key);
+        for (const text of unplanned) uncovered.set(text, `${text} — no scenario was planned for this part of the request.`);
+      }
+    }
   }
   for (const [id, criterion] of requirements) {
     if (!covered.has(id) && !uncovered.has(id)) uncovered.set(id, `${criterion} — no scenario was planned for this requirement.`);

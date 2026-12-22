@@ -1,5 +1,9 @@
 # Progress - where we are
 
+*Update 2026-12-22 14:55: batch 2 (explorer forms) done and proven live: EXPLORE_FORM_RETRY (default ON) keeps a form open after a validation error; the saucedemo explore now maps checkout step two and checkout-complete (runs/2026-12-22T09-18-28-671Z-c51fcb08). Batch 1 also seen live (runs/2026-12-22T08-26-32-920Z-1083c6b6: 4 min vs 8.7, both cases passed). All UNCOMMITTED. Open: the planner retry can still list a part as uncovered instead of planning it (offered: run the review round automatically for it). Start here: journal/2026-12-19.md, last lines.*
+
+*Update 2026-12-22 13:20: ba513e1 pushed earlier today. Three fixes from the saucedemo checkout run are built, Opus-checked, reworked and verified, and are UNCOMMITTED: (1) trace default off (Playwright 1.51.1 hang on failed tests, TD-234); (2) planner keeps a request part the model dropped (narrowed remainder check, review-round skip, attempt-1 fallback); (3) IR wrongPage page-trail check from structured savedSiteMap.moves, flag IR_PAGE_TRAIL_CHECK default ON. tsc clean; full suite 6149 passed, 1 failed = leftover test folders (TD-235), passes once they are moved aside. :3001 restarted on this code. Follow-ups offered: explorer fills forms to get past them; mark a case partly covered when the map ends early. Start here: journal/2026-12-19.md, last lines.*
+
 *Update 2026-12-21 23:12: 5 parallel Sonnet fixes done, Opus check 3/5 in with 5 must-fix items (see journal), uncommitted. 18:10: sign-in loop fix (wf_37e36fd6-3a3) + 5-area Opus audit (wf_16eadb1c-457) running, deadline 19:10, uncommitted. 17:15: Lottery+Flipkart generic batch DONE, reviewed twice, live-tested ($0.11, no junk values, no false pass), cassettes fresh; committed 0adfc24 and pushed to lakshya/release-agentic-api-react; 5 live findings next. 15:20 (verify + re-review switched to parallel). 14:50: batch done + reviewed (14 findings); fix round wf_95f3d696-66a finishing, then verify, re-review, cassettes, capped live tests. Earlier 12:40: reader fix done (Lottery 13 controls live); batch builders B + A1 done, A2 running, then verify + review + small fix round + capped live tests ($0.20). Earlier same day: Lottery (Salesforce Experience Cloud) baseline found explore reads 0 controls and says passed (GID/getElementById on synthetic shadow). User: fix the Lottery batch BEFORE cost options 1/2; EXPLORE_DEEP_DOM default ON; made-up data only for form goals. Flipkart 9 fixes done (unreviewed); reader-fix workflow wf_eab14e25-917 running. All uncommitted. Start here: journal/2026-12-19.md, Session (2026-12-21).*
 
 *Update 2026-12-18: review fixes for main (f48b8d2) done and tested on lakshya/release-agentic-api-react, uncommitted: misread replies, generalized LMS checks (recordCheck.ts), Jira prompt, scrub parity, planner quotes, README/.env.example, TD-231, 3 cassettes re-recorded. Waiting for commit/push OK. See journal/2026-12-18.md Session 3.*
@@ -114,7 +118,7 @@ sign-in (TD-205). Open gaps are TD-204..TD-211. See journal/2026-12-01.md.*
 ---
 project: Testbench
 status: active
-last_log: 2026-12-21
+last_log: 2026-12-22
 ---
 
 # Progress — where we are
@@ -132,7 +136,7 @@ Previous state before the local main update:
 
 ## Start here next time
 
-00. *2026-12-22 11:40 (newest):* the explore sign-in audit fixes and the Fable re-check fixes are DONE and VERIFIED but UNCOMMITTED on top of 0adfc24: final Opus check READY TO COMMIT, full suite 6108 pass (remaining failures known: jiraBrowse/otpPause machine-only, exploreNoModelReplay load timeout), bench 37/37 after re-record, :3001 restarted on the final code. Next: user's OK to commit (stage all M files + untracked audit*/fable*/exploreApexRedirectSignIn tests + web/src/pages/agentic/runGone.ts + 3 cassettes; NOT scripts/tmp/), then push the branch if asked. Details: journal 2026-12-19.md, last entry. Known limits: TECH_DEBT TD-233.
+00. *2026-12-22 11:40 (newest):* the explore sign-in audit fixes and the Fable re-check fixes are DONE and VERIFIED but UNCOMMITTED on top of 0adfc24: final Opus check READY TO COMMIT, full suite 6108 pass (remaining failures known: jiraBrowse/otpPause machine-only, exploreNoModelReplay load timeout), bench 37/37 after re-record, :3001 restarted on the final code. Committed and pushed as ba513e1 on lakshya/release-agentic-api-react; main untouched. Next: user checks saucedemo explore on localhost; TD-233 items when they bite. Details: journal 2026-12-19.md, last entry. Known limits: TECH_DEBT TD-233.
 0. *2026-12-19: main = 9e9a0cc (deployed). Uncommitted and fully verified on lakshya/release-agentic-api-react: HEAL_KEEP_CHECKS (D-104), 17 flags default ON (onByDefault), GOAL_REPLAY_OFFER (src/server/goalReplay.ts, IR meta.goal, AgenticPage offer); cassettes re-recorded with default-on flags TRUE.* Next: review that batch, full vitest alone, re-record cassettes with the new defaults (default-on flags true, others false), ask to commit. Teammate still to run the az flag command (only needed now for flags that stay default off). Open: goal-run tokens on the run page, Log Analytics, deploy kills running runs, CI merge gate, saved-personas migration.
 1. Run local tests / UI check on `feat/test-drive` with `TRIAL_RUN_ENABLED=true` (or off to confirm baseline).
 2. *From main:* `applyCredentials` password leak fixed in default path (TD-222); API tests next items (per-role permissions, 200 records, duplicate rules, OpenAPI import).
