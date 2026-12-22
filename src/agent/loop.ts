@@ -2,7 +2,7 @@ import type { ElementHandle, JSHandle, Locator, Page } from "playwright";
 import { actionJsonSchema, agentAction, controlRoles, describeActions, fieldRoleMisuse, fromReply, targetKinds, type AgentAction } from "./actions.js";
 import { changeBlock, compactView, formView } from "./view.js";
 import { actionCache, exploreOpeners, goalClickHints, goalClicks, goalScrollRecovery, narrowView, PLAN_EFFORT, ROUTINE_EFFORT, strictAnswer, turnEffort } from "../llm/agentFlags.js";
-import { assertLinkInOrigin, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, clickRefusal, clickRefused, controlPath, goalClickPath, goalNameRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState, isDisabled, SEARCH_STRUCTURE, searchControlRefusal } from "./guards.js";
+import { DESTRUCTIVE_FORM, glyphOnlyName, leavesOrigin, sameSite, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, clickRefusal, clickRefused, controlPath, goalClickPath, goalNameRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState, isDisabled, SEARCH_STRUCTURE, searchControlRefusal } from "./guards.js";
 import { holdSubmit, PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion, type PurchaseHit } from "./purchaseGuard.js";
 import type { Skill } from "./skills.js";
 import { controlIdentity } from "./identity.js";
@@ -156,7 +156,8 @@ const BLOCK_LEAVING = new Function("origin", `
   window.__tbLeft = false;
   window.__tbBlock = function (e) {
     var to = ""; try { to = new URL(e.destination.url).origin; } catch (x) { to = ""; }
-    if (e.destination && to && to !== origin && /^https?:/.test(e.destination.url)) { window.__tbLeft = true; if (e.cancelable) e.preventDefault(); }
+    var bare = function (o) { return o.replace("//www.", "//"); };
+    if (e.destination && to && bare(to) !== bare(origin) && /^https?:/.test(e.destination.url)) { window.__tbLeft = true; if (e.cancelable) e.preventDefault(); }
   };
   nav.addEventListener("navigate", window.__tbBlock);
   return true;
@@ -178,7 +179,7 @@ export async function clickKeepingOrigin(page: Page, target: Pick<Locator, "clic
   }
   // A browser without the navigation API (or a navigation it could not cancel) is already elsewhere: bring it back and say so.
   let at = ""; try { at = new URL(page.url()).origin; } catch { at = ""; }
-  if (at && at !== origin && /^https?:/.test(page.url())) { await page.goBack({ timeout: actionTimeout }).catch(() => {}); return true; }
+  if (at && !sameSite(at, origin) && /^https?:/.test(page.url())) { await page.goBack({ timeout: actionTimeout }).catch(() => {}); return true; }
   return left;
 }
 
@@ -341,13 +342,17 @@ const OTP_WALL = new Function(`
 `) as () => boolean;
 
 /**
- * In the page: a visible phone box (type=tel, or named like one) whose form (else the page) shows OTP wording.
+ * In the page: a visible phone box (type=tel, or named like one) that is the ONLY text box of its form (else of the nearest ancestor that also
+ * holds a button), and whose own controls say OTP: the button text or value, its labels, aria-describedby, placeholder, aria-label. Page prose
+ * (a footer saying "never share your OTP") is not read, and a form with a second box (a delivery form's "Full name") is not a sign-in.
  * Arg: the OTP and phone-name regex sources (otpLogin.ts), so the English and Hindi terms live in one place.
  * A string body for the same reason as OTP_WALL.
  */
 const OTP_SMS_SCREEN = new Function("src", `
   var otp = new RegExp(src[0], "iu"), phone = new RegExp(src[1], "iu");
   var shown = function (e) { var r = e.getBoundingClientRect(); var st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
+  var BTN = 'button, input[type="submit"], input[type="button"], [role="button"]';
+  var NON_TEXT = /^(hidden|checkbox|radio|submit|button|reset|image|file|range|color)$/i;
   var inputs = document.querySelectorAll("input");
   for (var i = 0; i < inputs.length; i++) {
     var el = inputs[i];
@@ -355,12 +360,41 @@ const OTP_SMS_SCREEN = new Function("src", `
     var labels = Array.prototype.map.call(el.labels || [], function (l) { return l.textContent; }).join(" ");
     var named = [el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.autocomplete, labels].join(" ");
     if (el.type !== "tel" && !phone.test(named)) continue;
-    var scope = el.closest("form") || document.body;
-    var buttons = Array.prototype.map.call(scope.querySelectorAll('input[type="submit"], input[type="button"]'), function (b) { return b.value; }).join(" ");
-    if (otp.test(scope.innerText + " " + buttons)) return true;
+    var scope = el.closest("form");
+    if (!scope) { scope = el.parentElement; while (scope && !scope.querySelector(BTN)) scope = scope.parentElement; }
+    if (!scope || scope === document.body || scope === document.documentElement) continue;
+    var boxes = Array.prototype.filter.call(scope.querySelectorAll("input, textarea, select"), function (b) { return shown(b) && !(b.tagName === "INPUT" && NON_TEXT.test(b.type)) && b.tagName !== "SELECT" && !/tel-country-code/i.test(b.getAttribute("autocomplete") || ""); });
+    if (boxes.length !== 1) continue;
+    var own = [];
+    Array.prototype.forEach.call(scope.querySelectorAll(BTN), function (b) { own.push(b.tagName === "INPUT" ? b.value : b.textContent); });
+    var described = (el.getAttribute("aria-describedby") || "").split(/\\s+/).map(function (id) { var d = document.getElementById(id); return d ? d.textContent : ""; }).join(" ");
+    own.push(labels, described, el.placeholder, el.getAttribute("aria-label"));
+    if (otp.test(own.join(" "))) return true;
   }
   return false;
 `) as (src: [string, string]) => boolean;
+
+/**
+ * In the page: a visible password box that is alone in its form (else alone on the page) and is not a new password. A change-password
+ * form (current + new) and a sign-up form (new + confirm) hold two boxes, or a new-password one: not a sign-in. A string for the same reason as OTP_WALL.
+ */
+const PASSWORD_WALL = new Function(`
+  var shown = function (e) { var r = e.getBoundingClientRect(); var st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
+  var boxes = [], roots = [document];
+  while (roots.length) {
+    var r = roots.pop();
+    Array.prototype.forEach.call(r.querySelectorAll('input[type="password"]'), function (e) { if (shown(e)) boxes.push(e); });
+    Array.prototype.forEach.call(r.querySelectorAll("*"), function (e) { if (e.shadowRoot) roots.push(e.shadowRoot); });
+  }
+  var formOf = function (e) { var h = e.getRootNode().host; return e.closest("form") || (h ? h.closest("form") : null); };
+  for (var i = 0; i < boxes.length; i++) {
+    var b = boxes[i], f = formOf(b), group = [], fresh = false;
+    for (var j = 0; j < boxes.length; j++) if (formOf(boxes[j]) === f) group.push(boxes[j]);
+    for (var k = 0; k < group.length; k++) if (/(^|\\s)new-password(\\s|$)/i.test(group[k].getAttribute("autocomplete") || "")) fresh = true;
+    if (group.length === 1 && !fresh) return true;
+  }
+  return false;
+`) as () => boolean;
 
 /** A page's identity for "this is not a sign-in": origin + path, no query; a hash route (#/x or #!/x) stays, other hashes drop. "" when the address is not a URL. */
 export function notSignInKey(url: string): string {
@@ -374,18 +408,20 @@ export function notSignInKey(url: string): string {
 export async function shouldStopForSignIn(url: string, origin: string, notSignIn: readonly string[] | undefined, wall: () => Promise<boolean>): Promise<boolean> {
   let o = "";
   try { o = new URL(url).origin; } catch { /* not a URL: treated as off-origin */ }
-  if (o !== origin) return true;
+  if (!sameSite(o, origin)) return true; // a leading "www." alone is the same site (a typed bare host that redirects)
   const key = notSignInKey(url);
   if (key && notSignIn?.includes(key)) return false;
   return wall();
 }
 
+/** A goal run may never type a password: any visible password box (sign-up and change-password forms too) is a wall for it. Never throws. */
+export const goalPasswordBox = async (page: Page): Promise<boolean> => await safeCount(page, page.locator('input[type="password"]:visible')) > 0;
+
 /** A visible password box, a one-time-code box, or an SMS-code screen: structure, not wording. Never throws. */
 export async function pageSignInWall(page: Page): Promise<boolean> {
-  const password = page.locator('input[type="password"]:visible');
   // A one-time-code box stops the run only when it is in the active form or an open dialog, never one elsewhere on the page.
   // A screen that signs in by SMS code: a person types the number and the code, never the agent (a real SMS would go out).
-  return await safeCount(page, password) > 0
+  return await page.evaluate(PASSWORD_WALL).catch(() => false)
     || await page.evaluate(OTP_WALL).catch(() => false)
     || await page.evaluate(OTP_SMS_SCREEN, [OTP_TERM.source, PHONE_HINT.source] as [string, string]).catch(() => false);
 }
@@ -403,11 +439,18 @@ export async function runAgentTask(
   const origin = new URL(task.startUrl).origin;
   // A page the person handed back from without signing in is not a sign-in wall for this run (state.notSignIn); off-origin still is.
   const smsWall = async () => await page.evaluate(OTP_SMS_SCREEN, [OTP_TERM.source, PHONE_HINT.source] as [string, string]).catch(() => false);
-  const signInWall = () => pageSignInWall(page);
-  const signedOut = async () => shouldStopForSignIn(page.url(), origin, state.notSignIn, signInWall);
+  // A goal run may never type a password: any visible password box pauses it, whatever the form (sign-up, change-password too). Explore keeps the structural wall.
+  let passwordOnly = false;
+  const signInWall = async () => {
+    const wall = await pageSignInWall(page);
+    passwordOnly = !wall && !handler.explores && await goalPasswordBox(page);
+    return wall || passwordOnly;
+  };
+  // shouldStopForSignIn returns before the wall is read when the page is off-site: clear the password-only wording first.
+  const signedOut = async () => { passwordOnly = false; return shouldStopForSignIn(page.url(), origin, state.notSignIn, signInWall); };
   const waitForPerson = () => {
     state.status = "waiting";
-    state.detail = "Needs you: sign in in the live screen, then hand back.";
+    state.detail = passwordOnly ? "Needs you: type the password in the live screen, then hand back." : "Needs you: sign in in the live screen, then hand back.";
   };
   // Between actions only: a pause never interrupts the action in flight.
   const pausedNow = () => {
@@ -561,6 +604,19 @@ export async function runAgentTask(
         if (orders) { ctx.purchase(orders); return "return"; }
       }
 
+      // By structure, whatever the label says: a form or control that deletes or changes data (a method override, a delete route), or a submit button
+      // that is only a glyph (a cross, a bin). Only the test site's own remove (ownRemove.ts) may pass; the model is told and chooses again.
+      // One verdict per click: allowOwnRemove spends the test site's remove budget every time it says yes.
+      let own: boolean | undefined;
+      const ownRemove = async () => own ??= !!await handler.allowOwnRemove?.(ctx, target, control);
+      if (control.action === "click" || control.action === "submit") {
+        const changes = await target.evaluate(DESTRUCTIVE_FORM).catch(() => false);
+        const glyph = glyphOnlyName(control.name) && await target.evaluate((el) => { const c = el as HTMLButtonElement; return !!c.form && ((c.type as string) === "submit" || (c.type as string) === "image") && (c.getAttribute("formmethod") || c.form.getAttribute("method") || "get").toLowerCase() === "post" && !c.form.querySelector("input:not([type=hidden]):not([type=submit]):not([type=image]):not([type=button]), select, textarea"); }).catch(() => false);
+        if ((changes || glyph) && !(handler.explores && control.action === "click" && await ownRemove())) {
+          ctx.note(clickRefusal(control.name, task.scope));
+          return "continue";
+        }
+      }
       // A replay sees every exact role+name match, visible or not: more than one means it needs an address of its own.
       // A transient run-only mark (EXPLORE_GENERIC_CLICKABLES, TRANSIENT_ADDRESS) is how the click finds the element now; it is never a saved address (a replay finds it by role and name, then by its text).
       const marked = !!fieldAddress && fieldAddress.startsWith(TRANSIENT_ADDRESS);
@@ -588,7 +644,7 @@ export async function runAgentTask(
       if (handler.explores && (control.action === "click" || control.action === "submit")) {
         let path = controlPath(control.role, control.name, await target.evaluate(submitsForm), exploreOpeners(), true);
         // EXPLORE_TEST_SITE_REMOVE: the handler may let one row's own remove button through (ownRemove.ts); no handler hook (or the flag off): refused as before.
-        if (path === "refuse" && control.action === "click" && await handler.allowOwnRemove?.(ctx, target, control)) path = "click";
+        if (path === "refuse" && control.action === "click" && await ownRemove()) path = "click";
         if (path === "refuse") { ctx.note(clickRefusal(control.name, task.scope)); return "continue"; }
         if (path !== control.action) control = { ...control, action: path } as typeof control;
       }
@@ -625,7 +681,7 @@ export async function runAgentTask(
           return "continue";
         }
         const href = control.role === "link" ? await target.getAttribute("href") : null;
-        assertLinkInOrigin(href, page.url(), origin);
+        if (leavesOrigin(href, page.url(), origin)) { ctx.note('"' + control.name + '" opens another site, so it was not clicked. Choose a different control.'); return "continue"; }
         const keep = await handler.keepOpen?.(ctx, target);
         if (keep) { ctx.note(keep); return "continue"; }
         if (submits) {
@@ -637,6 +693,7 @@ export async function runAgentTask(
         const clickKey = targetKey(control.role, control.name);
         repeats.before(clickKey);
         const effect = await clickEffect(page, target);
+        // Explore may land on an off-host sign-in page: run.ts waits there for the person and never types the stored login (own-site guard).
         if (handler.explores) await clickWatchingNavigation(page, target);
         else if (marked) {
           if (await clickKeepingOrigin(page, target, origin)) { ctx.note('"' + control.name + '" tried to open another site, so the click was blocked. Choose a different control.'); return "continue"; }

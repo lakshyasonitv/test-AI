@@ -99,7 +99,7 @@ export function AgentRunView(p: Props) {
 
   // Header: one status chip, one plain sentence, one progress bar (explore).
   const last = trial.actions[trial.actions.length - 1];
-  const now_ = explore ? exploreNow(explore, over) : report ? verdict : (last ?? (trial.detail || "Getting ready…"));
+  const now_ = explore ? exploreNow(explore, over, trial.status) : report ? verdict : (last ?? (trial.detail || "Getting ready…"));
   const counts = explore ? exploreCounts(explore) : null;
   const pct = counts && counts.total ? Math.round((counts.explored / counts.total) * 100) : 0;
   // A reopened run has no local start address: take it from the run state (the explore scope, else the page now open).
@@ -115,7 +115,8 @@ export function AgentRunView(p: Props) {
     body: <QuestionCard key={q.text} id={id} question={q} act={act} />,
   });
   if (waitingApproval) needs.push({ key: "checks", headline: "Approve the success checks to start", body: <ChecksCard id={id} trial={trial} act={act} error={p.error} /> });
-  if (explore) {
+  // The server only accepts values while the run is stopped for them: not while it runs, and not while it waits for a sign-in.
+  if (explore && !running && trial.status !== "waiting") {
     const g = unlockGroups(explore);
     if (g.length) needs.push({
       key: "unlock",

@@ -229,7 +229,7 @@ export async function acctFetch(path: string, init: RequestInit = {}): Promise<R
 export async function acctJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await acctFetch(path, init);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || `That didn't work (${res.status}).`);
+  if (!res.ok) throw Object.assign(new Error(body.error || `That didn't work (${res.status}).`), { status: res.status }); // status lets a caller tell a gone run (404) from a hiccup
   return body as T;
 }
 

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { chromium, type Browser, type Page } from "playwright";
-import { inSignInFlow, isLoginForm, observeGate, wallNow, landedEntry } from "../src/explore/run.js";
+import { isLoginForm, observeGate, wallNow, landedEntry } from "../src/explore/run.js";
 import { readFacts } from "../src/explore/page.js";
 
 let browser: Browser, page: Page;
@@ -30,31 +30,14 @@ describe("isLoginForm: a password box AND an identifier box in the same form", (
   });
 });
 
-describe("two-step logins stay supported; a typed text box elsewhere is not a flow", () => {
-  const PWD = `<form><input type="password" aria-label="Password"><button>Next</button></form>`;
-  const mayAuto = async (prev: { item: string; gate: boolean } | undefined) => (await isLoginForm(page)) || inSignInFlow(prev, "i1");
-  it("identifier-first screen, then a password-only page in the same item: signs in", async () => {
+describe("two-step logins stay supported", () => {
+  it("an identifier-first first screen is a gate", async () => {
     await page.setContent(`<form><input type="email" autocomplete="username" aria-label="Email"><button type="submit">Next</button></form>`);
     expect(await observeGate(page)).toBe(true);
-    const prev = { item: "i1", gate: await observeGate(page) };
-    await page.setContent(PWD);
-    expect(await mayAuto(prev)).toBe(true);
   });
   it("a full login form seen first also counts", async () => {
     await page.setContent(`<form><input type="email" aria-label="Email"><input type="password" aria-label="Password"></form>`);
     expect(await observeGate(page)).toBe(true);
-  });
-  it("a text-input practice page filled, then a lone password page: no auto sign-in", async () => {
-    await page.setContent(`<main><h1>Text input</h1><form><label for="t">Text string</label><input id="t" type="text"><button>Submit</button></form></main>`);
-    const prev = { item: "i1", gate: await observeGate(page) };
-    expect(prev.gate).toBe(false);
-    await page.setContent(PWD);
-    expect(await mayAuto(prev)).toBe(false);
-  });
-  it("a gate seen for another item, or never, does not count", async () => {
-    await page.setContent(PWD);
-    expect(await mayAuto({ item: "other", gate: true })).toBe(false);
-    expect(await mayAuto(undefined)).toBe(false);
   });
 });
 
@@ -67,7 +50,7 @@ describe("a page the person said is not a sign-in is not a wall", () => {
     expect(wallNow({ ...f, signInWall: false }, [])).toBe(false);
   });
   it("landedEntry takes such a page as a screen", () => {
-    const map = { entries: [{ id: "s1", route: "https://site.test/p", heads: ["P"], instances: [] }] } as never;
+    const map = { entries: [{ id: "s1", route: "https://site.test/p", heads: ["P"], fields: [], instances: [] }] } as never;
     const landed = { route: "https://site.test/p", heads: ["P"], dialog: "", url: "https://site.test/p", signInWall: true, status: 200 };
     expect(landedEntry(map, landed, "s0", "https://site.test/")).toBeUndefined();
     expect(landedEntry(map, landed, "s0", "https://site.test/", ["https://site.test/p"])?.id).toBe("s1");

@@ -597,3 +597,18 @@ User liked the industry rules (cache and replay, plan first, generate once, neve
 - **What:** The generic fixes found on the Salesforce Lottery site are built before cost options 1 and 2 (user: "Before options 1 and 2"). EXPLORE_DEEP_DOM joins DEFAULT_ON_FLAGS (it was already on in Azure; the GID fallback makes it work on LWC synthetic shadow). In goal runs, code makes up test data only for required fields of a goal that fills and sends a form; filters, search boxes and number boxes never get made-up data (the run asks the person), and fields the goal does not need are left alone.
 - **Why:** Explore on Experience Cloud reported "passed" after reading 0 controls; goal runs typed "Test entry" into a number filter and planned a ticket count for a look-only goal.
 - **Rejected:** auto-switching deep DOM only on a blind page (more moving parts, Azure already runs it on); "always ask" (form goals would ask many questions); keep inventing data (the Lottery junk-value failures stay).
+
+## 2026-12-21 — Audit scope under a 1-hour deadline
+- **Decision:** fix only adversarially confirmed high/medium audit findings; focused tests, no full suite, no live tests; lows logged in TECH_DEBT.md.
+- **Why:** user set a 1-hour limit; the full suite alone takes ~20 min.
+- **Rejected:** fixing every finding (would miss the deadline); skipping verification (unverified findings have been wrong before).
+
+## 2026-12-21 — Sonnet fixes are done only after an Opus break-it probe
+- **Decision:** parallel Sonnet fixers by file ownership; each fix is reported done only when an Opus checker's own probe fails to break it.
+- **Why:** the first check round broke 3 of the claimed fixes (auto-resume, M1 guard, username reference) that had passing tests.
+- **Rejected:** trusting fixer-written tests alone (they passed while the fix was wrong).
+
+## 2026-12-22 — A hand sign-in on another host may be reused by test cases
+- **Decision:** cases.ts refuses an off-site stored sign-in only when the run typed it itself; a sign-in the person did by hand on an SSO host is allowed.
+- **Why:** after the security fix the run never types a stored login off-site, so an off-site loginUrl on a new map can only be the person's own; refusing it blocked every signed-in case on SSO sites.
+- **Rejected:** refusing all off-site sign-ins (safe but breaks SSO sites); allowing all (old poisoned maps would replay a stored login off-site).

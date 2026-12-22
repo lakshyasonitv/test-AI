@@ -105,13 +105,12 @@ describe("a case's own screens, not the grouped ones", () => {
     const s = { ...find(m, "reach:s2")!, id: "reach:s1", path: "s1", screens: ["s1"], evidence: { entries: ["s1", "s1", "s2"], transitions: [], states: [], shots: [] } };
     expect(caseIr(m, s, {}).steps.some((x) => x.id === "signin-check")).toBe(false);
   });
-  it("a stored sign-in with a password but no identifier is not replayed", () => {
+  it("a stored sign-in with a password but no identifier is refused, not replayed and not silently dropped", () => {
     const m = base();
     m.signIn = { loginUrl: H + "/login", steps: [fill("p", "Pass", PASSWORD_REF), fill("q", "Pass", PASSWORD_REF)] };
     m.entries = [E("s1", "Home", "/", null), E("s2", "Docs", "/docs", "t1", { requiresSignIn: true })];
     m.transitions = [T("t1", "s1", "s2", [click("a", "Docs")])];
-    const ir = caseIr(m, find(m, "reach:s2")!, {});
-    expect(ir.steps.some((x) => x.value === PASSWORD_REF)).toBe(false);
+    expect(() => caseIr(m, find(m, "reach:s2")!, {})).toThrow(/no identifier step/);
   });
 });
 

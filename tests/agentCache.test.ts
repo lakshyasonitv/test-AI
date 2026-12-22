@@ -182,7 +182,7 @@ describe("AC10: the saved steps of code-made fills replay as today", () => {
 describe("G1 safety: code fills keep every wall", () => {
   it("a phone box that turns into an OTP screen mid-fills is not filled by code", async () => {
     serve = () => shell("<h1>Your details</h1><form id=f>" + field("Full name") + field("Phone number") + '<button type="submit">Submit</button></form>',
-      'document.querySelector("[name=Fullname]").oninput = function () { var p = document.createElement("p"); p.textContent = "Enter the OTP we sent by SMS"; document.getElementById("f").appendChild(p); };');
+      'document.querySelector("[name=Fullname]").oninput = function () { var c = document.createElement("input"); c.setAttribute("autocomplete", "one-time-code"); c.setAttribute("aria-label", "Code"); document.getElementById("f").appendChild(c); };');
     const r = await drive("/", (_p, n) => n === 0 ? planOf(THREE_FIELDS.filter(f => f.name !== "Email address")) : { action: "stop" });
     expect(r.events.filter(e => e.kind === "fill").map(e => "name" in e && e.name)).not.toContain("Phone number");
   }, 60_000);

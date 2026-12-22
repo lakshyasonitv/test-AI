@@ -93,18 +93,14 @@ export function rememberSecret(page: Page, value: string | null | undefined): vo
   if (!set) known.set(page, set = new Set());
   set.add(value);
 }
-/** True when `value` is exactly a secret typed earlier in this session (for a box that carries no secret mark). */
-export function matchesSecret(page: Page, value: string | null | undefined): boolean {
-  if (!value) return false;
-  return secretValuesOf(page).includes(value);
-}
 
 /**
  * Marks every password-like box on the page (and any box now holding a known secret), remembers what they hold,
  * and returns every secret value to hide.
  */
-export async function markSecrets(page: Page): Promise<string[]> {
-  const seen = await page.evaluate(SCAN, secretValuesOf(page)).catch(() => [] as string[]);
+export async function markSecrets(page: Page, passwords?: readonly string[]): Promise<string[]> {
+  // `passwords` narrows the value match to real passwords: a username remembered only to be hidden must not mark the box that holds it.
+  const seen = await page.evaluate(SCAN, passwords ? [...passwords] : secretValuesOf(page)).catch(() => [] as string[]);
   for (const v of seen) rememberSecret(page, v);
   return secretValuesOf(page);
 }

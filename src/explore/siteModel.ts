@@ -1,5 +1,6 @@
 /** PURE site model: one explore map per project and login, kept across runs. Content keys sit next to ids; merging never renumbers or deletes. No disk, no network, no browser. */
 import crypto from "node:crypto";
+import { sameSite } from "../agent/guards.js";
 import { labelOverlap } from "../stages/screens.js";
 import { canonicalNeeds, type ExploreMap, type FrontierItem, type MapEntry, type StopReason, type Transition } from "./map.js";
 
@@ -52,7 +53,7 @@ export function mergeRun(model: SiteModel | null, run: ExploreMap, ctx: { orgId:
   const { at } = ctx;
   const login = loginKey(run.role);
   if (!login) return { skipped: `unknown sign-in state "${run.role}"` };
-  if (model && run.scope.origin !== model.map.scope.origin) return { skipped: "another site" };
+  if (model && !sameSite(run.scope.origin, model.map.scope.origin)) return { skipped: "another site" };
   const signedInFromVisitor = run.seed?.login === "visitor" && login === "signed-in";
   if ((model && model.login !== login) || (run.seed && run.seed.login !== login && !signedInFromVisitor)) {
     return { skipped: "the run signed in or out after it was seeded" };
@@ -65,6 +66,8 @@ export function mergeRun(model: SiteModel | null, run: ExploreMap, ctx: { orgId:
 
   const m: SiteModel = model ? structuredClone(model) : { version: 1, orgId: ctx.orgId, projectId: ctx.projectId, login, revision: "", updatedAt: at, map: { ...structuredClone(run), entries: [], transitions: [], frontier: [], setup: [], inputs: [] }, screens: {}, moves: {}, history: [] };
   const map = m.map;
+  // A bare-host model merged with its www twin (or the reverse) takes the run's scope: its new entries and its scope are then one host.
+  if (model) map.scope = structuredClone(run.scope);
   delete map.seed; delete map.current;
   Object.assign(map, { runId: run.runId, role: run.role, model: run.model, budget: run.budget, used: run.used, stop: run.stop });
 

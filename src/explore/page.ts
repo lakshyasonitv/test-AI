@@ -393,7 +393,7 @@ export function trackWrites(page: Page, siteHost: string): void {
   if (writeCounters.has(page)) return;
   const c = createWriteCounter();
   writeCounters.set(page, c);
-  page.on("request", (r) => { try { if (r.method() !== "GET" && sameSite(new URL(r.url()).hostname, siteHost)) c.start(r); } catch { /* not a URL */ } });
+  page.on("request", (r) => { try { if (r.method() !== "GET" && sameRegistrableHost(new URL(r.url()).hostname, siteHost)) c.start(r); } catch { /* not a URL */ } });
   page.on("requestfinished", (r) => c.end(r));
   page.on("requestfailed", (r) => c.end(r));
 }
@@ -408,10 +408,26 @@ export async function settleWrites(page: Page, maxMs = 4000, settleMs = 400): Pr
 
 /** Same hostname, or subdomains sharing the last two labels (www.x.com and api.x.com). */
 // ponytail: last-two-labels ceiling; a public suffix like co.uk (a.co.uk vs b.co.uk) reads as the same site. Add a suffix list if that ever matters.
-export function sameSite(a: string, b: string): boolean {
+export function sameRegistrableHost(a: string, b: string): boolean {
   if (a === b) return true;
   const root = (h: string) => h.split(".").slice(-2).join(".");
   return a.includes(".") && b.includes(".") && root(a) === root(b);
+}
+
+/** Why the items of a sign-in screen are skipped: the run signs in separately. */
+export const SIGN_IN_SKIP_WHY = "sign-in page: the run signs in separately";
+
+/** Two origins are the same site when they differ at most by a leading "www." on the host (same scheme and port). One rule, owned by the agent guards. */
+import { sameSite as sameHostIgnoringWww } from "../agent/guards.js";
+export { sameHostIgnoringWww };
+
+/** The start address moved onto the host the page actually serves from, when that is the typed host's "www." twin (or the reverse); any other address stays as typed. */
+export function startOnLandedHost(typed: string, landed: string): string {
+  try {
+    const a = new URL(typed), b = new URL(landed);
+    if (a.origin !== b.origin && /^https?:$/.test(b.protocol) && sameHostIgnoringWww(a.origin, b.origin)) return b.origin + a.pathname + a.search + a.hash;
+  } catch { /* not a URL: kept as typed */ }
+  return typed;
 }
 
 /** Native dialog TYPES (alert, confirm, prompt, beforeunload) shown since the last acting turn, per page. */

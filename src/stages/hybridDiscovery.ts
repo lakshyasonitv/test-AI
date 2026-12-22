@@ -1036,7 +1036,7 @@ export async function waitForLoginGateToClear(page: Page, budgetMs = AUTH_VERIFY
  * `input[type="password"]` cannot be faked away by a framework, a missing label, or a
  * placeholder-as-name. It is the one universal signal, and it is also less code.
  */
-export async function loginOnPage(page: Page, creds: Credentials): Promise<AuthStep[] | null> {
+export async function loginOnPage(page: Page, creds: Credentials, opts: { explore?: boolean } = {}): Promise<AuthStep[] | null> {
   // TWO-SCREEN LOGIN (D-46). When there is no password box yet, this may be the first screen of an
   // identifier-first login: send the username, then wait for the password box to appear. The same
   // "record first, then execute exactly that" rule as below holds, per screen — screen 2's
@@ -1079,7 +1079,7 @@ export async function loginOnPage(page: Page, creds: Credentials): Promise<AuthS
   // It passed every vitest test before this comment existed, because vitest's transform does
   // not inject that helper — the failure only appeared on a real run under tsx. Anything added
   // here must stay helper-free for the same reason.
-  const found = await page.evaluate((verbSource: string) => {
+  const found = await page.evaluate(([verbSource, skipNewPassword]: [string, boolean]) => {
     const inputs = Array.from(document.querySelectorAll("input"));
     const visible: boolean[] = [];
     for (const el of inputs) {
@@ -1087,9 +1087,19 @@ export async function loginOnPage(page: Page, creds: Credentials): Promise<AuthS
       visible.push(r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden");
     }
 
+    // A sign-up or change-password form is no login: a form with two visible password boxes is never picked, and the explore callers
+    // (skipNewPassword) also skip a new-password box (the stored test login must never be typed into a form that creates an account or
+    // sets a password). Other callers keep a real login whose box carries autocomplete="new-password" as an anti-autofill trick.
     let pwIdx = -1;
     for (let i = 0; i < inputs.length; i++) {
-      if (inputs[i].type === "password" && !inputs[i].disabled && visible[i]) { pwIdx = i; break; }
+      if (!(inputs[i].type === "password" && !inputs[i].disabled && visible[i])) continue;
+      if (skipNewPassword && (inputs[i].getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).indexOf("new-password") >= 0) continue;
+      let boxes = 0;
+      for (let j = 0; j < inputs.length; j++) {
+        if (inputs[j].type === "password" && !inputs[j].disabled && visible[j] && inputs[j].closest("form") === inputs[i].closest("form")) boxes++;
+      }
+      if (boxes > 1) continue;
+      pwIdx = i; break;
     }
     if (pwIdx < 0) return null;
 
@@ -1097,6 +1107,10 @@ export async function loginOnPage(page: Page, creds: Credentials): Promise<AuthS
     // field elsewhere on the page can never be mistaken for the identifier. Form-less SPA
     // logins fall back to the document, where proximity is all there is.
     const form = inputs[pwIdx].closest("form");
+    // Several forms that hold a password box (a sign-in and a sign-up side by side): a form-scoped selector must name WHICH one, by its
+    // position among them, or "the submit of the form" matches every form's.
+    const pwForms = Array.from(document.querySelectorAll('form:has(input[type="password"])'));
+    const formNo = form && pwForms.length > 1 ? pwForms.indexOf(form) : -1;
 
     // NEAREST candidate above the password box, not the first on the page. Both are genuinely
     // identifier-shaped — a newsletter type="email" really is one — and proximity is what
@@ -1154,7 +1168,8 @@ export async function loginOnPage(page: Page, creds: Credentials): Promise<AuthS
       if (t && !/["\\]/.test(t)) attempts.push(`${tag}[type="${t}"]`);
 
       // Inside the login form, a selector scoped to that form survives extra buttons elsewhere on the page.
-      const own = form && el.closest("form") === form ? 'form:has(input[type="password"]) ' : "";
+      const own = form && formNo < 0 && el.closest("form") === form ? 'form:has(input[type="password"]) ' : "";
+      const chain = form && formNo >= 0 && el.closest("form") === form ? `form:has(input[type="password"]) >> nth=${formNo} >> ` : "";
       if (own) { if (t && !/["\\]/.test(t)) attempts.push(`${own}${tag}[type="${t}"]`); attempts.push(own + tag); }
 
       let chosen: string | null = null;
@@ -1162,6 +1177,7 @@ export async function loginOnPage(page: Page, creds: Credentials): Promise<AuthS
         // Uniqueness is the whole point: a selector matching two nodes is not replayable.
         if (document.querySelectorAll(s).length === 1) { chosen = s; break; }
       }
+      if (!chosen && chain) chosen = `${chain}${tag} >> nth=${Array.from(form!.querySelectorAll(tag)).indexOf(el)}`;
       if (!chosen) {
         // Unique by construction, so no uniqueness check (and `>> nth=` is Playwright selector
         // syntax, not CSS — querySelectorAll cannot evaluate it anyway). Positional and therefore
@@ -1172,7 +1188,7 @@ export async function loginOnPage(page: Page, creds: Credentials): Promise<AuthS
       selectors.push(chosen);
     }
     return { user: selectors[0], pass: selectors[1], submit: selectors[2] };
-  }, AUTH_VERB_TEXT.source);
+  }, [AUTH_VERB_TEXT.source, !!opts.explore] as [string, boolean]);
 
   if (!found || !found.pass) return null;
 

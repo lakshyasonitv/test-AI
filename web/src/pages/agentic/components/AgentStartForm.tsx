@@ -165,7 +165,9 @@ export function AgentStartForm(p: Props) {
     : p.checks.some(incomplete) ? "Fill in or remove the check you added under I know what success looks like."
     : !form && p.verification === "record" && !p.record.trim() ? "Enter the record title or number to start." : "";
 
-  const exploreReason = !p.projectId ? "Choose a project above." : !p.startUrl.trim() ? "Enter the address to start at above." : "";
+  const exploreReason = !p.projectId ? "Choose a project above." : !p.startUrl.trim() ? "Enter the address to start at above."
+    : !!user.trim() !== !!pass ? "Fill in both the test username and the password, or leave both empty."
+    : Number(minutes) > 30 ? "The time budget is at most 30 minutes." : "";
   const exploring = p.salesforceEnabled && mode === "explore";
   const why = p.busy ? "" : !p.salesforceEnabled ? (!p.projectId ? "Choose a project above." : "") : exploring ? exploreReason : reason;
   const explore = () => {
@@ -250,7 +252,7 @@ export function AgentStartForm(p: Props) {
     </section>}
     <div className="rx-ag-actions">
       {p.salesforceEnabled && (exploring
-        ? <button type="button" className="run-btn rx-ag-cta" disabled={p.busy || !p.projectId || !p.startUrl.trim()} aria-describedby="rxAgentWhy" onClick={explore}>Explore this site</button>
+        ? <button type="button" className="run-btn rx-ag-cta" disabled={p.busy || !!exploreReason} aria-describedby="rxAgentWhy" onClick={explore}>Explore this site</button>
         : <button type="button" className="run-btn rx-ag-cta" disabled={p.busy || !!reason} aria-describedby="rxAgentWhy" onClick={p.onStart}>
             {p.busy ? "Starting…" : "Start agent test"}
           </button>)}

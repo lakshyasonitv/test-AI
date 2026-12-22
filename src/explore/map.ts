@@ -172,13 +172,21 @@ const sameHeads = (a: string[], b: string[]) => a.join("|") === b.join("|");
 export const ID_SEG = /%23/;
 const lastSeg = (r: string) => segs(r).at(-1) ?? "";
 
+/** Same route and headings, and (when the entry has fields of its own) most of their names on screen: the two steps of a same-address wizard are two screens. A field a click revealed (revealedBy) is not part of the screen as loaded, so it never counts. */
+const sameRouteScreen = (e: Pick<MapEntry, "route" | "heads" | "fields">, f: Pick<ScreenFacts, "route" | "heads" | "fields">) => {
+  const own = e.fields.filter((x) => !x.revealedBy);
+  return e.route === f.route && sameHeads(e.heads, f.heads) && (own.length === 0 || labelOverlap(fieldNames(own), fieldNames(f.fields)) >= 0.5);
+};
+/** The one screen matcher every stage uses (observe, the explore skill's prepare and goTo, the seed): observe's own rule, or a known instance of a template screen. */
+export const sameScreen = (e: Pick<MapEntry, "route" | "heads" | "fields" | "instances">, f: Pick<ScreenFacts, "route" | "heads" | "fields">): boolean =>
+  sameRouteScreen(e, f) || e.instances.includes(f.route);
+
 export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entry: MapEntry; isNew: boolean; transition?: Transition } {
   const prev = map.entries.find((e) => e.id === map.current);
   const itemRef = last.item ? map.frontier.find((i) => i.id === last.item) : undefined;
   // Steps of one form share route and headings and may all match: the screen the run is on wins. A screen recorded with no fields that
   // now shows some (same route and headings) is the same screen with a form revealed (an iframe pop-up's form), not a second step.
-  const same = map.entries.filter((e) => e.route === facts.route && sameHeads(e.heads, facts.heads)
-    && (e.fields.length === 0 || labelOverlap(fieldNames(e.fields), fieldNames(facts.fields)) >= 0.5));
+  const same = map.entries.filter((e) => sameRouteScreen(e, facts));
   let entry = same.find((e) => e.id === map.current) ?? same[0]
     ?? map.entries.find((e) => e.instances.includes(facts.route));
   let isNew = false, instance = false;
@@ -270,9 +278,17 @@ function linkEdges(map: ExploreMap, entry: MapEntry) {
   }
 }
 
+/** The accessible name of a sign-out control, whole words (log out, logout, sign out, signout, log off, sign off): the run never clicks one. */
+export const signOutNamed = (name: string): boolean => /\b(sign[ -]?out|log[ -]?out|log[ -]?off|sign[ -]?off)\b/i.test(name);
+export const SIGN_OUT_WHY = "would sign the run out";
+
 /** The one scope rule: an address (origin + path) is in scope when it starts with the scope's origin and path prefix. */
-export const inScope = (scope: ExploreMap["scope"], address: string) =>
-  address.startsWith(scope.origin + scope.pathPrefix) || (address + "/").startsWith(scope.origin + scope.pathPrefix.replace(/\/*$/, "/"));
+export const inScope = (scope: ExploreMap["scope"], address: string) => {
+  // A host that differs only by a leading "www." is the same site (a typed bare host the site redirects to www).
+  const bare = (u: string) => u.replace(/^(https?:\/\/)www\./i, "$1");
+  const a = bare(address), o = bare(scope.origin);
+  return a.startsWith(o + scope.pathPrefix) || (a + "/").startsWith(o + scope.pathPrefix.replace(/\/*$/, "/"));
+};
 
 /** The open pop-up of a screen as one of its recorded states: a dialog first, then a menu, then a tab, matched on kind and its first added name. Undefined when none is open or recorded. */
 export function stateAt(entry: MapEntry | undefined, facts: Pick<ScreenFacts, "dialog" | "menu" | "tab">): ScreenState | undefined {
@@ -299,6 +315,8 @@ function addItems(map: ExploreMap, entry: MapEntry, facts: ScreenFacts, via: Ste
   else if (dialogNames) add(`F|${entry.id}|dialog|${dialogNames.join(",")}`, "form", { fields: dialogNames, via });
   for (const c of facts.controls) {
     const hidden = c.region === "menu" || c.region === "dialog" ? via : [];
+    // Signing out ends the run's own session: refused up front, a menu item or a link or a button alike.
+    if (signOutNamed(c.name)) { add(`C|${entry.id}|${c.region}|${tkey(c.role, c.name)}`, "control", { control: c, via: hidden, status: "refused", why: SIGN_OUT_WHY }); continue; }
     if (c.anchor) continue; // a same-page anchor: nothing to explore
     if (c.role === "link" && !c.inPage) {
       if (!c.href || !inScope(map.scope, c.href)) { add(`L|out|${c.name}`, "link", { control: c, status: "out_of_scope", why: "outside the site scope" }); continue; }

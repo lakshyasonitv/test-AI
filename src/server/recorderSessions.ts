@@ -47,18 +47,18 @@ export type RecorderInput =
   | { type: "back" }
   | { type: "select"; value: string };
 
-interface Typing { handle: ElementHandle; target: Target; secret: boolean; otp: boolean; pw: string; value: string | null }
+interface Typing { handle: ElementHandle; target: Target; secret: boolean; otp: boolean; pw: string; value: string | null; /** The value last read from a password box; remembered once the person leaves the box (never a half-typed prefix). */ secretValue?: string }
 
 import { PURCHASE_STOP_REASON } from "../agent/purchaseGuard.js";
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
-import { clickHintName, fieldCorrectionOf, notSignInKey, pageSignInWall } from "../agent/loop.js";
+import { clickHintName, fieldCorrectionOf, goalPasswordBox, notSignInKey, pageSignInWall } from "../agent/loop.js";
 import { goalClickHints, goalFieldCorrections, goalScrollRecovery, verifyNewUser } from "../llm/agentFlags.js";
 import { addressesIn } from "../agent/recordCheck.js";
 import { asksToScrollToBottom } from "../agent/goalScroll.js";
-import { exploreScope, hasUnsuppliedInputs, isLoginForm, signingIn, supplyInputs } from "../explore/run.js";
+import { exploreScope, hasUnsuppliedInputs, isLoginForm, observeGate, signInSteps, signingIn, supplyInputs, waitingForPerson } from "../explore/run.js";
 import { inScope } from "../explore/map.js";
-import { newTabWaits } from "../explore/page.js";
+import { newTabWaits, sameHostIgnoringWww, startOnLandedHost } from "../explore/page.js";
 import { exploreEnded } from "./siteModelStore.js";
 import { recordRunStatus } from "../db.js";
 import type { SiteSeed } from "../explore/siteModel.js";
@@ -67,7 +67,7 @@ import { proposeFact } from "../kb/projectMap.js";
 import { describeCheck, evaluateCheck, validateChecks } from "../agent/checks.js";
 import { newRunTokenContext } from "../text.js";
 import { FRONTDOOR_REF, openFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
-import { IS_SECRET_JS, markSecrets, matchesSecret, redactDeep, rememberSecret, SECRET_QUESTION, secretValuesOf } from "../agent/secrets.js";
+import { IS_SECRET_JS, markSecrets, redactDeep, rememberSecret, SECRET_QUESTION, secretValuesOf } from "../agent/secrets.js";
 
 export interface Session {
   pdfRun?: PdfRun;
@@ -91,7 +91,13 @@ export interface Session {
   uploadMode: boolean;
   notices: string[];
   createdAt: number;
+  /** The absolute cap counts from here when set: a person who supplies inputs or hands back starts the run's cap again. */
+  capFrom?: number;
   lastActive: number;
+  /** When the person last sent input to the live page (the auto-resume after a hand sign-in waits for them to stop). */
+  lastInputAt?: number;
+  /** An auto-resume is in flight, so a second poll does not start another. */
+  autoResuming?: boolean;
   busy: Promise<unknown>;
   closed: boolean;
   /** PERSONAS_ENABLED: each persona's login block as recorded (references only once saved). */
@@ -112,12 +118,16 @@ export interface Session {
   loginFor: string | null;
   /** Where the steps stood when the run last resumed: a sign-in by hand is looked for after this. */
   personFrom?: number;
+  /** Where the steps stood when the person first acted during the current sign-in wait (cleared when the run restarts). */
+  waitFrom?: number;
   /** Ids of fill steps the PERSON typed during a wait or pause (the agent's own fills are never rewritten as the username). */
   personFills?: Set<string>;
   /** The latest value in each password box filled by hand (target as text); memory only. Two boxes with different values: a change-password form. */
   secretByBox?: Map<string, string>;
   /** The kinds of password box filled so far ("current", "new"): both in one session means a change-password form. */
   secretKinds?: Set<string>;
+  /** Values the person finished typing into password boxes, or gave as secret answers: only these make an unmarked box a password box (a username or an input the run was given does not). Memory only. */
+  passwordValues?: Set<string>;
   /** Ends a stuck run nobody answers (STUCK_WAIT_MINUTES). */
   stuckTimer?: NodeJS.Timeout;
   /** An explore run's end was already handed to the site model; cleared when the run starts again. */
@@ -190,6 +200,9 @@ export async function startRecording(opts: {
       personas: new Map(), persona: null, loginFor: null, personaPages: new Map(), defaultPage: page,
     };
     sessions.set(id, s);
+    // The stored test login's password is a secret the run already knows: typing it by hand into a box with no password mark is still a password, never a literal step. The username stays out.
+    const storedPassword = opts.pdfTask?.explore?.login?.password;
+    if (storedPassword) s.passwordValues = new Set([storedPassword]);
     if (s.pdfRun) s.pdfRun.steps = () => s.steps;
     wirePage(s, page);
     context.on("page", (p) => { void adoptPopup(s, p); });
@@ -214,6 +227,9 @@ export async function startRecording(opts: {
     });
     if (signedIn) s.steps = appendAction(s.steps, { kind: "navigate", url: FRONTDOOR_REF });
     const landed = page.url();
+    // The site's own host is the one it serves from: a bare host that redirects to its "www." twin (or back) must not leave the run's
+    // origin on the typed host, where every page of the site would look like another site (signed out, out of scope).
+    s.startUrl = startOnLandedHost(opts.url, landed);
     // Never record an address that may hold a session id (a frontdoor or login redirect).
     const unsafe = !!opts.signIn && /frontdoor\.jsp|[?&]sid=|startURL=/i.test(landed);
     s.steps = appendAction(s.steps, { kind: "navigate", url: landed !== "about:blank" && !unsafe ? landed : opts.url });
@@ -269,7 +285,7 @@ export function idleLimitMs(s: Session): number { return waitsForInputs(s) ? WAI
  */
 export function sessionExpired(s: Session, now: number): boolean {
   const cap = waitsForInputs(s) ? WAIT_MS : HARD_MS;
-  if (now - s.createdAt > cap) return true;
+  if (now - (s.capFrom ?? s.createdAt) > cap) return true;
   if (s.trial?.status === "running") return false;
   return now - s.lastActive > idleLimitMs(s);
 }
@@ -832,10 +848,20 @@ const readValue = (h: ElementHandle) => h.evaluate((el) => {
   return typeof e.value === "string" ? e.value : (e.textContent ?? "");
 });
 
+/** True when `value` is exactly a password the person typed (or a secret answer) in this session: not a username, not an input the run was given. */
+const isPasswordValue = (s: Session, value: string | null | undefined): boolean => !!value && !!s.passwordValues?.has(value);
+
+/** Remembers a finished password: hidden from every text, and recognised if it turns up in an unmarked box. */
+function rememberPassword(s: Session, value: string | null | undefined): void {
+  if (!value) return;
+  rememberSecret(s.page, value);
+  (s.passwordValues ??= new Set()).add(value);
+}
+
 /** A box that already holds a secret typed earlier (a toggle swapped in a fresh input) is secret too: it inherits the mark. */
 async function inheritSecret(s: Session, handle: ElementHandle, info: ElementInfo): Promise<void> {
   if (info.secret || !info.editable) return;
-  if (!matchesSecret(s.page, await readValue(handle).catch(() => null))) return;
+  if (!isPasswordValue(s, await readValue(handle).catch(() => null))) return;
   info.secret = true;
   await handle.evaluate((el) => { (el as unknown as { __tbSecret: boolean }).__tbSecret = true; }).catch(() => {});
 }
@@ -849,11 +875,14 @@ async function captureTyped(s: Session): Promise<void> {
     return;
   }
   if (t.secret) {
-    record(s, { kind: "fill", target: t.target, value: "", secret: true });
-    // What was typed is kept in memory for this session only, so a copy of it in another box is recognised.
     const typed = await readValue(t.handle).catch(() => null);
-    rememberSecret(s.page, typed);
-    if (s.trial && typed) (s.secretByBox ??= new Map()).set(JSON.stringify(t.target), typed);
+    // A click into the box with nothing typed is no fill: the click step stays, and no sign-in is claimed from it.
+    if (typed === "") return;
+    record(s, { kind: "fill", target: t.target, value: "", secret: true });
+    // What was typed is kept in memory for this session only, so a copy of it in another box is recognised. It is remembered when the
+    // person leaves the box (flushTyping), never per keystroke: every half-typed prefix would otherwise count as a secret.
+    if (typed) t.secretValue = typed;
+    if (s.trial && typed)(s.secretByBox ??= new Map()).set(JSON.stringify(t.target), typed);
     if (s.trial) {
       (s.secretKinds ??= new Set()).add(t.pw);
       // A change-password form has the current and a new password: one reference cannot stand for both. A sign-up password and its confirmation are one value.
@@ -883,10 +912,10 @@ async function captureTyped(s: Session): Promise<void> {
     }
   }
   // The same secret in a box that was not marked (the page swapped in a new input): it is a password too.
-  if (value !== null && matchesSecret(s.page, value)) {
+  if (value !== null && isPasswordValue(s, value)) {
     t.secret = true;
+    t.secretValue = value;
     await t.handle.evaluate((el) => { (el as unknown as { __tbSecret: boolean }).__tbSecret = true; }).catch(() => {});
-    rememberSecret(s.page, value);
     record(s, { kind: "fill", target: t.target, value: "", secret: true });
     return;
   }
@@ -899,6 +928,7 @@ async function flushTyping(s: Session, end: boolean): Promise<void> {
   const t = s.typing;
   if (!t) return;
   await captureTyped(s);
+  if (end && t.secret) rememberPassword(s, t.secretValue);
   // The person has moved on: two password boxes holding different values are a change-password form, even with no autocomplete hint.
   if (end && t.secret && s.trial && new Set(s.secretByBox?.values()).size > 1) trialGap(s, "two password boxes were filled with different values (a change-password form): replay cannot tell which password goes where");
   if (end) { await t.handle.dispose().catch(() => {}); s.typing = null; }
@@ -966,7 +996,7 @@ async function clickWatchingForChooser(s: Session, x: number, y: number, where?:
 
 async function onClick(s: Session, xf: number, yf: number): Promise<void> {
   await flushTyping(s, true);
-  if (s.trial) await markSecrets(s.page); // a password box shown as text by an eye icon stays secret
+  if (s.trial) await markSecrets(s.page, [...(s.passwordValues ?? [])]); // a password box shown as text by an eye icon stays secret
   const x = clamp(xf * VIEWPORT.width, VIEWPORT.width);
   const y = clamp(yf * VIEWPORT.height, VIEWPORT.height);
   const at = await elementAt(s, x, y);
@@ -1190,6 +1220,7 @@ function startTrialRun(s: Session, choose?: Choose): void {
   trial.detail = "";
   trial.question = undefined;
   trial.pauseRequested = false;
+  s.waitFrom = undefined;
   clearTimeout(s.stuckTimer);
   s.exploreMerged = false;
   // A stuck run, an unanswered "is this the result you expected?" or checks nobody approved wait for a person, but not forever.
@@ -1290,7 +1321,7 @@ export function answerTrial(s: Session, answer: string, remember = false, choose
       // One of the question's own options ("Visa or Mastercard?") is a choice, not a secret.
       const secret = q.kind === "ask" && SECRET_QUESTION.test(q.text) && !(q.options ?? []).includes(text);
       // A secret answer is hidden from every prompt, poll and report from here on (TD-217); code still fills the box from it.
-      if (secret) rememberSecret(s.page, text);
+      if (secret) rememberPassword(s, text);
       const requiredEmail = (goalFieldCorrections() || verifyNewUser()) && (q.kind === "ask" || q.kind === "stuck") ? s.pdfRun.form?.emailCorrection : undefined;
       const clickHint = !requiredEmail && goalClickHints() && q.kind === "stuck" && s.pdfRun.task.kind !== "explore" ? clickHintName(text) : undefined;
       let correction: typeof t.pendingFieldCorrection;
@@ -1333,13 +1364,20 @@ export function supplyExploreInputs(s: Session, inputs: Record<string, string>, 
   return serial(s, async () => {
     const t = s.trial;
     if (!s.pdfRun || !t || s.pdfRun.task.kind !== "explore" || t.status === "running") throw new AccessError(409, "No explore run is waiting for inputs.");
+    // A run waiting for a sign-in restarts only through Hand back (or by itself once the sign-in is done): restarting it here would claim a sign-in nobody made.
+    if (t.status === "waiting") throw new AccessError(409, "Sign in and hand control back first, then supply the inputs.");
     if (!supplyInputs(s.page, s.pdfRun, t, inputs)) throw new AccessError(409, "No explore run is waiting for inputs.");
+    // A paused run has what the person did by hand written down first, as a hand back does.
+    if (t.status === "paused") { await flushTyping(s, true); s.personFrom = s.steps.length; t.handedBack = true; }
+    s.capFrom = Date.now();
     startTrialRun(s, choose);
   });
 }
 
-export function resumePdfTrial(s: Session, choose?: Choose): Promise<void> {
+export function resumePdfTrial(s: Session, choose?: Choose, auto = false): Promise<void> {
   return serial(s, async () => {
+    // An automatic resume decided before this turn came up: the run may have moved on or closed meanwhile.
+    if (s.closed || (auto && (s.trial?.status !== "waiting" || !signInCaptured(s) || !signInSubmitIsLast(s.steps.slice(s.waitFrom ?? s.steps.length))))) return;
     if (!s.pdfRun && s.trial?.status === "paused") {
       // The demo store run: the same loop, started again on the page the person left.
       s.trial.status = "running";
@@ -1353,17 +1391,52 @@ export function resumePdfTrial(s: Session, choose?: Choose): Promise<void> {
     // a password as ${env:TEST_PASSWORD}. The box still being typed in is written now, before the agent's own steps.
     if (s.pdfRun) await flushTyping(s, true);
     // A sign-in that produced no step (a session the person already had, a page the screen could not click) cannot be repeated by a replay.
-    if (s.trial.status === "waiting" && !signInCaptured(s)) {
+    if (s.trial.status === "waiting") {
+      // A goal run pauses on any visible password box, so a sign-up or change-password page (no structural sign-in wall) is recorded as not a sign-in
+      // here; otherwise the run would pause on it again after every hand-back. The agent still never types a password.
+      const setup = s.pdfRun.task.kind !== "explore" && !await pageSignInWall(s.page) && await goalPasswordBox(s.page);
+      if (setup) {
+        const key = notSignInKey(s.page.url());
+        if (key && !s.trial.notSignIn.includes(key)) s.trial.notSignIn.push(key);
+      } else if (!signInCaptured(s)) {
       // Nothing was signed in and the page still shows the wall: the person's hand-back says it is not one (recorded so the run does not wait again).
       // The replay gap stays for a real login form (password + identifier box); a lone password box the person called "not a sign-in"
       // (a practice page) needs no sign-in to replay, so it must not block Save.
       const notOne = await noSignInHandBack(s) && !await isLoginForm(s.page);
       const why = "sign-in was done by hand, so a replay needs its own way to sign in";
       if (!notOne && !s.trial.replayGaps.includes(why)) s.trial.replayGaps.push(why);
+      }
     }
     s.personFrom = s.steps.length;
+    s.capFrom = Date.now();
     startTrialRun(s, choose);
   });
+}
+
+/** How long the person must have stopped typing before the run takes over on its own. */
+const AUTO_RESUME_IDLE_MS = 2000;
+
+/**
+ * An explore run waits for a sign-in; the person signed in, so the wall is gone from the page: the run goes on by itself, exactly as Hand
+ * back would. Decided by structure (no password or code box, no identifier-first gate, still on the site), and never while the person is
+ * typing. Hand back keeps working. Called from the poll, so it never throws.
+ */
+async function autoResumeAfterSignIn(s: Session): Promise<void> {
+  const t = s.trial;
+  if (s.autoResuming || s.closed || !s.pdfRun || s.pdfRun.task.kind !== "explore" || !t || t.status !== "waiting" || !waitingForPerson(s.pdfRun)) return;
+  if (Date.now() - (s.lastInputAt ?? 0) < AUTO_RESUME_IDLE_MS) return;
+  s.autoResuming = true;
+  try {
+    const url = s.page.url();
+    if (!/^https?:/i.test(url) || !sameHostIgnoringWww(new URL(url).origin, new URL(s.startUrl).origin)) return;
+    // Only a sign-in the person made (a password reference typed, then a click or key) counts: browsing past a page with no wall is not one.
+    if (!signInCaptured(s) || !signInSubmitIsLast(s.steps.slice(s.waitFrom ?? s.steps.length))) return;
+    // A string expression (TD-40). A page still loading, or one that throws here, is not "the wall is gone": the catch waits for the next poll.
+    if (await s.page.evaluate("document.readyState") !== "complete") return;
+    if (await pageSignInWall(s.page) || await observeGate(s.page)) return;
+    if (s.page.url() !== url) return;
+    await resumePdfTrial(s, undefined, true);
+  } catch { /* the next poll looks again */ } finally { s.autoResuming = false; }
 }
 
 /** The fills the person typed on an agent run (none for a hand recording, which rewrites as before). */
@@ -1372,16 +1445,25 @@ export const personFillsOf = (s: Session): ReadonlySet<string> | undefined => (s
 /** Waiting for a sign-in, handed back with none made while the page still shows a sign-in wall: that page is recorded as not a sign-in. */
 async function noSignInHandBack(s: Session): Promise<boolean> {
   const key = notSignInKey(s.page.url());
-  if (!key || new URL(key).origin !== new URL(s.startUrl).origin || !await pageSignInWall(s.page)) return false;
+  if (!key || !sameHostIgnoringWww(new URL(key).origin, new URL(s.startUrl).origin) || !await pageSignInWall(s.page)) return false;
   if (!s.trial!.notSignIn.includes(key)) s.trial!.notSignIn.push(key);
   return true;
 }
 
 /** The person's sign-in was saved as steps: a password reference typed during the wait, then a click or key after it. */
 function signInCaptured(s: Session): boolean {
-  const mine = s.steps.slice(s.personFrom ?? 0);
-  const at = mine.findIndex((x) => x.action === "fill" && x.value === PASSWORD_REF);
-  return at >= 0 && mine.slice(at + 1).some((x) => x.action === "click" || x.action === "press");
+  return signInSteps(s.steps.slice(s.waitFrom ?? s.steps.length));
+}
+
+/**
+ * Exactly one click or key follows the person's last typed password: the submit of that sign-in. A failed sign-in followed by a click elsewhere
+ * (Help, Forgot password) has two, so it never resumes by itself; a longer sign-in (a code step) still resumes by Hand back.
+ */
+export function signInSubmitIsLast(mine: readonly Step[]): boolean {
+  let at = -1;
+  mine.forEach((x, i) => { if (x.action === "fill" && x.value === PASSWORD_REF) at = i; });
+  const after = at < 0 ? [] : mine.slice(at + 1).filter((x) => x.action === "click" || x.action === "press");
+  return after.length === 1 && (mine[mine.length - 1].action === "click" || mine[mine.length - 1].action === "press");
 }
 
 const PERSON_LOST = "something you did by hand could not be saved as a step, so a replay would not repeat it";
@@ -1392,6 +1474,7 @@ const blankAt = (s: Session, ev: { x: number; y: number }) =>
 
 export function handleInput(s: Session, events: RecorderInput[]): Promise<void> {
   return serial(s, async () => {
+    s.lastInputAt = Date.now();
     // An agent run that waits for a sign-in or is paused takes the person's input like the Record tab does:
     // each click and keystroke becomes a replayable step (a password only as a reference).
     const person = !!s.pdfRun && !!s.trial && (s.trial.status === "waiting" || s.trial.status === "paused");
@@ -1409,6 +1492,7 @@ export function handleInput(s: Session, events: RecorderInput[]): Promise<void> 
         return;
       }
     }
+    if (person && s.trial?.status === "waiting") s.waitFrom ??= s.steps.length;
     for (const ev of events) {
       const before = person ? { steps: s.steps, blank: ev.type === "click" ? await blankAt(s, ev) : false } : null;
       switch (ev.type) {
@@ -1473,6 +1557,7 @@ export function handleInput(s: Session, events: RecorderInput[]): Promise<void> 
         for (const x of s.steps) if (x.action === "fill" && !known.has(x)) (s.personFills ??= new Set()).add(x.id);
       }
     }
+    s.lastInputAt = Date.now(); // the idle is measured from when the input ended, not when it began
   });
 }
 
@@ -1554,15 +1639,19 @@ export function handleUpload(s: Session, asset: TestAsset, final = true): Promis
 // state, check mode, undo, the final steps
 // ---------------------------------------------------------------------------------------------
 
+/** The page's address without its query or fragment (a sign-in redirect can carry a session id there): what a poll shows while the person drives. */
+const withoutQuery = (url: string): string => { try { const u = new URL(url); return u.origin === "null" ? url : u.origin + u.pathname; } catch { return url; } };
+
 export async function recordingState(s: Session) {
   await serial(s, () => flushTyping(s, false));
+  await autoResumeAfterSignIn(s);
   const notices = s.notices.splice(0);
   // Nothing the poll sends may carry a secret the person or a test input typed: one pass over the trial and the steps.
   const secrets = secretValuesOf(s.page);
   return {
     id: s.id,
     projectId: s.projectId,
-    url: redactDeep(s.pdfRun && ["ready","waiting"].includes(s.trial?.status ?? "") ? s.startUrl : s.page.url(), secrets),
+    url: redactDeep(s.pdfRun && s.trial?.status === "ready" ? s.startUrl : s.pdfRun && s.trial?.status === "waiting" ? withoutQuery(s.page.url()) : s.page.url(), secrets),
     // A page that is mid-navigation can leave title() waiting for a long time; the poll must not wait with it.
     title: redactDeep(await Promise.race([s.page.title().catch(() => ""), new Promise<string>((ok) => setTimeout(() => ok(""), 1000))]), secrets),
     viewport: VIEWPORT,

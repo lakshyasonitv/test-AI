@@ -26,8 +26,10 @@ export function exploreCounts(s: ExploreSummary) {
 }
 
 /** The one-line "now" sentence of the run header. */
-export function exploreNow(s: ExploreSummary, over: boolean): string {
+export function exploreNow(s: ExploreSummary, over: boolean, status?: string): string {
   const { left } = exploreCounts(s);
+  // Waiting on a person: never say "Exploring" or "nothing left to try" while the run is stopped for a sign-in.
+  if (!over && (status === "waiting" || status === "paused")) return `${status === "waiting" ? "Waiting for you to sign in" : "Paused, you are in control"} · ${plural(s.coverage.entries, "screen")} found so far`;
   const head = over ? "Finished exploring" : "Exploring";
   const tail = left ? plural(left, "thing", "things") + " left to try" : "nothing left to try";
   // `current` is an internal screen id: show the screen's label, never the id.
@@ -47,7 +49,7 @@ export function unlockGroups(s: ExploreSummary) {
 function Unlock({ id, unlock, labels, act }: { id: string; unlock: string; labels: string[]; act: Act }) {
   const [value, setValue] = useState("");
   const shown = labels.slice(0, 3).join(", ") + (labels.length > 3 ? ` and ${labels.length - 3} more` : "");
-  return <form className="rx-ag-need-form" onSubmit={(e) => { e.preventDefault(); if (value) void act(() => supplyExploreInputs(id, { [unlock]: value })).then(() => setValue("")); }}>
+  return <form className="rx-ag-need-form" onSubmit={(e) => { e.preventDefault(); if (value) void act(() => supplyExploreInputs(id, { [unlock]: value })); }}>
     <label className="field rx-ag-need-field">
       <span className="field-label">{unlock}</span>
       <input className="project-form-input" type={SECRET.test(unlock) ? "password" : "text"} value={value} onChange={(e) => setValue(e.target.value)} aria-label={unlock} maxLength={200} autoComplete="off" />

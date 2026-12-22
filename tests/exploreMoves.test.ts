@@ -48,7 +48,7 @@ describe("capStatus: an item that used all its turns", () => {
 });
 
 describe("landedEntry: the backtrack shortcut", () => {
-  const ent = (id: string, route: string, heads: string[]) => ({ id, route, heads, instances: [] as string[] });
+  const ent = (id: string, route: string, heads: string[]) => ({ id, route, heads, fields: [] as never[], instances: [] as string[] });
   const at = (route: string, heads: string[], o: Partial<ScreenFacts> = {}) => ({ ...f(route, heads), ...o });
   const map = { entries: [ent("s1", O + "/", ["Home"]), ent("s2", O + "/cart", ["Cart"])] } as never;
   it("takes a known other screen reached by a new address", () => {

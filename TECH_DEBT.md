@@ -6889,3 +6889,59 @@ reported" record lives in `runs/<id>/cases/<case>/jira-bugs.json`, so it is lost
 permanent storage (the Azure note of 2026-11-03), and a second issue can then be filed for the same case. (3) Never
 run against a real Atlassian site. Remediation when it bites: add `read:jira-user` and a user search for person
 fields; keep the record in the database; one live check on a real Jira project before clients use it.
+
+### TD-233. Explore sign-in and the own-site guard: what the 2026-12-22 audit left open — Medium / Security + Coverage — **Open (known limits)**
+
+The audit that followed the bare-host sign-in loop (typed `site`, served from `www.site`) fixed 7 high findings and
+about 25 others; `project-brain/journal/2026-12-19.md` has the list. These are the limits that fix did NOT remove.
+
+1. **`guardOwnSite` (`src/explore/seed.ts`) is a navigation guard, not a data-loss filter.** While the stored login
+   is typed it aborts (a) a main-frame navigation to another host and (b) any NAVIGATION request to another host
+   that carries the password (a form action, a `target=_blank` popup, a form-target iframe). It deliberately lets a
+   non-navigation request through, because an SPA login posts the password by `fetch` to an auth backend on another
+   host (Supabase, Firebase, Auth0, an `api.` subdomain) and blocking that broke the stored login on every such
+   site. So a script on the site under test — or a third-party script that site includes — can still send the typed
+   password anywhere, by `fetch`, beacon or image request, in any encoding, during or after the login. No request
+   filter closes that: the script already reads the box. The control that matters is rule 5 in `CLAUDE.md`: use a
+   test account.
+2. **A login whose native form posts to, or redirects through, another host is aborted** and falls back to a hand
+   sign-in. Safe, but the stored login is not used on such a site.
+3. **In explore, a login box marked `autocomplete="new-password"` is treated as sign-up** and is not typed into (a
+   common anti-autofill trick on real login forms). The run waits for a hand sign-in. The classic pipeline is not
+   affected. A form with two or more password boxes is never typed into by any caller.
+4. **A hand sign-in with no password typed (OTP, SMS code, magic link) leaves the run as "Visitor".**
+   `signInSteps` (`src/explore/run.ts`) accepts only a password reference followed by a submit, so new screens are
+   not marked `requiresSignIn` and their cases replay signed out. The recorder's replay gap "sign-in was done by
+   hand" tells the person.
+5. **A typed `http://` address that the site upgrades to `https://` is still not adopted** by `startOnLandedHost`
+   (`src/explore/page.ts`); only a leading `www.` difference is. Every page then counts as off-site and the run
+   ends `no_progress`.
+6. **An off-site page with no recognisable gate (an SSO chooser made only of buttons)** still ends `no_progress`
+   while the status reads "waiting". `atWall` steps back instead of waiting when no wall is seen.
+7. **The sign-out rule exists twice**: `signOutNamed` in `addItems` (`src/explore/map.ts`) and `blocking` in
+   `src/agent/guards.ts`. A chrome Logout link is now one refused item per screen, which inflates refused counts,
+   and a map saved before the change keeps an open "log off" item that prescreen does not match.
+8. **`DESTRUCTIVE_FORM` (`src/agent/guards.ts`) reads English path words** (`delete`, `remove`, `destroy`) on an
+   explicit form action. A destructive endpoint named in another language, or one with no method override, is not
+   refused by this rule; the glyph rule ("×" as the only control of a POST form) is the structural backstop.
+9. **Tests that cannot fail, still in the tree:** `tests/auditSkill.test.ts` F5 passes with the `press Enter`
+   clause deleted (the run lands on `/results`, so another term makes the move final), and its gate test stubs
+   `gateWall`.
+
+10. **A 307/308 redirect from the site's own login POST to another host is not intercepted** by `guardOwnSite`
+    (Playwright routes do not see the redirect hop). Treated as the site's own endpoint forwarding.
+11. **Hand back after a FAILED sign-in still records "Signed in by you"** (`runExplore`, `signInSteps`): the rule
+    sees a password step and a submit, not whether the wall went away. Auto-resume no longer does this; Hand back
+    still does. Predates the audit.
+12. **A secret value the person supplies through the run's input form is not added to `passwordValues`**, so typing
+    it by hand into an unmarked box keeps it as a literal step. The stored login's password is covered.
+13. **After the first bare-host/www merge, a site model holds each screen twice** (bare `/home` and www `/home`),
+    because screens are keyed by origin. The bare copy only ages out.
+
+14. **A control found to save by itself is remembered for the whole run by role and name only**
+    (`autoSaving` in `src/agent/skills/explore.ts`), so a self-saving "Yes" radio on one screen stops every "Yes"
+    tick on other screens. Keying the set by `` `${map.current}|${key}` `` would scope it to the screen.
+
+Remediation, when one bites: 5 is a few lines in `startOnLandedHost` plus the e2e line that pinned the old rule; 4
+needs a structural "signed in" signal that is not a password step (the wall gone AND a new origin-scoped cookie);
+7 is "delete the `addItems` case, refuse in prescreen". 1 has no code fix.

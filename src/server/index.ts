@@ -179,6 +179,7 @@ import { registerMapRoutes } from "./mapRoutes.js";
 import { registerBenchRoutes } from "./benchRoutes.js";
 import { registerHealRoutes } from "./healRoutes.js";
 import { runExploreCases } from "../explore/cases.js";
+import { sameHostIgnoringWww } from "../explore/page.js";
 import { agentSettings, testSiteHostFor, testSiteSetting } from "../kb/projectMap.js";
 import { replaySalesforceChecksEnabled } from "../stages/salesforcePostRun.js";
 import { planRunAs, setSuiteRunAs, suiteRunAs } from "./suiteRunAs.js";
@@ -506,10 +507,10 @@ app.post("/api/runs", requireRole("tester"), async (req, res) => {
       const project = await assertProjectVisible(req.user?.id ?? LOCAL_USER_ID, req.organisationId!, req.organisationRole!, projectId);
       const model = await loadSiteModel(req.organisationId!, project.id, login);
       const origin = new URL(checkUrls[0] as string).origin;
-      if (!model || model.map.scope.origin !== origin) {
+      if (!model || !sameHostIgnoringWww(model.map.scope.origin, origin)) {
         return res.status(409).json({ error: "There is no saved map for this site and sign-in mode. Pick another map or run live discovery." });
       }
-      savedMap = generationModelFromMap(model, origin);
+      savedMap = generationModelFromMap(model, model.map.scope.origin);
       if (!savedMap) return res.status(409).json({
         error: login === "signed-in" ? "The saved map has no replayable sign-in. Explore this site again while signed in." : "The saved map has no usable screens yet.",
       });
@@ -2127,7 +2128,7 @@ app.post("/api/projects/:projectId/site-model/test-plan", siteModelGate, require
     let model = null;
     for (const l of logins) {
       const m = await loadSiteModel(orgId, projectId, l);
-      if (m && (!origin || m.map.scope.origin === origin)) { model = m; break; }
+      if (m && (!origin || sameHostIgnoringWww(m.map.scope.origin, origin))) { model = m; break; }
     }
     if (!model) return res.status(404).json({ error: "there is no site map for this project yet" });
     // Bill the organisation's own model settings, and key the cache by them (as a replay does).
@@ -3388,7 +3389,8 @@ app.post("/api/recordings", requireRole("tester"), async (req, res) => {
       if (wantSeed && resume) return res.status(400).json({error:"Explore again cannot resume a run."});
       if (wantSeed) {
         const model = await loadSiteModel(req.organisationId!, projectId, wantSeed);
-        if (model && model.map.scope.origin === new URL(start).origin) seed = seedFrom(model);
+        // The stored scope is the host the site served from; a typed bare host that redirects to its "www." twin (or back) is the same site.
+        if (model && sameHostIgnoringWww(model.map.scope.origin, new URL(start).origin)) seed = seedFrom(model);
         else signInNotice = "No stored site map for this site, so this is a fresh explore.";
       }
       if (resume && (!RUN_ID.test(resume) || !(await canViewRun(userId, resume)))) return res.status(400).json({error:"That run cannot be resumed."});

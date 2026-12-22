@@ -10,9 +10,9 @@ import { controlIdentity } from "../identity.js";
 import { screenNames } from "../../explore/screenName.js";
 import { holdSubmit, isTestSiteUrl, purchaseGuard } from "../purchaseGuard.js";
 import { addedAfterSetup, ownRemoveVerdict, removeFactsOf, removeNameOk, removeOwnOn, rowCount } from "../ownRemove.js";
-import { coverage, EDITOR_WHY, isDialogForm, needNorm, nextItem, observe, pathTo, stateAt, type ControlFact, type ExploreMap, type FieldFact, type FrontierItem, type MapEntry, type StopReason, type Transition } from "../../explore/map.js";
+import { coverage, EDITOR_WHY, isDialogForm, needNorm, nextItem, observe, pathTo, sameScreen, stateAt, type ControlFact, type ExploreMap, type FieldFact, type FrontierItem, type MapEntry, type StopReason, type Transition } from "../../explore/map.js";
 import { rememberSecret } from "../secrets.js";
-import { annotate, dialogTypesOf, findText, maskedShot, readFacts, settleWrites, type Facts, type Ref } from "../../explore/page.js";
+import { annotate, dialogTypesOf, findText, maskedShot, readFacts, sameRegistrableHost, settleWrites, type Facts, type Ref } from "../../explore/page.js";
 import { runStepLive } from "../../stages/liveExtend.js";
 import { openUrl } from "../../explore/openUrl.js";
 import { formatIrStep } from "../../stages/stepText.js";
@@ -168,6 +168,12 @@ export interface ExploreEnv {
   /** The run folder: runs/<id>/explore */
   dir: string;
   started: number;
+  /** When the run last stopped for a person (a sign-in wall, a question, hand-back): the time until the next turn is theirs, not the run's. */
+  pausedAt?: number;
+  /** Set by runExplore: true when the page is a sign-in screen that asks for the account name first (a stored login is waiting to be typed). Kept a hook because run.ts imports this file. */
+  gateWall?: () => Promise<boolean>;
+  /** Controls found to save by themselves, kept for the whole run (the skill is rebuilt for every segment). */
+  autoSaving?: Set<string>;
   testHost: string;
   active?: FrontierItem;
   refs: Map<string, Ref>;
@@ -220,7 +226,8 @@ const CODE_LIKE = /coupon|promo|voucher|\botp\b|one-time|verification|invite|ref
 const SECRET_BOX = /card|password|\bcvv\b|\bcvc\b|security code|one-time/i;
 const SECRET = /card|password|secret|\bcvv\b|\bcvc\b|\bcode\b|\bpin\b|token/i;
 const sameHeads = (a: string[], b: string[]) => a.join("|") === b.join("|");
-const matches = (e: MapEntry, f: Facts) => (f.route === e.route && sameHeads(e.heads, f.heads)) || e.instances.includes(f.route);
+/** The map's own screen rule (route, headings and the form's fields): two steps of a same-address wizard are not one screen. */
+const matches = (e: MapEntry, f: Pick<Facts, "route" | "heads" | "fields">) => sameScreen(e, f);
 const ctlKey = (c: { role: string; name: string }) => c.role + "|" + c.name;
 
 /**
@@ -229,9 +236,9 @@ const ctlKey = (c: { role: string; name: string }) => c.role + "|" + c.name;
  * starts from the entry that does match what is on screen. Undefined (today's "path no longer leads here") when recovery is off, the route
  * differs, the item has no control (a form: its fields are not checked, it keeps the old rule) or no known entry matches the reached screen.
  */
-export function reachedInstead(entries: readonly MapEntry[], want: Pick<MapEntry, "route">, reached: Pick<Facts, "route" | "heads">, controlVisible: boolean, on: boolean): MapEntry | undefined {
+export function reachedInstead(entries: readonly MapEntry[], want: Pick<MapEntry, "route">, reached: Pick<Facts, "route" | "heads" | "fields">, controlVisible: boolean, on: boolean): MapEntry | undefined {
   if (!on || !controlVisible || reached.route !== want.route) return undefined;
-  return entries.find((e) => matches(e, reached as Facts));
+  return entries.find((e) => matches(e, reached));
 }
 
 /** What a native alert said, as the lines the model reads. An alert is a page message, not validation: it never makes a state or a case. */
@@ -287,12 +294,17 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
   let tried = new Set<string>();
   let blockedChoices = new Map<string, string>();
   let warned = false;
+  /** Choices that sent a same-site write when ticked (they save by themselves): put back, never ticked again in this run. */
+  const autoSaving = (env.autoSaving ??= new Set<string>());
   /** Items whose screen was reloaded once because their control was hidden by an in-page change (never twice: no loop). */
   const reloaded = new Set<string>();
   const entryOf = (id?: string) => map.entries.find((e) => e.id === id);
+  // An item a stopped or resumed run left "active" (not the one this run is on) is open again: nothing else ever picks it up.
+  for (const i of map.frontier) if (i.status === "active" && i.id !== env.active?.id) i.status = "open";
 
   const finish = (ctx: Ctx, stop: StopReason) => {
     map.stop = stop;
+    if (env.active?.status === "active") env.active.status = "open";
     env.active = undefined;
     env.done = true;
     env.save();
@@ -352,7 +364,10 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
     const mv = moveOf(moved, f, env.steps().length, env.pre.steps.length);
     const first = !map.entries.length;
     if (!acted && !first && env.prev && env.prev.route === f.route && sameHeads(env.prev.heads, f.heads)) { env.prev = f; return; }
-    const final = acted && (mv.newStep || mv.shifted) && (item!.kind !== "form" || (emitted.at(-1) ?? env.pre.steps.at(-1))?.action === "click");
+    // A form move is finished by its submit: a click, or Enter pressed in its field (the search tool), or the page leaving the form's own screen.
+    const lastOwn = emitted.at(-1) ?? env.pre.steps.at(-1);
+    const submitted = lastOwn?.action === "click" || (lastOwn?.action === "press" && lastOwn.value === "Enter") || (!!entryOf(map.current) && !matches(entryOf(map.current)!, f));
+    const final = acted && (mv.newStep || mv.shifted) && (item!.kind !== "form" || submitted);
     const before = new Set(map.frontier.map((i) => i.id));
     const fromEntry = map.current;
     const known = entryOf(fromEntry);
@@ -518,17 +533,19 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
 
     async prepare(ctx) {
       if (env.done) return;
+      // The time a person took (sign-in, a question, hand-back) is not the run's own: it does not count against the minute budget.
+      if (env.pausedAt) { env.started += Date.now() - env.pausedAt; env.pausedAt = undefined; }
       await settlePage(page);
       // A same-site write the action sent (an add-to-cart POST) may still be running, and its response can raise the alert: wait it out first.
       if (env.wrote) await settleWrites(page);
-      if (await ctx.signedOut()) return "waiting";
+      if (await ctx.signedOut() || await env.gateWall?.().catch(() => false)) { env.pausedAt = Date.now(); return "waiting"; }
       const f = await readFacts(page);
       await record(f, ctx);
       map.used.ms = Date.now() - env.started;
       const why = budgetStop();
       if (why) return finish(ctx, why);
       if (!env.active) {
-        const known = map.entries.find((e) => matches(e, f));
+        const known = map.entries.find((e) => e.id === map.current && matches(e, f)) ?? map.entries.find((e) => matches(e, f));
         if (known) map.current = known.id;
         const item = await pick(f);
         // A map where no screen has a single control or field read is a reader that saw nothing, not a site with nothing to do: that is not "complete".
@@ -710,8 +727,41 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
           ctx.feedback = `Options already tried: ${[...chosen.keys()].join(", ")}. Leave the choice as it is, fill the fields it revealed, then click the step's continue, next or final button.`;
           return "continue";
         }
+        // A tick is judged like a submit: a name that changes data is never ticked, and one that saves by itself (below) is not ticked again.
+        if (submitNameRefused(action.name) || autoSaving.has(key)) {
+          tried.add(key);
+          ctx.feedback = `"${action.name}" ${autoSaving.has(key) ? "saves a setting by itself" : "has a name that suggests it changes data"}: it is not ticked. Leave it, fill what the messages name, then click the step's continue button.`;
+          return "continue";
+        }
         if (want) chosen.set(key, n);
-        if (want) await target.check({ timeout: actionTimeout }); else await target.uncheck({ timeout: actionTimeout });
+        // A radio cannot be unticked: the one that was on is found first, so a tick that saves can be put back.
+        const was = want && action.role === "radio" ? await target.evaluateHandle((el: Element) => {
+          const r = el as HTMLInputElement;
+          return r.name ? [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")].find((x) => x.name === r.name && x.checked && x !== r) ?? null : null;
+        }) : undefined;
+        const wroteBefore = env.wrote;
+        // Only a real same-site write during the tick counts: a beacon ("ping") is analytics, and a page that sends one on every click saves nothing.
+        let saved = false;
+        const onWrite = (r: import("playwright").Request) => { try { if (r.method() !== "GET" && r.resourceType() !== "ping" && sameRegistrableHost(new URL(r.url()).hostname, new URL(page.url()).hostname)) saved = true; } catch { /* not a URL */ } };
+        page.on("request", onWrite);
+        try {
+          if (want) await target.check({ timeout: actionTimeout }); else await target.uncheck({ timeout: actionTimeout });
+          await settlePage(page, true);
+          if (saved) await settleWrites(page);
+        } finally { page.off("request", onWrite); }
+        if (saved) {
+          // The tick sent a same-site write: the control saves on its own. It is put back at once and never ticked again.
+          autoSaving.add(key); tried.add(key);
+          const back = was?.asElement();
+          try { if (!want) await target.check({ timeout: actionTimeout }); else if (back) await back.check({ timeout: actionTimeout }); else if (action.role === "checkbox") await target.uncheck({ timeout: actionTimeout }); } catch { /* the page keeps what it saved */ }
+          await settlePage(page, true);
+          await settleWrites(page);
+          env.wrote = wroteBefore;
+          if (item) item.why = `"${action.name}" saves a setting by itself: not ticked`;
+          ctx.feedback = `"${action.name}" saves a setting by itself, so it was put back and will not be ticked. Leave it, fill what the messages name, then click the step's continue button.`;
+          return "continue";
+        }
+        env.wrote = wroteBefore;
         await ctx.emit({ kind: "check", role: action.role, name: action.name, ...(want ? {} : { checked: false }) });
         ctx.state.actions.push((want ? "Ticked " : "Unticked ") + action.name + ".");
         if (want) {

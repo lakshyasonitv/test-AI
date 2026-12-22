@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser } from "playwright";
 import { isSetupMove } from "../src/agent/skills/explore.js";
-import { readFacts, sameSite } from "../src/explore/page.js";
+import { readFacts, sameRegistrableHost } from "../src/explore/page.js";
 
 const base = { same: true, wrote: false, dialogTypes: [] as string[], countsBefore: "", countsAfter: "", committed: false, steps: [{ action: "click" }] };
 
@@ -16,8 +16,8 @@ describe("isSetupMove", () => {
   it("left the screen", () => expect(isSetupMove({ ...base, same: false, wrote: true, dialogTypes: ["alert"] })).toBe(false));
 });
 
-describe("sameSite", () => {
-  it("subdomains share a site", () => { expect(sameSite("api.demoblaze.com", "www.demoblaze.com")).toBe(true); expect(sameSite("evil.com", "www.demoblaze.com")).toBe(false); });
+describe("sameRegistrableHost", () => {
+  it("subdomains share a site", () => { expect(sameRegistrableHost("api.demoblaze.com", "www.demoblaze.com")).toBe(true); expect(sameRegistrableHost("evil.com", "www.demoblaze.com")).toBe(false); });
 });
 
 let browser: Browser;

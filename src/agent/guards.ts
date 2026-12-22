@@ -66,13 +66,44 @@ export function clickRefusal(name: string, scope: string): string {
 /** True when `href` leaves `origin`. A `javascript:` link (`void(0)`, `;`, any script) runs on this page and goes nowhere. */
 export function leavesOrigin(href: string | null, pageUrl: string, origin: string): boolean {
   if (!href || /^\s*javascript:/i.test(href)) return false;
-  return new URL(href, pageUrl).origin !== origin;
+  let to = "";
+  try { to = new URL(href, pageUrl).origin; } catch { return false; } // an unparsable href goes nowhere
+  return !sameSite(to, origin);
 }
 
-/** Throws unless a link's href stays on the authorized origin. */
-export function assertLinkInOrigin(href: string | null, pageUrl: string, origin: string): void {
-  if (leavesOrigin(href, pageUrl, origin)) throw Error("The selected link leaves the authorized workspace.");
+/** Two origins are one site when they differ only by a leading "www." (same scheme): a typed bare host and the www host it redirects to. */
+export function sameSite(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    const x = new URL(a), y = new URL(b);
+    return x.protocol === y.protocol && x.port === y.port && x.hostname.replace(/^www\./i, "") === y.hostname.replace(/^www\./i, "");
+  } catch { return false; }
 }
+
+/**
+ * In the page (a string: TD-40): the control's own structure says it deletes or changes data, whatever its label is. A form that carries a
+ * method override of DELETE (a hidden _method, formmethod, method, data-method / data-turbo-method); the path word list is English route words, so an explicit-action /remove-background tool form is refused too (accepted tradeoff) or whose action path is a
+ * delete/destroy/remove/unsubscribe/deactivate/close-account route. Not "a form with no fields": an add-to-cart form looks the same.
+ */
+export const DESTRUCTIVE_FORM = new Function("el", `
+  var bad = function (v) { return (v || "").trim().toLowerCase() === "delete"; };
+  var hit = el.closest ? el.closest("[data-method], [data-turbo-method]") : null;
+  if (hit && (bad(hit.getAttribute("data-method")) || bad(hit.getAttribute("data-turbo-method")))) return true;
+  var sub = !!el.form && (el.tagName === "BUTTON" ? el.type === "submit" : el.tagName === "INPUT" && (el.type === "submit" || el.type === "image"));
+  if (!sub) return false;
+  if (bad(el.getAttribute("formmethod"))) return true;
+  var form = el.form;
+  if (bad(form.getAttribute("method"))) return true;
+  var over = form.querySelector('input[name="_method"], input[name="_METHOD"]');
+  if (over && bad(over.value)) return true;
+  var target = el.getAttribute("formaction") || form.getAttribute("action");
+  if (!target) return false;
+  var path = ""; try { path = new URL(target, location.href).pathname; } catch (x) { path = target; }
+  return /(^|[/_-])(delete|destroy|remove|unsubscribe|deactivate|close[-_]?account|revoke|disconnect)([/_.-]|$)/i.test(path);
+`) as (el: Element) => boolean;
+
+/** True when a control's name has no letter or digit in any script (a glyph such as a cross or bin icon): nothing the model or a person can judge it by. */
+export const glyphOnlyName = (name: string): boolean => !/[\p{L}\p{N}]/u.test(name);
 
 /** Exactly one match, and it is visible: the only way an element named by the model is acted on. */
 export async function isUniqueVisible(target: Pick<Locator, "count" | "isVisible">): Promise<boolean> {

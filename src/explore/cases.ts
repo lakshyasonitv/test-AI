@@ -8,6 +8,7 @@ import { appendAction, PASSWORD_REF, recordingIr, USERNAME_REF, type RecordedAct
 import { nextStepId } from "../stages/stepText.js";
 import { originOf, runReplay, type ReplayCase } from "../stages/replay.js";
 import { pathTo, type ExploreMap } from "./map.js";
+import { sameHostIgnoringWww } from "./page.js";
 import { INPUT_PLACEHOLDER, lastSetup, suggest, type Check, type Suggestion } from "./suggest.js";
 
 /** Inputs a suggestion still needs. A blank value counts as missing. */
@@ -95,8 +96,12 @@ export function caseIr(map: ExploreMap, s: Suggestion, inputs: Record<string, st
   // Sign in when any screen the case touches needs it.
   const needsSignIn = touched.some((id) => entry(id)?.requiresSignIn);
   if (needsSignIn && !map.signIn?.steps.length) throw new Error("needs sign-in steps");
-  // A stored sign-in with no identifier fill is skipped (the case runs without it) rather than prepended to every case.
-  const login = needsSignIn && usableSignIn(map.signIn) ? map.signIn : undefined;
+  // A stored sign-in that is not usable (no identifier step: an identifier-first login the run could not complete) fails the case loudly:
+  // running it signed out would test the wrong thing.
+  if (needsSignIn && map.signIn && !usableSignIn(map.signIn)) throw new Error("sign-in has no identifier step");
+  const login = needsSignIn ? map.signIn : undefined;
+  // The stored sign-in is replayed only on the run's own site: a login address on another origin is never navigated to.
+  if (login && map.role !== "Signed in by you" && !sameHostIgnoringWww(login.loginUrl, map.scope.origin)) throw new Error("the stored sign-in is on another site");
   const text = s.expect?.type === "text_visible" ? s.expect.text : inputs[s.needs.find((n) => /^(expected|message)/.test(n.name))?.name ?? ""];
   const check = (x: Check | null, fallbackText: string | undefined): Action => x?.type === "heading_exact" ? { id: "end", action: "assert", assertion: "count_equals", target: { role: "heading", name: x.name }, value: "1" }
     : x?.type === "title_contains" ? { id: "end", action: "assert", assertion: "title_contains", value: x.value }

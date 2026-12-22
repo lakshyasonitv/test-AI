@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agentAction, describeActions } from "../src/agent/actions.js";
 import {
-  assertLinkInOrigin, assertSearchControl, clickRefusal, clickRefused, controlPath, goalClickPath, FailureTracker, InvalidReplies, isUniqueVisible, leavesOrigin, tickState, backNamed,
+  assertSearchControl, clickRefusal, clickRefused, controlPath, goalClickPath, FailureTracker, InvalidReplies, isUniqueVisible, leavesOrigin, tickState, backNamed,
 } from "../src/agent/guards.js";
 
 const origin = "https://app.example.com";
@@ -42,8 +42,6 @@ describe("link guard", () => {
   });
   it("refuses a link to another origin", () => {
     expect(leavesOrigin("https://evil.example.net/x", origin + "/", origin)).toBe(true);
-    expect(() => assertLinkInOrigin("https://evil.example.net/x", origin + "/", origin)).toThrow(/leaves the authorized workspace/);
-    expect(() => assertLinkInOrigin("//evil.example.net/x", origin + "/", origin)).toThrow();
   });
 });
 

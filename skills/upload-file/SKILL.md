@@ -23,7 +23,7 @@ The run proposes one action per turn from the accessibility tree. Code checks ev
 ## Navigate
 
 - If a relevant section appears only as a heading, scroll to it with {"action":"scroll","name":"exact heading"} and inspect the new screen. A bare scroll moves down. (No deterministic check.)
-- Use search only for navigation. Use click for navigation and for dismissing the upload completion dialog. Do not change anything except uploading the supplied PDF. (Backed by: clickRefused, assertSearchControl, assertLinkInOrigin)
+- Use search only for navigation. Use click for navigation and for dismissing the upload completion dialog. Do not change anything except uploading the supplied PDF. (Backed by: clickRefused, assertSearchControl, leavesOrigin)
 
 ## Act (record)
 
@@ -38,5 +38,5 @@ The run proposes one action per turn from the accessibility tree. Code checks ev
 - The file is uploaded under a name with a random code, so only this run's upload can be listed on the reopened record. (Backed by: attachmentOnReopenedRecord)
 - A native form passes only when its response names the exact filename and says it accepted it. (Backed by: nativeFormReceipt)
 - A round trip passes only when the downloaded bytes equal the submitted file. (Backed by: roundTripDownload)
-- Every element the model names must be one visible element with that exact role and name, and a link must stay on the authorized origin. (Backed by: isUniqueVisible, assertLinkInOrigin)
+- Every element the model names must be one visible element with that exact role and name, and a link must stay on the authorized origin. (Backed by: isUniqueVisible, leavesOrigin)
 - The same action failing twice on an unchanged screen, or three invalid replies, ends the run. (Backed by: FailureTracker, InvalidReplies)

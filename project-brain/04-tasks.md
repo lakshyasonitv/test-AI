@@ -477,3 +477,9 @@ and may be stale.*
 - [ ] Confirm tests/generalAgent.test.ts on CI (crashes locally on the stand-in browser).
 - [ ] After deploy: turn on AGENT_GOAL_FIELD_CORRECTIONS, AGENT_GOAL_CLICK_HINTS, AGENT_VERIFY_NEW_USER, AGENT_VERIFY_CALENDAR_REMINDER on Azure.
 - [ ] Install the Playwright 1.51.1 Chromium on this laptop (`npx playwright install chromium`).
+
+### Now (2026-12-21 18:10)
+- [ ] Sign-in loop fix: stored login used, post-login items not skipped, Hand back continues, logout refused, auto-resume
+- [ ] Audit findings (5 areas): fix confirmed high/medium; lows to TECH_DEBT.md
+- [ ] Restart :3001, user retests explore on a login site; ask before commit
+- [ ] (23:12) Must-fix pass from Opus check: username PASSWORD_REF on refocus, auto-resume only after a captured sign-in, M1 ping false positive, F4 pausedAt on real wait paths, AgenticPage 404 polling; then Run + Loop checker items

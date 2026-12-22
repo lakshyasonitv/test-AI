@@ -2,6 +2,7 @@
  * The site map hint for a goal run (AGENT_SITE_MAP, D-93): which stored model, if any, and the prompt lines made from it.
  * A hint only. Any failure here means no hint, never a failed start.
  */
+import { sameSite } from "../agent/guards.js";
 import { hintLines, pickLogin } from "../agent/siteHints.js";
 import type { PdfRun, PdfTask } from "../stages/salesforcePdfTrial.js";
 import type { LoginKey, SiteModel } from "../explore/siteModel.js";
@@ -15,7 +16,7 @@ export async function modelsFor(orgId: string, projectId: string, origin?: strin
   if (!enabled || !siteModelOn(orgId, projectId)) return {};
   const found = await Promise.all(LOGINS.map((l) => loadSiteModel(orgId, projectId, l).catch(() => null)));
   const out: Partial<Record<LoginKey, SiteModel>> = {};
-  LOGINS.forEach((l, i) => { const m = found[i]; if (m && (!origin || m.map.scope.origin === origin)) out[l] = m; });
+  LOGINS.forEach((l, i) => { const m = found[i]; if (m && (!origin || sameSite(m.map.scope.origin, origin))) out[l] = m; });
   return out;
 }
 

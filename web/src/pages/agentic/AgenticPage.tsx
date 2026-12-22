@@ -3,6 +3,7 @@ import { api, type Project, type Suite } from "../../lib/api";
 import { ErrorNote } from "../../components/ui";
 import { loadHealth } from "../../lib/identity";
 import { closeOnLeave } from "./leaveRun";
+import { runIsGone } from "./runGone";
 import { continueTrial, getState, type ExploreOptions, saveRecording, startRecording, stopRecording, supplyPdf, type RecState, type SuccessCheck } from "../record/recorderApi";
 import { AgentStartForm, attachesToRecord, type Verification } from "./components/AgentStartForm";
 import { AgentRunView } from "./components/AgentRunView";
@@ -95,7 +96,11 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
   useEffect(() => {
     if (!id) return;
     let alive = true;
-    const t = setInterval(() => { getState(id).then((s) => { if (alive) { setPollError(""); take(s); } }).catch(() => { if (alive) setPollError("Lost contact with the server, retrying"); }); }, 1000);
+    const t = setInterval(() => { getState(id).then((s) => { if (alive) { setPollError(""); take(s); } }).catch((e) => {
+      if (!alive) return;
+      if (runIsGone(e)) { alive = false; clearInterval(t); if (saved.current) return; /* the person's own Close or Save ended it */ writeRunParam(null); setPollError(""); setId(null); setState(null); setGone("That run has ended or is no longer available."); return; }
+      setPollError("Lost contact with the server, retrying");
+    }); }, 1000);
     return () => { alive = false; clearInterval(t); };
   }, [id]);
 
@@ -180,8 +185,8 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
   };
 
   const cancel = async () => {
+    saved.current = true; // before the stop: a poll that meets the 404 first must not call the person's own Close "ended"
     if (id) await stopRecording(id);
-    saved.current = true;
     if (fromRoute) { location.hash = `#/projects/${encodeURIComponent(fromRoute)}`; return; }
     writeRunParam(null);
     setId(null); setState(null); setTitle("");
@@ -189,7 +194,7 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
   };
 
   if (id && state?.trial) {
-    return <AgentRunView id={id} state={state} salesforceTrial={salesforceTrial} fillForm={!attachesToRecord(startUrl, goal)} goal={goal} record={record} verification={verification} projectName={project?.name ?? ""} startUrl={startUrl}
+    return <AgentRunView id={id} state={state} salesforceTrial={salesforceTrial} fillForm={state.taskKind ? state.taskKind !== "upload_file" : !attachesToRecord(startUrl, goal)} goal={goal} record={record} verification={verification} projectName={project?.name ?? ""} startUrl={startUrl}
       error={error || pollError} busy={busy} title={title} setTitle={setTitle} suites={suites} suiteId={suiteId} setSuiteId={setSuiteId}
       hasResultCheck={hasResultCheck} act={act} take={take} save={() => void save()} cancel={() => void cancel()} />;
   }
