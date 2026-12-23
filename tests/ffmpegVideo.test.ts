@@ -131,8 +131,8 @@ describe("playwright.config.ts honours PLAYWRIGHT_VIDEO", () => {
     vi.resetModules();
     const cfg = (await import("../playwright.config.js")).default as any;
     expect(cfg.use.video).toBe("off");
-    // Screenshots and traces must NOT be collateral damage — they are what the UI shows.
+    // Screenshots must NOT be collateral damage — they are what the UI shows. Traces default to "off" (TD-234, deliberate), independent of video.
     expect(cfg.use.screenshot).toBe("on");
-    expect(cfg.use.trace).toBe("retain-on-failure");
+    expect(cfg.use.trace).toBe("off");
   });
 });

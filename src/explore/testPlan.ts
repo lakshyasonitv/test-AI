@@ -97,7 +97,7 @@ const sha = (parts: string[]) => crypto.createHash("sha1").update(parts.join("\u
 const REF = /^(\$\{env:|\{input:)/;
 
 /** Everything the map ever typed (a fill's value, setup and sign-in included), so no digest line can carry one. References are not values. */
-function typedValues(map: ExploreMap): string[] {
+export function typedValues(map: ExploreMap): string[] {
   const steps: Step[] = [
     ...map.setup.flatMap((x) => x.steps), ...(map.signIn?.steps ?? []), ...map.transitions.flatMap((t) => t.steps),
     ...map.entries.flatMap((e) => [...e.reach.steps, ...e.states.flatMap((s) => s.steps ?? [])]), ...map.frontier.flatMap((i) => i.via),

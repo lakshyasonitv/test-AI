@@ -4226,6 +4226,10 @@ export const BOOLEAN_ENV_FLAGS = [
   // D-97: the model test plan on a project's Site map tab (POST .../site-model/test-plan). Off: that route answers 404, no model is called and /api/health has no `exploreTestPlan` field.
   "EXPLORE_TEST_PLAN",
   "EXPLORE_DEEP_DOM",
+  // A saved-map case whose step uses a control that lives only on a page an earlier step left is rejected (src/stages/ir.ts wrongPage). Off: not checked.
+  "IR_PAGE_TRAIL_CHECK",
+  // A form submit that lands back on its own screen with validation messages keeps the form open for another try with the fields the messages name, while the error set changes (stops on a repeat, when every field was filled, or at 8 failed submits; src/explore/map.ts observe). Off: the old extra screen per message.
+  "EXPLORE_FORM_RETRY",
   "EXPLORE_STRONG_CHECKS",
   // Sprint 8 item 5: on a project's test site the explorer may remove a cart row its own add-to-cart made (src/agent/ownRemove.ts).
   "EXPLORE_TEST_SITE_REMOVE",

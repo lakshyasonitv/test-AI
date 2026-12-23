@@ -15,8 +15,14 @@ export const DEFAULT_ON_FLAGS: ReadonlySet<string> = new Set([
   "HEAL_KEEP_CHECKS", "EXPLORE_GENERIC_CLICKABLES", "EXPLORE_OPENERS", "EXPLORE_DEPTH_FIRST", "AGENT_GOAL_CLICKS", "AGENT_GOAL_CLICK_HINTS",
   "AGENT_GOAL_FIELD_CORRECTIONS", "AGENT_GOAL_SCROLL_RECOVERY", "AGENT_VERIFY_NEW_USER", "AGENT_VERIFY_CALENDAR_REMINDER", "NEW_TEST_SITE_MAP_ENABLED", "EXPLORE_TEST_SITE_REMOVE",
   "AGENT_ACTION_CACHE", "SAVED_TEST_HEAL", "DETERMINISTIC_HEAL", "REPLAY_HEAL_ENABLED", "GOAL_REPLAY_OFFER",
-  "EXPLORE_DEEP_DOM",
+  "EXPLORE_DEEP_DOM", "IR_PAGE_TRAIL_CHECK", "EXPLORE_FORM_RETRY",
 ]);
+
+/** EXPLORE_FORM_RETRY: a form submit that lands back on the same screen with validation messages is not finished: the screen is the same entry (a validation state), the form item stays open, and the agent is told to fill the fields the messages name and submit again (map.ts observe, skills/explore.ts record). It holds while the error set changes; it stops on a repeated error set, when every field was already filled, or at 8 failed submits (16-turn form cap on top). Never for a sign-in, secret or payment form. */
+export const exploreFormRetry = (): boolean => onByDefault("EXPLORE_FORM_RETRY");
+
+/** IR_PAGE_TRAIL_CHECK: a saved-map case is rejected when a step's control lives only on a page an earlier step left (the recorded moves say where the flow is; ir.ts savedMapMoves, groundingError wrongPage). Off: no belief forms, nothing is rejected, and the IR cache key part stays "saved-map-journey:2". */
+export const irPageTrailCheck = (): boolean => onByDefault("IR_PAGE_TRAIL_CHECK");
 
 /** The model answers in a strict JSON schema (Azure json_schema) instead of free JSON. */
 export const strictAnswer = (): boolean => on("AGENT_STRICT_ANSWER");

@@ -3,7 +3,7 @@ import type { AppModel } from "../schema/appModel.js";
 import type { SpecModel } from "../schema/spec.js";
 import { NoTestCasesError, toTestCases, type TestCase, type ExtendContext, type GenerationOptions } from "./testCases.js";
 import { proTestCases } from "./proTestCases.js";
-import { indexedRequirements } from "./savedMapObjectives.js";
+import { indexedRequirements, REVIEW_ROUND_LABEL } from "./savedMapObjectives.js";
 import { Semaphore } from "../server/concurrency.js";
 
 /**
@@ -80,7 +80,7 @@ function mappedJourneys(cases: TestCase[], model: AppModel): TestCase[] {
 export function generatorFor(spec: SpecModel | undefined, fromSavedMap = false): typeof toTestCases {
   if (fromSavedMap) return async (plan, appModel, extend, opts) => {
     const refined = extend?.latestPrompt && appModel.savedSiteMap
-      ? await planRequest(`${opts?.sourcePrompt ?? ""}\n\nThe user asks for these changes in this review round:\n${extend.latestPrompt}`, appModel.baseUrl, plan.coverage, spec, appModel.savedSiteMap)
+      ? await planRequest(`${opts?.sourcePrompt ?? ""}\n\n${REVIEW_ROUND_LABEL}\n${extend.latestPrompt}`, appModel.baseUrl, plan.coverage, spec, appModel.savedSiteMap)
       : plan;
     return generateCases(refined, appModel, extend, { ...opts, spec });
   };

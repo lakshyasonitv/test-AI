@@ -258,6 +258,11 @@ shows up in `TECH_DEBT.md` TD-02: a *failing* case's trace/video finalization is
 why some failing runs take long enough to hit the executor's kill timer — cheaper trace settings
 (e.g. `"on-first-retry"`) are one of that item's candidate mitigations.
 
+**Superseded for `trace` (2026-12-22, `TECH_DEBT.md` TD-234).** The suspicion above was right:
+Playwright 1.51.1 never finishes merging a failed test's trace when the page loaded network content,
+so every failed case ran to its full test timeout. `trace` now defaults to `"off"`;
+`PLAYWRIGHT_TRACE=retain-on-failure` opts back in. `video` and `screenshot` are unchanged.
+
 ## D-17. A zero-element DOM extraction is accepted as a valid, cacheable result
 
 **Context.** `domExtract`/`extractDomModelFromPage` sometimes returns a page with zero elements —

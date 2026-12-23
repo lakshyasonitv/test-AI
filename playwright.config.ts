@@ -20,12 +20,19 @@ export default defineConfig({
   reporter: [["json", { outputFile: "results.json" }], ["list"]],
   use: {
     headless: true,
-    // retain-on-failure, not "on": a full trace per passing run was ~0.5 MB each and made up
-    // ~80% of the runs/ folder. Traces matter for debugging failures; a passing run doesn't
-    // need one. screenshot stays "on" — the UI shows it for every result and it's tiny.
-    // "off" on a Salesforce org-connection run (executor.ts sets PLAYWRIGHT_TRACE): that trace holds
-    // the sign-in URL, is deleted anyway, and slowed a failed test's teardown past the kill timer.
-    trace: process.env.PLAYWRIGHT_TRACE === "off" ? "off" : "retain-on-failure",
+    // OFF by default (TD-234). Playwright 1.51.1's runner-side trace finalizer (`mergeTraceFiles`,
+    // worker/testTracing.js) never resolves when a FAILED test's trace is merged and the page loaded
+    // anything from the network, so every failed case ran on until the whole test timeout: 133 of 158
+    // failed cases in runs/ spent 60-395 s after the failure (a passing case never does, since
+    // retain-on-failure discards its trace unmerged). The same failing spec ends in 21 s with the
+    // trace off against 80 s with it on. A trace.zip can also hold typed values. Opt back in with
+    // PLAYWRIGHT_TRACE=retain-on-failure (or "on" / "on-first-retry" / "retain-on-first-failure");
+    // expect failed cases to hang until the timeout on this Playwright version. executor.ts / replay.ts
+    // set PLAYWRIGHT_TRACE=off on credential runs; "off" and any unrecognised value stay off.
+    // screenshot stays "on" — the UI shows it for every result and it's tiny.
+    trace: (["on", "retain-on-failure", "on-first-retry", "retain-on-first-failure"] as const).find(
+      (m) => m === process.env.PLAYWRIGHT_TRACE,
+    ) ?? "off",
     screenshot: "on",
     // TD-71: recording starts when the CONTEXT is created, so a missing ffmpeg does not degrade
     // to "no video" — it stops browserContext.newPage() outright and reports a valid case as a

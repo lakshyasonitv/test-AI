@@ -12,7 +12,7 @@ deterministic code verifies.
 ## Features
 
 - **Prompt + URL → executed tests.** Normal path, wrong input, boundaries and security cases, each
-  run in its own browser context with screenshots, video and trace.
+  run in its own browser context with screenshots and video (a trace only with `PLAYWRIGHT_TRACE=retain-on-failure`).
 - **Discovery without AI cost.** DOM-first page reading, a same-origin site crawl, sign-in on a live
   login form, and AI vision only as a fallback.
 - **Grounded, not guessed.** Every button, field, link and route the AI names is checked against
@@ -400,7 +400,9 @@ not been configured for a capability never advertises it.
 ### Playwright config
 
 `playwright.config.ts` — Chromium headless, 50s per-test timeout, 0 retries, screenshot on every
-result, trace + video retained on failure only (`DECISIONS.md` D-16).
+result, video retained on failure only (`DECISIONS.md` D-16). Traces are **off by default**
+(`TECH_DEBT.md` TD-234: Playwright 1.51.1 hangs merging a failed test's trace); opt in with
+`PLAYWRIGHT_TRACE=retain-on-failure`.
 
 ## Sharing over the internet
 

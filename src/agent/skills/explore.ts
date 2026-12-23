@@ -430,7 +430,12 @@ export function exploreHandler(page: Page, run: PdfRun, startUrl: string, env: E
         incomplete: f.fields.some((x) => !x.filled && !["checkbox", "radio", "switch"].includes(x.role)),
         needsInput: map.frontier.some((i) => i.status === "blocked" && i.entry === item.entry && !!i.unlock && i.key.startsWith("B|")),
       }) : "";
-      if (item.kind === "form" && same && !settled && item.turns < itemCap(item)) { item.status = "active"; item.into = undefined; }
+      // EXPLORE_FORM_RETRY: the turn cap ends a held form as a finished one, as before.
+      if (res.formRetry === "hold" && item.turns >= itemCap(item)) { item.status = "done"; item.into = entry.id; }
+      if (res.formRetry === "hold" && item.turns < itemCap(item)) {
+        env.carry = `The form showed: ${f.errors.join("; ")}. Fill the fields these messages name (code makes the values), then press the form's continue or submit button again.`;
+      }
+      if (item.kind === "form" && same && !settled && item.turns < itemCap(item) && res.formRetry !== "spent") { item.status = "active"; item.into = undefined; }
       else {
         env.active = undefined;
         if (settled) { item.status = "done"; item.why = settled === "repeat" ? "its submit landed on the same screen again" : "its submit landed on the same screen with nothing new"; }

@@ -1,7 +1,7 @@
 import type { AppModel, AuthOutcome, AuthStep, Element, PageModel } from "../schema/appModel.js";
 import { isEnvValueRef, kindOfEnvVar } from "../stages/credentials.js";
 import type { SiteModel } from "./siteModel.js";
-import { digestOf } from "./testPlan.js";
+import { digestOf, typedValues } from "./testPlan.js";
 import { screenNames } from "./screenName.js";
 import { onByDefault } from "../llm/agentFlags.js";
 
@@ -42,6 +42,25 @@ function recordedLogin(model: SiteModel): AuthOutcome | undefined {
   return { status: "authenticated", loginUrl: login.loginUrl, loginSteps, url: landing.route, detail: "Sign-in recorded in the saved site map." };
 }
 
+/**
+ * The explorer's recorded clicks as structured moves (code reads these; the digest is the model's text).
+ * Left out: inferred moves (no real click), a move whose last step is not a named click, and one whose name
+ * carries a typed value (the digest scrubs those too). A recorded form submit is kept, flagged `commits`.
+ */
+export function savedMovesOf(map: SiteModel["map"]): NonNullable<NonNullable<AppModel["savedSiteMap"]>["moves"]> {
+  const byId = new Map(map.entries.map(e => [e.id, e]));
+  const secrets = typedValues(map).map(v => v.slice(0, 8).toLowerCase());
+  return map.transitions.flatMap(t => {
+    const last = t.steps.at(-1), f = byId.get(t.from), to = byId.get(t.to);
+    if (t.inferred || !last || last.action !== "click" || !last.target?.role || !last.target?.name || !f || !to) return [];
+    const name = last.target.name;
+    if (secrets.some(s => name.toLowerCase().includes(s))) return [];
+    // A form submit held on its own screen by validation messages (EXPLORE_FORM_RETRY) is not a certain "stays here": the filled form moves on.
+    const heldForm = t.from === t.to && map.frontier.some((i) => i.id === t.item && i.kind === "form");
+    return [{ from: f.route, to: to.route, role: last.target.role, name, stay: t.from === t.to && !heldForm, ...(t.commits ? { commits: true } : {}) }];
+  });
+}
+
 /** Translate recorded facts into the existing generation model while keeping the map's route and gap context. */
 export function generationModelFromMap(model: SiteModel, origin: string): AppModel | undefined {
   const { map, login, revision } = model;
@@ -71,6 +90,6 @@ export function generationModelFromMap(model: SiteModel, origin: string): AppMod
     baseUrl: origin,
     pages: [...pages.values()],
     ...(auth ? { auth } : {}),
-    savedSiteMap: { revision, login, context: digestOf(model, []) },
+    savedSiteMap: { revision, login, context: digestOf(model, []), moves: savedMovesOf(map) },
   };
 }

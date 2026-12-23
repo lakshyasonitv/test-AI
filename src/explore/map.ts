@@ -4,7 +4,7 @@ import type { ScreenMapControl } from "../stages/screenMap.js";
 import { labelOverlap } from "../stages/screens.js";
 import { backNamed } from "../agent/guards.js";
 import { screenNames } from "./screenName.js";
-import { exploreDepthFirst, exploreOpeners } from "../llm/agentFlags.js";
+import { exploreDepthFirst, exploreFormRetry, exploreOpeners } from "../llm/agentFlags.js";
 
 /** EXPLORE_OPENERS: why a control that appeared together with a new field is never clicked (it belongs to the editor an opener showed; clicking it would save). */
 export const EDITOR_WHY = "belongs to an editor the walk opened (it would save)";
@@ -173,15 +173,30 @@ export const ID_SEG = /%23/;
 const lastSeg = (r: string) => segs(r).at(-1) ?? "";
 
 /** Same route and headings, and (when the entry has fields of its own) most of their names on screen: the two steps of a same-address wizard are two screens. A field a click revealed (revealedBy) is not part of the screen as loaded, so it never counts. */
-const sameRouteScreen = (e: Pick<MapEntry, "route" | "heads" | "fields">, f: Pick<ScreenFacts, "route" | "heads" | "fields">) => {
+const sameRouteScreen = (e: Pick<MapEntry, "route" | "heads" | "fields">, f: Pick<ScreenFacts, "route" | "heads" | "fields"> & Partial<Pick<ScreenFacts, "errors">>) => {
   const own = e.fields.filter((x) => !x.revealedBy);
-  return e.route === f.route && sameHeads(e.heads, f.heads) && (own.length === 0 || labelOverlap(fieldNames(own), fieldNames(f.fields)) >= 0.5);
+  return e.route === f.route && (sameHeads(e.heads, f.heads) || errorHeads(e, f, own.length > 0)) && (own.length === 0 || labelOverlap(fieldNames(own), fieldNames(f.fields)) >= 0.5);
 };
+
+/** EXPLORE_FORM_RETRY: fields that make a form no candidate for a code-made retry: a secret, a password (sign-in) or a payment card box. */
+const PAYMENT_FIELD = /\b(card|cvv|cvc|cvn|iban|expir\w*|routing)\b|security code/i;
+export const retryableForm = (fields: readonly FieldFact[]): boolean => fields.length > 0 && !fields.some((x) => x.secret || /password/i.test(x.name) || PAYMENT_FIELD.test(x.name));
+/** Hard cap on failed submits of one form item (EXPLORE_FORM_RETRY); the item also ends when a failed submit shows the same errors as the one before it (no progress). */
+export const FORM_RETRY_MAX = 8;
+
+/** EXPLORE_FORM_RETRY: the screen's headings differ from the entry's only because a validation message took the heading's place (heads ∩ errors), on a form with fields of its own. Structure, not text: the messages are the page's own `errors`. */
+function errorHeads(e: Pick<MapEntry, "heads">, f: Pick<ScreenFacts, "heads" | "fields"> & Partial<Pick<ScreenFacts, "errors">>, ownFields: boolean): boolean {
+  const errors = f.errors ?? [];
+  if (!exploreFormRetry() || !errors.length || !ownFields || !f.heads.length || !retryableForm(f.fields)) return false;
+  const rest = f.heads.filter((h) => !errors.includes(h));
+  // Every heading was a message: the real heading is not on the page now (a title fallback was replaced), so route and fields decide.
+  return rest.length === f.heads.length ? false : rest.length === 0 || sameHeads(e.heads, rest);
+}
 /** The one screen matcher every stage uses (observe, the explore skill's prepare and goTo, the seed): observe's own rule, or a known instance of a template screen. */
 export const sameScreen = (e: Pick<MapEntry, "route" | "heads" | "fields" | "instances">, f: Pick<ScreenFacts, "route" | "heads" | "fields">): boolean =>
   sameRouteScreen(e, f) || e.instances.includes(f.route);
 
-export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entry: MapEntry; isNew: boolean; transition?: Transition } {
+export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entry: MapEntry; isNew: boolean; transition?: Transition; /** EXPLORE_FORM_RETRY: a form's submit landed on its own screen with validation messages: "hold" = try again, "spent" = the failed submits are used up. */ formRetry?: "hold" | "spent" } {
   const prev = map.entries.find((e) => e.id === map.current);
   const itemRef = last.item ? map.frontier.find((i) => i.id === last.item) : undefined;
   // Steps of one form share route and headings and may all match: the screen the run is on wins. A screen recorded with no fields that
@@ -217,7 +232,7 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
     };
     map.entries.push(entry);
   }
-  let transition: Transition | undefined;
+  let transition: Transition | undefined, formRetry: "hold" | "spent" | undefined;
   // EXPLORE_OPENERS: the controls that showed up in the same look as a new field (an inline editor's Save and Cancel).
   let editorOwn: ControlFact[] = [];
   if (itemRef && prev) {
@@ -225,7 +240,18 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
       steps: last.steps, stepText: [], observed: [], turns: last.turns, commits: last.commits };
     map.transitions.push(transition);
     if (isNew) entry.from = transition.id;
-    itemRef.status = "done"; itemRef.into = entry.id;
+    // EXPLORE_FORM_RETRY: a form submitted into its own screen's validation messages is not done: the item stays as it is (open or active) for another try.
+    if (exploreFormRetry() && itemRef.kind === "form" && !isNew && !instance && entry.id === prev.id && itemRef.entry === entry.id && facts.errors.length && entry.kind !== "sign-in" && retryableForm(facts.fields) && !isDialogForm(itemRef)) {
+      // Progress-based: the form is moving forward while it shows an error set this item has not shown before (a validation state's `by` is the transition that first showed it).
+      const mine = map.transitions.filter((t) => t.item === itemRef.id);
+      const key = facts.errors.join("|"), earlier = mine.slice(0, -1);
+      const stalled = entry.states.some((s) => s.kind === "validation" && s.errors.join("|") === key && earlier.some((t) => t.id === s.by));
+      // Every typeable field already filled: a message that stays is an outcome (a "thanks" alert), not missing input.
+      const typeable = facts.fields.filter((x) => !["checkbox", "radio", "switch"].includes(x.role));
+      const filledAll = typeable.length > 0 && typeable.every((x) => x.filled);
+      formRetry = mine.length < FORM_RETRY_MAX && !stalled && !filledAll ? "hold" : "spent";
+    }
+    if (formRetry !== "hold") { itemRef.status = "done"; itemRef.into = entry.id; }
   }
   if (!isNew && !instance) {
     const by = transition?.id ?? "";
@@ -258,7 +284,7 @@ export function observe(map: ExploreMap, facts: ScreenFacts, last: Last): { entr
   if (isNew || instance) for (const e of map.entries) if (e !== entry && !e.status) linkEdges(map, e);
   if (map.seed && !map.seed.seen.includes(entry.id)) map.seed.seen.push(entry.id);
   map.current = entry.id;
-  return { entry, isNew, transition };
+  return { entry, isNew, transition, ...(formRetry ? { formRetry } : {}) };
 }
 
 /** A form item made from a modal's own fields (key `F|<entry>|dialog|<names>`): its fields are never part of the page's form. */

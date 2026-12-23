@@ -1,3 +1,4 @@
+import { irPageTrailCheck } from "../llm/agentFlags.js";
 import { assignPersonas, personaProblems, stripModelLogin } from "./personas.js";
 import { enforceLoginByCode, loginByCodeEnabled } from "./loginByCode.js";
 import { assertionLiveVerifyEnabled, verifyAssertionsLive } from "./assertionVerify.js";
@@ -218,6 +219,61 @@ export interface PageTrail {
   /** Resolved destination href of the link clicked in the immediately preceding step,
    *  or null. */
   lastLinkHrefAt: (string | null)[];
+  /** Saved-map runs only: where the explorer's recorded MOVES say the flow is entering step i, set ONLY
+   *  where `pageAt[i]` is null (the cursor went stale on a button click) and the move is unambiguous.
+   *  Null everywhere else, so a reader of `pageAt` is unaffected. Used by one check in groundingError. */
+  mapPageAt: (PageModel | null)[];
+}
+
+/** One click the explorer recorded (`savedSiteMap.moves`): the route it left, where it went, and whether it was a form submit. */
+interface SavedMove { via: string; role: string; fromKey: string; toKey: string; toUrl: string; stay: boolean; commits: boolean }
+const savedMovesCache = new WeakMap<AppModel, SavedMove[]>();
+/** The IR cache-key part for a saved-map run: ":3" carries the page-trail check, ":2" is the key from before it (flag off). */
+export const savedMapJourneyKey = (): string => (irPageTrailCheck() ? "saved-map-journey:3" : "saved-map-journey:2");
+const MAP_CLICK_ROLES = new Set(["button", "link", "menuitem", "tab"]);
+
+/**
+ * The explorer's recorded clicks, from the structured `savedSiteMap.moves` (code, not the model's words).
+ * Absent on older/cached models: then no move exists, no belief forms and wrongPage never fires. A move whose
+ * routes do not resolve is dropped, so the answer is "unknown", never a guess.
+ */
+function savedMapMoves(appModel: AppModel): SavedMove[] {
+  if (!irPageTrailCheck()) return [];
+  const cached = savedMovesCache.get(appModel);
+  if (cached) return cached;
+  const out: SavedMove[] = [];
+  for (const m of appModel.savedSiteMap?.moves ?? []) {
+    const from = resolveHref(appModel.baseUrl, m.from);
+    const to = resolveHref(appModel.baseUrl, m.to);
+    const via = norm(m.name);
+    if (!via || !from || !to) continue;
+    out.push({ via, role: norm(m.role), fromKey: pageKey(from), toKey: pageKey(to), toUrl: to, stay: m.stay, commits: !!m.commits });
+  }
+  savedMovesCache.set(appModel, out);
+  return out;
+}
+
+/**
+ * The page a click on `step`'s control leaves the flow on, from a page the flow is certainly on, or null
+ * when that is not certain. Certain = the control is a clickable element of `from` (by exact name), the
+ * explorer recorded clicking it from that route, and EVERY such record agrees: all stayed on the same
+ * screen (an "Add to cart" that only changes the page), or all arrived on one other route the model has
+ * a page for. A record that changed screens but not route (a form that only showed an error, because the
+ * explorer left it empty) says nothing about where a filled form goes, so it makes the answer unknown.
+ */
+function mapDestination(appModel: AppModel, from: PageModel | null, step: Step): PageModel | null {
+  const t = step.target;
+  if (!from || step.action !== "click" || !t?.role || !t.name) return null;
+  const name = norm(t.name);
+  if (!MAP_CLICK_ROLES.has(norm(t.role))) return null;
+  if (!from.elements.some((e) => MAP_CLICK_ROLES.has(norm(e.role)) && norm(e.name) === name)) return null;
+  const fromKey = pageKey(from.url);
+  const moves = savedMapMoves(appModel).filter((m) => m.via === name && m.role === norm(t.role ?? "") && m.fromKey === fromKey);
+  // A recorded form submit (usually from an empty form) says nothing about where a filled one goes.
+  if (!moves.length || moves.some((m) => m.commits)) return null;
+  if (moves.every((m) => m.stay)) return from;
+  if (moves.some((m) => m.stay || m.toKey === fromKey || m.toKey !== moves[0].toKey)) return null;
+  return findPageByUrl(appModel, moves[0].toUrl);
 }
 
 /**
@@ -269,6 +325,9 @@ function navUrlOf(url: string, appModel: AppModel): string {
 export function trackPages(ir: IR, appModel: AppModel): PageTrail {
   const pageAt: (PageModel | null)[] = [];
   const lastLinkHrefAt: (string | null)[] = [];
+  const mapPageAt: (PageModel | null)[] = [];
+  /** Where the saved map says the flow is while `stale` is true; unused (null) otherwise. */
+  let belief: PageModel | null = null;
   let currentPage: PageModel | null = null;
   let lastLinkHref: string | null = null;
   // The cursor is only worth reporting while it still describes where the flow actually is.
@@ -280,7 +339,10 @@ export function trackPages(ir: IR, appModel: AppModel): PageTrail {
 
   for (let i = 0; i < ir.steps.length; i++) {
     pageAt[i] = stale ? null : currentPage;
+    mapPageAt[i] = stale ? belief : null;
     lastLinkHrefAt[i] = lastLinkHref;
+    const believedBefore = stale ? belief : currentPage;
+    let wentUnknown = false;
 
     const step = ir.steps[i];
     const t = step.target;
@@ -304,6 +366,7 @@ export function trackPages(ir: IR, appModel: AppModel): PageTrail {
             // D-85: the link leaves for a page the model has never seen. The flow is NOT on the old
             // page any more; saying so stops a step after it grounding on the old page's chrome.
             stale = true;
+            wentUnknown = true;
           } else {
             currentPage = dest ?? currentPage;
             stale = false;
@@ -313,10 +376,15 @@ export function trackPages(ir: IR, appModel: AppModel): PageTrail {
         // ponytail: anything else clickable might have navigated. Say "unknown" rather than
         // keep asserting the old page — callers already fall back to the whole model on null.
         stale = true;
+        wentUnknown = true;
       }
     }
+    // The belief only ever describes a click the cursor gave up on (or a later step while it is still
+    // unknown). A click that cursor followed or held (a link, an in-page anchor) leaves it alone.
+    if (wentUnknown) belief = mapDestination(appModel, believedBefore, step);
+    else if (!stale) belief = null;
   }
-  return { pageAt, lastLinkHrefAt };
+  return { pageAt, lastLinkHrefAt, mapPageAt };
 }
 
 /**
@@ -958,7 +1026,7 @@ const walkReached = new WeakMap<AppModel, string>();
 
 export function groundingError(
   ir: IR, appModel: AppModel, scope?: GroundingScope,
-): { index: number; message: string; kind?: "navigate-url" | "text-target" | "screen-uncaptured" | "disabled-target"; absent?: true; pageUrl?: string } | null {
+): { index: number; message: string; kind?: "navigate-url" | "text-target" | "screen-uncaptured" | "disabled-target"; absent?: true; wrongPage?: true; pageUrl?: string } | null {
   const allElements = appModel.pages.flatMap(p => p.elements);
   // Selectors the model is allowed to address directly, because discovery captured them.
   const knownSelectors = new Set<string>();
@@ -1522,6 +1590,39 @@ export function groundingError(
     if (/^sf-(details|related)(-\d+)?$/.test(step.id)) continue;
     const role = norm(t.role);
     const name = norm(t.name);
+
+    // The flow is certainly on a page (the explorer's recorded moves, trackPages' mapPageAt) that has no
+    // such control, while a page the flow was on earlier has exactly it: a step that takes the flow back
+    // there is missing. Only where nothing observed (a captured screen, a walk) or followed (pageAt) says
+    // otherwise; an unknown page checks nothing. A rejection here is an authoring gap a browser replay
+    // cannot fill, so the live-extend loop stops on `wrongPage` (as for a guessed navigate URL).
+    const believed = !screenPage && !reachedPage && !trail.pageAt[index] ? trail.mapPageAt[index] : null;
+    if (believed && ACTION_STEPS.has(step.action)) {
+      const roleOk = FIELD_ACTIONS.has(step.action)
+        ? (r: string) => r === role
+        : (r: string) => r === role || (CLICKABLE_ROLE_GROUP.has(role) && CLICKABLE_ROLE_GROUP.has(r));
+      if (!bestNameMatch(believed.elements, name, stripGlyphs(name), roleOk, false)) {
+        const here = pageKey(believed.url);
+        const earlier = new Map<string, PageModel>();
+        for (let k = 0; k < index; k++) for (const p of [trail.pageAt[k], trail.mapPageAt[k]]) if (p && pageKey(p.url) !== here) earlier.set(pageKey(p.url), p);
+        const holder = [...earlier.values()].find((p) => p.elements.some((e) => roleOk(norm(e.role)) && norm(e.name) === name));
+        if (holder) {
+          const pathOf = (u: string) => { try { return new URL(u).pathname || "/"; } catch { return u; } };
+          const back = savedMapMoves(appModel).find((m) => m.fromKey === here && m.toKey === pageKey(holder.url) && !m.stay && !m.commits
+            && believed.elements.some((e) => MAP_CLICK_ROLES.has(norm(e.role)) && norm(e.name) === m.via));
+          const way = back
+            ? `click "${believed.elements.find((e) => norm(e.name) === back.via)?.name ?? back.via}" (the recorded way back) or navigate to "${pathOf(holder.url)}"`
+            : `navigate to "${pathOf(holder.url)}"`;
+          return {
+            index, wrongPage: true,
+            message: `Step ${step.id} ${step.action}s ${t.role} "${t.name}", but by this step the flow is on ` +
+              `"${pathOf(believed.url)}" (the saved map records where the clicks before it lead), and that page has no ` +
+              `such control — it is on "${pathOf(holder.url)}", which an earlier step left. Add a step that goes back ` +
+              `first: ${way}. Any later step that repeats this pattern needs the same step before it.`,
+          };
+        }
+      }
+    }
 
     // Rank candidates instead of taking the first substring hit. `en.includes(name)` alone
     // grounded "Continue" to "Continue Shopping" — a different control on a different page —
@@ -2545,7 +2646,7 @@ Example — handling duplicate selectors with nth:
     // PERSONAS_ENABLED: an IR grounded by walks signed in as one set of accounts is never served to
     // another (names + a fingerprint of each persona's account). [] without personas: key unchanged.
     ...personaCacheDimension(),
-    ...(appModel.savedSiteMap ? ["saved-map-journey:2", appModel.savedSiteMap.revision, appModel.savedSiteMap.login] : []));
+    ...(appModel.savedSiteMap ? [savedMapJourneyKey(), appModel.savedSiteMap.revision, appModel.savedSiteMap.login] : []));
   const cached = llmCacheGet<IR>(cacheKey);
   if (cached) return { ir: cached, updatedAppModel: appModel };
 
@@ -2969,7 +3070,7 @@ Return IR JSON: { "meta": {feature,title,priority,sourcePrompt,baseUrl}, "steps"
   const rejectionKey = (u: NonNullable<ReturnType<typeof groundingError>>, ir: IR): string => {
     const t = ir.steps[u.index]?.target ?? {};
     return JSON.stringify({
-      kind: u.kind ?? "role-name",
+      kind: u.kind ?? (u.wrongPage ? "wrong-page" : "role-name"),
       role: t.role ?? null,
       name: t.name ?? null,
       text: t.text ?? null,
@@ -3341,7 +3442,7 @@ ${testCase.expected ?? ""}`)) console.log(`[ir] ${r}`);
       // prefix can't make an invented route real, so extending here just drains the budget the
       // steps that genuinely need discovery are relying on. Go straight to the next attempt,
       // where the correction above tells the model to click through the UI instead.
-      if (ungrounded.kind === "navigate-url") break;
+      if (ungrounded.kind === "navigate-url" || ungrounded.wrongPage) break;
 
       // A disabled target seen in a capture taken AT this step is a fact about the flow, not a gap
       // in discovery: no capture can change it. Back to the model with the reason (TD-121).

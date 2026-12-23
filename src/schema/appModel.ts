@@ -376,7 +376,11 @@ export const AppModel = z.object({
    *  whether this run reused that saved scan instead of scanning. Shown on the run page; absent elsewhere.
    *  `scope: "project"` (D-72): a project's shared discovery (PROJECT_DISCOVERY_SHARING); absent = the org scan. */
   savedScan: z.object({ at: z.string(), reused: z.boolean(), scope: z.literal("project").optional() }).optional(),
-  savedSiteMap: z.object({ revision: z.string(), login: z.enum(["visitor", "signed-in"]), context: z.string() }).optional(),
+  savedSiteMap: z.object({
+    revision: z.string(), login: z.enum(["visitor", "signed-in"]), context: z.string(),
+    /** The explorer's recorded clicks, structured (code reads these; `context` is the model's text). from/to are absolute routes. Absent on older models: no page belief forms. */
+    moves: z.array(z.object({ from: z.string(), to: z.string(), role: z.string(), name: z.string(), stay: z.boolean(), commits: z.boolean().optional() })).optional(),
+  }).optional(),
 });
 
 export const SalesforceOrgField = z.object({
@@ -637,8 +641,11 @@ export function toLiteModel(model: AppModel): AppModel {
   // The org model (D-63) reaches the case prompt as its own compact block, never inside this JSON.
   // Absent on every other run, so for them this is exactly `...model` as before.
   const { salesforceOrg: _org, savedScan: _scan, ...rest } = model;
+  // `moves` is for code only: keep it out of the prompt JSON and the cache key (key order is kept).
+  const { moves: _moves, ...savedSiteMap } = rest.savedSiteMap ?? ({} as NonNullable<AppModel["savedSiteMap"]>);
   return {
     ...rest,
+    ...(rest.savedSiteMap ? { savedSiteMap } : {}),
     pages: model.pages.map(p => ({
       url: p.url,
       title: p.title,
