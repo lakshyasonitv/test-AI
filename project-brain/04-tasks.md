@@ -25,7 +25,7 @@
 - [ ] Apply `20261218120000_suite_cases_run_as.sql` when the user approves a database change.
 - [ ] Run a Run-as suite against a real Salesforce org with two personas (TD-229 a).
 - [ ] Hide the Run-as picker on cases with their own in-test personas (TD-229 f).
-- [x] Salesforce personas sign in through an org connection; default Admin persona; in-test Salesforce personas on replay (D-105, 2026-12-23, uncommitted).
+- [x] Salesforce personas sign in through an org connection; default Admin persona; in-test Salesforce personas on replay (D-105, 2026-12-23, 0da87a6).
 - [ ] USER: connect two users of one org, sign each persona in with Salesforce on the Test login card, set Run-as, run the suite (TD-229 a, h).
 - [ ] Click-test the "Sign in with Salesforce" button in a browser (TD-229 i).
 - [ ] Suite default persona + bulk "Run selected as" (option A); assign a persona at case creation (option B).

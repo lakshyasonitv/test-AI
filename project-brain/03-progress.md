@@ -162,18 +162,18 @@ Previous state before the local main update:
 
 ## Current state
 
-*2026-12-23.* Working branch `vaibhav/confident-brown-p4w0cm` (cloud session, based on 9a42955). Not pushed.
-- **Uncommitted:** Salesforce personas sign in through an org connection (D-105, TD-229 h to m), behind
+*2026-12-23.* Working branch `vaibhav/confident-brown-p4w0cm` (cloud session, based on 9a42955), pushed at 0da87a6. No pull request.
+- **Committed (0da87a6):** Salesforce personas sign in through an org connection (D-105, TD-229 h to m), behind
   `SAVED_PERSONAS_ENABLED`. No migration added. See journal/2026-12-23.md.
 - **Live:** not checked this session. main was 9e9a0cc deployed on 2026-12-19; ba513e1 and 9a42955 are on
   `lakshya/release-agentic-api-react`.
-- **Tests (2026-12-23, this container):** `tsc` clean, web typecheck clean, 39 affected files 729/729. Full suite: started, result not recorded yet.
+- **Tests (2026-12-23, this container):** `tsc` clean, web typecheck clean, 39 affected files 729/729. Full suite (457 files): 6174 passed, 1 failed, 24 skipped. The failure, `tests/fableB.test.ts` "a classic caller still logs in on an anti-autofill new-password box", fails the same way on 9a42955 in this container (stand-in browser build 1243 for the pinned 1161), so it is not from this work; cause not found.
 - **Not verified:** no live org run of Run-as; the card's "Sign in with Salesforce" button not clicked in a browser;
   whether `20261218120000_suite_cases_run_as.sql` is applied.
 
 ## Start here next time
 
-1. Get the user's word to commit and push the D-105 work.
+1. Decide whether to open a pull request for 0da87a6.
 2. User: apply the `run_as` migration, set `SAVED_PERSONAS_ENABLED=true`, connect two users of one org, sign each
    persona in on the Test login card, set Run-as on a suite, run it. Record the result in TD-229.
 3. Then option A (suite default persona + bulk assign) and the picker fix (TD-229 f), then option B (assign a
