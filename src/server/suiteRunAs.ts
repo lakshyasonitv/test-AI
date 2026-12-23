@@ -2,7 +2,8 @@ import { getServiceClient } from "../db.js";
 import { PERSONA_NAME } from "../stages/personas.js";
 import { AccessError, type Role } from "./authz.js";
 import { missingTable, projectOfSuite } from "./library.js";
-import { savedLoginForPersona, savedPersonasEnabled } from "./projectSecrets.js";
+import { savedConnectionForPersona, savedLoginForPersona, savedPersonasEnabled } from "./projectSecrets.js";
+import { signsInThroughConnection } from "../stages/salesforceFrontdoor.js";
 import { credentialKindsNeeded, type Credentials } from "../stages/credentials.js";
 import type { Step } from "../schema/ir.js";
 
@@ -56,24 +57,45 @@ export async function setSuiteRunAs(userId: string, orgId: string, role: Role, s
 
 /**
  * Decide, per case and by structure only, what a suite's "Run as" means for this replay:
- *   - no run-as, or a case that types no login (`credentialKindsNeeded` empty), or a case with its own
- *     in-test personas (they sign in with their own slots): nothing — the case replays as before;
- *   - a run-as whose persona has a saved login: that login, for that case only;
- *   - a run-as with no saved login: the case is BLOCKED with a reason, never run as someone else.
+ *   - no run-as, or a case that signs nobody in, or a case with its own in-test personas (they sign
+ *     in with their own slots): nothing — the case replays as before;
+ *   - a case that TYPES a login (`credentialKindsNeeded`) and whose persona has a saved login: that
+ *     login, for that case only;
+ *   - a case that signs in through the run's Salesforce org connection (a navigate to the frontdoor
+ *     reference) and whose persona points at a connection (D-105): that connection's id, for that case;
+ *   - anything else — no saved sign-in, or one of the other kind: the case is BLOCKED with a reason,
+ *     never run as someone else.
  */
 export function planRunAs(
   cases: { id: string; ir: { steps: Step[]; meta: { personas?: unknown[] } } }[],
   runAs: Map<string, string>,
   saved: Map<string, Credentials>,
-): { caseLogins: ({ persona: string; creds: Credentials } | undefined)[]; blocked: (string | undefined)[] } {
+  connections: Map<string, string> = new Map(),
+): {
+  caseLogins: ({ persona: string; creds: Credentials } | undefined)[];
+  caseConnections: ({ persona: string; connectionId: string } | undefined)[];
+  blocked: (string | undefined)[];
+} {
   const caseLogins: ({ persona: string; creds: Credentials } | undefined)[] = [];
+  const caseConnections: ({ persona: string; connectionId: string } | undefined)[] = [];
   const blocked: (string | undefined)[] = [];
   cases.forEach((c, i) => {
     const name = runAs.get(c.id);
-    if (!name || c.ir.meta.personas?.length || !credentialKindsNeeded(c.ir.steps).length) return;
+    if (!name || c.ir.meta.personas?.length) return;
     const creds = savedLoginForPersona(saved, name);
+    const connectionId = savedConnectionForPersona(connections, name);
+    if (signsInThroughConnection(c.ir.steps)) {
+      if (connectionId) caseConnections[i] = { persona: name, connectionId };
+      else blocked[i] = creds
+        ? `Run as "${name}": this case signs in through a Salesforce org connection, and this persona is saved with a username and password. Sign the persona in with Salesforce on the project page.`
+        : `Run as "${name}": no Salesforce sign-in is saved for this persona in this project. Sign it in with Salesforce on the project page.`;
+      return;
+    }
+    if (!credentialKindsNeeded(c.ir.steps).length) return;
     if (creds) caseLogins[i] = { persona: name, creds };
-    else blocked[i] = `Run as "${name}": no saved login for this persona in this project. Save one on the project page.`;
+    else blocked[i] = connectionId
+      ? `Run as "${name}": this case types a username and password, and this persona signs in with Salesforce. Save a username and password for it, or run a case that signs in through the org connection.`
+      : `Run as "${name}": no saved login for this persona in this project. Save one on the project page.`;
   });
-  return { caseLogins, blocked };
+  return { caseLogins, caseConnections, blocked };
 }

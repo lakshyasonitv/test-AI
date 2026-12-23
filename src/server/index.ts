@@ -147,10 +147,10 @@ import { summariseRun } from "../runStore.js";
 import { isAllowedEntryUrl, orgDiscoveryCacheEnabled, savedDiscoveriesFor } from "../stages/hybridDiscovery.js";
 import { isTargetApp, salesforceEnabled, TARGET_APPS, withTargetApp, type TargetApp } from "../runTarget.js";
 import {
-  salesforceOAuthEnabled, startAuthorization, completeAuthorization, connectionMatchesUrl,
+  salesforceOAuthEnabled, startAuthorization, completeAuthorization, connectionFor, connectionMatchesUrl,
   frontdoorSessionFor, isSalesforceHost, appOrigin, replaySessionFor, restoreConnection, listConnections, forgetConnection, identifyConnection,
 } from "./salesforceOAuth.js";
-import { SIGN_IN_BLOCKED, signsInThroughConnection, withFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
+import { SIGN_IN_BLOCKED, personaFrontdoorSlug, signsInThroughConnection, withFrontdoor, type FrontdoorSession } from "../stages/salesforceFrontdoor.js";
 import {
   checkSpecUpload, distillSpec, getRunSpecWarnings, specIntakeEnabled, DISTILL_FAILED_WARNING,
 } from "../stages/specIntake.js";
@@ -183,7 +183,7 @@ import { sameHostIgnoringWww } from "../explore/page.js";
 import { agentSettings, testSiteHostFor, testSiteSetting } from "../kb/projectMap.js";
 import { replaySalesforceChecksEnabled } from "../stages/salesforcePostRun.js";
 import { planRunAs, setSuiteRunAs, suiteRunAs } from "./suiteRunAs.js";
-import { loginOrigin, openProjectSecrets, projectReplayLoginEnabled, removeTestInput, removeTestLogin, removeTestPersona, saveTestInput, saveTestLogin, saveTestPersona, savedLoginForPersona, savedPersonaLogins, savedPersonasEnabled, testSecretsStatus } from "./projectSecrets.js";
+import { loginOrigin, openProjectSecrets, projectReplayLoginEnabled, removeTestInput, removeTestLogin, removeTestPersona, saveTestInput, saveTestLogin, saveTestPersona, saveTestPersonaConnection, savedConnectionForPersona, savedLoginForPersona, savedPersonaConnections, savedPersonaLogins, savedPersonasEnabled, testSecretsStatus } from "./projectSecrets.js";
 import { registerApiTestRoutes } from "./apiTestRoutes.js";
 import { registerHttpTestRoutes, httpApiTestsEnabled } from "./httpTestRoutes.js";
 import { apiTestsEnabled } from "../apiTest/schema.js";
@@ -2161,6 +2161,8 @@ app.put(`${SECRETS}/inputs/:name`, ...secretsRoute("admin", async (a, req, res) 
 app.delete(`${SECRETS}/inputs/:name`, ...secretsRoute("admin", async (a, req, res) => { await removeTestInput(...a, req.params.name); res.status(204).end(); }));
 // SAVED_PERSONAS_ENABLED (D-103): a persona's sealed login. 404 while the flag is off; status objects only.
 app.put(`${SECRETS}/personas/:name`, ...secretsRoute("admin", async (a, req, res) => { res.json(await saveTestPersona(...a, req.params.name, req.body)); }));
+// D-105: sign a persona in with Salesforce: point it at one of the organisation's org connections.
+app.put(`${SECRETS}/personas/:name/connection`, ...secretsRoute("admin", async (a, req, res) => { res.json(await saveTestPersonaConnection(...a, req.params.name, req.body?.salesforceConnectionId)); }));
 app.delete(`${SECRETS}/personas/:name`, ...secretsRoute("admin", async (a, req, res) => { await removeTestPersona(...a, req.params.name); res.status(204).end(); }));
 
 app.post("/api/projects/:projectId/site-model/cases", siteModelGate, requireRole("tester"), async (req, res) => {
@@ -3839,25 +3841,6 @@ async function startReplay(req: express.Request, res: express.Response, unattend
     // project's bound connection (project_signin). Looked up only then, so every other replay is
     // exactly what it was: no extra read, no restore.
     // Cases may span projects, so the binding comes from the first case that signs in.
-    let connectionId: unknown = sfConnectionId;
-    const signingCase = cases.find((c) => signsInThroughConnection(c.ir.steps, c.ir.meta.personas));
-    if (salesforceOAuthEnabled() && (connectionId === undefined || connectionId === null || connectionId === "") && signingCase) {
-      const bound = await boundProjectSignIn(req.organisationId!, signingCase.projectId);
-      if (bound) connectionId = bound.salesforceConnectionId;
-    }
-    if (salesforceOAuthEnabled() && connectionId) await restoreConnection(connectionId, req.organisationId ?? null);
-    const sfChecked = salesforceOAuthEnabled()
-      ? replaySessionFor(cases, connectionId, req.organisationId ?? null)
-      : { session: null };
-    let signInBlocked: string | undefined;
-    if ("error" in sfChecked) {
-      if (!unattended) return res.status(400).json({ code: sfChecked.code, error: sfChecked.error });
-      signInBlocked = sfChecked.code === "sf-connection-required" ? SIGN_IN_BLOCKED.missing
-        : sfChecked.code === "sf-connection-wrong-org" ? SIGN_IN_BLOCKED.wrongOrg
-        : SIGN_IN_BLOCKED.expired;
-    }
-    const sfReplay = "error" in sfChecked ? { session: null } : sfChecked;
-
     // SAVED_PERSONAS_ENABLED (D-103): the project's saved persona logins, and each suite case's
     // "Run as". Read only when the flag is on and every case is from one project (saved logins are
     // per project); otherwise both are empty and this replay is exactly what it was.
@@ -3868,8 +3851,71 @@ async function startReplay(req: express.Request, res: express.Response, unattend
     const runAs = savedPersonasEnabled() && typeof suiteId === "string" && suiteId
       ? await suiteRunAs(userId, req.organisationId!, req.organisationRole!, suiteId)
       : new Map<string, string>();
-    const runAsPlan = planRunAs(cases, runAs, savedPersonas);
-    const caseLogins = runAsPlan.caseLogins;
+    // D-105: personas that sign in with Salesforce. Each is a connection id; the session is made here,
+    // before anything starts, with the checks a run's own connection gets (this organisation's, still
+    // alive, and the case's own org). One that fails them BLOCKS its cases; nobody else is signed in.
+    const personaConnections = savedPersonasEnabled() && salesforceOAuthEnabled() && oneProject
+      ? await savedPersonaConnections(req.organisationId!, cases[0].projectId).catch(() => new Map<string, string>())
+      : new Map<string, string>();
+    const runAsPlan = planRunAs(cases, runAs, savedPersonas, personaConnections);
+    const caseLogins: NonNullable<Parameters<typeof runReplay>[0]["caseLogins"]> = [...runAsPlan.caseLogins];
+    const personaSession = async (id: string, baseUrl: string): Promise<FrontdoorSession | string> => {
+      await restoreConnection(id, req.organisationId ?? null);
+      const conn = connectionFor(id, req.organisationId ?? null);
+      if (!conn) return "its Salesforce sign-in is unknown or has expired. Sign the persona in with Salesforce again on the project page.";
+      if (!connectionMatchesUrl(conn, baseUrl)) return `its Salesforce sign-in is for another org than "${baseUrl}".`;
+      return frontdoorSessionFor(conn);
+    };
+    for (const [i, c] of runAsPlan.caseConnections.entries()) {
+      if (!c) continue;
+      const session = await personaSession(c.connectionId, cases[i].ir.meta.baseUrl ?? "");
+      if (typeof session === "string") runAsPlan.blocked[i] = `Run as "${c.persona}": ${session}`;
+      else caseLogins[i] = { persona: c.persona, session };
+    }
+    // A saved test with several Salesforce personas INSIDE it: each persona's login block navigates to
+    // its own frontdoor reference, which only a session on the run's rail can mint. Filled from the same
+    // saved personas, by slug; a case whose persona has none (or a dead one) is blocked.
+    const inTestPersonas: Record<string, FrontdoorSession> = {};
+    for (const [i, c] of cases.entries()) {
+      for (const def of c.ir.meta.personas ?? []) {
+        const slug = def.login.map((s) => (s.action === "navigate" ? personaFrontdoorSlug(s.target?.url) : null)).find(Boolean);
+        if (!slug || inTestPersonas[slug] || !personaConnections.size) continue;
+        const id = savedConnectionForPersona(personaConnections, def.name);
+        const session = id ? await personaSession(id, c.ir.meta.baseUrl ?? "") : "no Salesforce sign-in is saved for it in this project. Sign it in with Salesforce on the project page.";
+        if (typeof session === "string") runAsPlan.blocked[i] ??= `Persona "${def.name}": ${session}`;
+        else inTestPersonas[slug] = session;
+      }
+    }
+
+
+    let connectionId: unknown = sfConnectionId;
+    // D-105: a case signed in by its own persona connection, or blocked by Run as, needs none.
+    const runConnectionCases = cases.filter((_, i) => !caseLogins[i]?.session && !runAsPlan.blocked[i]);
+    const signingCase = runConnectionCases.find((c) => signsInThroughConnection(c.ir.steps, c.ir.meta.personas));
+    if (salesforceOAuthEnabled() && (connectionId === undefined || connectionId === null || connectionId === "") && signingCase) {
+      const bound = await boundProjectSignIn(req.organisationId!, signingCase.projectId);
+      if (bound) connectionId = bound.salesforceConnectionId;
+    }
+    if (salesforceOAuthEnabled() && connectionId) await restoreConnection(connectionId, req.organisationId ?? null);
+    const sfChecked = salesforceOAuthEnabled()
+      ? replaySessionFor(runConnectionCases, connectionId, req.organisationId ?? null)
+      : { session: null };
+    let signInBlocked: string | undefined;
+    if ("error" in sfChecked) {
+      if (!unattended) return res.status(400).json({ code: sfChecked.code, error: sfChecked.error });
+      signInBlocked = sfChecked.code === "sf-connection-required" ? SIGN_IN_BLOCKED.missing
+        : sfChecked.code === "sf-connection-wrong-org" ? SIGN_IN_BLOCKED.wrongOrg
+        : SIGN_IN_BLOCKED.expired;
+    }
+    const sfRun = "error" in sfChecked ? { session: null } : sfChecked;
+    // The run's session carries the in-test personas. With no run connection, a carrier that can only
+    // mint persona sign-ins (no API: the org read-back and cleanup are the run connection's job).
+    const firstPersona = Object.values(inTestPersonas)[0];
+    const sfReplay: { session: FrontdoorSession | null } = !firstPersona ? sfRun : {
+      session: sfRun.session
+        ? { ...sfRun.session, personas: { ...sfRun.session.personas, ...inTestPersonas } }
+        : { connectionId: firstPersona.connectionId, instanceHost: firstPersona.instanceHost, mint: firstPersona.mint, personas: inTestPersonas },
+    };
 
     // Cases that sign in as a saved persona, or that "Run as" blocks, do not need the shared prompt or
     // the project login.
@@ -4042,7 +4088,7 @@ async function startReplay(req: express.Request, res: express.Response, unattend
           cleanupAllowed = (await Promise.all(projects.map((pid) => agentSettings(req.organisationId!, pid)))).every((x) => x.cleanupEnabled);
         } catch { cleanupAllowed = false; }
       }
-      return withRunId(runId, () => withTargetApp(sfReplay.session ? "salesforce" : null, () =>
+      return withRunId(runId, () => withTargetApp(sfReplay.session || caseLogins.some((l) => l?.session) ? "salesforce" : null, () =>
         // D-87: `signInBlocked` only on an unattended replay whose connection is unusable.
         withFrontdoor(sfReplay.session, async () => runReplay({ runId, cases, label: runLabel, creds, personaEnv, ...(await replayTestSiteHost(req.organisationId ?? null, cases)), suiteId: typeof suiteId === "string" && suiteId ? suiteId : undefined, ...(signInBlocked ? { signInBlocked } : {}), secretInputs: secrets.secretInputs, blockedFor, ...(caseLogins.some(Boolean) ? { caseLogins } : {}), ...(cleanupAllowed === false ? { cleanupAllowed } : {}), ...(projectLogin ? { projectLoginOrigin: projectLogin.origin } : {}) }, onEvent))));
     })

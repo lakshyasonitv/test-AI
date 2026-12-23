@@ -443,6 +443,13 @@ logins go to `runReplay({ caseLogins })`, which then runs persona lanes (`person
 `GET /api/suites/:suiteId/run-as`, `PUT /api/suites/:suiteId/cases/:caseId/run-as`. React: `TestLoginCard.tsx`,
 `suite/components/RunAsPicker.tsx`.
 
+Salesforce personas (D-105, same flag): a saved persona may instead hold `{ connectionId }`, an org connection of
+`salesforceOAuth.ts` (`saveTestPersonaConnection`, route `PUT .../test-secrets/personas/:name/connection`;
+`savedPersonaConnections` adds the project's bound connection as the default "Admin"). `planRunAs` returns
+`caseConnections` for cases that sign in through the frontdoor reference; the replay route turns each into a
+`FrontdoorSession` (or a blocked reason) and `runReplay` runs that case inside `withFrontdoor(session)`. The same map
+fills `session.personas` for a saved test with several Salesforce personas inside it.
+
 "Create Jira bug" (D-94, behind `JIRA_BUGS_ENABLED`): `src/server/jiraBugDraft.ts` builds the prefilled bug from
 a run's scrubbed files (`07-suite-summary.json`, the case IR, `06-diagnosis.json`; never the prompt), resolves the
 screenshot inside the run's directory, and keeps `runs/<id>/cases/<case>/jira-bugs.json`. Routes:

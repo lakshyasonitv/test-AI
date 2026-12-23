@@ -27,6 +27,39 @@ const CASE_B = "c222aaaa-0000-4000-8000-0000000000c2";
 const CASE_C = "c333aaaa-0000-4000-8000-0000000000c3";
 const CASE_P = "c444aaaa-0000-4000-8000-0000000000c4";
 const BASE = "https://app.example.test";
+// D-105: a second project whose site is a Salesforce sandbox, with cases that sign in through the org connection.
+const PROJ_SF = "aaaa2222-0000-4000-8000-00000000a002";
+const SUITE_SF = "5b5b5b5b-0000-4000-8000-00000000005b";
+const SF_A = "d111aaaa-0000-4000-8000-0000000000d1";
+const SF_B = "d222aaaa-0000-4000-8000-0000000000d2";
+const SF_C = "d333aaaa-0000-4000-8000-0000000000d3";
+const SF_P = "d444aaaa-0000-4000-8000-0000000000d4";
+const SF_BASE = "https://acme--uat.sandbox.my.salesforce.com";
+const SF_OTHER = "https://other--uat.sandbox.my.salesforce.com";
+
+/** A case saved from an org-connection run: it signs in by navigating to the frontdoor reference. */
+const frontdoorIr = (title: string) => ({
+  meta: { feature: "accounts", title, priority: "medium", sourcePrompt: "x", baseUrl: SF_BASE },
+  steps: [
+    { id: "f0", action: "navigate", target: { url: "${env:SF_FRONTDOOR_URL}" } },
+    { id: "f1", action: "navigate", target: { url: "/lightning/o/Account/list" } },
+  ],
+});
+/** Two Salesforce personas inside one test, each signing in through its own frontdoor reference. */
+const sfPersonaIr = () => ({
+  meta: {
+    feature: "approvals", title: "Rep submits, Manager approves", priority: "medium", sourcePrompt: "x", baseUrl: SF_BASE,
+    personas: [
+      { name: "Rep", login: [{ id: "pl1", action: "navigate", target: { url: "${env:SF_FRONTDOOR_URL__REP}" } }] },
+      { name: "Manager", login: [{ id: "pl1", action: "navigate", target: { url: "${env:SF_FRONTDOOR_URL__MANAGER}" } }] },
+    ],
+  },
+  steps: [
+    { id: "s1", action: "navigate", target: { url: "/lightning/o/Opportunity/list" }, persona: "Rep" },
+    { id: "s2", action: "navigate", target: { url: "/lightning/o/ProcessInstanceWorkitem/list" }, persona: "Manager" },
+  ],
+});
+const caseRow = (id: string, project: string, ir: any) => ({ id, project_id: project, title: ir.meta.title, feature: ir.meta.feature, ir, current_version: 1, source_run_id: null, last_run_status: null, last_run_at: null, updated_at: null });
 
 const loginIr = (title: string) => ({
   meta: { feature: "auth", title, priority: "medium", sourcePrompt: "x", baseUrl: BASE },
@@ -58,7 +91,7 @@ const personaIr = () => ({
 interface Tables {
   organisation_members: any[]; projects: any[]; project_members: any[]; runs: any[];
   suites: any[]; test_cases: any[]; test_case_versions: any[]; suite_cases: any[]; run_cases: any[];
-  project_signin: any[]; project_test_site: any[];
+  project_signin: any[]; project_test_site: any[]; salesforce_connections: any[];
 }
 let db: Tables;
 
@@ -68,18 +101,26 @@ function reset() {
       { organisation_id: ORG, user_id: OWNER, role: "owner" },
       { organisation_id: ORG, user_id: TESTER, role: "tester" },
     ],
-    projects: [{ id: PROJ, organisation_id: ORG, name: "app", base_url: BASE }],
+    projects: [{ id: PROJ, organisation_id: ORG, name: "app", base_url: BASE }, { id: PROJ_SF, organisation_id: ORG, name: "org", base_url: SF_BASE }],
     project_members: [],
     runs: [],
-    suites: [{ id: SUITE, project_id: PROJ, name: "Roles" }],
+    suites: [{ id: SUITE, project_id: PROJ, name: "Roles" }, { id: SUITE_SF, project_id: PROJ_SF, name: "Org roles" }],
     test_cases: [
       { id: CASE_A, project_id: PROJ, title: "Admin case", feature: "auth", ir: loginIr("Admin case"), current_version: 1, source_run_id: null, last_run_status: null, last_run_at: null, updated_at: null },
       { id: CASE_B, project_id: PROJ, title: "Learner case", feature: "auth", ir: loginIr("Learner case"), current_version: 1, source_run_id: null, last_run_status: null, last_run_at: null, updated_at: null },
       { id: CASE_C, project_id: PROJ, title: "Second admin case", feature: "auth", ir: loginIr("Second admin case"), current_version: 1, source_run_id: null, last_run_status: null, last_run_at: null, updated_at: null },
       { id: CASE_P, project_id: PROJ, title: "Admin approves", feature: "auth", ir: personaIr(), current_version: 1, source_run_id: null, last_run_status: null, last_run_at: null, updated_at: null },
+      caseRow(SF_A, PROJ_SF, frontdoorIr("Admin sees Setup")),
+      caseRow(SF_B, PROJ_SF, frontdoorIr("Rep sees Accounts")),
+      caseRow(SF_C, PROJ_SF, frontdoorIr("Admin creates an Account")),
+      caseRow(SF_P, PROJ_SF, sfPersonaIr()),
     ],
     test_case_versions: [],
+    salesforce_connections: [],
     suite_cases: [
+      { suite_id: SUITE_SF, test_case_id: SF_A, position: 0, run_as: null },
+      { suite_id: SUITE_SF, test_case_id: SF_B, position: 1, run_as: null },
+      { suite_id: SUITE_SF, test_case_id: SF_C, position: 2, run_as: null },
       { suite_id: SUITE, test_case_id: CASE_A, position: 0, run_as: null },
       { suite_id: SUITE, test_case_id: CASE_B, position: 1, run_as: null },
       { suite_id: SUITE, test_case_id: CASE_C, position: 2, run_as: null },
@@ -144,12 +185,15 @@ vi.mock("@supabase/supabase-js", () => ({
  * captured rather than run. Everything upstream of it — the route, the waiter, `runReplay`,
  * `credentialEnvVars` — is the real implementation.
  */
-const runSpecCalls: Array<{ secretEnv: Record<string, string> }> = [];
+const runSpecCalls: Array<{ secretEnv: Record<string, string>; dir: string; connection?: string; personas?: Record<string, string> }> = [];
+/** The Salesforce session on the rail at the moment a case's browser would start (D-105). */
+let frontdoorNow: () => { connectionId: string; personas?: Record<string, { connectionId: string }> } | null = () => null;
 let inFlight = 0;
 let maxInFlight = 0;
 const generateSpec = vi.fn(() => "// spec");
-const runSpec = vi.fn(async (_spec: string, _dir: string, secretEnv: Record<string, string> = {}) => {
-  runSpecCalls.push({ secretEnv });
+const runSpec = vi.fn(async (_spec: string, dir: string, secretEnv: Record<string, string> = {}) => {
+  const f = frontdoorNow();
+  runSpecCalls.push({ secretEnv, dir, connection: f?.connectionId, personas: Object.fromEntries(Object.entries(f?.personas ?? {}).map(([k, v]) => [k, v.connectionId])) });
   inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
   await new Promise((r) => setTimeout(r, 150));
   inFlight--;
@@ -197,6 +241,21 @@ const request = (await import("supertest")).default;
 const { invalidateMemberships } = await import("../src/server/authz.js");
 const { planRunAs } = await import("../src/server/suiteRunAs.js");
 const { personaLanes } = await import("../src/stages/suiteRunner.js");
+const { currentFrontdoor } = await import("../src/stages/salesforceFrontdoor.js");
+const sfOAuth = await import("../src/server/salesforceOAuth.js");
+frontdoorNow = currentFrontdoor;
+
+/** Connect a Salesforce user the way the callback does, against a stand-in token endpoint; memory only. */
+const SF_CFG = { clientId: "cid", clientSecret: "csecret", callbackUrl: "http://127.0.0.1:3001/api/salesforce/callback" };
+async function connectSf(username: string, orgUrl = SF_BASE, orgId = ORG): Promise<string> {
+  const started = sfOAuth.startAuthorization({ orgUrl, orgId, userId: OWNER }, SF_CFG) as { authorizeUrl: string };
+  const state = new URL(started.authorizeUrl).searchParams.get("state")!;
+  const fetchImpl = async (url: string) => ({
+    ok: true, status: 200,
+    json: async () => (url.endsWith("/userinfo") ? { preferred_username: username, name: username } : { access_token: `tok-${username}`, refresh_token: `ref-${username}`, instance_url: orgUrl }),
+  });
+  return (await sfOAuth.completeAuthorization("code", state, SF_CFG, fetchImpl, { client: null, custody: null, file: null })).connectionId;
+}
 
 const as = (userId: string) => ({ Authorization: `Bearer ${userId}` });
 
@@ -232,7 +291,9 @@ const idxOf = (evs: any[], stage: string, status: string) =>
 let keyDir = "";
 beforeEach(() => {
   reset(); invalidateMemberships(); runSpecCalls.length = 0; inFlight = 0; maxInFlight = 0;
+  sfOAuth.resetSalesforceOAuthForTests();
   vi.unstubAllEnvs();
+  vi.stubEnv("SALESFORCE_CONNECTION_LABELS_FILE", path.join(tmpdir(), `testbench-persona-labels-${randomUUID()}.json`));
   vi.stubEnv("ARTIFACTS_TO_SUPABASE", "false");
   keyDir = mkdtempSync(path.join(tmpdir(), "testbench-persona-key-"));
   const keyFile = path.join(keyDir, "key");
@@ -384,6 +445,147 @@ describe("replay with saved personas", () => {
   }, 30_000);
 });
 
+describe("Salesforce personas sign in through an org connection (D-105)", () => {
+  const sfOn = () => { on(); vi.stubEnv("SALESFORCE_ENABLED", "true"); vi.stubEnv("SALESFORCE_OAUTH_ENABLED", "true"); };
+  const signInPersona = (name: string, id: unknown, proj = PROJ_SF, who = OWNER) =>
+    request(app).put(`/api/projects/${proj}/test-secrets/personas/${encodeURIComponent(name)}/connection`).set(as(who)).send({ salesforceConnectionId: id });
+  const setSfRunAs = (caseId: string, persona: string | null) =>
+    request(app).put(`/api/suites/${SUITE_SF}/cases/${caseId}/run-as`).set(as(OWNER)).send({ persona });
+  const status = async (proj = PROJ_SF) => (await request(app).get(`/api/projects/${proj}/test-secrets`).set(as(OWNER))).body;
+  const callOf = (i: number) => runSpecCalls.find((c) => c.dir.replace(/\\/g, "/").endsWith(`/case-${i}`));
+
+  it("is not reachable while the flag is off", async () => {
+    vi.stubEnv("SALESFORCE_ENABLED", "true"); vi.stubEnv("SALESFORCE_OAUTH_ENABLED", "true");
+    const id = await connectSf("admin@acme.test");
+    expect((await signInPersona("Admin", id)).status).toBe(404);
+  });
+
+  it("saves only the connection's id, for this project's org only, admin only", async () => {
+    sfOn();
+    const rep = await connectSf("rep@acme.test");
+    const res = await signInPersona("Rep", rep);
+    expect(res.status).toBe(200);
+    expect(res.body.personas).toEqual([{ name: "Rep", savedAt: expect.any(String), connectionId: rep }]);
+    // The row holds a sealed value: no token, and not even the id as text.
+    expect(JSON.stringify(db.project_signin)).not.toContain(rep);
+    expect(JSON.stringify(db.project_signin)).not.toMatch(/tok-|ref-/);
+
+    expect((await signInPersona("Rep", rep, PROJ_SF, TESTER)).status).toBe(403);
+    expect((await signInPersona("Rep", "no-such-connection")).status).toBe(404);
+    expect((await signInPersona("1bad", rep)).status).toBe(400);
+    // A site that is not a Salesforce org, another org's connection, another organisation's connection.
+    expect((await signInPersona("Rep", rep, PROJ)).status).toBe(400);
+    expect((await signInPersona("Rep", await connectSf("rep@other.test", SF_OTHER))).status).toBe(400);
+    expect((await signInPersona("Rep", await connectSf("x@acme.test", SF_BASE, "bbbbbbbb-0000-4000-8000-00000000000b"))).status).toBe(404);
+    // A typed login saved under the same name replaces it, and the other way round.
+    expect((await request(app).put(`/api/projects/${PROJ_SF}/test-secrets/personas/Rep`).set(as(OWNER)).send({ username: "u", password: "canary-pw" })).body.personas)
+      .toEqual([{ name: "Rep", savedAt: expect.any(String) }]);
+  });
+
+  it("offers the project's bound connection as the default Admin persona until one is saved", async () => {
+    sfOn();
+    const bound = await connectSf("admin@acme.test");
+    db.project_signin.push({ project_id: PROJ_SF, organisation_id: ORG, kind: "salesforce-connection", salesforce_connection_id: bound, sealed: null, updated_at: "2026-12-01T00:00:00.000Z" });
+    expect((await status()).personas).toEqual([{ name: "Admin", savedAt: "2026-12-01T00:00:00.000Z", connectionId: bound, isDefault: true }]);
+    const other = await connectSf("admin2@acme.test");
+    expect((await signInPersona("admin", other)).status).toBe(200);
+    expect((await status()).personas).toEqual([{ name: "admin", savedAt: expect.any(String), connectionId: other }]);
+    // The project keeps its own binding.
+    expect(db.project_signin[0]).toMatchObject({ kind: "salesforce-connection", salesforce_connection_id: bound });
+  });
+
+  it("runs each suite case as its persona's own connection, in lanes, with no connection in the request", async () => {
+    sfOn();
+    const admin = await connectSf("admin@acme.test");
+    const rep = await connectSf("rep@acme.test");
+    expect((await signInPersona("Admin", admin)).status).toBe(200);
+    expect((await signInPersona("Rep", rep)).status).toBe(200);
+    await setSfRunAs(SF_A, "Admin"); await setSfRunAs(SF_B, "Rep"); await setSfRunAs(SF_C, "Admin");
+    const res = await request(app).post("/api/replay").set(as(OWNER)).send({ suiteId: SUITE_SF });
+    expect(res.status).toBe(202);
+    created.push(res.body.runId);
+    const done = await waitFor(res.body.runId, (e) => idxOf(e, "done", "completed") >= 0, 15_000);
+    expect([0, 1, 2].map((i) => callOf(i)?.connection)).toEqual([admin, rep, admin]);
+    expect(maxInFlight).toBe(2);
+    const summary = done.find((e) => e.stage === "done")?.data?.suite;
+    expect(summary.cases.map((c: any) => [c.status, c.persona])).toEqual([["passed", "Admin"], ["passed", "Rep"], ["passed", "Admin"]]);
+    expect(JSON.stringify(done)).not.toMatch(/tok-|ref-/);
+  }, 30_000);
+
+  it("keeps the run's own connection for a case with no Run as, beside a persona case", async () => {
+    sfOn();
+    const bound = await connectSf("admin@acme.test");
+    const rep = await connectSf("rep@acme.test");
+    expect((await signInPersona("Rep", rep)).status).toBe(200);
+    await setSfRunAs(SF_B, "Rep");
+    const res = await request(app).post("/api/replay").set(as(OWNER)).send({ suiteId: SUITE_SF, caseIds: [SF_A, SF_B], sfConnectionId: bound });
+    expect(res.status).toBe(202);
+    created.push(res.body.runId);
+    await waitFor(res.body.runId, (e) => idxOf(e, "done", "completed") >= 0, 15_000);
+    expect([callOf(0)?.connection, callOf(1)?.connection]).toEqual([bound, rep]);
+  }, 30_000);
+
+  it("runs unattended on the personas' refresh tokens, with no project connection bound", async () => {
+    sfOn();
+    const rep = await connectSf("rep@acme.test");
+    expect((await signInPersona("Rep", rep)).status).toBe(200);
+    await setSfRunAs(SF_B, "Rep");
+    const res = await request(app).post("/api/replay/unattended").set(as(OWNER)).send({ suiteId: SUITE_SF, caseIds: [SF_B] });
+    expect(res.status).toBe(202);
+    created.push(res.body.runId);
+    const done = await waitFor(res.body.runId, (e) => idxOf(e, "done", "completed") >= 0, 15_000);
+    expect(done.find((e) => e.stage === "done")?.data?.suite.cases[0]).toMatchObject({ status: "passed", persona: "Rep" });
+    expect(runSpecCalls.map((c) => c.connection)).toEqual([rep]);
+  }, 30_000);
+
+  it("blocks a case whose persona's sign-in is gone, is the wrong kind, or is missing, and runs the rest", async () => {
+    sfOn();
+    const admin = await connectSf("admin@acme.test");
+    const rep = await connectSf("rep@acme.test");
+    expect((await signInPersona("Admin", admin)).status).toBe(200);
+    expect((await signInPersona("Rep", rep)).status).toBe(200);
+    expect((await request(app).put(`/api/projects/${PROJ_SF}/test-secrets/personas/Typed`).set(as(OWNER)).send({ username: "u", password: "canary-pw" })).status).toBe(200);
+    await setSfRunAs(SF_A, "Admin"); await setSfRunAs(SF_B, "Rep"); await setSfRunAs(SF_C, "Typed");
+    // Rep's connection is revoked after the persona was saved.
+    expect(await sfOAuth.forgetConnection(rep, ORG, { client: null, file: null, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }) })).toBe(true);
+    const res = await request(app).post("/api/replay").set(as(OWNER)).send({ suiteId: SUITE_SF });
+    expect(res.status).toBe(202);
+    created.push(res.body.runId);
+    const done = await waitFor(res.body.runId, (e) => idxOf(e, "done", "completed") >= 0, 15_000);
+    const cases = done.find((e) => e.stage === "done")?.data?.suite.cases;
+    expect(cases.map((c: any) => c.status)).toEqual(["passed", "blocked", "blocked"]);
+    expect(cases[1].blockedBy).toMatch(/Run as "Rep".*expired/);
+    expect(cases[2].blockedBy).toMatch(/Run as "Typed".*username and password/);
+    expect(runSpecCalls.map((c) => c.connection)).toEqual([admin]);
+  }, 30_000);
+
+  it("replays a test with several Salesforce personas inside it, each through its saved connection", async () => {
+    sfOn();
+    const rep = await connectSf("rep@acme.test");
+    const mgr = await connectSf("manager@acme.test");
+    expect((await signInPersona("Rep", rep)).status).toBe(200);
+    expect((await signInPersona("Manager", mgr)).status).toBe(200);
+    const res = await request(app).post("/api/replay/unattended").set(as(OWNER)).send({ caseIds: [SF_P] });
+    expect(res.status).toBe(202);
+    created.push(res.body.runId);
+    const done = await waitFor(res.body.runId, (e) => idxOf(e, "done", "completed") >= 0, 15_000);
+    expect(done.find((e) => e.stage === "done")?.data?.suite.cases[0].status).toBe("passed");
+    expect(runSpecCalls[0].personas).toEqual({ REP: rep, MANAGER: mgr });
+  }, 30_000);
+
+  it("blocks that test when one of its personas has no saved Salesforce sign-in", async () => {
+    sfOn();
+    expect((await signInPersona("Rep", await connectSf("rep@acme.test"))).status).toBe(200);
+    const res = await request(app).post("/api/replay/unattended").set(as(OWNER)).send({ caseIds: [SF_P] });
+    created.push(res.body.runId);
+    const done = await waitFor(res.body.runId, (e) => idxOf(e, "done", "completed") >= 0, 15_000);
+    const c = done.find((e) => e.stage === "done")?.data?.suite.cases[0];
+    expect(c.status).toBe("blocked");
+    expect(c.blockedBy).toContain('Persona "Manager"');
+    expect(runSpecCalls).toEqual([]);
+  }, 30_000);
+});
+
 describe("planRunAs / personaLanes (pure)", () => {
   const creds = { username: "u", password: "p", secret: true as const };
   const login = { id: "x", ir: loginIr("x") as any };
@@ -403,6 +605,19 @@ describe("planRunAs / personaLanes (pure)", () => {
     const plan = planRunAs([login], new Map([["x", "Ghost"]]), new Map([["Admin", creds]]));
     expect(plan.caseLogins[0]).toBeUndefined();
     expect(plan.blocked[0]).toContain("Ghost");
+  });
+
+  it("gives a connection only to a case that signs in through the org connection, and never mixes the two kinds", () => {
+    const viaConn = { id: "f", ir: frontdoorIr("f") as any };
+    const runAs = new Map([["f", "rep"], ["x", "Rep"]]);
+    const plan = planRunAs([viaConn, login], runAs, new Map(), new Map([["Rep", "conn-1"]]));
+    expect(plan.caseConnections[0]).toEqual({ persona: "rep", connectionId: "conn-1" });
+    expect(plan.caseLogins[0]).toBeUndefined();
+    expect(plan.blocked[0]).toBeUndefined();
+    expect(plan.blocked[1]).toContain("signs in with Salesforce");
+    const other = planRunAs([viaConn], new Map([["f", "Admin"]]), new Map([["Admin", creds]]));
+    expect(other.caseConnections[0]).toBeUndefined();
+    expect(other.blocked[0]).toContain("username and password");
   });
 
   it("groups lanes by persona, keeping run order", () => {

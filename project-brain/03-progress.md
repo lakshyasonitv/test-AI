@@ -118,7 +118,7 @@ sign-in (TD-205). Open gaps are TD-204..TD-211. See journal/2026-12-01.md.*
 ---
 project: Testbench
 status: active
-last_log: 2026-12-22
+last_log: 2026-12-23
 ---
 
 # Progress — where we are
@@ -162,11 +162,22 @@ Previous state before the local main update:
 
 ## Current state
 
-*2026-12-18.* Local main matches origin/main at 087f6bb. HTTP API testing is enabled in the local .env; the web build passed and the local health endpoint reports httpApiTests true. Four previous IR edits are saved in a Git stash. Existing untracked files remain. No external API request was sent.
+*2026-12-23.* Working branch `vaibhav/confident-brown-p4w0cm` (cloud session, based on 9a42955). Not pushed.
+- **Uncommitted:** Salesforce personas sign in through an org connection (D-105, TD-229 h to m), behind
+  `SAVED_PERSONAS_ENABLED`. No migration added. See journal/2026-12-23.md.
+- **Live:** not checked this session. main was 9e9a0cc deployed on 2026-12-19; ba513e1 and 9a42955 are on
+  `lakshya/release-agentic-api-react`.
+- **Tests (2026-12-23, this container):** `tsc` clean, web typecheck clean, 39 affected files 729/729. Full suite: started, result not recorded yet.
+- **Not verified:** no live org run of Run-as; the card's "Sign in with Salesforce" button not clicked in a browser;
+  whether `20261218120000_suite_cases_run_as.sql` is applied.
 
 ## Start here next time
 
-1. Open API testing in the local UI and configure a request for a test website.
+1. Get the user's word to commit and push the D-105 work.
+2. User: apply the `run_as` migration, set `SAVED_PERSONAS_ENABLED=true`, connect two users of one org, sign each
+   persona in on the Test login card, set Run-as on a suite, run it. Record the result in TD-229.
+3. Then option A (suite default persona + bulk assign) and the picker fix (TD-229 f), then option B (assign a
+   persona when a case is created).
 
 ## History
 

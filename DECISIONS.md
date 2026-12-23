@@ -3244,3 +3244,38 @@ a lookup error or no match starts the agent as before. The replay sends `useProj
 project's saved test account. `AGENT_ACTION_CACHE` and `AGENT_GOAL_CLICKS` stay out of `BOOLEAN_ENV_FLAGS` on purpose:
 they have always accepted `1`/`yes`/`on`, which the boot check would refuse. *Rejected:* matching by a similar goal
 (fuzzy text): a different goal would replay the wrong test, and the person could not see why.
+
+## D-105. A Salesforce persona signs in through an org connection, not a password; the project's bound connection is the default "Admin"
+
+**Context.** D-103 saved one username and password per persona. On a Salesforce org that is the wrong method: a fresh
+browser is a new device, so the org asks for an emailed code or MFA, which a saved test cannot replay (TD-218 item 4).
+The product already signs a run in to an org another way (D-63): a user signs in once on Salesforce's own page, the
+refresh token is sealed in `salesforce_connections`, and each run mints a frontdoor URL. A saved case holds only
+`${env:SF_FRONTDOOR_URL}`, so WHO it signs in as is decided by the connection on the run's rail, not by the case. The
+user asked for Salesforce personas to use that existing method and for ordinary sites to keep the sealed login.
+
+**Decision.** Still behind `SAVED_PERSONAS_ENABLED`; no new flag, table or column.
+- A saved persona is one of two kinds: a typed login (D-103) or `{ connectionId }`. Both live in the project's sealed
+  secrets. The id is opaque and not a secret; the refresh token stays where D-63 put it. New route
+  `PUT /api/projects/:projectId/test-secrets/personas/:name/connection` (admin), which accepts only a connection of the
+  caller's organisation to the project's own org (`sameTestOrg`), and only on a project whose site is a Salesforce host.
+- Suite "Run as" on a case that signs in through the org connection (`signsInThroughConnection(steps)`, structure, not
+  text) runs that case under the persona's own session: `runReplay` wraps the case in `withFrontdoor(session)`. The
+  frontdoor rail is per async chain, so persona lanes cannot read each other's session. The saved case is not changed.
+- The two kinds never substitute for each other. A typed-login case with a connection persona, a connection case with
+  a typed persona, and a connection that is expired, revoked or for another org all BLOCK the case with a reason.
+- A case signed in by its persona, or blocked, no longer makes the replay demand a run-level connection.
+- A saved test with several Salesforce personas INSIDE it (`SF_FRONTDOOR_URL__<SLUG>` login blocks) gets each persona's
+  session from the same saved personas, by slug. Before this the replay built one session with no personas, so those
+  sign-ins could not be minted.
+- A project bound to a connection (D-87) shows that connection as a default persona "Admin" (`isDefault`), with nothing
+  stored, until a persona with that slot is saved. This follows Testim's "Admin persona on connect".
+
+**Rejected.** *A password plus an MFA authenticator key per Salesforce user* (Testim's second method): a second
+long-lived secret per user, for a sign-in the token method avoids entirely. *The JWT bearer flow* (sign in as any
+pre-approved user with no per-user connect): needs a certificate on the connected app and admin pre-approval in every
+org, which works against "connect any org" (D-63). *Rewriting the saved case's sign-in step per persona*: the case
+already names no user; changing the rail value is enough and leaves stored steps alone. *Falling back to the run's own
+connection when a persona's is dead*: the case would pass or fail as the wrong user.
+
+**Known limits.** `TECH_DEBT.md` TD-229.

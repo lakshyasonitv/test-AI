@@ -3,6 +3,7 @@ import { getServiceClient } from "../db.js";
 import { testSiteSetting } from "../kb/projectMap.js";
 import { AccessError, roleAtLeast, type Role } from "./authz.js";
 import { missingTable } from "./library.js";
+import { isSalesforceHost, listConnections, salesforceOAuthEnabled, sameTestOrg } from "./salesforceOAuth.js";
 import { assertProjectVisible } from "./projects.js";
 import { custodyFromEnv, decryptSecret, encryptSecret, type SealedSecret } from "./secretStore.js";
 import { PERSONA_NAME, personaSlug } from "../stages/personas.js";
@@ -18,8 +19,16 @@ export interface ProjectSecrets {
   login?: { username: string; password: string; savedAt: string; origin?: string };
   inputs?: Record<string, { value: string; savedAt: string }>;
   /** SAVED_PERSONAS_ENABLED (D-103): one login per persona name, sealed with the rest. */
-  personas?: Record<string, { username: string; password: string; savedAt: string }>;
+  personas?: Record<string, SavedPersona>;
 }
+
+/**
+ * One saved persona (D-103, D-105): a typed login, or a Salesforce org connection's id. The id is
+ * opaque and not a secret; that user's refresh token stays sealed in `salesforce_connections`.
+ */
+export type SavedPersona =
+  | { username: string; password: string; savedAt: string }
+  | { connectionId: string; savedAt: string };
 
 export interface SecretsStatus {
   available: boolean;
@@ -29,8 +38,11 @@ export interface SecretsStatus {
   testSite: boolean;
   salesforce: boolean;
   /** SAVED_PERSONAS_ENABLED only (additive): which personas have a saved login, never what it is. */
-  personas?: { name: string; savedAt: string }[];
+  personas?: { name: string; savedAt: string; connectionId?: string; isDefault?: true }[];
 }
+
+/** The persona a Salesforce project gets with no setup: its bound connection (D-105). */
+export const DEFAULT_PERSONA = "Admin";
 
 const NO_KEY = "Sealed logins are not set up on this server.";
 const NO_MIGRATION = "Not available yet: the database update for saved test logins is not applied.";
@@ -50,7 +62,7 @@ export function loginOrigin(url: string): string | undefined {
 const InputName = z.string().min(1).max(120);
 const InputValue = z.string().min(1).max(500);
 
-type Row = { kind: string; sealed: SealedSecret | null };
+type Row = { kind: string; sealed: SealedSecret | null; salesforce_connection_id?: string | null; updated_at?: string | null };
 /** `null` row = no row; "unavailable" = the table or column is missing (migration not applied). */
 type Read = { row: Row | null } | "unavailable";
 
@@ -58,7 +70,7 @@ async function readRow(orgId: string, projectId: string): Promise<Read> {
   const client = getServiceClient();
   if (!client) return "unavailable";
   try {
-    const { data, error } = await client.from("project_signin").select("kind, sealed")
+    const { data, error } = await client.from("project_signin").select("kind, sealed, salesforce_connection_id, updated_at")
       .eq("project_id", projectId).eq("organisation_id", orgId).maybeSingle();
     if (error) {
       if (missingTable(error) || error.code === "42703") return "unavailable";
@@ -107,8 +119,25 @@ export async function testSecretsStatus(orgId: string, projectId: string): Promi
       ...(projectReplayLoginEnabled() && secrets.login.origin ? { origin: secrets.login.origin } : {}),
     } : null,
     inputs: Object.entries(secrets.inputs ?? {}).map(([name, v]) => ({ name, savedAt: v.savedAt })),
-    ...(savedPersonasEnabled() ? { personas: Object.entries(secrets.personas ?? {}).map(([name, v]) => ({ name, savedAt: v.savedAt })) } : {}),
+    ...(savedPersonasEnabled() ? { personas: personaStatus(secrets, read.row) } : {}),
   };
+}
+
+/** The project's bound connection as the default persona, unless a saved persona already has that slot. */
+function defaultPersona(secrets: ProjectSecrets, row: Row | null): { connectionId: string; savedAt: string } | null {
+  if (row?.kind !== "salesforce-connection" || !row.salesforce_connection_id) return null;
+  const slug = personaSlug(DEFAULT_PERSONA);
+  if (Object.keys(secrets.personas ?? {}).some((n) => personaSlug(n) === slug)) return null;
+  return { connectionId: row.salesforce_connection_id, savedAt: row.updated_at ?? "" };
+}
+
+function personaStatus(secrets: ProjectSecrets, row: Row | null): NonNullable<SecretsStatus["personas"]> {
+  const out: NonNullable<SecretsStatus["personas"]> = Object.entries(secrets.personas ?? {}).map(([name, v]) => (
+    { name, savedAt: v.savedAt, ...("connectionId" in v ? { connectionId: v.connectionId } : {}) }
+  ));
+  const d = defaultPersona(secrets, row);
+  if (d) out.unshift({ name: DEFAULT_PERSONA, savedAt: d.savedAt, connectionId: d.connectionId, isDefault: true });
+  return out;
 }
 
 /** Open (if any), change one part, seal all, write. An emptied credentials-form row is deleted; a Salesforce row keeps its kind. */
@@ -221,9 +250,68 @@ export async function savedPersonaLogins(orgId: string, projectId: string): Prom
   const opened = await openProjectSecrets(orgId, projectId);
   if (!opened || !("secrets" in opened)) return out;
   for (const [name, v] of Object.entries(opened.secrets.personas ?? {})) {
-    out.set(name, { username: v.username, password: v.password, secret: true });
+    if ("password" in v) out.set(name, { username: v.username, password: v.password, secret: true });
   }
   return out;
+}
+
+/**
+ * Sign a persona in with Salesforce (D-105): point it at one of the organisation's org connections.
+ * Only for a project whose site is a Salesforce org, and only a connection to that same org, so a
+ * persona can never sign a test in to another org. Replaces a typed login saved under the same name.
+ */
+export async function saveTestPersonaConnection(
+  userId: string, orgId: string, role: Role, projectId: string, name: string, connectionId: unknown,
+  deps: { connectionsOf?: (orgId: string) => Promise<ReadonlyArray<{ id: string; host: string }>> } = {},
+): Promise<SecretsStatus> {
+  if (!savedPersonasEnabled()) throw new AccessError(404, NO_PERSONAS);
+  // Who may touch this project is decided first, so another organisation is refused for being another one.
+  if (!roleAtLeast(role, "admin")) throw new AccessError(403, "changing a project's test login requires the admin role or higher");
+  await assertProjectVisible(userId, orgId, role, projectId);
+  if (!salesforceOAuthEnabled()) throw new AccessError(400, "Salesforce org connections are turned off on this server.");
+  const trimmed = String(name ?? "").trim();
+  if (!PERSONA_NAME.test(trimmed)) throw new AccessError(400, "A persona name starts with a letter and has up to 30 letters, digits, spaces, _ or -.");
+  if (typeof connectionId !== "string" || !connectionId.trim() || connectionId.length > 200) {
+    throw new AccessError(400, "send the Salesforce connection to use as `salesforceConnectionId`");
+  }
+  const conn = (await (deps.connectionsOf ?? ((o: string) => listConnections(o)))(orgId)).find((c) => c.id === connectionId);
+  if (!conn) throw new AccessError(404, "no such Salesforce connection for your organisation");
+  return change(userId, orgId, role, projectId, (s, _row, baseUrl) => {
+    let host = "";
+    try { host = new URL(baseUrl).hostname; } catch { /* no usable address */ }
+    if (!isSalesforceHost(host)) throw new AccessError(400, "This project's site is not a Salesforce org. Save a username and password for this persona instead.");
+    if (!sameTestOrg(host, conn.host)) throw new AccessError(400, `That connection signs in to ${conn.host}, which is not this project's org.`);
+    const slug = personaSlug(trimmed);
+    const clash = Object.keys(s.personas ?? {}).find((n) => n !== trimmed && personaSlug(n) === slug);
+    if (clash) throw new AccessError(400, `"${trimmed}" and the saved persona "${clash}" would use the same login slot (${slug}). Rename one.`);
+    (s.personas ??= {})[trimmed] = { connectionId, savedAt: new Date().toISOString() };
+  });
+}
+
+/**
+ * Server only: the project's personas that sign in through a Salesforce org connection, persona NAME
+ * -> connection id, with the default persona (the project's bound connection) when no saved persona
+ * has its slot. Empty when the flag is off or the row cannot be read.
+ */
+export async function savedPersonaConnections(orgId: string, projectId: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!savedPersonasEnabled()) return out;
+  const read = await readRow(orgId, projectId);
+  if (read === "unavailable" || !read.row) return out;
+  const opened = open(read.row);
+  const secrets = "secrets" in opened ? opened.secrets : {};
+  for (const [name, v] of Object.entries(secrets.personas ?? {})) if ("connectionId" in v) out.set(name, v.connectionId);
+  // An unreadable sealed value hides which personas exist, so no default is guessed over them.
+  const d = "secrets" in opened ? defaultPersona(secrets, read.row) : null;
+  if (d) out.set(DEFAULT_PERSONA, d.connectionId);
+  return out;
+}
+
+/** A persona's connection id, matched by slug like `savedLoginForPersona`. */
+export function savedConnectionForPersona(saved: Map<string, string>, name: string): string | undefined {
+  const slug = personaSlug(name);
+  for (const [n, id] of saved) if (personaSlug(n) === slug) return id;
+  return undefined;
 }
 
 /** A saved login for a persona, matched by slug (the slot), so "sales manager" finds "Sales Manager". */
