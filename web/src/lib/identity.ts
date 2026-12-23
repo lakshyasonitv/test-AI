@@ -44,6 +44,7 @@ export interface Health {
   apiTests?: boolean;
   /** HTTP_API_TESTS_ENABLED: API tests for any website (typed request, cURL, Postman) are offered on a non-Salesforce project. */
   httpApiTests?: boolean;
+  httpOpenApiImport?: boolean;
   replayProjectLogin?: boolean;
 }
 
@@ -84,6 +85,7 @@ export function loadHealth(): Promise<Health> {
         exploreRecovery: h?.exploreRecovery === true,
         apiTests: h?.apiTests === true,
         httpApiTests: h?.httpApiTests === true,
+        httpOpenApiImport: h?.httpOpenApiImport === true,
         replayProjectLogin: h?.replayProjectLogin === true,
       }))
       .catch(() => {

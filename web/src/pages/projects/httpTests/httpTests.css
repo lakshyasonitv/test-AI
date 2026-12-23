@@ -25,6 +25,12 @@
 .rx-api .rx-http input[type=file] { max-width: 100%; }
 
 .rx-http { gap: 20px; }
+.rx-http-create-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.rx-http-create-tabs button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text-2); font: inherit; cursor: pointer; }
+.rx-http-create-tabs button[aria-selected="true"] { background: var(--surface-2); color: var(--text); font-weight: 600; border-color: var(--text-2); }
+.rx-http-text-output { display: block; width: 100%; box-sizing: border-box; margin: 6px 0 10px; resize: vertical; font-family: inherit; white-space: pre-wrap; }
+.rx-http-guide { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: .85rem; }
+.rx-http-guide span { color: var(--text-2); flex: 1 1 220px; }
 .rx-http .rx-http-nav { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
 .rx-http-nav button { border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; background: transparent; color: var(--text-2); font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
 .rx-http-nav button:hover, .rx-http-nav button:focus-visible { background: var(--surface); border-color: var(--line); color: var(--text); }

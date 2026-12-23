@@ -409,7 +409,7 @@ the org's answer. UI: `web/src/pages/projects/apiTests/`, as a project tab and a
 | File | Job |
 |---|---|
 | `schema.ts` | The format: request, checks, values kept for later tests, variables. Pure: the web app imports it |
-| `importers.ts`, `variants.ts` | cURL and Postman to drafts, secrets moved out, scripts never run; related tests from HTTP conventions. Pure |
+| `importers.ts`, `variants.ts` | cURL, Postman and OpenAPI 3 JSON to drafts, secrets moved out, scripts never run; related tests from HTTP conventions. Pure |
 | `vars.ts`, `path.ts`, `judge.ts` | Filling and masking `{{variables}}`, reading a JSON path, judging the checks. Pure |
 | `send.ts` | The only place that calls a typed address: public addresses only, no redirects, size and time limits |
 | `run.ts` | One test: fill, guard writes, send, judge, keep values, build what may be stored |

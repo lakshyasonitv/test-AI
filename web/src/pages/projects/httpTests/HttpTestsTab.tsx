@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { HttpExchange, HttpRequest, HttpRun, HttpTest, HttpTestDraft, HttpVar, Imported } from "../../../../../src/apiTest/http/schema";
 import { api, ApiError } from "../../../lib/api";
+import { loadHealth } from "../../../lib/identity";
 import { JSON_HEADERS } from "../../../lib/library";
 import { Loading } from "../../../components/ui";
 import { errText } from "../helpers";
@@ -12,6 +13,7 @@ import { LatestHttpRun } from "./HttpRun";
 import { HttpSavedTests } from "./HttpSaved";
 import { NewHttpTest } from "./NewHttpTest";
 import { AiHttpDraft, type AiHttpAnswer, type AiHttpInput } from "./AiHttpDraft";
+import { TextCaseResults } from "./TextCaseResults";
 import { VariablesCard } from "./VariablesCard";
 import {
   blankItem, itemFromDraft, knownValues, lastResultsOf, mergeImportedVars, moved, neededNames, skippedText, suggestedHosts, toDraft, valuesToSend, varRowsFrom, varsProblem, varsToSave,
@@ -24,6 +26,13 @@ interface Loaded { tests: HttpTest[]; runs: HttpRun[]; vars: HttpVar[]; writeHos
 
 /** API tests for a website that is not Salesforce: typed, pasted or imported requests with a person's expected results. */
 export function HttpTestsTab({ projectId, baseUrl, canAuthor, canManage }: { projectId: string; baseUrl: string; canAuthor: boolean; canManage: boolean }) {
+  const [createMode, setCreateMode] = useState<"text" | "request">("text");
+  const [openApiEnabled, setOpenApiEnabled] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void loadHealth().then((h) => { if (active) setOpenApiEnabled(h.httpOpenApiImport === true); });
+    return () => { active = false; };
+  }, []);
   const base = `/api/projects/${encodeURIComponent(projectId)}/http-tests`;
   const [data, setData] = useState<Loaded | { error: string } | null>(null);
   const [drafts, setDrafts] = useState<Item[]>([]);
@@ -120,12 +129,14 @@ export function HttpTestsTab({ projectId, baseUrl, canAuthor, canManage }: { pro
   const onGenerated = (answer: AiHttpAnswer) => {
     setDrafts((d) => [...d, ...answer.tests.map((t) => itemFromDraft(t, newId(), false))]);
     setImportNotes((n) => [...n, ...answer.notes]);
+    if (answer.tests.length) requestAnimationFrame(() => goTo("http-text-results"));
   };
   const onImported = (r: Imported, what: string) => {
     setDrafts((d) => [...d, ...r.tests.map((t) => itemFromDraft(t, newId(), false))]);
     if (r.vars.length) setRows((cur) => mergeImportedVars(cur, r.vars));
     setImportNotes((n) => [...n, ...r.notes]);
     setNote({ msg: `${r.tests.length} test${r.tests.length === 1 ? "" : "s"} and ${r.vars.length} variable${r.vars.length === 1 ? "" : "s"} found in ${what}. Nothing is ticked: review each one.`, error: false });
+    if (r.tests.length) requestAnimationFrame(() => goTo("http-review"));
   };
   const onRelated = (from: number, items: Item[]) => setDrafts((d) => {
     const at = d.findIndex((x) => x.id === from);
@@ -191,6 +202,11 @@ export function HttpTestsTab({ projectId, baseUrl, canAuthor, canManage }: { pro
   };
   return (
     <div className="rx-api rx-http">
+      {canAuthor && <div className="rx-http-guide">
+        <strong>Quick start</strong>
+        <span>Configure authentication and variables, create or import tests, then review and run.</span>
+        <button type="button" className="dl-btn-inline" onClick={() => goTo("http-setup")}>Set up requests</button>
+      </div>}
       {note && <p className={note.error ? "team-error" : "team-ok"} role={note.error ? "alert" : "status"}>{note.msg}</p>}
       <nav className="rx-http-nav" aria-label="API testing sections">
         {canAuthor && <button type="button" onClick={() => goTo("http-create")}>Create tests</button>}
@@ -199,10 +215,17 @@ export function HttpTestsTab({ projectId, baseUrl, canAuthor, canManage }: { pro
         <button type="button" onClick={() => goTo("http-results")}>Saved tests &amp; results</button>
       </nav>
       {canAuthor && <section id="http-create" className="rx-http-section" tabIndex={-1}>
-        <AiHttpDraft baseUrl={baseUrl} generate={generate} onGenerated={onGenerated} />
-        <details className="rx-http-manual"><summary>Type a request, paste cURL or add collections</summary>
-          <NewHttpTest onType={() => addDraft(blankItem(newId(), baseUrl))} onImported={onImported} />
-        </details>
+        <div role="tablist" aria-label="Create API tests" className="rx-http-create-tabs">
+          <button type="button" role="tab" id="http-text-tab" aria-controls="http-text-panel" aria-selected={createMode === "text"} onClick={() => setCreateMode("text")}>Text</button>
+          <button type="button" role="tab" id="http-request-tab" aria-controls="http-request-panel" aria-selected={createMode === "request"} onClick={() => setCreateMode("request")}>Type or import</button>
+        </div>
+        <div role="tabpanel" id="http-text-panel" aria-labelledby="http-text-tab" hidden={createMode !== "text"}>
+          <AiHttpDraft baseUrl={baseUrl} generate={generate} onGenerated={onGenerated} />
+          <TextCaseResults drafts={drafts} onReview={() => goTo("http-review")} />
+        </div>
+        <div role="tabpanel" id="http-request-panel" aria-labelledby="http-request-tab" hidden={createMode !== "request"}>
+          <NewHttpTest baseUrl={baseUrl} openApiEnabled={openApiEnabled} onType={() => addDraft(blankItem(newId(), baseUrl))} onImported={onImported} />
+        </div>
       </section>}
       {canAuthor && <section id="http-review" className="rx-http-section" tabIndex={-1} aria-label="Review drafts">{drafts.length || importNotes.length ? (
         <HttpDrafts drafts={drafts} notes={importNotes} writeHosts={writeHosts} values={values} canManage={canManage} secretNames={secretNames} busy={busy} running={busyRun}

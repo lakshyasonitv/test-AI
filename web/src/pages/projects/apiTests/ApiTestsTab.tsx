@@ -176,6 +176,7 @@ export function ApiTestsTab({ projectId, baseUrl, canAuthor }: { projectId: stri
   if ("error" in data) return <p className="team-error">{data.error}</p>;
   return (
     <div className="rx-api">
+      {canAuthor && <div className="hrow-meta">Quick start · Connect an org, choose a record type, suggest tests, then review and approve the drafts.</div>}
       {canAuthor && (
         <div data-dash="card">
           <div data-dash="card-head"><h2>Org connection</h2></div>

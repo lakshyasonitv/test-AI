@@ -11,6 +11,68 @@ import { base64 } from "./vars.js";
 
 const MAX_REQUESTS = 200;
 const MAX_DEPTH = 20;
+
+/**
+ * Import OpenAPI 3 JSON using an explicitly chosen base URL. References and examples are never
+ * fetched or copied. Parameters become editable variables, and request bodies are left for review.
+ */
+export function importOpenApi(json: unknown, baseUrl: string): Imported {
+  if (!isObj(json) || typeof json.openapi !== "string" || !/^3\.\d+\.\d+(?:[-+].*)?$/.test(json.openapi) || !isObj(json.paths)) {
+    throw new Error("Choose an OpenAPI 3 JSON document with a paths object.");
+  }
+  let base: URL;
+  try { base = new URL(baseUrl); } catch { throw new Error("Enter a valid API base URL first."); }
+  if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
+    throw new Error("Use an HTTP base URL without credentials, query parameters or a fragment.");
+  }
+  const ctx = new Ctx();
+  const tests: HttpTestDraft[] = [];
+  const vars = new Map<string, { name: string; secret: boolean; value: string }>();
+  const variable = (raw: string): string => {
+    let name = raw.replace(/[^A-Za-z0-9_.-]/g, "_");
+    if (!VarName.safeParse(name).success || name === UID_VAR) name = `param_${name.replace(/[^A-Za-z0-9_.-]/g, "_")}`.slice(0, 60);
+    if (!vars.has(name)) vars.set(name, { name, secret: SECRET_NAME.test(raw), value: "" });
+    return `{{${name}}}`;
+  };
+  let count = 0;
+  let capped = false;
+  for (const [path, item] of Object.entries(json.paths)) {
+    if (!path.startsWith("/") || path.startsWith("//") || /[?#]/.test(path) || !isObj(item)) continue;
+    for (const [verb, operation] of Object.entries(item)) {
+      const method = asMethod(verb);
+      if (!method || !isObj(operation)) continue;
+      if (count++ >= MAX_REQUESTS) { capped = true; break; }
+      const urlPath = path.replace(/\{([^{}]+)\}/g, (_, name: string) => variable(name));
+      const parameters = [...(Array.isArray(item.parameters) ? item.parameters : []),
+        ...(Array.isArray(operation.parameters) ? operation.parameters : [])];
+      const query = new Map<string, string>();
+      const headers: Header[] = [];
+      for (const p of parameters) {
+        if (!isObj(p) || p.$ref) { ctx.note("Referenced parameters are skipped. Add them to the draft if needed."); continue; }
+        if (typeof p.name !== "string" || p.required !== true) continue;
+        if (p.in === "query") query.set(p.name, variable(p.name));
+        if (p.in === "header" && !dropHeader(p.name)) {
+          const h = { name: p.name, value: variable(p.name) };
+          const prior = headers.findIndex((x) => x.name.toLowerCase() === p.name.toLowerCase());
+          if (prior >= 0) headers[prior] = h; else headers.push(h);
+        }
+      }
+      const qs = [...query].map(([name, value]) => `${encodeURIComponent(name)}=${value}`).join("&");
+      const responses = isObj(operation.responses) ? Object.keys(operation.responses) : [];
+      const success = responses.find((s) => /^2\d\d$/.test(s)) ?? (responses.includes("2XX") ? "2xx" : "");
+      if (operation.requestBody) ctx.note("Request bodies are left empty. Add the required payload during review.");
+      if (operation.$ref || item.$ref) ctx.note("Referenced operations are not resolved.");
+      const title = `${method} ${path}`;
+      const request: HttpRequest = { method, url: base.href.replace(/\/$/, "") + urlPath + (qs ? `?${qs}` : ""), headers };
+      accept(title, request, success ? [{ on: "status", value: success }] : [], [], ctx, tests);
+    }
+    if (capped) break;
+  }
+  if (capped) ctx.note(`Only the first ${MAX_REQUESTS} operations were imported.`);
+  if (vars.size) ctx.note("Fill in the generated variables before running these drafts.");
+  if (tests.length) ctx.note("Review status checks, authentication and payloads against the API contract before running.");
+  return { tests: finishTests(tests, ctx), vars: [...vars.values()], notes: ctx.notes };
+}
 type Header = { name: string; value: string };
 
 const isObj = (v: unknown): v is Record<string, any> => v !== null && typeof v === "object" && !Array.isArray(v);
