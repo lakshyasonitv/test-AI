@@ -11,7 +11,9 @@ export interface RecState {
   title: string;
   viewport: { width: number; height: number };
   frameSeq: number;
-  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"|"confirm"|"purchase"; text:string; options:string[]; candidates?:{id:string; kind:"url"|"heading"|"element"|"text"; label:string}[]; evidence?:string[]}; proposedChecks?:SuccessCheck[]; approvedChecks?:SuccessCheck[]; checkResults?:{check:string; met:boolean; evidence:string}[]; confirmedText?:string; pauseRequested?:boolean; testSiteHost?:string; memoryNote?:string; answers?:{question:string; answer:string; ticked?:string[]}[]; goalSteps?:{name:string; done:boolean}[]; explore?:ExploreSummary};
+  trial?: {status:string; screens:string[]; actions:string[]; pending:{title:string}[]; firstActionMs:number|null; detail:string; report?:PdfTrialReport; modelTurns?:{prompt:string; response?:unknown}[]; replayGaps?:string[]; question?:{kind:"ask"|"stuck"|"confirm"|"purchase"; text:string; options:string[]; candidates?:{id:string; kind:"url"|"heading"|"element"|"text"; label:string}[]; evidence?:string[]}; proposedChecks?:SuccessCheck[]; approvedChecks?:SuccessCheck[]; checkResults?:{check:string; met:boolean; evidence:string}[]; confirmedText?:string; pauseRequested?:boolean; testSiteHost?:string; memoryNote?:string; answers?:{question:string; answer:string; ticked?:string[]}[]; goalSteps?:{name:string; done:boolean}[]; explore?:ExploreSummary; /** AGENT_RUN_TALK: the agent's own words about its last action (display only), and what the person sent. */ intent?:{action:string; why:string; next:string}; intentLog?: { at: number; why: string }[]; notes?:{text:string; at:number}[]};
+  /** AGENT_RUN_TALK: the stored site map this run was given as a hint. */
+  siteMap?: { login: "visitor" | "signed-in"; revision: string; lines: number; target?: string; route?: string[] };
   checkMode: boolean;
   uploadMode: boolean;
   steps: { id: string; text: string }[];
@@ -74,6 +76,8 @@ export const handBack = (id: string) => acctJson<RecState>(`${base(id)}/handback
 /** The test inputs an explore run was blocked on (a card number). The server never logs the values. */
 export const supplyExploreInputs = (id: string, inputs: Record<string, string>) => acctJson<RecState>(`${base(id)}/explore/inputs`, jsonBody("POST", { inputs }));
 export const answerTrial = (id: string, answer: string, remember = false, ticked?: string[]) => acctJson<RecState>(`${base(id)}/answer`, jsonBody("POST", { answer, remember, ticked }));
+/** AGENT_RUN_TALK: a message the agent reads at its next step. */
+export const sendNote = (id: string, text: string, remember = false) => acctJson<RecState>(`${base(id)}/note`, jsonBody("POST", { text, remember }));
 export const approveChecks = (id: string, checks: SuccessCheck[]) => acctJson<RecState>(`${base(id)}/checks`, jsonBody("POST", { checks }));
 export const getState = (id: string) => acctJson<RecState>(base(id));
 export const sendInput = (id: string, events: RecInput[]) => acctJson<RecState>(`${base(id)}/input`, jsonBody("POST", { events }));

@@ -1,7 +1,7 @@
 {
  "task": "roleless-wrong",
  "hash": "a6e6b7207fe25c07",
- "agent": "4c333587af2ae4d2",
+ "agent": "fd2dcc93310b919f",
  "model": "azure:main",
  "recordedAt": "2026-12-14T06:07:40.935Z",
  "calls": [

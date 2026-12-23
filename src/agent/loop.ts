@@ -1,7 +1,7 @@
 import type { ElementHandle, JSHandle, Locator, Page } from "playwright";
 import { actionJsonSchema, agentAction, controlRoles, describeActions, fieldRoleMisuse, fromReply, targetKinds, type AgentAction } from "./actions.js";
 import { changeBlock, compactView, formView } from "./view.js";
-import { actionCache, exploreOpeners, goalClickHints, goalClicks, goalScrollRecovery, narrowView, PLAN_EFFORT, ROUTINE_EFFORT, strictAnswer, turnEffort } from "../llm/agentFlags.js";
+import { agentRunTalk, actionCache, exploreOpeners, goalClickHints, goalClicks, goalScrollRecovery, narrowView, PLAN_EFFORT, ROUTINE_EFFORT, strictAnswer, turnEffort } from "../llm/agentFlags.js";
 import { DESTRUCTIVE_FORM, glyphOnlyName, leavesOrigin, sameSite, blockers, ClickRepeats, clickEffect, effectNow, endQuiet, modalScope, screenKey, startQuiet, StuckError, clickRefusal, clickRefused, controlPath, goalClickPath, goalNameRefused, FailureTracker, formShows, InvalidReplies, isActionFailure, isInteractable, isSkipLink, isUniqueVisible, NoProgress, noUniqueTarget, screenSignals, submitsForm, targetKey, tickState, isDisabled, SEARCH_STRUCTURE, searchControlRefusal } from "./guards.js";
 import { holdSubmit, PURCHASE_OPTIONS, purchaseGuard, purchaseQuestion, type PurchaseHit } from "./purchaseGuard.js";
 import type { Skill } from "./skills.js";
@@ -891,6 +891,10 @@ export async function runAgentTask(
         "User task: " + JSON.stringify(task.brief),
         "Progress: " + JSON.stringify({ actions: state.actions.slice(-8), ...parts.progress }),
         ...state.answers.filter(a => !a.directClick && !a.fieldCorrection).slice(-5).map(a => "The person answered: " + a.answer + " (" + (a.question.startsWith("I'm stuck.") ? "you were stuck" : "your question: " + a.question) + ")"),
+        // AGENT_RUN_TALK: what the person told the agent mid-run is an instruction for this run, like an answer; the last few are repeated.
+        ...(agentRunTalk() ? (state.notes ?? []).slice(-5).map(n => "The person says (an instruction for this run; follow it unless it is unsafe): " + n.text) : []),
+        // AGENT_RUN_TALK: two short display-only fields; nothing decides on them. Not asked under a strict schema, which would refuse them.
+        ...(agentRunTalk() && !strictAnswer() ? ['Also add "why" (why this action, at most 15 words) and "next" (what you expect to do after it, at most 15 words) to the JSON object.'] : []),
         state.handedBack ? "A person took control and changed the page. Continue from the current screen." : "",
         shared.get(page.url())?.size ? "Names shared by several controls on this page (add nth, counting from 1 at the top): " + JSON.stringify(Object.fromEntries(shared.get(page.url())!)) : "",
         carry || ctx.feedback ? "Result of the last proposed action: " + [carry, ctx.feedback].filter(Boolean).join(" ") : "",
@@ -954,6 +958,13 @@ export async function runAgentTask(
         wasInvalid = true;
         state.detail = "The model returned an invalid action. Retrying with feedback.";
         continue;
+      }
+      if (agentRunTalk() && proposed.success) {
+        // Read leniently from the raw reply (the action schema drops unknown keys); clipped, display only.
+        const raw = (strictAnswer() ? fromReply(modelTurn.response) : modelTurn.response) as Record<string, unknown> | null;
+        const say = (v: unknown) => (typeof v === "string" ? redactSecrets(v.replace(/\s+/g, " ").trim().slice(0, 160), hidden) : "");
+        state.intent = { action: proposed.data.action, why: say(raw?.why), next: say(raw?.next) };
+        if (state.intent.why && (state.intentLog ?? []).length < 200) state.intentLog = [...(state.intentLog ?? []), { at: state.actions.length, why: state.intent.why }];
       }
       const next = proposed.data;
       if (next.action === "ask") {

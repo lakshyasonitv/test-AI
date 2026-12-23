@@ -7,6 +7,8 @@ import { runIsGone } from "./runGone";
 import { continueTrial, getState, type ExploreOptions, saveRecording, startRecording, stopRecording, supplyPdf, type RecState, type SuccessCheck } from "../record/recorderApi";
 import { AgentStartForm, attachesToRecord, type Verification } from "./components/AgentStartForm";
 import { AgentRunView } from "./components/AgentRunView";
+import { StoryPlanPanel } from "./components/StoryPlan";
+import type { PlannedCase } from "../../../../src/story/storyPlan";
 import "../record/record.css"; // the shared two-column layout and live screen
 import "./agentic.css";
 
@@ -48,6 +50,8 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
   const [salesforceEnabled, setSalesforceEnabled] = useState(false);
   const [siteMapOn, setSiteMapOn] = useState(false);
   const [salesforceTrial, setSalesforceTrial] = useState(false);
+  const [storyOn, setStoryOn] = useState(false);
+  const [storyFill, setStoryFill] = useState(0);
   const [goal, setGoal] = useState("");
   const [record, setRecord] = useState("");
   const [verification, setVerification] = useState<Verification>("record");
@@ -78,7 +82,7 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
     return () => { alive = false; removeEventListener("hashchange", onHash); };
   }, []);
 
-  useEffect(() => { void loadHealth().then(h => { setTrialEnabled(!!h.liveStoreTrial); setSalesforceEnabled(!!h.salesforcePdfTrial); setSiteMapOn(!!h.agentSiteMap); }).catch(() => {}); }, []);
+  useEffect(() => { void loadHealth().then(h => { setTrialEnabled(!!h.liveStoreTrial); setSalesforceEnabled(!!h.salesforcePdfTrial); setSiteMapOn(!!h.agentSiteMap); setStoryOn(!!h.storyAgent); }).catch(() => {}); }, []);
   useEffect(() => {
     api<{ projects?: Project[] }>("/api/projects").then((d) => setProjects(d.projects ?? [])).catch(() => {});
   }, []);
@@ -193,6 +197,17 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
     saved.current = false;
   };
 
+  // "Use this case" on a story plan only fills the goal form; the person still presses Start.
+  const fillFromStoryCase = (c: PlannedCase) => {
+    setOffer(null);
+    setGoal(c.goal);
+    setChecks(c.checks.map((x) => x.check));
+    if (c.screen?.id) setSiteMap({ use: true, target: c.screen.id });
+    // Tells the form to switch to "Test a goal" and to keep this screen rather than re-suggest one from the goal text.
+    setStoryFill((n) => n + 1);
+    setTimeout(() => (document.getElementById("rxAgentGoal") ?? document.querySelector(".rx-ag-panel"))?.scrollIntoView({ block: "center" }), 0);
+  };
+
   if (id && state?.trial) {
     return <AgentRunView id={id} state={state} salesforceTrial={salesforceTrial} fillForm={state.taskKind ? state.taskKind !== "upload_file" : !attachesToRecord(startUrl, goal)} goal={goal} record={record} verification={verification} projectName={project?.name ?? ""} startUrl={startUrl}
       error={error || pollError} busy={busy} title={title} setTitle={setTitle} suites={suites} suiteId={suiteId} setSuiteId={setSuiteId}
@@ -227,7 +242,7 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
         {salesforceEnabled || trialEnabled
           ? <AgentStartForm projectId={projectId} startUrl={startUrl} busy={busy} salesforceEnabled={salesforceEnabled}
               goal={goal} setGoal={setGoal} record={record} setRecord={setRecord} verification={verification} setVerification={setVerification}
-              pdf={pdf} setPdf={setPdf} checks={checks} setChecks={setChecks} onStart={() => void startGoal()} siteMapOn={siteMapOn} siteMap={siteMap} setSiteMap={setSiteMap} seed={again === "signed-in" ? again : undefined} onExplore={(o) => void start(false, true, o)} onDemo={trialEnabled ? () => void start(true) : undefined} />
+              pdf={pdf} setPdf={setPdf} checks={checks} setChecks={setChecks} onStart={() => void startGoal()} siteMapOn={siteMapOn} siteMap={siteMap} setSiteMap={setSiteMap} fillToken={storyFill} seed={again === "signed-in" ? again : undefined} onExplore={(o) => void start(false, true, o)} onDemo={trialEnabled ? () => void start(true) : undefined} />
           : <p className="rx-ag-hint" style={{ marginTop: 16 }}>Agentic testing is not turned on for this server.</p>}
         {offer && (
           <div className="rx-ag-actions" role="group" aria-label="Replay offer">
@@ -238,6 +253,7 @@ export function AgenticPage({ projectId: fromRoute, explore: again }: { projectI
         )}
         {gone && <p className="rx-ag-hint" role="status" style={{ marginTop: 12 }}>{gone}</p>}
         {error && <ErrorNote error={error} />}
+        {storyOn && <StoryPlanPanel projectId={projectId} onUseCase={fillFromStoryCase} />}
       </div>
     </div>
   );

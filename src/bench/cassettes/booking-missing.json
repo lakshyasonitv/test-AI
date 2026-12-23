@@ -1,7 +1,7 @@
 {
  "task": "booking-missing",
  "hash": "9707f6673bdc2314",
- "agent": "4c333587af2ae4d2",
+ "agent": "fd2dcc93310b919f",
  "model": "azure:main",
  "recordedAt": "2026-12-14T06:33:10.614Z",
  "calls": [

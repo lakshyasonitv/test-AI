@@ -7,6 +7,8 @@ import { ensureRunLocal, uploadRunArtifactsSoon } from "../artifactStore.js";
 import { loadSiteModel, siteModelEnabled, siteModelGate, siteModelOn } from "./siteModelStore.js";
 import { generationModelFromMap, newTestSiteMapEnabled } from "../explore/generationModel.js";
 import { modelsFor, siteMapFor, siteMapOn } from "./siteMapHint.js";
+import { agentRunTalk } from "../llm/agentFlags.js";
+import { planStory, storyAgentEnabled, StoryPlanError, MAX_STORY_CHARS } from "../story/storyPlan.js";
 import { pickLogin, routeTo, screensOf } from "../agent/siteHints.js";
 import { seedFrom, type SiteSeed } from "../explore/siteModel.js";
 import { SaveBody, saveSuggestions, staleCaseIds, suggestionsFor } from "./siteCases.js";
@@ -166,7 +168,7 @@ import { projectDiscoveryEnabled } from "../kb/projectDiscovery.js";
 import { landingUrl } from "./landingLink.js";
 import {
   assertUploadRoom, closeRecording, currentSteps, finalSteps, finishPersonaLogin, getRecording, handleInput, handleUpload, latestFrame, recordedPersonas, recordingStartUrl, switchPersona,
-  answerTrial, personFillsOf, approveChecks, pauseTrial, recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyExploreInputs, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
+  answerTrial, noteTrial, personFillsOf, approveChecks, pauseTrial, recordingState, resumePdfTrial, setCheckMode, setUploadMode, supplyExploreInputs, supplyTrialPdf, startRecording, trialSaveRefusal, undoLastStep, type RecorderInput,
 } from "./recorderSessions.js";
 import { chooseTaskKind, isFormKind, isPdf, maxPdfBytes, pdfTask } from "../stages/salesforcePdfTrial.js";
 import { supportedFileType } from "../agent/skills/fillForm.js";
@@ -1166,6 +1168,10 @@ app.get("/api/health", (_req, res) => {
     ...(apiTestsEnabled() && salesforceOAuthEnabled() ? { apiTests: true } : {}),
     // ADDITIVE, only with HTTP_API_TESTS_ENABLED: the web app then shows the HTTP API tests tab (any website).
     ...(httpApiTestsEnabled() ? { httpApiTests: true } : {}),
+    // ADDITIVE, only with STORY_AGENT_ENABLED: the Agentic testing page offers "Story to plan".
+    ...(storyAgentEnabled() ? { storyAgent: true } : {}),
+    // ADDITIVE, only with AGENT_RUN_TALK: the run view shows the agent's why/next, the map route and a message box.
+    ...(agentRunTalk() ? { agentTalk: true } : {}),
     ...(httpApiTestsEnabled() && process.env.HTTP_OPENAPI_IMPORT_ENABLED === "true" ? { httpOpenApiImport: true } : {}),
     ...(projectReplayLoginEnabled() ? { replayProjectLogin: true } : {}),
     ...(savedPersonasEnabled() ? { savedPersonas: true } : {}),
@@ -2095,6 +2101,29 @@ app.get("/api/projects/:projectId/site-model/suggestions", siteModelGate, requir
     const model = await loadSiteModel(orgId, projectId, login);
     res.json(model ? { revision: model.revision, suggestions: suggestionsFor(model) } : { revision: null, suggestions: [] });
   } catch (err) {
+    sendAccessError(res, err);
+  }
+});
+
+// STORY_AGENT_ENABLED: a user story becomes a plan of test cases for the goal agent (one model call; nothing runs or is saved).
+// The project's stored site map is the reference (signed-in preferred, it shows more of the site); none is fine.
+app.post("/api/projects/:projectId/story/plan", requireRole("tester"), async (req, res) => {
+  try {
+    const userId = req.user?.id ?? LOCAL_USER_ID;
+    const orgId = req.organisationId!, projectId = req.params.projectId;
+    // The project is checked first, so another organisation's project is refused for being another one whatever the flag says.
+    await assertProjectVisible(userId, orgId, req.organisationRole!, projectId);
+    if (!storyAgentEnabled()) return res.status(404).json({ error: "Story to plan is not turned on for this server (STORY_AGENT_ENABLED is off)." });
+    const story = req.body?.story;
+    if (typeof story !== "string" || !story.trim()) return res.status(400).json({ error: "Paste the user story first." });
+    if (story.length > MAX_STORY_CHARS) return res.status(400).json({ error: `The story is longer than ${MAX_STORY_CHARS.toLocaleString("en-US")} characters. Shorten it or split it.` });
+    const models = await modelsFor(orgId, projectId, undefined, true).catch(() => ({} as Awaited<ReturnType<typeof modelsFor>>));
+    const model = models["signed-in"] ?? models.visitor ?? null;
+    const orgConfig = await llmConfigForOrg(orgId);
+    if (orgConfig) enterWithLlmConfig(orgConfig);
+    res.json(await planStory(story, model, projectId));
+  } catch (err) {
+    if (err instanceof StoryPlanError) return res.status(err.status).json({ error: err.message });
     sendAccessError(res, err);
   }
 });
@@ -3299,7 +3328,7 @@ function recordingFor(req: express.Request, res: express.Response) {
       if (refusal) { res.status(409).json({ error: refusal }); return null; }
       return session;
     }
-    if (session.trial && req.method === "POST" && !((session.pdfRun ? ["/continue", "/pdf", "/pause", "/handback", "/answer", "/checks", "/explore/inputs"] : ["/pause", "/handback"]).some(p => req.path.endsWith(p)) || (req.path.endsWith("/input") && ["waiting", "paused"].includes(session.trial.status)))) { res.status(409).json({error:"Demo browser is controlled by the worker."}); return null; }
+    if (session.trial && req.method === "POST" && !((session.pdfRun ? ["/continue", "/pdf", "/pause", "/handback", "/answer", "/checks", "/explore/inputs", "/note"] : ["/pause", "/handback"]).some(p => req.path.endsWith(p)) || (req.path.endsWith("/input") && ["waiting", "paused"].includes(session.trial.status)))) { res.status(409).json({error:"Demo browser is controlled by the worker."}); return null; }
     return session;
   } catch (err) { sendAccessError(res, err); return null; }
 }
@@ -3484,6 +3513,13 @@ app.post("/api/recordings/:id/handback", requireRole("tester"), async (req,res) 
   if (!s.trial) return res.status(404).json({error:"No agent run in this session."});
   await resumePdfTrial(s);
   res.json(await recordingState(s));
+});
+
+/** AGENT_RUN_TALK: a message from the person to the agent at any time of a goal run (read at its next step). 400 names the problem. */
+app.post("/api/recordings/:id/note", requireRole("tester"), async (req,res) => {
+  const s = recordingFor(req,res);
+  if (!s) return;
+  try { await noteTrial(s, req.body?.text, req.body?.remember === true); res.json(await recordingState(s)); } catch (err) { sendAccessError(res, err); }
 });
 
 /** The person approved (and maybe edited) the success checks the agent proposed. 400 names a bad check; 409 when none are pending. */
@@ -4152,6 +4188,12 @@ export const BOOLEAN_ENV_FLAGS = [
   "API_TESTS_ENABLED",
   // HTTP API tests of any website (src/apiTest/http/): typed, cURL or Postman requests with checks. Off: routes answer 404.
   "HTTP_API_TESTS_ENABLED",
+  // Story to plan (src/story/storyPlan.ts): a user story becomes test cases for the goal agent, shown before anything runs. Off: the route answers 404.
+  "STORY_AGENT_ENABLED",
+  // A goal run shows the agent's why/next, takes the person's messages at any time, and uses a signed-in map when no visitor map exists. Off: as before.
+  "AGENT_RUN_TALK",
+  // Look-alike screens (src/explore/lookalike.ts): once two of one kind are explored, the others' items go last. Off: order as before.
+  "EXPLORE_TEMPLATE_CAP",
   "HTTP_OPENAPI_IMPORT_ENABLED",
   // Lets HTTP API tests call localhost and private addresses. A local development server only. Off: those are refused.
   "API_TESTS_ALLOW_PRIVATE_NETWORK",

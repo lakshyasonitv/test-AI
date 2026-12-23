@@ -53,7 +53,7 @@ import { PURCHASE_STOP_REASON } from "../agent/purchaseGuard.js";
 import { storeHtml, storeUrl, runStoreTrial, trialState, type TrialState } from "../stages/liveStoreTrial.js";
 
 import { clickHintName, fieldCorrectionOf, goalPasswordBox, notSignInKey, pageSignInWall } from "../agent/loop.js";
-import { goalClickHints, goalFieldCorrections, goalScrollRecovery, verifyNewUser } from "../llm/agentFlags.js";
+import { agentRunTalk, goalClickHints, goalFieldCorrections, goalScrollRecovery, verifyNewUser } from "../llm/agentFlags.js";
 import { addressesIn } from "../agent/recordCheck.js";
 import { asksToScrollToBottom } from "../agent/goalScroll.js";
 import { exploreScope, hasUnsuppliedInputs, isLoginForm, observeGate, signInSteps, signingIn, supplyInputs, waitingForPerson } from "../explore/run.js";
@@ -1359,6 +1359,37 @@ export function answerTrial(s: Session, answer: string, remember = false, choose
   });
 }
 
+/** Words that say a message carries a secret. Such a message is refused: a password goes through the sign-in step, never a chat box. */
+const NOTE_SECRET = /\b(pass(?:word|code)?|pwd|otp|one[- ]time code|pin|api[\s_-]?key|token|secret)\b/i;
+const NOTE_FINAL = new Set(["passed", "failed", "inconclusive", "blocked"]);
+
+/**
+ * AGENT_RUN_TALK: the person tells the agent something at any time of a goal run, not only when it asks. The message is read by
+ * the agent at its next step (loop.ts repeats the last five) and shown in the timeline. `remember` stores it as a PROPOSED fact
+ * for the site, exactly like a remembered answer: it needs approval and is never evidence. A message that looks like it holds a
+ * secret is refused. It neither answers an open question nor changes the run's status.
+ */
+export function noteTrial(s: Session, text: unknown, remember = false): Promise<void> {
+  return serial(s, async () => {
+    const t = s.trial;
+    if (!agentRunTalk()) throw new AccessError(404, "Messages to the agent are not turned on for this server.");
+    if (!s.pdfRun || !t || s.pdfRun.task.kind === "explore") throw new AccessError(409, "Messages go to a goal run only.");
+    if (NOTE_FINAL.has(t.status)) throw new AccessError(409, "The run has ended.");
+    const note = typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, 500) : "";
+    if (!note) throw new AccessError(400, "Type a message for the agent.");
+    if (NOTE_SECRET.test(note)) throw new AccessError(400, "Do not send a password, code or key here. Sign in in the browser instead.");
+    t.notes = [...(t.notes ?? []), { text: note, at: t.actions.length }];
+    t.actions.push("You said: " + note.slice(0, 300));
+    if (remember) {
+      const saved = await proposeFact(s.orgId, s.projectId, {
+        kind: "person_answer", subject: { origin: new URL(s.startUrl).origin }, source: "person", confidence: 1,
+        statement: "During a run the person said: \"" + note + "\".",
+      }).catch(() => null);
+      t.memoryNote = saved ? "Saved as a proposed fact for this site. It needs approval before it is used." : "Saved for this run only.";
+    }
+  });
+}
+
 /** An explore run that finished or paused with items waiting for a test input: the person typed them, so the items open again and the run goes on. */
 export function supplyExploreInputs(s: Session, inputs: Record<string, string>, choose?: Choose): Promise<void> {
   return serial(s, async () => {
@@ -1659,6 +1690,9 @@ export async function recordingState(s: Session) {
     // An explore run keeps its prompts and snapshots in the turn files, so the poll sends none of them.
     ...(s.trial ? {trial: redactDeep(s.pdfRun?.task.kind === "explore" ? {...s.trial, status: signingIn(s.pdfRun, s.trial) ? "running" : s.trial.status, screens: [], answers: s.trial.answers.map(a => ({question: a.question, answer: ""})), modelTurns: s.trial.modelTurns.map(t => ({response: t.response}))} : s.trial, secrets)} : {}),
     ...(s.pdfRun ? {taskKind: s.pdfRun.task.kind ?? "upload_file"} : {}),
+    // AGENT_RUN_TALK: which site map this goal run was given, and the known way to the chosen screen (names and paths, never a value).
+    ...(agentRunTalk() && s.pdfRun?.siteMap ? { siteMap: { login: s.pdfRun.siteMap.login, revision: s.pdfRun.siteMap.revision, lines: s.pdfRun.siteMap.lines.length,
+      ...(s.pdfRun.siteMap.target ? { target: s.pdfRun.siteMap.target } : {}), ...(s.pdfRun.siteMap.route ? { route: s.pdfRun.siteMap.route } : {}) } } : {}),
     checkMode: s.checkMode,
     steps: redactDeep(stepsAsText(s.steps), secrets),
     pendingSelect: s.pendingSelect ? { options: s.pendingSelect.options } : null,

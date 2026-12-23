@@ -3,7 +3,8 @@
  * A hint only. Any failure here means no hint, never a failed start.
  */
 import { sameSite } from "../agent/guards.js";
-import { hintLines, pickLogin } from "../agent/siteHints.js";
+import { hintLines, pickLogin, routeTo, screensOf } from "../agent/siteHints.js";
+import { agentRunTalk } from "../llm/agentFlags.js";
 import type { PdfRun, PdfTask } from "../stages/salesforcePdfTrial.js";
 import type { LoginKey, SiteModel } from "../explore/siteModel.js";
 import { loadSiteModel, siteModelOn } from "./siteModelStore.js";
@@ -27,11 +28,18 @@ export async function siteMapFor(o: { orgId: string; projectId: string; startUrl
   try {
     const models = await modelsFor(o.orgId, o.projectId, new URL(o.startUrl).origin);
     // A general run does not sign in today (no test login reaches it), so its screens are the visitor's. A signed-in model alone gives no hint.
-    const login = pickLogin({ hasTestLogin: false, logins: LOGINS.filter((l) => models[l]) });
+    const have = LOGINS.filter((l) => models[l]);
+    // AGENT_RUN_TALK: with no visitor map, the signed-in one still tells the agent where things are (it signs in when the wall comes).
+    const login = pickLogin({ hasTestLogin: false, logins: have }) ?? (agentRunTalk() && have.includes("signed-in") ? "signed-in" : null);
     const model = login && models[login];
     if (!model) return undefined;
     const lines = hintLines(model, { target: task.siteMapTarget });
-    return lines.length ? { lines, revision: model.revision, login: model.login } : undefined;
+    if (!lines.length) return undefined;
+    // AGENT_RUN_TALK: the run view shows the chosen screen and the known way there, taken from the map (never from the model).
+    const shown = agentRunTalk() && task.siteMapTarget ? screensOf(model).find((x) => x.id === task.siteMapTarget) : undefined;
+    const way = shown ? routeTo(model, shown.id) : undefined;
+    return { lines, revision: model.revision, login: model.login,
+      ...(shown ? { target: shown.name } : {}), ...(way && "steps" in way ? { route: way.steps } : {}) };
   } catch (err) {
     console.error("[site-map] no hint:", (err as Error)?.message ?? err);
     return undefined;

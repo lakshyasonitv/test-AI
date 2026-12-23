@@ -323,3 +323,19 @@
 }
 .rx-ag-start .rx-ag-hint { font-size: .78rem; }
 .rx-ag-start .rx-ag-opt b { font-size: .875rem; }
+
+/* Story to plan (components/StoryPlan.tsx). */
+.rx-story-plan { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.rx-story-card { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding: 12px 14px; border: 1px solid rgba(18, 20, 24, .14); border-radius: 8px; overflow-wrap: anywhere; }
+.rx-story-h { margin: 8px 0 0; font-size: .84rem; }
+.rx-story-title { margin: 0; font-size: .88rem; }
+.rx-story-sub { margin: 8px 0 0; font-size: .75rem; color: var(--muted); }
+.rx-story-text { margin: 0; font-size: .8rem; line-height: 1.5; max-width: 75ch; }
+.rx-story-list { margin: 0; padding-left: 28px; font-size: .8rem; line-height: 1.5; max-width: 75ch; }
+.rx-story-notes { color: var(--muted); margin-top: 6px; }
+.rx-story-card > .run-btn { margin-top: 8px; }
+
+/* Talk to the run (AGENT_RUN_TALK). */
+.rx-ag .rx-talk-count { text-align: right; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+.rx-talk-mine .rx-ag-tl-text { font-weight: 600; color: var(--accent-deep); }
+.rx-ag .rx-talk-route { margin: 6px 0 0; overflow-wrap: anywhere; }

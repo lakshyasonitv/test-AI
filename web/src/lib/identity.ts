@@ -46,6 +46,10 @@ export interface Health {
   httpApiTests?: boolean;
   httpOpenApiImport?: boolean;
   replayProjectLogin?: boolean;
+  /** STORY_AGENT_ENABLED: the Agentic testing page offers "Story to plan". */
+  storyAgent?: boolean;
+  /** AGENT_RUN_TALK: a goal run shows what it is doing and takes messages while it runs. */
+  agentTalk?: boolean;
 }
 
 /** True when the server says the React app is the only UI (REACT_UI_ONLY): hide every link into the classic UI. */
@@ -87,6 +91,8 @@ export function loadHealth(): Promise<Health> {
         httpApiTests: h?.httpApiTests === true,
         httpOpenApiImport: h?.httpOpenApiImport === true,
         replayProjectLogin: h?.replayProjectLogin === true,
+        storyAgent: h?.storyAgent === true,
+        agentTalk: h?.agentTalk === true,
       }))
       .catch(() => {
         // Not cached: a page opened while the server was restarting kept "recorder off" (and hid

@@ -58,15 +58,21 @@ interface Props {
   pdf: File | null; setPdf: (f: File | null) => void; salesforceEnabled: boolean;
   checks: SuccessCheck[]; setChecks: (c: SuccessCheck[]) => void;
   siteMapOn?: boolean; siteMap?: { use: boolean; target: string }; setSiteMap?: (v: { use: boolean; target: string }) => void;
+  /** Bumped when the page fills the form from elsewhere (a story case): the form switches to "Test a goal" and keeps the given screen as a pick. */
+  fillToken?: number;
   seed?: "signed-in"; onStart: () => void; onExplore: (o: ExploreOptions) => void; onDemo?: () => void;
 }
 
 /** The site map line, the "Use the site map" box and the screen to test, for a goal run when the server has a map of this site. Nothing shows otherwise. */
 const DEFAULT_MAP = { use: true, target: "" };
-function SiteMapPick({ projectId, startUrl, goal, value, onChange }: { projectId: string; startUrl: string; goal: string; value: { use: boolean; target: string }; onChange: (v: { use: boolean; target: string }) => void }) {
+function SiteMapPick({ projectId, startUrl, goal, value, onChange, held }: { held?: number; projectId: string; startUrl: string; goal: string; value: { use: boolean; target: string }; onChange: (v: { use: boolean; target: string }) => void }) {
   const [data, setData] = useState<SiteScreens | null>(null);
   const [route, setRoute] = useState("");
   const picked = useRef(false);
+  // A screen the page set from a story case counts as a hand pick: the goal-text suggestion must not replace it. When this
+  // picker mounts only after that fill (the form was on "Explore"), its first load keeps the given screen instead of resetting it.
+  const keepOnLoad = useRef(!!held);
+  useEffect(() => { if (held) picked.current = true; }, [held]);
   // The latest value, so a late answer never writes an old tick or screen back.
   const latest = useRef(value); latest.current = value;
   const patch = (p: Partial<{ use: boolean; target: string }>) => onChange({ ...latest.current, ...p });
@@ -75,13 +81,14 @@ function SiteMapPick({ projectId, startUrl, goal, value, onChange }: { projectId
   const suggest = (d: SiteScreens) => rankFrom(d.screens, goalRef.current)[0] ?? "";
   // Another project or site: forget the hand pick and send nothing extra until the new list is in.
   useEffect(() => {
-    picked.current = false; setData(null); onChange(DEFAULT_MAP);
+    const keep = keepOnLoad.current; keepOnLoad.current = false;
+    picked.current = keep; setData(null); if (!keep) onChange(DEFAULT_MAP);
     if (!projectId || !origin) return;
     let alive = true;
     getSiteScreens(projectId, origin).then(d => {
       if (!alive) return;
       if (!d.enabled || !d.screens.length) { onChange(DEFAULT_MAP); return; }
-      setData(d); patch({ target: suggest(d) });
+      setData(d); if (!keep) patch({ target: suggest(d) });
     }).catch(() => { if (alive) onChange(DEFAULT_MAP); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -129,6 +136,7 @@ export function AgentStartForm(p: Props) {
   const ids = useId();
   const [mode, setMode] = useState<"goal" | "explore">(p.seed ? "explore" : "goal");
   useEffect(() => { if (p.seed) setMode("explore"); }, [p.seed]);
+  useEffect(() => { if (p.fillToken) setMode("goal"); }, [p.fillToken]);
   // Held only in this component's state, sent with the start call, never written to storage.
   const [minutes, setMinutes] = useState("");
   const [user, setUser] = useState("");
@@ -193,7 +201,7 @@ export function AgentStartForm(p: Props) {
           placeholder="Fill in the applicant form, attach a PDF, submit it and check the site confirms." />
         <p className="rx-ag-hint">Any goal on the site. When the agent finishes, you tick what proves it worked.</p>
       </div>
-      {form && p.siteMapOn && p.setSiteMap && p.siteMap && <SiteMapPick projectId={p.projectId} startUrl={p.startUrl} goal={p.goal} value={p.siteMap} onChange={p.setSiteMap} />}
+      {form && p.siteMapOn && p.setSiteMap && p.siteMap && <SiteMapPick projectId={p.projectId} startUrl={p.startUrl} goal={p.goal} value={p.siteMap} onChange={p.setSiteMap} held={p.fillToken} />}
       {form && <details className="rx-ag-group rx-ag-more">
         <summary>I know what success looks like</summary>
         <p className="rx-ag-hint">Add up to 4 checks. The agent looks for each one after it clicks or submits. A check that is not met is left out of the saved test.</p>

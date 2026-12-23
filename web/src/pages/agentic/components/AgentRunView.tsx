@@ -8,6 +8,9 @@ import { ExploreAttention, ExploreBudget, ExploreStats, ExploreUnlocks, exploreC
 import { ExploreCases } from "./ExploreCases";
 import { ExploreView, useExploreMap } from "./ExploreView";
 import { NeedsYou, QuestionCard, type Need } from "./NeedsYou";
+import { RunTalk } from "./RunTalk";
+import { isNoteAction, whyAt } from "../runTalkLogic";
+import { loadHealth } from "../../../lib/identity";
 import { continueTrial, handBack, pauseTrial, supplyPdf, type RecState } from "../../record/recorderApi";
 import type { Suite } from "../../../lib/api";
 
@@ -39,6 +42,7 @@ const shownText = (a: string, m: string) => {
 
 /** A small type marker for a step line, from the start of its text. */
 function marker(a: string): [string, string] {
+  if (isNoteAction(a)) return ["You", "you"]; // first: a message may mention an error or a click
   if (/^(Clicked|Searched)/i.test(a)) return ["Clicked", "click"];
   if (/^(Filled|Chose|Ticked|Unticked|Selected|Attached|Typed)/i.test(a)) return ["Filled", "fill"];
   if (/^Planned/i.test(a)) return ["Planned", "plan"];
@@ -52,6 +56,8 @@ export function AgentRunView(p: Props) {
   const trial = state.trial!;
   const report = trial.report;
   const [uploading, setUploading] = useState(false);
+  const [talk, setTalk] = useState(false);
+  useEffect(() => { void loadHealth().then(h => setTalk(!!h.agentTalk)).catch(() => {}); }, []);
   const general = state.taskKind === "general";
   const waitingApproval = general && !!trial.proposedChecks && trial.status === "needs_input";
   const [chip, tone] = CHIPS[waitingApproval ? "approve" : trial.status] ?? [trial.status, "run"];
@@ -178,11 +184,13 @@ export function AgentRunView(p: Props) {
       </section>
 
       <div className="rx-ag-steps-col rx-ag-stack">
+        {/* Goal runs only: the server takes no message on an explore run or the demo store trial. */}
+        {talk && salesforceTrial && !explore && <RunTalk id={id} state={state} take={p.take} />}
         <section className="panel rx-ag-section rx-ag-steps" aria-label="Agent steps">
           <h2>Steps</h2>
           {!!trial.goalSteps?.length && <ol className="rx-ag-steps-list" aria-label="Planned steps">{trial.goalSteps.map((g, i) => <li key={i}>{g.name} <span className="rx-ag-hint">{g.done ? (over && trial.status !== "passed" ? "Screen reached" : "Done") : ""}</span></li>)}</ol>}
           {trial.actions.length ? <ol className="rx-ag-timeline" ref={steps}>
-            {trial.actions.map((a, i) => { const [m, k] = marker(a); return <li key={i}><span className="rx-ag-mk" data-k={k}>{m}</span><span className="rx-ag-tl-text">{shownText(a, m)}</span></li>; })}
+            {trial.actions.map((a, i) => { const [m, k] = marker(a); return <li key={i} className={isNoteAction(a) ? "rx-talk-mine" : undefined}><span className="rx-ag-mk" data-k={k}>{m}</span><span className="rx-ag-tl-text">{isNoteAction(a) ? a.replace(/^You said:\s*/i, "") : shownText(a, m)}{whyAt(trial.intentLog, i) && <span className="rx-ag-hint" style={{ display: "block" }}>Why: {whyAt(trial.intentLog, i)}</span>}</span></li>; })}
             {trial.detail && trial.status !== "failed" && trial.status !== "blocked" && <li className="rx-ag-skipped"><span className="rx-ag-mk" data-k="other">Now</span><span className="rx-ag-tl-text">{trial.detail}</span></li>}
           </ol> : <p className="rx-ag-hint">Each action the agent takes will appear here.</p>}
           {trial.detail && (trial.status === "failed" || trial.status === "blocked") && <ErrorNote error={trial.detail} />}

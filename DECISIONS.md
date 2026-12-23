@@ -3244,3 +3244,51 @@ a lookup error or no match starts the agent as before. The replay sends `useProj
 project's saved test account. `AGENT_ACTION_CACHE` and `AGENT_GOAL_CLICKS` stay out of `BOOLEAN_ENV_FLAGS` on purpose:
 they have always accepted `1`/`yes`/`on`, which the boot check would refuse. *Rejected:* matching by a similar goal
 (fuzzy text): a different goal would replay the wrong test, and the person could not see why.
+
+## D-105. A user story becomes a checked plan for the goal agent; look-alike screens stop eating the explore budget (STORY_AGENT_ENABLED, EXPLORE_TEMPLATE_CAP)
+
+**Context (2026-12-23).** The user asked for story-led agentic testing: upload a story, get several cases, let the agent run
+them with the site map as its memory, ask the person when unsure, and show the plan to a tester before anything runs. It must
+be general purpose, not tied to one site. Measured on the stored LMS map: 48 of 117 explored items (41%) went into 16 lesson
+pages that differ only in names, so the map lacked the flows a story needs.
+
+**Decision, part 1 (planner).** `src/story/storyPlan.ts`, route `POST /api/projects/:id/story/plan` (tester), behind
+`STORY_AGENT_ENABLED` (default off). One model call reads the numbered story lines and the project's stored map (screen ids,
+names, addresses, controls; signed-in model preferred). A model proposes, code decides: a case must name real story lines;
+checks are only the goal agent's own vocabulary (`agent/checks.ts`), judged by code at run time; a named screen must be on the
+map and the way there comes from `routeTo`, never from the model's words; whether a check's element was ever seen on the map is
+looked up; a check holding a number gets a note; a case expecting an error is marked "not supported yet" (the goal agent fails
+on any visible error); story lines no case uses are listed. Nothing runs or is saved: "Use this case" fills the existing goal
+form. Typed credentials are redacted (`redactCredentials` plus `maskSecrets` for "with password x" shapes) before the call.
+Prompt carries no site-specific text; tried unchanged on LMS, saucedemo and qa-practice.
+
+**Decision, part 2 (explore).** `src/explore/lookalike.ts`, behind `EXPLORE_TEMPLATE_CAP` (default off): screens are grouped by
+address pattern and structure (roles and regions of main controls and fields, not names; a page with a form its siblings lack
+is its own group). Once two of a group are explored, the others' open items go to a last list in `pickLists`; they stay open.
+On the stored LMS map it grouped 15 of 16 lesson pages into 3 groups.
+
+**Rejected.** Letting the agent judge its own pass (it would call its own mistake a pass). Taking routes or element names from
+the model. Running cases straight from the plan before a tester reads it. Merging explore and test in one walk (explore avoids
+data-changing buttons, a test must press them). A site-specific prompt or rule.
+
+**Next (not built):** a queue that runs ticked cases one by one with automatic sign-in, questions answered mid-run and
+remembered, auto-save of passes, a report of plan versus what happened; story-priority explore; Salesforce cases by API.
+
+## D-106. A goal run explains each step and listens at any time (AGENT_RUN_TALK)
+
+**Context (2026-12-23).** After a story run the user said: "I could not tell when it used the map, I could not follow what it
+was trying or what it would do next, and I must always be able to tell it what I want while it runs." Checked: the map hint was
+off on that server (AGENT_SITE_MAP) and, when on, used only a visitor map while the LMS map is signed-in; the run view showed
+past actions only; the person could speak only when the agent asked.
+
+**Decision.** Behind `AGENT_RUN_TALK` (default off): (1) every turn asks the model for two short display-only fields, "why" and
+"next" (not under a strict schema, which would refuse them); `state.intent` holds the latest and `state.intentLog` each step's
+reason, shown under its timeline row. Nothing decides on them; the verdict stays code's. (2) `POST /api/recordings/:id/note`:
+a message at any time of a goal run, repeated in the next five prompts as an instruction for this run, shown as "You" in the
+timeline; refused when it looks like a password or code, when the run has ended, and on explore runs; "remember" proposes a
+site fact that needs approval (as answers do). The route was added to the recorder's in-run POST allow list, which a unit test
+of the function did not catch and a live run did. (3) With AGENT_SITE_MAP on and no visitor map, the signed-in map is the hint;
+the poll carries which map, the chosen screen and the way there (from `routeTo`, never from the model).
+
+**Rejected.** Letting a message answer an open question (the question flow stays as it is). Storing messages beyond the run
+except as an approved fact. A chat thread with model replies (the agent acts; its "why" is the reply).

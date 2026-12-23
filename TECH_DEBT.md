@@ -6978,3 +6978,22 @@ were killed before their own clean-up ran.
 start (delete stale folders with their own prefix). The jiraBrowse test could also look up its run by id
 instead of in the 20-row list. A real user's History has the same exposure only if such folders appear
 on a server, which they do not.
+
+### TD-236. Story to plan and the look-alike cap (D-105): limits of the first version — Medium / Incomplete — **Open**
+
+(1) Paste or .txt/.md only; PDF and Word stories are not read yet (the Pro intake can, not wired here). (2) Cases run one at a
+time by hand ("Use this case" fills the goal form); no queue, no report, no auto-save yet. (3) Goal runs do not sign in with the
+project's test login, so a signed-in site stops at the sign-in wall every case; the goal agent's site-map hint also uses only the
+visitor map while the plan prefers the signed-in one. (4) Cases that expect an error are "not supported yet". (5) A route shown
+from the map can be odd where the map recorded repeated form submits (saucedemo checkout lists Continue twice). (6) The plan is
+lost when a run starts (the start view unmounts). (7) The look-alike cap groups only addresses with an id or a 3+-word slug, so
+two-word slugs do not group; first and last pages of a series may form their own group; links to further look-alikes are still
+opened (about one turn each). The saving was checked only on a stored map, not in a live explore.
+
+### TD-237. Run talk (D-106): limits of the first version — Low / Incomplete — **Open**
+
+(1) A message sent while the agent is mid-turn is read at the following turn, and one sent after its last action is ignored
+(the run may finish first). (2) The route shown is the map's way to the chosen screen; the view does not track which part of
+it the agent has done. (3) The signed-in map is only a hint: a goal run still does not sign in with the project's test login,
+and a test login sealed with another machine's key cannot be opened here ("a saved test login could not be opened"). (4) The
+"why"/"next" are the model's words, not checked; they can be wrong while the action is right, and they cost a few tokens per turn.

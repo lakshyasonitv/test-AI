@@ -1,7 +1,7 @@
 {
  "task": "intake-wrong",
  "hash": "fbabdc778f1396b1",
- "agent": "4c333587af2ae4d2",
+ "agent": "fd2dcc93310b919f",
  "model": "azure:main",
  "recordedAt": "2026-12-14T05:54:19.944Z",
  "calls": [

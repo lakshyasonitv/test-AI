@@ -97,7 +97,7 @@ export type PdfRun = {
   /** Explore again (server-only, never parsed from a body): the stored site model this run starts from. */
   seed?: SiteSeed;
   /** A goal run's site map hint (server-only, never parsed from a body, like `seed`): prompt lines only, read once, by the general skill's observed list. Never a check, a verdict or a report field. */
-  siteMap?: { lines: string[]; revision: string; login: "visitor" | "signed-in" };
+  siteMap?: { lines: string[]; revision: string; login: "visitor" | "signed-in"; /** AGENT_RUN_TALK: the chosen screen's name and the known way there. */ target?: string; route?: string[] };
 };
 
 export type { TrialEvent };

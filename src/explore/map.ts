@@ -4,6 +4,7 @@ import type { ScreenMapControl } from "../stages/screenMap.js";
 import { labelOverlap } from "../stages/screens.js";
 import { backNamed } from "../agent/guards.js";
 import { screenNames } from "./screenName.js";
+import { exploreTemplateCap, heldItems } from "./lookalike.js";
 import { exploreDepthFirst, exploreFormRetry, exploreOpeners } from "../llm/agentFlags.js";
 
 /** EXPLORE_OPENERS: why a control that appeared together with a new field is never clicked (it belongs to the editor an opener showed; clicking it would save). */
@@ -393,15 +394,23 @@ export function isRepeatFrame(map: Pick<ExploreMap, "entries" | "frontier">, i: 
  * The order the open items are tried in, as lists (the first list with an item wins). Normally: links, menus, tabs and content buttons first
  * (a form often needs what they set up), then forms, then the site-frame controls already tried on another screen. Once FORM_RESERVE of the
  * turn budget is spent, open forms go first. Where nothing is starved this is the old order.
+ * EXPLORE_TEMPLATE_CAP adds a last list: the items of further look-alike screens once two of them were explored (lookalike.ts).
  */
 export function pickLists(map: Pick<ExploreMap, "entries" | "frontier" | "budget" | "used">): FrontierItem[][] {
-  const open = map.frontier.filter((i) => i.status === "open");
+  let open = map.frontier.filter((i) => i.status === "open");
   const frame = frameControls(map);
+  let held: FrontierItem[] = [];
+  if (exploreTemplateCap()) {
+    const waits = heldItems(map);
+    held = open.filter((i) => waits(i) && !(i.kind === "control" && i.control && frame.has(ctlTkey(i.control))));
+    open = open.filter((i) => !held.includes(i));
+  }
   const forms = open.filter((i) => i.kind === "form");
   const repeats = open.filter((i) => i.kind !== "form" && isRepeatFrame(map, i, frame));
   const rest = open.filter((i) => i.kind !== "form" && !repeats.includes(i));
   const late = map.budget.turns > 0 && map.used.turns >= map.budget.turns * FORM_RESERVE;
-  return late ? [forms, rest, repeats] : [rest, forms, repeats];
+  const lists = late ? [forms, rest, repeats] : [rest, forms, repeats];
+  return held.length ? [...lists, held] : lists;
 }
 
 /** The entry and its ancestors up to its root: an entry's parent is the `from` of the transition that made it. Stops on a cycle or a missing link. */

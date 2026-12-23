@@ -57,6 +57,15 @@ export function trialState() {
     confirmedText: "",
     // What happened to an answer marked "Remember for this site".
     memoryNote: "",
+    // AGENT_RUN_TALK: what the person told the agent mid-run (any time, not only when asked); every later prompt repeats the
+    // last few. `at` is the action count when it was sent, so the run view can place it in the timeline.
+    notes: [] as { text: string; at: number }[],
+    // AGENT_RUN_TALK: the agent's own words about its last action (why it chose it, what it means to do next). Shown only;
+    // nothing decides on it (the verdict is code's).
+    intent: undefined as { action: string; why: string; next: string } | undefined,
+    // AGENT_RUN_TALK: every "why", keyed by the action count when it was given (the action it explains is the next entry of
+    // `actions`), so the timeline can show each step's reason after the run too. At most 200.
+    intentLog: [] as { at: number; why: string }[],
     // An explore run: the small summary the 1-second poll carries (the map itself is on disk).
     explore: undefined as ExploreSummary | undefined };
 }

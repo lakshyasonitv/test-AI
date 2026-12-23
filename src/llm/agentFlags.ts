@@ -84,3 +84,7 @@ export function flagsKey(effective = true): string {
   if (exploreDepthFirst()) set.push("explore-depth-first");
   return set.length ? "agent-flags:" + set.join(",") : "";
 }
+
+/** AGENT_RUN_TALK (default off): a goal run shows the agent's "why" and "next" for each action, takes the person's messages at any
+ *  time, uses a signed-in site map when no visitor map exists, and tells the run view which map route it was given. */
+export const agentRunTalk = (): boolean => process.env.AGENT_RUN_TALK === "true";

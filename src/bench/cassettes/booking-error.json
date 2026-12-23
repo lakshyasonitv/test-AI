@@ -1,7 +1,7 @@
 {
  "task": "booking-error",
  "hash": "b2e569cdec25e3a9",
- "agent": "4c333587af2ae4d2",
+ "agent": "fd2dcc93310b919f",
  "model": "azure:main",
  "recordedAt": "2026-12-14T06:36:13.780Z",
  "calls": [
