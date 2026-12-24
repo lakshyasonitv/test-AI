@@ -6819,6 +6819,22 @@ and a Run-as case there is blocked.
 (f) Run-as is ignored on a case that has its own in-test personas, but the suite page still offers the picker there.
 (g) No screens in the classic UI (`public/app.js`); the React UI only.
 
+Added with Salesforce personas (D-105, 2026-12-23), same flag:
+(h) No live org run of this either. Proven in a real browser against a stand-in org only
+(`tests/personasOrgConnections.test.ts`: one saved case run as Rep, Manager and the run's own user, with a control that
+fails as the wrong user) and through the real routes with Playwright captured (`tests/savedPersonas.test.ts`).
+(i) The "Sign in with Salesforce" button on the Test login card is type-checked and built, not clicked in a browser.
+Its fallback (when the pop-up's message is lost) attaches the first NEW connection the organisation gains within ten
+minutes, so two admins connecting at once could attach each other's user; the row then shows the wrong name.
+(j) The default "Admin" persona is the project's bound connection whoever that user is. If the bound user is not an
+admin the name misleads; saving a persona named Admin replaces it.
+(k) The org read-back and cleanup after a replay (`REPLAY_SALESFORCE_CHECKS`) use the RUN's connection only. A replay
+whose every case runs as a persona has no run connection, so those checks do not run; a replay of an in-test persona
+case with no run connection gets a carrier session that can mint persona sign-ins and nothing else.
+(l) One persona, one org: a persona holds one connection. The same persona on Dev, QA and Production (Testim's
+environments) is not built.
+(m) Editing or re-grounding a case still walks as the run's user, not the Run-as persona (TD-218 items 1 and 2).
+
 ### TD-231. The generalized new-record and inline-entry checks skip two page shapes — Low / Coverage — **Open (known limits)**
 
 Since 2026-12-18, AGENT_VERIFY_NEW_USER and AGENT_VERIFY_CALENDAR_REMINDER trigger on page structure (`src/agent/recordCheck.ts`), not on one LMS's headings and button names. Two shapes fall outside them and take the ordinary path. Neither produces a wrong pass. (1) `submitNameRefused` refuses a create form whose submit name contains "send" ("Send invite") before the new-record check runs. (2) `entryRecordSelector` does not count a list row that holds its own visible Cancel button, so such a list ends inconclusive. Remediation when a real site needs it: allow a create-form "Send ..." submit behind the same flag, and exclude only the open editor instead of any row with Cancel.

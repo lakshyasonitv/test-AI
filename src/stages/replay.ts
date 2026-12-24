@@ -2,7 +2,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } fr
 import path from "node:path";
 import { generateSpec } from "./generator.js";
 import { runSpec, findScreenshot, findVideo, detectBlocked, detectFormSignInBlocked, detectSignInBlocked, type BlockedInfo } from "./executor.js";
-import { SIGN_IN_BLOCKED, currentFrontdoor, signsInThroughConnection } from "./salesforceFrontdoor.js";
+import { SIGN_IN_BLOCKED, currentFrontdoor, signsInThroughConnection, withFrontdoor, type FrontdoorSession } from "./salesforceFrontdoor.js";
 import { replayPostRun, replaySalesforceChecksEnabled } from "./salesforcePostRun.js";
 import { apiChecksEnabled } from "./salesforceOracles.js";
 import { cleanupEnabled } from "./salesforceCleanup.js";
@@ -203,8 +203,12 @@ export async function runReplay(
      * and its login, which replaces `creds` for that case only. In memory only. When present, cases run
      * in persona LANES: each persona's cases one after another, different personas at the same time
      * (each case is already its own browser process). Absent: one case after another, as before.
+     *
+     * D-105: a persona that signs in with Salesforce carries `session` instead of `creds`. That case
+     * runs under ITS session (the frontdoor rail is per async chain, so lanes cannot see each other's)
+     * and the run's own connection, if any, is not used for it.
      */
-    caseLogins?: ({ persona: string; creds: Credentials } | undefined)[];
+    caseLogins?: ({ persona: string; creds?: Credentials; session?: FrontdoorSession } | undefined)[];
   },
   onEvent: OnEvent = () => { },
 ): Promise<ReplayOutcome> {
@@ -270,7 +274,8 @@ export async function runReplay(
 
       const overridden = typeof c.scriptOverride === "string" && c.scriptOverride.trim().length > 0;
 
-      const blockedReason = signInBlocked && signsInThroughConnection(c.ir.steps, c.ir.meta.personas) ? signInBlocked : blockedFor?.(c, i);
+      // `signInBlocked` is about the RUN's connection; a case with its own persona session does not use it.
+      const blockedReason = signInBlocked && !login?.session && signsInThroughConnection(c.ir.steps, c.ir.meta.personas) ? signInBlocked : blockedFor?.(c, i);
       if (blockedReason) {
         const irPath = path.join(caseDir, "04-ir.json");
         writeFileSync(irPath, JSON.stringify(c.ir, null, 2));
@@ -474,7 +479,10 @@ export async function runReplay(
     if (opts.caseLogins?.some(Boolean)) {
       const lanes = personaLanes(cases.map((_, i) => opts.caseLogins?.[i]?.persona ?? ""));
       await forEachInOrder(lanes.length, personaLaneLimit(), async (l) => {
-        for (const i of lanes[l]) await inCaseSlot(() => runCase(i));
+        for (const i of lanes[l]) {
+          const session = opts.caseLogins?.[i]?.session;
+          await inCaseSlot(() => (session ? withFrontdoor(session, () => runCase(i)) : runCase(i)));
+        }
       });
     } else {
       for (let i = 0; i < cases.length; i++) await runCase(i);

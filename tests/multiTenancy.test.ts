@@ -324,6 +324,7 @@ const RESOURCE_ROUTES: { name: string; method: Method; path: string; body?: unkn
   { name: "remove a test input from org A's project", method: "delete", path: `/api/projects/${PROJ_A1}/test-secrets/inputs/code`, mounted: "DELETE /api/projects/:projectId/test-secrets/inputs/:name" },
   // D-103: a persona login saved into another org's project would make its tests sign in as the caller's account.
   { name: "save a persona login into org A's project", method: "put", path: `/api/projects/${PROJ_A1}/test-secrets/personas/Admin`, body: { username: "u", password: "p" }, mounted: "PUT /api/projects/:projectId/test-secrets/personas/:name" },
+  { name: "sign a persona in with Salesforce in org A's project", method: "put", path: `/api/projects/${PROJ_A1}/test-secrets/personas/Admin/connection`, body: { salesforceConnectionId: "zq-conn-b" }, mounted: "PUT /api/projects/:projectId/test-secrets/personas/:name/connection" },
   { name: "remove a persona login from org A's project", method: "delete", path: `/api/projects/${PROJ_A1}/test-secrets/personas/Admin`, mounted: "DELETE /api/projects/:projectId/test-secrets/personas/:name" },
   { name: "bind a connection to org A's project", method: "put", path: `/api/projects/${PROJ_A1}/signin`, body: { salesforceConnectionId: "zq-conn-b" }, mounted: "PUT /api/projects/:projectId/signin" },
   { name: "clear org A's project sign-in", method: "delete", path: `/api/projects/${PROJ_A1}/signin`, mounted: "DELETE /api/projects/:projectId/signin" },

@@ -9,6 +9,8 @@ import { generateSpec } from "../src/stages/generator.js";
 import { runSpec, scrubServedSecrets } from "../src/stages/executor.js";
 import { personaProblems } from "../src/stages/personas.js";
 import { refreshPageModelAt } from "../src/stages/liveExtend.js";
+import { runReplay } from "../src/stages/replay.js";
+import { withRunId } from "../src/runContext.js";
 import { withRunPersonas, personaCacheDimension } from "../src/runPersonas.js";
 import {
   FRONTDOOR_REF, personaFrontdoorEnv, personaFrontdoorRef, personaFrontdoorSlug, withFrontdoor, type FrontdoorSession,
@@ -123,4 +125,35 @@ describe("personas through their own Salesforce org connections", () => {
       expect(JSON.stringify(out)).not.toContain("tok-mgr");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+
+  // D-105, in a real browser: one saved case, unchanged, signs in as whoever its suite "Run as" says.
+  it("a suite runs the SAME saved case as each persona's own connection, at the same time", async () => {
+    const saved = (title: string, who: string) => ({
+      id: title, title,
+      ir: IR.parse({
+        meta: { feature: "Accounts", title, priority: "high", sourcePrompt: "p", baseUrl: base },
+        steps: [
+          { id: "auth-0", action: "navigate", target: { url: FRONTDOOR_REF } },
+          { id: "s1", action: "assert", assertion: "visible", target: { text: `Signed in as ${who}` } },
+        ],
+      }),
+    });
+    const runId = `0000-sfrunas-${process.pid}-${Date.now()}`;
+    try {
+      const out = await withRunId(runId, () => withFrontdoor(session("conn-run", "tok-run"), () => runReplay({
+        runId, label: "run as",
+        cases: [saved("as rep", "rep@org.test"), saved("as manager", "manager@org.test"), saved("as the run", "admin@org.test"), saved("rep is not the manager", "manager@org.test")],
+        caseLogins: [
+          { persona: "Rep", session: session("conn-rep", "tok-rep") },
+          { persona: "Manager", session: session("conn-mgr", "tok-mgr") },
+          undefined,
+          { persona: "Rep", session: session("conn-rep", "tok-rep") },
+        ],
+      })));
+      // The last case is the control: signed in as Rep, it must NOT see the manager's page.
+      expect(out.results.map((r) => [r.status, r.persona])).toEqual([["passed", "Rep"], ["passed", "Manager"], ["passed", undefined], ["failed", "Rep"]]);
+      const served = JSON.stringify(out.summary) + readFileSync(path.join(out.runDir, "07-suite-summary.json"), "utf8");
+      expect(served).not.toMatch(/tok-(rep|mgr|run)/);
+    } finally { rmSync(path.join("runs", runId), { recursive: true, force: true }); }
+  }, 300_000);
 });
